@@ -10,7 +10,7 @@ ARG USE_CHINA_MIRROR=false
 
 
 # ---- Stage 1: Build frontend ----
-FROM node:24-alpine AS web-builder
+FROM node:26-alpine AS web-builder
 ARG USE_CHINA_MIRROR
 
 # 国内镜像：npm 使用淘宝源
@@ -43,7 +43,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}"
 
 
 # ---- Stage 3: Production image ----
-FROM alpine:3.24
+FROM alpine:3.25
 ARG USE_CHINA_MIRROR
 
 # 国内镜像：Alpine apk 使用阿里云源
