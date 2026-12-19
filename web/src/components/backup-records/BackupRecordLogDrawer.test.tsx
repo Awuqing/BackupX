@@ -8,6 +8,7 @@ import { listStorageTargets } from '../../services/storage-targets'
 import { BackupRecordLogDrawer } from './BackupRecordLogDrawer'
 
 vi.mock('../../services/backup-records', () => ({
+  streamBackupRecordLogs: vi.fn(),
   getBackupRecord: async () => ({
     id: 4,
     taskId: 1,
@@ -23,6 +24,10 @@ vi.mock('../../services/backup-records', () => ({
       { storageTargetId: 4, status: 'failed' },
     ],
     backupKind: 'differential',
+    baseRecordId: 3,
+    nodeId: 8,
+    nodeName: 'Edge',
+    storageTargetType: 's3',
     checksum: 'c'.repeat(64),
   }),
 }))
@@ -105,12 +110,12 @@ it('requires explicit confirmation for the selected destination and opens the ne
   const start = screen.getByRole('button', { name: '开始复制' })
   expect(start).toBeDisabled()
   fireEvent.click(screen.getByText('Retry'))
-  fireEvent.click(screen.getByRole('checkbox'))
+  fireEvent.click(screen.getByRole('checkbox', { name: /我已核对目标/ }))
   expect(start).toBeEnabled()
   fireEvent.click(screen.getByText('Archive'))
   expect(start).toBeDisabled()
   expect(startReplication).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('checkbox'))
+  fireEvent.click(screen.getByRole('checkbox', { name: /我已核对目标/ }))
   fireEvent.click(start)
   expect(
     await screen.findByText('/replication/records?backupRecordId=4&replicationId=9'),
@@ -132,5 +137,7 @@ it('keeps the restore detail URL after confirmation', async () => {
 it('displays the full checksum and blocks deletion while locked', async () => {
   openDrawer()
   expect(await screen.findByText('c'.repeat(64))).toBeInTheDocument()
+  expect(screen.getByText('Edge')).toHaveAttribute('href', '/nodes?nodeId=8')
+  expect(screen.getByText('备份记录 #3')).toHaveAttribute('href', '/backup/records?recordId=3')
   expect(screen.getByRole('button', { name: '删除' })).toBeDisabled()
 })
