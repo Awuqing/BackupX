@@ -168,6 +168,26 @@ func TestSQLiteRunnerRestoreValidatesBeforeReplacingAndHandlesWAL(t *testing.T) 
 	}
 }
 
+func TestValidateNewSQLitePathRejectsOrphanFilesBeforeRestore(t *testing.T) {
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		dir := t.TempDir()
+		original := filepath.Join(dir, "ledger.db")
+		destination := filepath.Join(dir, "recovered.db")
+		if err := ValidateNewSQLitePath(original, destination); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(destination+suffix, []byte("existing"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := ValidateNewSQLitePath(original, destination); err == nil {
+			t.Errorf("accepted occupied destination with suffix %q", suffix)
+		}
+		if data, err := os.ReadFile(destination + suffix); err != nil || string(data) != "existing" {
+			t.Errorf("changed destination %q: %q %v", suffix, data, err)
+		}
+	}
+}
+
 func TestSQLiteRunnerMultiStepAndCleanup(t *testing.T) {
 	dir := t.TempDir()
 	task := TaskSpec{Name: "snapshot", Type: "sqlite", TempDir: dir, Database: DatabaseSpec{Path: filepath.Join(dir, "ledger")}}

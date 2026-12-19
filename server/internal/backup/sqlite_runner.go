@@ -112,11 +112,20 @@ func ValidateNewSQLitePath(original, destination string) error {
 			return fmt.Errorf("SQLite destination conflicts with the original database")
 		}
 	}
-	if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
-		if err != nil {
+	return checkVacantSQLitePath(destination)
+}
+
+// 提交恢复请求前检查一次，发布前再次检查，避免新库沿用残留的日志或共享内存。
+func checkVacantSQLitePath(destination string) error {
+	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		if _, err := os.Lstat(destination + suffix); err == nil {
+			if suffix == "" {
+				return fmt.Errorf("SQLite restore destination already exists")
+			}
+			return fmt.Errorf("SQLite destination has an existing %s file", suffix)
+		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		return fmt.Errorf("SQLite restore destination already exists")
 	}
 	return nil
 }
@@ -138,12 +147,8 @@ func restoreNewSQLite(ctx context.Context, source, destination string) (err erro
 	if err := sqliteSnapshot(ctx, source, tmp.Name()); err != nil {
 		return err
 	}
-	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
-		if _, err := os.Lstat(destination + suffix); err == nil {
-			return fmt.Errorf("SQLite destination has an existing %s file", suffix)
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
+	if err := checkVacantSQLitePath(destination); err != nil {
+		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
