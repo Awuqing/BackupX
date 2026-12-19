@@ -163,7 +163,7 @@ export function BackupTasksPage() {
 
   // 刷新可能改变分页边界。已离开本页的任务不能在下次刷新时自动恢复勾选。
   useEffect(() => {
-    setPage(current)
+    setPage((previous) => Math.min(previous, current))
     setSelectedIds((ids) =>
       ids.every((id) => pageIds.includes(id)) ? ids : ids.filter((id) => pageIds.includes(id)),
     )

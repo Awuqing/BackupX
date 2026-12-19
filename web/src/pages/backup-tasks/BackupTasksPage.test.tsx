@@ -219,6 +219,11 @@ it('selects only the current page and never restores hidden selections after a r
   fireEvent.click(screen.getByRole('button', { name: '刷新任务' }))
   await screen.findByText('站点 11')
   expect(screen.queryByText('批量执行')).toBeNull()
+  fireEvent.change(screen.getByPlaceholderText('任务、节点、存储或标签'), {
+    target: { value: '站点' },
+  })
+  expect(screen.getByText('站点 1')).toBeVisible()
+  expect(screen.queryByText('站点 11')).toBeNull()
 })
 
 it('drops batch selection when narrowing the list and prevents an empty export', async () => {
