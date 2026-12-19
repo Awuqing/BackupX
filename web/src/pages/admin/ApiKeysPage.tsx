@@ -45,15 +45,9 @@ import { resolveErrorMessage } from '../../utils/error'
 import { formatDateTime } from '../../utils/format'
 import { roleLabel } from '../../utils/permissions'
 
-type ApiKeyStatus = 'active' | 'disabled' | 'expired'
-type ApiKeyStatusFilter = ApiKeyStatus | 'all'
+import { resolveApiKeyStatus, type ApiKeyStatus } from './key-lifecycle'
 
-export function resolveApiKeyStatus(item: ApiKeySummary, now: number): ApiKeyStatus {
-  if (item.expiresAt && new Date(item.expiresAt).getTime() <= now) {
-    return 'expired'
-  }
-  return item.disabled ? 'disabled' : 'active'
-}
+type ApiKeyStatusFilter = ApiKeyStatus | 'all'
 
 export function ApiKeysPage() {
   const navigate = useNavigate()

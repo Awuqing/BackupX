@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ApiKeySummary } from '../../services/api-keys'
-import { resolveApiKeyStatus } from './ApiKeysPage'
+import { keyViews, resolveApiKeyStatus } from './key-lifecycle'
 
 const baseKey: ApiKeySummary = {
   id: 1,
@@ -35,4 +35,19 @@ describe('resolveApiKeyStatus', () => {
       ),
     ).toBe('expired')
   })
+})
+
+it('separates the next 7 days from expired, disabled, never-expiring and unused keys', () => {
+  const now = Date.parse('2026-08-07T00:00:00Z')
+  const soon = { ...baseKey, expiresAt: '2026-08-14T00:00:00Z' }
+  const views = keyViews(now)
+  expect(views.unlimited(baseKey)).toBe(true)
+  expect(views.expiring(baseKey)).toBe(false)
+  expect(views.expiring(soon)).toBe(true)
+  expect(views.expiring({ ...soon, disabled: true })).toBe(false)
+  expect(views.expiring({ ...soon, expiresAt: '2026-08-14T00:00:01Z' })).toBe(false)
+  expect(views.expired({ ...soon, expiresAt: '2026-08-07T00:00:00Z' })).toBe(true)
+  expect(views.unused(soon)).toBe(true)
+  expect(views.unused({ ...soon, lastUsedAt: soon.expiresAt })).toBe(false)
+  expect(views.active({ ...soon, expiresAt: 'invalid' })).toBe(false)
 })
