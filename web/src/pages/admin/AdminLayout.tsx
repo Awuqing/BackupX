@@ -1,6 +1,7 @@
 import { Alert, Button } from '@arco-design/web-react'
 import { useTranslation } from 'react-i18next'
 import { PageHeading } from '../../components/common/PageHeading'
+import '../../components/common/edit-drawer.css'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { IconCommand, IconList, IconUser } from '../../components/icons'
 import { useAuthStore } from '../../stores/auth'
