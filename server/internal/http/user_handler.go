@@ -79,6 +79,23 @@ func (h *UserHandler) Delete(c *gin.Context) {
 	response.Success(c, gin.H{"deleted": true})
 }
 
+func (h *UserHandler) RevokeSessions(c *gin.Context) {
+	id, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+	item, err := h.service.RevokeSessions(c.Request.Context(), id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	if c.GetString(contextUserSubjectKey) == fmt.Sprint(id) {
+		clearTrustedDeviceCookie(c)
+	}
+	recordAudit(c, h.auditService, "user", "revoke_sessions", "user", fmt.Sprint(id), item.Username, "结束所有登录并移除可信设备")
+	response.Success(c, item)
+}
+
 func (h *UserHandler) ResetTwoFactor(c *gin.Context) {
 	id, ok := parseUintParam(c, "id")
 	if !ok {

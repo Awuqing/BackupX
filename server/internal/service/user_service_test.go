@@ -27,6 +27,21 @@ func TestUserServiceKeepsEnabledAdmin(t *testing.T) {
 	}
 }
 
+func TestRevokeSessionsPreservesFactors(t *testing.T) {
+	user := &model.User{ID: 2, Username: "operator", Role: "operator", PasswordHash: "fixture", TrustedDevices: "pending", WebAuthnChallengeCiphertext: "pending", OutOfBandOTPCiphertext: "pending", TwoFactorEnabled: true, TwoFactorSecretCiphertext: "secret-fixture", EmailOTPEnabled: true}
+	s := NewUserService(&fakeUserRepository{users: []*model.User{user}})
+	updated, err := s.RevokeSessions(t.Context(), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !updated.MFAEnabled || !updated.TwoFactorEnabled || !updated.EmailOTPEnabled || user.PasswordHash != "fixture" || user.TwoFactorSecretCiphertext != "secret-fixture" {
+		t.Fatal("changed configured login factors")
+	}
+	if user.SessionVersion != 1 || user.TrustedDevices != "" || user.WebAuthnChallengeCiphertext != "" || user.OutOfBandOTPCiphertext != "" {
+		t.Fatal("left login state behind")
+	}
+}
+
 func TestUserServiceRevokesSessionsOnIdentityChanges(t *testing.T) {
 	ctx := t.Context()
 	user := &model.User{ID: 2, Username: "operator", Role: "operator"}

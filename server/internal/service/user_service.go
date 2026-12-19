@@ -213,6 +213,29 @@ func (s *UserService) allowRemovingAdmin(ctx context.Context, existing *model.Us
 	return nil
 }
 
+// RevokeSessions 结束交互式登录和可信设备授权，保留密码、已配置的 MFA 和独立 API Key。
+func (s *UserService) RevokeSessions(ctx context.Context, id uint) (*UserSummary, error) {
+	user, err := s.users.FindByID(ctx, id)
+	if err != nil {
+		return nil, apperror.Internal("USER_GET_FAILED", "无法获取用户", err)
+	}
+	if user == nil {
+		return nil, apperror.New(404, "USER_NOT_FOUND", "用户不存在", nil)
+	}
+	user.SessionVersion++
+	user.TrustedDevices = ""
+	user.OutOfBandOTPCiphertext = ""
+	user.WebAuthnChallengeCiphertext = ""
+	if err := s.users.Update(ctx, user); err != nil {
+		if errors.Is(err, repository.ErrUserChanged) {
+			return nil, userChanged()
+		}
+		return nil, apperror.Internal("USER_REVOKE_FAILED", "无法结束登录", err)
+	}
+	summary := toUserSummary(user)
+	return &summary, nil
+}
+
 func (s *UserService) ResetTwoFactor(ctx context.Context, id uint) (*UserSummary, error) {
 	existing, err := s.users.FindByID(ctx, id)
 	if err != nil {
