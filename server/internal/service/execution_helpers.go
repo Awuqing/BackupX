@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -236,4 +237,37 @@ func buildBackupTaskSpec(cipher *codec.ConfigCipher, task *model.BackupTask, sta
 		TempDir:         tempDir,
 		Database:        dbSpec,
 	}, nil
+}
+
+// downloadPreparedArtifact 为每个记录单独分配子目录，恢复与验证共用下载、校验及解压路径。
+func downloadPreparedArtifact(ctx context.Context, provider storage.StorageProvider, cipher *codec.ConfigCipher, record *model.BackupRecord, parentTempDir string, logger *backup.ExecutionLogger) (string, error) {
+	recDir, err := os.MkdirTemp(parentTempDir, fmt.Sprintf("rec-%d-*", record.ID))
+	if err != nil {
+		return "", fmt.Errorf("创建恢复子目录失败：%w", err)
+	}
+	fileName := record.FileName
+	if strings.TrimSpace(fileName) == "" {
+		fileName = filepath.Base(record.StoragePath)
+	}
+	artifactPath := filepath.Join(recDir, filepath.Base(fileName))
+	logger.Infof("开始下载备份文件：%s", record.StoragePath)
+	reader, err := provider.Download(ctx, record.StoragePath)
+	if err != nil {
+		return "", fmt.Errorf("下载备份文件失败：%w", err)
+	}
+	if err := writeReaderToFile(artifactPath, reader); err != nil {
+		return "", fmt.Errorf("写入恢复文件失败：%w", err)
+	}
+	// 完整性校验：解密/解压前比对 SHA-256；早期无 checksum 的备份跳过（向后兼容）。
+	if record.Checksum != "" {
+		logger.Infof("校验备份完整性（SHA-256）")
+		if err := verifyArtifactChecksum(artifactPath, record.Checksum); err != nil {
+			return "", fmt.Errorf("完整性校验失败：%w", err)
+		}
+	}
+	preparedPath, err := prepareBackupArtifact(cipher, artifactPath, logger)
+	if err != nil {
+		return "", fmt.Errorf("准备恢复文件失败：%w", err)
+	}
+	return preparedPath, nil
 }

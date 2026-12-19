@@ -520,11 +520,6 @@ func (s *RestoreService) resolveProvider(ctx context.Context, targetID uint) (st
 	return resolveStorageProvider(ctx, s.targets, s.storageRegistry, s.cipher, targetID)
 }
 
-// prepareArtifact 根据文件后缀依次解密、解压（共享实现）。
-func (s *RestoreService) prepareArtifact(artifactPath string, logger *backup.ExecutionLogger) (string, error) {
-	return prepareBackupArtifact(s.cipher, artifactPath, logger)
-}
-
 // buildTaskSpec 由任务构建执行规格（共享实现）。
 func (s *RestoreService) buildTaskSpec(task *model.BackupTask, startedAt time.Time) (backup.TaskSpec, error) {
 	return buildBackupTaskSpec(s.cipher, task, startedAt, s.tempDir)
@@ -946,32 +941,5 @@ func (s *RestoreService) downloadRestoreArtifact(ctx context.Context, record *mo
 		return "", err
 	}
 
-	recDir, err := os.MkdirTemp(parentTempDir, fmt.Sprintf("rec-%d-*", record.ID))
-	if err != nil {
-		return "", fmt.Errorf("创建恢复子目录失败：%w", err)
-	}
-	fileName := record.FileName
-	if strings.TrimSpace(fileName) == "" {
-		fileName = filepath.Base(record.StoragePath)
-	}
-	artifactPath := filepath.Join(recDir, filepath.Base(fileName))
-	logger.Infof("开始下载备份文件：%s", record.StoragePath)
-	reader, err := provider.Download(ctx, record.StoragePath)
-	if err != nil {
-		return "", fmt.Errorf("下载备份文件失败：%w", err)
-	}
-	if err := writeReaderToFile(artifactPath, reader); err != nil {
-		return "", fmt.Errorf("写入恢复文件失败：%w", err)
-	}
-	// 完整性校验：解密/解压前比对 SHA-256；早期无 checksum 的备份跳过（向后兼容）。
-	if record.Checksum != "" {
-		if err := verifyArtifactChecksum(artifactPath, record.Checksum); err != nil {
-			return "", fmt.Errorf("完整性校验失败：%w", err)
-		}
-	}
-	preparedPath, err := s.prepareArtifact(artifactPath, logger)
-	if err != nil {
-		return "", fmt.Errorf("准备恢复文件失败：%w", err)
-	}
-	return preparedPath, nil
+	return downloadPreparedArtifact(ctx, provider, s.cipher, record, parentTempDir, logger)
 }

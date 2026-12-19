@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -298,22 +297,10 @@ func (s *VerificationService) executeLocally(ctx context.Context, verID uint, ta
 	}
 	defer os.RemoveAll(sandbox)
 
-	target, err := s.targets.FindByID(ctx, backupRecord.StorageTargetID)
-	if err != nil || target == nil {
-		errMessage = "存储目标不可用"
-		logger.Errorf("获取存储目标失败：%v", err)
-		return
-	}
-	configMap := map[string]any{}
-	if err := s.cipher.DecryptJSON(target.ConfigCiphertext, &configMap); err != nil {
-		errMessage = err.Error()
-		logger.Errorf("解密存储配置失败：%v", err)
-		return
-	}
-	provider, err := s.storageRegistry.Create(ctx, target.Type, configMap)
+	provider, err := resolveStorageProvider(ctx, s.targets, s.storageRegistry, s.cipher, backupRecord.StorageTargetID)
 	if err != nil {
 		errMessage = err.Error()
-		logger.Errorf("创建存储客户端失败：%v", err)
+		logger.Errorf("获取存储目标失败：%v", err)
 		return
 	}
 	if backupRecord.BackupKind == model.BackupKindRepository {
@@ -330,38 +317,10 @@ func (s *VerificationService) executeLocally(ctx context.Context, verID uint, ta
 		logger.Infof("%s", summary)
 		return
 	}
-	fileName := backupRecord.FileName
-	if strings.TrimSpace(fileName) == "" {
-		fileName = filepath.Base(backupRecord.StoragePath)
-	}
-	artifactPath := filepath.Join(sandbox, filepath.Base(fileName))
-	logger.Infof("下载备份：%s", backupRecord.StoragePath)
-	reader, err := provider.Download(ctx, backupRecord.StoragePath)
+	preparedPath, err := downloadPreparedArtifact(ctx, provider, s.cipher, backupRecord, sandbox, logger)
 	if err != nil {
 		errMessage = err.Error()
-		logger.Errorf("下载备份失败：%v", err)
-		return
-	}
-	if err := writeReaderToFile(artifactPath, reader); err != nil {
-		errMessage = err.Error()
-		logger.Errorf("写入沙箱失败：%v", err)
-		return
-	}
-	// 完整性校验：先比对下载对象的 SHA-256（外层对象，与备份记录一致），再做结构校验。
-	// 与恢复路径保持一致的强度；早期无 checksum 的备份跳过（向后兼容）。
-	if backupRecord.Checksum != "" {
-		logger.Infof("校验备份完整性（SHA-256）")
-		if csErr := verifyArtifactChecksum(artifactPath, backupRecord.Checksum); csErr != nil {
-			errMessage = csErr.Error()
-			summary = "完整性校验失败"
-			logger.Errorf("完整性校验失败：%v", csErr)
-			return
-		}
-		logger.Infof("完整性校验通过")
-	}
-	preparedPath, err := s.prepareArtifact(artifactPath, logger)
-	if err != nil {
-		errMessage = err.Error()
+		summary = "归档预检失败"
 		logger.Errorf("准备归档失败：%v", err)
 		return
 	}
@@ -380,11 +339,6 @@ func (s *VerificationService) executeLocally(ctx context.Context, verID uint, ta
 		summary = report.Detail
 	}
 	logger.Infof("验证通过：%s", summary)
-}
-
-// prepareArtifact 按后缀解密/解压，返回可读路径。
-func (s *VerificationService) prepareArtifact(artifactPath string, logger *backup.ExecutionLogger) (string, error) {
-	return prepareBackupArtifact(s.cipher, artifactPath, logger)
 }
 
 // verifyByType 按任务类型分派到对应 Verify* 结构校验策略（不含 SHA-256 比对）。
