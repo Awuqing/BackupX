@@ -1,7 +1,9 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +20,7 @@ import (
 	"backupx/server/internal/storage"
 	"backupx/server/internal/storage/codec"
 	storageRclone "backupx/server/internal/storage/rclone"
+	"github.com/glebarez/sqlite"
 )
 
 type verifyTestHarness struct {
@@ -276,5 +279,61 @@ func TestCompareRestoredFilesDetectsInconsistencies(t *testing.T) {
 		if err := compareRestoredFiles(context.Background(), dir, backup.Manifest{Entries: entries}); err == nil {
 			t.Fatalf("accepted invalid manifest %+v", entries)
 		}
+	}
+}
+
+func TestDeepSQLiteVerificationChecksReadOnlyCopy(t *testing.T) {
+	ctx := context.Background()
+	h := newVerifyTestHarness(t)
+	h.verify.async = func(job func(context.Context)) bool { job(ctx); return true }
+	task, err := h.verify.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.Type = model.BackupTaskTypeSQLite
+	task.DBPath = filepath.Join(t.TempDir(), "演练 #1.db")
+	db, err := sql.Open(sqlite.DriverName, task.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("CREATE TABLE sample(name TEXT UNIQUE)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO sample VALUES ('keep')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(task.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifySQLiteCopy(ctx, task.DBPath); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := os.ReadFile(task.DBPath); err != nil || !bytes.Equal(before, after) {
+		t.Fatal("verification modified the input")
+	}
+	if err := h.verify.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	source, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil || source.Status != "success" {
+		t.Fatalf("backup: %+v %v", source, err)
+	}
+	// 保留有效文件头并截断数据库的末页，快速文件头校验无法发现。
+	if err := os.Truncate(task.DBPath, int64(len(before)/2)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backup.VerifySQLiteFile(task.DBPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verifySQLiteCopy(ctx, task.DBPath); err == nil {
+		t.Fatal("accepted a truncated database")
+	}
+	got, err := h.verify.Start(ctx, source.ID, "deep", "operator")
+	if err != nil || got.Status != "success" || !strings.Contains(got.Summary, "SQLite 完整性检查通过") {
+		t.Fatalf("isolated check: %+v %v", got, err)
 	}
 }

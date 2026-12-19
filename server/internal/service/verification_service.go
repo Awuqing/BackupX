@@ -337,7 +337,14 @@ func (s *VerificationService) executeLocally(ctx context.Context, verID uint, ta
 		return
 	}
 	// 按任务类型做结构校验（外层 SHA-256 已在上方单独校验）。
-	report, verifyErr := s.verifyByType(task.Type, preparedPath, logger)
+	var report *backup.VerifyReport
+	var verifyErr error
+	if mode == model.VerificationModeDeep && task.Type == model.BackupTaskTypeSQLite {
+		logger.Infof("对隔离副本执行 SQLite integrity_check")
+		report, verifyErr = verifySQLiteCopy(ctx, preparedPath)
+	} else {
+		report, verifyErr = s.verifyByType(task.Type, preparedPath, logger)
+	}
 	if verifyErr != nil {
 		errMessage = verifyErr.Error()
 		if report != nil && report.Detail != "" {
