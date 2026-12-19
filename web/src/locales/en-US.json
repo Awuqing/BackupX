@@ -656,5 +656,15 @@
     "schedule": "Schedule verification",
     "cron": "Verification cron expression",
     "scheduleHint": "Checks the latest successful backup, independently of the backup maintenance window."
+  },
+  "reports": {
+    "compliant": "Within policy",
+    "enabled": "{{enabled}} enabled · {{risk}} at risk",
+    "rate": "Success rate",
+    "completed": "{{count}} finished · {{running}} running",
+    "verified": "Latest backups verified",
+    "checks": "{{failed}} failed · {{missing}} unchecked",
+    "bytes": "Latest backup size",
+    "encrypted": "Encryption enabled on {{n}} / {{total}} tasks"
   }
 }
