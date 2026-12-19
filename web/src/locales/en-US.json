@@ -301,7 +301,9 @@
     "missingTask": "Missing task #{{id}}",
     "notRun": "Not run",
     "dependencyHelp": "Select a task to see details or drag a node to move it.",
-    "isolatedCheck": "Test in isolation"
+    "isolatedCheck": "Test in isolation",
+    "graphShort": "Graph",
+    "graphCloseShort": "Hide"
   },
   "records": {
     "title": "Backup Records",

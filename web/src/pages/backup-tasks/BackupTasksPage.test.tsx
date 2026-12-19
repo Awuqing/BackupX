@@ -231,7 +231,7 @@ it('links each accepted run and keeps only the rejected task selected for the ne
   expect(screen.queryByText('查看记录 #91')).toBeNull()
   fireEvent.click(screen.getByText('完成'))
   expect(screen.getByText('已选 1 个任务')).toBeInTheDocument()
-  fireEvent.click(screen.getByText('导出选中 JSON'))
+  fireEvent.click(screen.getByRole('button', { name: '导出选中 JSON' }))
   await waitFor(() => expect(exportBackupTasks).toHaveBeenCalledWith([8]))
 })
 

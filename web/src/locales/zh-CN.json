@@ -301,7 +301,9 @@
     "missingTask": "未找到任务 #{{id}}",
     "notRun": "未运行",
     "dependencyHelp": "选择任务可查看详情，拖动节点可调整布局。",
-    "isolatedCheck": "需隔离演练"
+    "isolatedCheck": "需隔离演练",
+    "graphShort": "依赖图",
+    "graphCloseShort": "收起图"
   },
   "records": {
     "title": "备份记录",

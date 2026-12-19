@@ -1,3 +1,4 @@
+.bx-task-short,
 .bx-task-filter-toggle {
   display: none;
 }
@@ -7,6 +8,15 @@
 }
 
 @media (max-width: 640px) {
+  .bx-task-long {
+    display: none;
+  }
+
+  .bx-task-short {
+    display: inline-flex;
+    align-items: center;
+  }
+
   .bx-task-filters .bx-search-field {
     display: flex;
     gap: 8px;

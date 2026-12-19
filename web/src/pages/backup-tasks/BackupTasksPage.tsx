@@ -19,7 +19,14 @@ import { canScheduleVerification } from '../../utils/verification'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { FilterTabs } from '../../components/common/FilterTabs'
 import { PageHeading } from '../../components/common/PageHeading'
-import { IconSearch, IconMore, IconPlus, IconRefresh } from '../../components/icons'
+import {
+  IconSearch,
+  IconMore,
+  IconPlus,
+  IconRefresh,
+  IconDownload,
+  IconUpload,
+} from '../../components/icons'
 import { backupEvents, useEventRefresh } from '../../hooks/useEventRefresh'
 import {
   filterTaskScope,
@@ -131,6 +138,12 @@ export function BackupTasksPage() {
     return selection.filter((id) => visible.has(id))
   }, [filteredTasks, selection])
   const hasFilters = !!filters.toString()
+  const exportLabel = selectedIds.length
+    ? '导出选中 JSON'
+    : hasFilters
+      ? '导出筛选 JSON'
+      : '导出 JSON'
+  const graphLabel = t(showGraph ? 'backup.hideGraph' : 'backup.graphTitle')
   const exportIds = selectedIds.length
     ? selectedIds
     : hasFilters
@@ -498,12 +511,27 @@ export function BackupTasksPage() {
           onClick={() => void loadData()}
         />
         {tasks.some((task) => task.dependsOnTaskIds?.length) && (
-          <Button aria-expanded={showGraph} onClick={() => setShowGraph(!showGraph)}>
-            {t(showGraph ? 'backup.hideGraph' : 'backup.graphTitle')}
+          <Button
+            aria-expanded={showGraph}
+            aria-label={graphLabel}
+            onClick={() => setShowGraph(!showGraph)}
+          >
+            <span className="bx-task-long">{graphLabel}</span>
+            <span className="bx-task-short">
+              {t(showGraph ? 'backup.graphCloseShort' : 'backup.graphShort')}
+            </span>
           </Button>
         )}
-        <Button disabled={!filteredTasks.length || loading} onClick={() => void handleExport()}>
-          {selectedIds.length ? '导出选中 JSON' : hasFilters ? '导出筛选 JSON' : '导出 JSON'}
+        <Button
+          aria-label={exportLabel}
+          title={exportLabel}
+          disabled={!filteredTasks.length || loading}
+          onClick={() => void handleExport()}
+        >
+          <span className="bx-task-long">{exportLabel}</span>
+          <span className="bx-task-short">
+            <IconDownload />
+          </span>
         </Button>
         {writable && (
           <Upload
@@ -514,7 +542,12 @@ export function BackupTasksPage() {
               return false
             }}
           >
-            <Button>{t('transfer.open')}</Button>
+            <Button aria-label={t('transfer.open')} title={t('transfer.open')}>
+              <span className="bx-task-long">{t('transfer.open')}</span>
+              <span className="bx-task-short">
+                <IconUpload />
+              </span>
+            </Button>
           </Upload>
         )}
         {writable && (

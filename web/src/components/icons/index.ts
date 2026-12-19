@@ -33,6 +33,7 @@ export {
   IconStar,
   IconStarFill,
   IconStorage,
+  IconUpload,
   IconUser,
 } from '@arco-design/web-react/icon'
 
