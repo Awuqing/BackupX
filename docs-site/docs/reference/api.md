@@ -182,6 +182,10 @@ The four `/records/page` endpoints return `data.items`, `counts`, `total`, `page
 
 Send `{"mode":"quick"}` or `{"mode":"deep"}` for verification. Deep verification supports files and SQLite. Use `{"destTargetId":12}` to replicate an artifact.
 
+When confirming a restore, pass the task's original `updatedAt` as `expectedTaskUpdatedAt`. Preserve the full timestamp including its fractional seconds. A configuration change after review returns HTTP 409 (`RESTORE_TASK_CHANGED`). Reload the task and review the destination again. The Agent also checks the configuration revision when fetching a queued restore. Normal backup runs leave that revision unchanged.
+
+For an [SAP HANA](../features/sap-hana) tenant, both `expectedTaskUpdatedAt` and `"confirmHanaClearLog":true` are required. Obtain explicit approval to clear the target log area and confirm that the tenant is offline. The restore record includes `hanaClearLogConfirmed`. Omit this option for other databases.
+
 For restores on the Master, `GET /api/backup/records/:id/restore-sources` lists alternative targets from multi-target uploads and successful replication records. A row includes `targetId`, `name`, `type`, `enabled`, `matched`, `required` and `selectable`. The lookup does not read the objects. Submit a selectable ID in the restore body, for example `{"sourceTargetId":12,"targetPath":"/srv/recovery"}` for a file restore. The server checks coverage again and downloads the entire chain from that one storage target. A disabled or incomplete source returns HTTP 409. A later integrity failure stops the job before application. Omit `sourceTargetId` to use each archive's original storage. Remote Agent restores and CDC repository snapshots do not accept a replacement source.
 
 For a file backup on the Master, review `contents` and use exact archive paths such as `{"selectedPaths":["site/index.html"],"targetPath":"/srv/recovery"}`. For local SQLite, use an unused absolute filename as `targetPath`. For a MySQL binlog backup, supply an RFC 3339 `restoreTime` from the baseline time up to, but excluding, the capture time.

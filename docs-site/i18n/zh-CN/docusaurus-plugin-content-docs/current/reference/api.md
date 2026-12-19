@@ -182,6 +182,10 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 
 验证请求可传 `{"mode":"quick"}` 或 `{"mode":"deep"}`。文件与 SQLite 支持深度验证。复制请求使用 `{"destTargetId":12}` 指定目标。
 
+确认恢复时，将任务详情的 `updatedAt` 原值作为 `expectedTaskUpdatedAt` 提交，保留完整的小数秒。确认后配置发生变化会返回 HTTP 409（`RESTORE_TASK_CHANGED`），请重新读取任务并核对目标。Agent 领取排队中的恢复任务时也会检查配置版本。正常运行备份不改变此版本。
+
+恢复 [SAP HANA](../features/sap-hana) 租户时必须同时提交 `expectedTaskUpdatedAt` 和 `"confirmHanaClearLog":true`。提交前需确认租户已离线，并取得清空目标日志区的明确授权。恢复记录会返回 `hanaClearLogConfirmed`。其他类型请省略此选项。
+
 Master 本机恢复可用 `GET /api/backup/records/:id/restore-sources` 查询多目标上传和独立复制产生的其他存储。每项包含 `targetId`、`name`、`type`、`enabled`、`matched`、`required` 和 `selectable`。查询不读取存储对象。选择 `selectable` 为真的目标，文件恢复请求示例为 `{"sourceTargetId":12,"targetPath":"/srv/recovery"}`。服务端会重新检查覆盖情况，从同一目标下载整条恢复链。存储已停用或归档不齐时返回 HTTP 409。下载后若校验失败，恢复将在写入前停止。省略 `sourceTargetId` 时沿用每个归档原有的存储。远程 Agent 恢复和 CDC 仓库快照不支持更换来源。
 
 Master 本机的文件备份可先查看 `contents`，再按归档内的实际路径提交 `{"selectedPaths":["site/index.html"],"targetPath":"/srv/recovery"}`。本机 SQLite 的 `targetPath` 需为尚未占用的新文件绝对路径。MySQL binlog 备份可用 RFC 3339 格式的 `restoreTime` 指定恢复时间，范围从基线完成到日志归档截止，不含截止秒。
