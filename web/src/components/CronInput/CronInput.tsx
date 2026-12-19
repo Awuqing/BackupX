@@ -1,5 +1,8 @@
 import { Button, Input, Select, Space, Typography } from '@arco-design/web-react'
 import { useMemo, useState } from 'react'
+import type { TFunction } from 'i18next'
+import { useTranslation } from 'react-i18next'
+import { parseSimpleSchedule, type SimpleSchedule } from './simple-schedule'
 
 export interface CronInputProps {
   value?: string
@@ -48,70 +51,34 @@ const DAY_OPTIONS = Array.from({ length: 31 }, (_, i) => ({
 
 type ScheduleMode = 'daily' | 'weekly' | 'monthly' | 'interval'
 
-// 将 cron 表达式转为自然语言中文描述
-function describeCron(expr: string): string {
-  const parts = expr.trim().split(/\s+/)
-  if (parts.length !== 5) return ''
-  const [minute, hour, day, month, week] = parts
-  // 复杂表达式交由调度器预览，避免把限定月份或区间错误描述成每天。
-  if (
-    month !== '*' ||
-    !/^(?:\d+|\*\/\d+)$/.test(minute) ||
-    !/^(?:\d+|\*|\*\/\d+)$/.test(hour) ||
-    !/^(?:\*|\d+)$/.test(day) ||
-    !/^(?:\*|[0-6](?:,[0-6])*)$/.test(week)
-  )
-    return ''
-  if (Number(minute) > 59 || Number(hour) > 23 || Number(day) > 31 || Number(day) === 0) return ''
-  if ((minute.includes('/') || hour.includes('/') || hour === '*') && (day !== '*' || week !== '*'))
-    return ''
-  if (minute.includes('/') && hour !== '*') return ''
+const weekdayKeys = [
+  'cron.sun',
+  'cron.mon',
+  'cron.tue',
+  'cron.wed',
+  'cron.thu',
+  'cron.fri',
+  'cron.sat',
+]
 
-  // 每 N 分钟
-  if (minute.includes('/') && hour === '*' && day === '*' && week === '*') {
-    return `每 ${minute.split('/')[1]} 分钟执行一次`
+function describeCron(schedule: SimpleSchedule, t: TFunction) {
+  const { hour, minute, mode, day, weekdays, unit, step } = schedule
+  const time = [hour, minute].map((value) => String(value).padStart(2, '0')).join(':')
+  switch (mode) {
+    case 'weekly':
+      return t('cron.everyWeek', {
+        days: weekdays.map((value) => t(weekdayKeys[value])).join(t('cron.separator')),
+        time,
+      })
+    case 'monthly':
+      return t('cron.everyMonth', { day, time })
+    case 'daily':
+      return t('cron.everyDay', { time })
+    case 'interval':
+      if (unit === 'minutes')
+        return t(step === 1 ? 'cron.eachMinute' : 'cron.byMinutes', { count: step })
+      return t(step === 1 ? 'cron.eachHour' : 'cron.byHours', { count: step, minute })
   }
-  // 每 N 小时
-  if (minute !== '*' && hour.includes('/') && day === '*' && week === '*') {
-    return `每 ${hour.split('/')[1]} 小时执行一次（在第 ${minute} 分）`
-  }
-  // 每小时
-  if (minute !== '*' && hour === '*' && day === '*' && week === '*') {
-    return `每小时的第 ${minute} 分执行`
-  }
-
-  const hh = hour.padStart(2, '0')
-  const mm = minute.padStart(2, '0')
-  const time = `${hh}:${mm}`
-
-  // 每周某天
-  if (day === '*' && week !== '*') {
-    const weekNames: Record<string, string> = {
-      '0': '日',
-      '1': '一',
-      '2': '二',
-      '3': '三',
-      '4': '四',
-      '5': '五',
-      '6': '六',
-      '7': '日',
-    }
-    const days = week
-      .split(',')
-      .map((w) => `周${weekNames[w] || w}`)
-      .join('、')
-    return `每${days} ${time} 执行`
-  }
-  // 每月某日
-  if (day !== '*' && week === '*') {
-    return `每月 ${day} 日 ${time} 执行`
-  }
-  // 每天
-  if (day === '*' && week === '*' && hour !== '*' && !hour.includes('/')) {
-    return `每天 ${time} 执行`
-  }
-
-  return ''
 }
 
 export function CronInput({ value, onChange, allowManual = true }: CronInputProps) {
@@ -127,7 +94,9 @@ export function CronInput({ value, onChange, allowManual = true }: CronInputProp
   const [customDay, setCustomDay] = useState('1')
   const [customInterval, setCustomInterval] = useState('6')
 
-  const description = useMemo(() => describeCron(cronExpr), [cronExpr])
+  const { t } = useTranslation()
+  const parsed = useMemo(() => parseSimpleSchedule(cronExpr), [cronExpr])
+  const description = parsed && describeCron(parsed, t)
 
   const emit = (expr: string) => {
     setLocalExpr(expr)

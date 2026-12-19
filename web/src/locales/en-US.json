@@ -1396,5 +1396,22 @@
     "exported": "Tasks exported · {{count}}",
     "selectTask": "Select task {{name}}",
     "selectPage": "Select this page"
+  },
+  "cron": {
+    "byMinutes": "Runs every {{count}} minutes",
+    "eachMinute": "Runs every minute",
+    "byHours": "Runs every {{count}} hours at minute {{minute}}",
+    "eachHour": "Runs hourly at minute {{minute}}",
+    "everyDay": "Runs daily at {{time}}",
+    "everyMonth": "Runs on day {{day}} of each month at {{time}}",
+    "everyWeek": "Runs on {{days}} at {{time}}",
+    "separator": ", ",
+    "sun": "Sun",
+    "mon": "Mon",
+    "tue": "Tue",
+    "wed": "Wed",
+    "thu": "Thu",
+    "fri": "Fri",
+    "sat": "Sat"
   }
 }

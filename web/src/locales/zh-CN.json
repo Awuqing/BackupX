@@ -1396,5 +1396,22 @@
     "exported": "已导出 {{count}} 个任务",
     "selectTask": "选择任务 {{name}}",
     "selectPage": "选择本页"
+  },
+  "cron": {
+    "byMinutes": "每 {{count}} 分钟执行一次",
+    "eachMinute": "每分钟执行一次",
+    "byHours": "每 {{count}} 小时执行一次（在第 {{minute}} 分）",
+    "eachHour": "每小时的第 {{minute}} 分执行",
+    "everyDay": "每天 {{time}} 执行",
+    "everyMonth": "每月 {{day}} 日 {{time}} 执行",
+    "everyWeek": "每{{days}} {{time}} 执行",
+    "separator": "、",
+    "sun": "周日",
+    "mon": "周一",
+    "tue": "周二",
+    "wed": "周三",
+    "thu": "周四",
+    "fri": "周五",
+    "sat": "周六"
   }
 }
