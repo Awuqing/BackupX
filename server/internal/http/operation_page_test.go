@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"backupx/server/internal/service"
@@ -58,5 +59,24 @@ func TestOperationPagesPreserveLegacyLists(t *testing.T) {
 				t.Fatalf("legacy response changed: %v %s", err, rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestRejectMalformedManualVerification(t *testing.T) {
+	router, auth := newTestHTTPRouter(t)
+	session, err := auth.Setup(context.Background(), service.SetupInput{Username: "ops", Password: "password-123", DisplayName: "Operator"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/backup/tasks/1/verify", "/api/backup/records/1/verify"} {
+		for _, body := range []string{`{"mode":`, `{"mode":false}`} {
+			request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+			request.Header.Set("Authorization", "Bearer "+session.Token)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, request)
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "VERIFY_REQUEST_INVALID") {
+				t.Fatalf("unexpected verification response: %d %s", rec.Code, rec.Body.String())
+			}
+		}
 	}
 }
