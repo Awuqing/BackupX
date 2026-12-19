@@ -3,9 +3,20 @@ import type { NodeSummary } from '../../types/nodes'
 import { filterNodes, nodeHealth, nodeLabels } from './node-filters'
 
 const queue = { pending: 0, dispatched: 0, depth: 0, timeouts: 1, recentFailures: 0 }
-const nodes = [
-  { id: 1, name: 'Master', status: 'online', isLocal: true, versionStatus: 'outdated' },
+const base = {
+  hostname: '',
+  ipAddress: '',
+  isLocal: false,
+  os: '',
+  arch: '',
+  agentVersion: '',
+  lastSeen: '',
+  createdAt: '',
+}
+const nodes: NodeSummary[] = [
+  { ...base, id: 1, name: 'Master', status: 'online', isLocal: true, versionStatus: 'outdated' },
   {
+    ...base,
     id: 2,
     name: 'Edge',
     hostname: 'east-01',
@@ -15,15 +26,23 @@ const nodes = [
     queue,
     lastError: 'historical',
   },
-  { id: 3, name: 'Test', status: 'offline', versionStatus: 'outdated', labels: 'prod,blue' },
   {
+    ...base,
+    id: 3,
+    name: 'Test',
+    status: 'offline',
+    versionStatus: 'outdated',
+    labels: 'prod,blue',
+  },
+  {
+    ...base,
     id: 4,
     name: 'Remote',
     status: 'online',
     labels: 'prod',
     queue: { ...queue, pending: 2, recentFailures: 1 },
   },
-] as NodeSummary[]
+]
 const select = (params: string) => filterNodes(nodes, new URLSearchParams(params))
 
 it('preserves a direct link and computes node counters before the status filter', () => {
