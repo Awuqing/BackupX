@@ -35,6 +35,12 @@ Before an upgrade, host migration, or security-key change:
 - Optionally export task definitions for human review. Task export excludes database passwords and storage credentials, so it is not a replacement for the database snapshot.
 - Define the rollback decision and maintenance-window deadline before starting.
 
+### Review database jobs
+
+- List MongoDB and SAP HANA tasks and templates. Split multi-database entries into one per database before resuming schedules. Older MongoDB archives may contain additional databases. Previous SAP HANA runs may have covered only the first name. Keep the old archives until each new task has a verified backup.
+- For MongoDB, check `mongodump --version` and `mongorestore --version` on every execution host. Password-based jobs require [Database Tools 100.3.0 or later](../features/backup-types#mongodb).
+- Update the Master and Agents together. Before restoring a database, verify that the original node is still assigned to the task or its pool. Moving a task does not transfer access to its earlier records. Review the server, database name and account before confirming any in-place restore.
+
 ### Protect existing credentials
 
 Older task templates, audit Webhook settings and historical remote command records may contain unencrypted values. Keep the database, logs, configuration and snapshots private. Review who could access them before sharing any diagnostic data. After upgrading, re-save affected templates and the audit Webhook using the console. New writes use the configuration encryption key. Completed historical commands and old snapshots are left untouched.
