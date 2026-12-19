@@ -51,7 +51,9 @@ Before an in-place restore, stop application writes and keep a separate backup. 
 
 ## MongoDB
 
-Install `mongodump` and `mongorestore` on the execution host. The restore command uses `--drop`, which replaces matching collections. Rehearse in an isolated environment first.
+Create one task per database. Install [MongoDB Database Tools](https://www.mongodb.com/docs/database-tools/mongodump/) 100.3.0 or later on every eligible execution host. Authenticated tasks pass the password to `mongodump` and `mongorestore` in a temporary configuration file with owner-only permissions on Linux. Protect the temporary directory, including after an unexpected shutdown.
+
+[Restore](https://www.mongodb.com/docs/database-tools/mongorestore/) limits the archive to the configured database using `--nsInclude` and stops on write errors. It still uses `--drop`, which replaces matching collections. Confirm that the database name matches the original archive. An unmatched filter can restore zero documents. Rehearse on an isolated server and verify the expected collections and document counts.
 
 ## SAP HANA
 

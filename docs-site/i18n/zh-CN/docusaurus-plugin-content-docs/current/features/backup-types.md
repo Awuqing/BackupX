@@ -51,7 +51,9 @@ BackupX 使用 [SQLite 在线备份接口](https://www.sqlite.org/backup.html)�
 
 ## MongoDB
 
-在执行主机上安装 `mongodump` 和 `mongorestore`。恢复命令使用 `--drop`，会替换同名集合。请先在隔离环境中演练。
+每个数据库单独创建任务。在所有可能执行任务的主机上安装 [MongoDB Database Tools](https://www.mongodb.com/docs/database-tools/mongodump/) 100.3.0 或更高版本。需要密码时，BackupX 通过临时配置文件传给 `mongodump` 和 `mongorestore`。在 Linux 上该文件仅允许所有者读写。请限制临时目录访问，异常停机后也要检查残留文件。
+
+[恢复](https://www.mongodb.com/docs/database-tools/mongorestore/)通过 `--nsInclude` 限定到任务指定的库，遇到写入错误时停止。恢复仍会用 `--drop` 替换匹配的集合。请先确认库名与原归档一致，筛选未匹配时可能恢复零条文档。先在隔离主机上演练，并核对集合与文档数量。
 
 ## SAP HANA
 
