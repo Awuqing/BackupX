@@ -1082,5 +1082,25 @@
     "cannotEnable": "到期后不可重新启用",
     "days_one": "{{count}} 天",
     "days_other": "{{count}} 天"
+  },
+  "taskRemoval": {
+    "title": "删除任务前检查",
+    "confirm": "删除任务",
+    "loading": "正在核对备份记录和下游任务…",
+    "summary": "{{tasks}} 个任务 · {{records}} 条备份记录 · {{size}}",
+    "detail": "{{records}} 条记录 · {{size}}",
+    "size": "大小按成功备份统计一次，实际释放空间受多目标存储和去重影响。",
+    "locked": "保留锁 {{count}}",
+    "running": "执行中 {{count}}",
+    "blockedBy": "仍被以下任务依赖：{{names}}",
+    "blocked": "有记录受保护、正在使用或仍有下游依赖。请处理后刷新预览。",
+    "consequence": "将移除任务、历史记录和各存储目标上直接写入的文件。Agent 文件由原节点清理，独立复制的副本会保留。此操作无法撤销。",
+    "noHistory": "将永久删除所列任务及调度配置。若只想停止调度，请返回列表停用任务。",
+    "ack": "我确认删除以上任务及其备份数据",
+    "previewFailed": "无法核对任务，请刷新列表后再试",
+    "refresh": "重新预览",
+    "failed": "清理未完成，请重新核对任务状态。",
+    "done": "已删除 {{count}} 个任务",
+    "remaining": "{{count}} 个任务未删除，重新预览将只检查这些任务。"
   }
 }

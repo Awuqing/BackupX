@@ -1082,5 +1082,25 @@
     "cannotEnable": "Cannot be re-enabled",
     "days_one": "{{count}} day",
     "days_other": "{{count}} days"
+  },
+  "taskRemoval": {
+    "title": "Review task deletion",
+    "confirm": "Delete tasks",
+    "loading": "Checking backup records and dependent tasks…",
+    "summary": "{{tasks}} tasks · {{records}} backup records · {{size}}",
+    "detail": "{{records}} records · {{size}}",
+    "size": "Each successful backup is counted once. Multiple targets and deduplication affect space reclaimed.",
+    "locked": "Locked · {{count}}",
+    "running": "In use · {{count}}",
+    "blockedBy": "Required by {{names}}",
+    "blocked": "Resolve the listed locks, active operations or dependencies, then refresh the preview.",
+    "consequence": "Deletes tasks, backup records and all direct uploads. Agent files are queued for cleanup on their original node. Independent replicas are retained. This cannot be undone.",
+    "noHistory": "The listed tasks and schedules will be permanently deleted. To stop scheduling only, cancel and disable the tasks.",
+    "ack": "I confirm deletion of these tasks and their backup data",
+    "previewFailed": "Could not check the selected tasks. Refresh and try again.",
+    "refresh": "Refresh preview",
+    "failed": "Cleanup is incomplete. Review task status before retrying.",
+    "done": "Deleted {{count}} tasks",
+    "remaining": "{{count}} tasks were not deleted. Refresh to review just these tasks."
   }
 }
