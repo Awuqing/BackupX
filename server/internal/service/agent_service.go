@@ -919,6 +919,9 @@ func (s *AgentService) failLinkedRecord(ctx context.Context, cmd *model.AgentCom
 		if err := s.recordRepo.Update(ctx, record); err != nil {
 			return fmt.Errorf("update backup record %d: %w", record.ID, err)
 		}
+		if err := s.taskRepo.UpdateRunStatus(ctx, record); err != nil {
+			return fmt.Errorf("update backup task summary for record %d: %w", record.ID, err)
+		}
 	case model.AgentCommandTypeRestoreRecord:
 		if s.restoreRepo == nil {
 			return errors.New("restore record repository is not configured")

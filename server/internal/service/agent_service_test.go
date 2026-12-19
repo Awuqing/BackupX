@@ -398,6 +398,13 @@ func TestAgentServiceProcessStaleCommandsFailsPendingRunTaskRecord(t *testing.T)
 	if updatedRecord.CompletedAt == nil {
 		t.Fatal("expected failed record completedAt to be set")
 	}
+	task, err := svc.taskRepo.FindByID(ctx, updatedRecord.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.LastStatus != model.BackupTaskStatusFailed || task.LastRunAt == nil || !task.LastRunAt.Equal(updatedRecord.StartedAt) {
+		t.Fatalf("task summary did not follow agent timeout: %s at %v", task.LastStatus, task.LastRunAt)
+	}
 }
 
 func TestAgentServiceProcessStaleCommandsFailsPendingRestoreRecord(t *testing.T) {
