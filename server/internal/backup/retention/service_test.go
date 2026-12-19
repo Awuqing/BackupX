@@ -12,10 +12,19 @@ import (
 )
 
 type fakeRecordRepository struct {
+	claimed    uint
 	busy       uint
 	records    []model.BackupRecord
 	deleted    []uint
 	deleteErrs map[uint]error
+}
+
+func (r *fakeRecordRepository) TryRemove(id uint) func() {
+	if r.claimed != 0 {
+		return nil
+	}
+	r.claimed = id
+	return func() { r.claimed = 0 }
 }
 
 func (r *fakeRecordRepository) CanRemove(_ context.Context, id uint) (bool, error) {
@@ -196,6 +205,14 @@ func TestCleanupPreservesObjectsInUse(t *testing.T) {
 	result, err := NewService(repo).Cleanup(context.Background(), &model.BackupTask{ID: 1, MaxBackups: 1}, provider)
 	if err != nil || result.DeletedRecords != 0 || len(provider.deleted) != 0 || len(repo.deleted) != 0 {
 		t.Fatalf("cleaned a busy record: %+v %v", result, err)
+	}
+	if repo.claimed != 0 {
+		t.Fatal("skipped record not released")
+	}
+	repo.busy, repo.claimed = 0, 1
+	result, err = NewService(repo).Cleanup(context.Background(), &model.BackupTask{ID: 1, MaxBackups: 1}, provider)
+	if err != nil || result.DeletedRecords != 0 || len(provider.deleted) != 0 || repo.claimed != 1 {
+		t.Fatalf("concurrent claim ignored: %+v %v", result, err)
 	}
 }
 

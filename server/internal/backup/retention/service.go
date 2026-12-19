@@ -54,6 +54,7 @@ type storedUploadResult struct {
 
 // recordStore 仅描述执行保留策略所需的查询与删除操作。
 type recordStore interface {
+	TryRemove(uint) func()
 	ListSuccessfulByTask(context.Context, uint) ([]model.BackupRecord, error)
 	CanRemove(context.Context, uint) (bool, error)
 	CountDependentDifferentials(context.Context, uint) (int64, error)
@@ -110,29 +111,34 @@ func (s *Service) cleanup(ctx context.Context, task *model.BackupTask, resolvePr
 	result := &CleanupResult{}
 	repositoryProviders := make(map[uint]storage.StorageProvider)
 	touchedProviders := make(map[uint]storage.StorageProvider)
-	for _, record := range candidates {
+	cleanupRecord := func(record model.BackupRecord) {
+		release := s.records.TryRemove(record.ID)
+		if release == nil {
+			return
+		}
+		defer release()
 		allowed, err := s.records.CanRemove(ctx, record.ID)
 		if err != nil {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("check active operations for record %d: %v", record.ID, err))
-			continue
+			return
 		}
 		if !allowed {
-			continue
+			return
 		}
 		if record.BackupKind == model.BackupKindFull {
 			count, err := s.records.CountDependentDifferentials(ctx, record.ID)
 			if err != nil {
 				result.Warnings = append(result.Warnings, fmt.Sprintf("check dependencies for record %d: %v", record.ID, err))
-				continue
+				return
 			}
 			if count > 0 {
-				continue
+				return
 			} // A dependent deletion may have failed earlier in this cleanup.
 		}
 		objects, objectErr := cleanupObjectsForRecord(record)
 		if objectErr != nil {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("decode storage copies for record %d failed: %v", record.ID, objectErr))
-			continue
+			return
 		}
 		allObjectsDeleted := true
 		for _, object := range objects {
@@ -154,13 +160,16 @@ func (s *Service) cleanup(ctx context.Context, task *model.BackupTask, resolvePr
 			}
 		}
 		if !allObjectsDeleted {
-			continue
+			return
 		}
 		if err := s.records.Delete(ctx, record.ID); err != nil {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("delete backup record %d failed: %v", record.ID, err))
-			continue
+			return
 		}
 		result.DeletedRecords++
+	}
+	for _, record := range candidates {
+		cleanupRecord(record)
 	}
 	for targetID, provider := range repositoryProviders {
 		pruned, pruneErr := backup.NewRepositoryStore(s.repositoryKey).Prune(ctx, provider)
