@@ -93,6 +93,10 @@ type BackupTaskSummary struct {
 	MaxBackups         int        `json:"maxBackups"`
 	LastRunAt          *time.Time `json:"lastRunAt,omitempty"`
 	LastStatus         string     `json:"lastStatus"`
+	// 列表从运行中的调度器读取下一次触发，维护窗口和节点状态仍可能使实际执行跳过。
+	NextBackupAt            *time.Time `json:"nextBackupAt,omitempty"`
+	NextVerifyAt            *time.Time `json:"nextVerifyAt,omitempty"`
+	NextBackupOutsideWindow bool       `json:"nextBackupOutsideWindow,omitempty"`
 	// 验证与 SLA 元信息
 	VerifyEnabled           bool   `json:"verifyEnabled"`
 	VerifyCronExpr          string `json:"verifyCronExpr"`
@@ -127,9 +131,15 @@ type BackupTaskDetail struct {
 	CreatedAt       time.Time      `json:"createdAt"`
 }
 
+type TaskTriggers struct {
+	Backup time.Time
+	Verify time.Time
+}
+
 type BackupTaskScheduler interface {
 	SyncTask(ctx context.Context, task *model.BackupTask) error
 	RemoveTask(ctx context.Context, taskID uint) error
+	NextTriggers() map[uint]TaskTriggers
 }
 
 type BackupTaskService struct {
@@ -170,9 +180,22 @@ func (s *BackupTaskService) List(ctx context.Context) ([]BackupTaskSummary, erro
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_TASK_LIST_FAILED", "无法获取备份任务列表", err)
 	}
+	var triggers map[uint]TaskTriggers
+	if s.scheduler != nil {
+		triggers = s.scheduler.NextTriggers()
+	}
 	result := make([]BackupTaskSummary, 0, len(items))
 	for _, item := range items {
-		result = append(result, toBackupTaskSummary(&item))
+		summary := toBackupTaskSummary(&item)
+		next := triggers[item.ID]
+		if item.Enabled && item.CronExpr != "" && !next.Backup.IsZero() {
+			summary.NextBackupAt = &next.Backup
+			summary.NextBackupOutsideWindow = !backup.IsWithinWindow(next.Backup.Local(), backup.ParseMaintenanceWindows(item.MaintenanceWindows))
+		}
+		if item.Enabled && item.VerifyEnabled && item.VerifyCronExpr != "" && !next.Verify.IsZero() {
+			summary.NextVerifyAt = &next.Verify
+		}
+		result = append(result, summary)
 	}
 	return result, nil
 }

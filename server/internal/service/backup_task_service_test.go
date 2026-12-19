@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/config"
@@ -16,10 +17,15 @@ import (
 )
 
 type backupTaskSchedulerStub struct {
+	triggers    map[uint]TaskTriggers
 	removeErr   error
 	syncErr     error
 	removedIDs  []uint
 	syncedTasks []model.BackupTask
+}
+
+func (s *backupTaskSchedulerStub) NextTriggers() map[uint]TaskTriggers {
+	return s.triggers
 }
 
 func (s *backupTaskSchedulerStub) SyncTask(_ context.Context, task *model.BackupTask) error {
@@ -340,5 +346,45 @@ func TestMySQLPITRTaskValidation(t *testing.T) {
 		if (err == nil) != tc.valid {
 			t.Fatalf("%s: valid=%v err=%v", tc.name, tc.valid, err)
 		}
+	}
+}
+
+func TestBackupTaskListNextTriggersAndMaintenanceWindow(t *testing.T) {
+	ctx := context.Background()
+	svc, targets, tasks := newBackupTaskServiceForTest(t)
+	if err := targets.Create(ctx, &model.StorageTarget{Name: "local", Type: "local_disk", Enabled: true, ConfigCiphertext: "ciphertext", ConfigVersion: 1}); err != nil {
+		t.Fatal(err)
+	}
+	task := &model.BackupTask{Name: "orders", Type: "file", Enabled: true, StorageTargetID: 1, CronExpr: "0 12 * * *", MaintenanceWindows: "time=22:00-06:00", VerifyEnabled: true, VerifyCronExpr: "0 14 * * *"}
+	if err := tasks.Create(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	list := func() BackupTaskSummary {
+		t.Helper()
+		items, err := svc.List(ctx)
+		if err != nil || len(items) != 1 {
+			t.Fatalf("list: %v, %v", items, err)
+		}
+		return items[0]
+	}
+	if got := list(); got.NextBackupAt != nil || got.NextVerifyAt != nil || got.NextBackupOutsideWindow {
+		t.Fatal("schedule should be absent without a scheduler")
+	}
+	at := time.Date(2026, 12, 18, 12, 0, 0, 0, time.Local)
+	times := map[uint]TaskTriggers{task.ID: {Backup: at.UTC(), Verify: at.Add(2 * time.Hour)}}
+	svc.SetScheduler(&backupTaskSchedulerStub{triggers: times})
+	if got := list(); got.NextBackupAt == nil || !got.NextBackupAt.Equal(at) || !got.NextBackupOutsideWindow || got.NextVerifyAt == nil || !got.NextVerifyAt.Equal(at.Add(2*time.Hour)) {
+		t.Fatalf("missing trigger or maintenance warning: %#v", got)
+	}
+	times[task.ID] = TaskTriggers{Backup: at.Add(12 * time.Hour)}
+	if got := list(); got.NextBackupOutsideWindow || got.NextVerifyAt != nil {
+		t.Fatalf("unexpected warning or verification: %#v", got)
+	}
+	task.Enabled = false
+	if err := tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(); got.NextBackupAt != nil || got.NextVerifyAt != nil {
+		t.Fatal("disabled task leaked a stale schedule")
 	}
 }

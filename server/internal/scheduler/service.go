@@ -132,6 +132,27 @@ func (s *Service) Reload(ctx context.Context) error {
 	return nil
 }
 
+// NextTriggers 一次读取全部条目，保留 @every 的真实起算点，不在每次查询时重算。
+func (s *Service) NextTriggers() map[uint]servicepkg.TaskTriggers {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entries := s.cron.Entries()
+	times := make(map[cron.EntryID]time.Time, len(entries))
+	for _, entry := range entries {
+		times[entry.ID] = entry.Next
+	}
+	result := make(map[uint]servicepkg.TaskTriggers, len(s.entries))
+	for taskID, id := range s.entries {
+		result[taskID] = servicepkg.TaskTriggers{Backup: times[id]}
+	}
+	for taskID, id := range s.verifyEntries {
+		next := result[taskID]
+		next.Verify = times[id]
+		result[taskID] = next
+	}
+	return result
+}
+
 func (s *Service) SyncTask(_ context.Context, task *model.BackupTask) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

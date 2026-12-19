@@ -102,3 +102,39 @@ func TestServiceSchedulesTasksInLocalTimezone(t *testing.T) {
 		t.Fatalf("next run = %s, want %s", got, want)
 	}
 }
+
+type previewVerifyRunner struct{}
+
+func (previewVerifyRunner) StartByTask(context.Context, uint, string, string) (*servicepkg.VerificationRecordDetail, error) {
+	return nil, nil
+}
+
+func TestNextTriggersSnapshotsActiveBackupAndVerification(t *testing.T) {
+	ctx := context.Background()
+	s := NewService(&fakeTaskRepository{}, &fakeRunner{}, nil)
+	s.SetVerifyRunner(previewVerifyRunner{})
+	for _, task := range []model.BackupTask{
+		{ID: 1, Enabled: true, CronExpr: "@every 3h", VerifyEnabled: true, VerifyCronExpr: "@every 4h"},
+		{ID: 2, Enabled: true, VerifyEnabled: true, VerifyCronExpr: "@every 2h"},
+		{ID: 3, CronExpr: "@hourly"},
+	} {
+		if err := s.SyncTask(ctx, &task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := s.NextTriggers()[1]; !got.Backup.IsZero() || !got.Verify.IsZero() {
+		t.Fatal("unstarted schedules must not invent trigger times")
+	}
+	s.cron.Start()
+	defer s.cron.Stop()
+	first := s.NextTriggers()
+	if len(first) != 2 || first[1].Backup.IsZero() || !first[1].Verify.After(first[1].Backup) || !first[2].Backup.IsZero() || first[2].Verify.IsZero() {
+		t.Fatalf("unexpected next runs: %#v", first)
+	}
+	if err := s.RemoveTask(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if second := s.NextTriggers(); len(second) != 1 || second[2] != first[2] || len(first) != 2 {
+		t.Fatalf("unexpected snapshot after removal: %#v", second)
+	}
+}
