@@ -202,6 +202,12 @@ An empty body or `{}` requests a full restore to the configured location. Omit u
 | `GET` | `/api/dashboard/breakdown` | Auth | Task and record breakdown |
 | `GET` | `/api/dashboard/node-performance` | Auth | Per-node performance |
 
+### Template revisions and evidence
+
+For template updates and applications, send the detail response's `updatedAt` unchanged as `expectedUpdatedAt`. A stale revision returns HTTP 409. Applying a template takes 1–100 `variables` entries with unique task names and returns one result per entry. An explicit `sourcePath` replaces all template paths. A non-empty `sourcePaths` list takes priority. Use `dbPath` for SQLite and `nodeId: 0` to select the Master explicitly.
+
+Compliance requests accept `days` from 1 to 365 (default 30). Verification evidence belongs to the latest successful backup of each task. The CSV endpoint also accepts `q`, `risk` (`ok`, `at_risk`, `not_applicable`) and `verification` (`missing`, `no_backup`, `running`, `failed`, `success`). The dashboard timeline supports `?days=14&calendar=true` for UTC calendar days including today and days without runs.
+
 ## Notifications, settings, and administration
 
 | Method | Endpoint | Access | Description |
@@ -218,12 +224,15 @@ An empty body or `{}` requests a full restore to the configured location. Omit u
 | `GET` | `/api/users` | Admin | List users |
 | `POST` | `/api/users` | Admin | Create a user |
 | `PUT` | `/api/users/:id` | Admin | Update a user |
+| `POST` | `/api/users/:id/revoke-sessions` | Admin | End interactive sessions and clear trusted devices |
 | `POST` | `/api/users/:id/2fa/reset` | Admin | Reset a user's second factor |
 | `DELETE` | `/api/users/:id` | Admin | Delete a user |
 | `GET` | `/api/api-keys` | Admin | List API keys without plaintext values |
 | `POST` | `/api/api-keys` | Admin | Create an API key and return its plaintext once |
 | `PUT` | `/api/api-keys/:id/toggle` | Admin | Enable or disable an API key |
 | `DELETE` | `/api/api-keys/:id` | Admin | Revoke an API key |
+
+The settings response exposes only public console fields (`site_name`, `language`, `timezone`, `backup_notification_enabled`, `bandwidth_limit`, `audit_retention_days`). Audit webhook URL and secret are write-only. API key creation accepts `ttlHours` from 0 to 87600. Zero or omission means no expiry. The console starts with a 30-day viewer key. Revoking a user's sessions leaves independent API keys, the password and MFA configuration in place.
 
 ## Audit, events, search, and discovery
 
@@ -234,6 +243,8 @@ An empty body or `{}` requests a full restore to the configured location. Omit u
 | `GET` | `/api/events/stream` | Auth | Stream real-time application events with SSE |
 | `GET` | `/api/search` | Auth | Search supported resources |
 | `POST` | `/api/database/discover` | Auth | Discover databases from supplied connection details |
+
+Use the same `category`, `action`, `username`, `clientIp`, `targetType`, `targetId`, `keyword`, `dateFrom` and `dateTo` filters for audit lists and exports. Times use RFC 3339. Lists support `limit` and `offset`. CSV export returns up to 10,000 matching entries. Narrow the time range to export longer histories.
 
 ## Nodes
 

@@ -202,6 +202,12 @@ Master 本机的文件备份可先查看 `contents`，再按归档内的实际�
 | `GET` | `/api/dashboard/breakdown` | 已认证 | 任务与记录分布 |
 | `GET` | `/api/dashboard/node-performance` | 已认证 | 节点性能 |
 
+### 模板版本与报表证据
+
+更新或应用模板时，可将详情的 `updatedAt` 原样传入 `expectedUpdatedAt`。版本过期返回 HTTP 409。应用模板接受 1 至 100 行 `variables`，请使用不同的任务名。每行单独返回结果。指定 `sourcePath` 会替换模板的全部源路径，非空 `sourcePaths` 列表优先。SQLite 使用 `dbPath`，指定 `nodeId: 0` 可显式选择 Master。
+
+合规报表接受 1 至 365 的 `days`，默认 30。验证证据对应每项任务最近一次成功备份。CSV 接口还可传入 `q`、`risk`（`ok`、`at_risk`、`not_applicable`）和 `verification`（`missing`、`no_backup`、`running`、`failed`、`success`）。仪表盘时间线使用 `?days=14&calendar=true` 可按 UTC 自然日查询，包含今天及无执行记录的日期。
+
 ## 通知、设置与管理
 
 | 方法 | 端点 | 权限 | 说明 |
@@ -218,12 +224,15 @@ Master 本机的文件备份可先查看 `contents`，再按归档内的实际�
 | `GET` | `/api/users` | 管理员 | 用户列表 |
 | `POST` | `/api/users` | 管理员 | 创建用户 |
 | `PUT` | `/api/users/:id` | 管理员 | 更新用户 |
+| `POST` | `/api/users/:id/revoke-sessions` | 管理员 | 结束账号登录并清除可信设备 |
 | `POST` | `/api/users/:id/2fa/reset` | 管理员 | 重置用户第二因素 |
 | `DELETE` | `/api/users/:id` | 管理员 | 删除用户 |
 | `GET` | `/api/api-keys` | 管理员 | API Key 列表，不返回明文 |
 | `POST` | `/api/api-keys` | 管理员 | 创建 API Key，明文仅返回一次 |
 | `PUT` | `/api/api-keys/:id/toggle` | 管理员 | 启用或停用 API Key |
 | `DELETE` | `/api/api-keys/:id` | 管理员 | 撤销 API Key |
+
+设置响应仅含控制台可读字段（`site_name`、`language`、`timezone`、`backup_notification_enabled`、`bandwidth_limit`、`audit_retention_days`）。审计 Webhook 的地址和密钥只写。创建 API Key 时 `ttlHours` 范围为 0 至 87600，填 0 或省略表示长期有效。控制台默认选择 30 天的只读密钥。结束用户登录会保留独立 API Key、密码及 MFA 配置。
 
 ## 审计、事件、搜索与发现
 
@@ -234,6 +243,8 @@ Master 本机的文件备份可先查看 `contents`，再按归档内的实际�
 | `GET` | `/api/events/stream` | 已认证 | 通过 SSE 输出实时应用事件 |
 | `GET` | `/api/search` | 已认证 | 搜索支持的资源 |
 | `POST` | `/api/database/discover` | 已认证 | 按提供的连接信息发现数据库 |
+
+审计列表与导出共用 `category`、`action`、`username`、`clientIp`、`targetType`、`targetId`、`keyword`、`dateFrom` 和 `dateTo`。时间格式为 RFC 3339。列表支持 `limit` 和 `offset`。CSV 最多导出 10000 条匹配记录，更长的历史请缩短时间区间分批导出。
 
 ## 节点
 
