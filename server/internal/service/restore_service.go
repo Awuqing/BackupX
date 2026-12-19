@@ -25,8 +25,8 @@ import (
 // RestoreService 管理恢复记录生命周期并在集群中路由执行。
 //
 // 执行模型：
-//   - task.NodeID == 0 或本机节点：Master 本地异步执行（runner.Restore），日志通过 LogHub 推到前端
-//   - task.NodeID 指向远程节点：入队 AgentCommand("restore_record")，Agent 拉取 spec 后本地执行
+//   - record.NodeID == 0 或本机节点：Master 本地异步执行（runner.Restore），日志通过 LogHub 推到前端
+//   - record.NodeID 指向远程节点：入队 AgentCommand("restore_record")，Agent 拉取 spec 后本地执行
 //     并通过 HTTP 回传日志/状态，Master 再广播到 LogHub
 type RestoreService struct {
 	restores        repository.RestoreRecordRepository
@@ -157,7 +157,8 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 	if task == nil {
 		return nil, apperror.New(404, "BACKUP_TASK_NOT_FOUND", "关联的备份任务不存在", fmt.Errorf("backup task %d not found", record.TaskID))
 	}
-	restoreNodeID := s.resolveRestoreNodeID(record, task)
+	// 0 也有明确含义（Master）。任务迁移或改用节点池后，历史备份仍归原执行节点。
+	restoreNodeID := record.NodeID
 	remoteNode, err := resolveRemoteExecutionNode(ctx, s.nodeRepo, restoreNodeID)
 	if err != nil {
 		return nil, err
@@ -268,16 +269,6 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 		return nil, backgroundTaskUnavailable("RESTORE_SERVICE_SHUTTING_DOWN")
 	}
 	return s.getDetail(ctx, restore.ID)
-}
-
-func (s *RestoreService) resolveRestoreNodeID(record *model.BackupRecord, task *model.BackupTask) uint {
-	if record != nil && record.NodeID != 0 {
-		return record.NodeID
-	}
-	if task != nil {
-		return task.NodeID
-	}
-	return 0
 }
 
 // executeLocally 在 Master 本地执行恢复。

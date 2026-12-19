@@ -443,6 +443,44 @@ func TestRestoreServiceStart_RemoteNodeEnqueuesCommand(t *testing.T) {
 	}
 }
 
+func TestRestoreServiceStart_KeepsMasterBackupLocalAfterTaskMoves(t *testing.T) {
+	h := newRestoreTestHarness(t, true)
+	ctx := context.Background()
+	task, err := h.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := task.NodeID
+	task.NodeID = 0
+	if err := h.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	source, err := h.execution.RunTaskByIDSync(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.NodeID = remote
+	if err := h.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	h.service.async = func(job func(context.Context)) bool {
+		job(ctx)
+		return true
+	}
+	dest := t.TempDir()
+	detail, err := h.service.StartSelective(ctx, source.ID, nil, dest, "operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Status != model.RestoreRecordStatusSuccess || detail.NodeID != 0 || len(h.dispatcher.snapshot()) != 0 {
+		t.Fatalf("restore did not stay on Master: %+v", detail)
+	}
+	got, err := os.ReadFile(filepath.Join(dest, "source", "index.html"))
+	if err != nil || string(got) != "hello-restore" {
+		t.Fatalf("unexpected restored file %q: %v", got, err)
+	}
+}
+
 func TestRestoreServiceStart_UsesBackupRecordNodeForPooledTask(t *testing.T) {
 	h := newRestoreTestHarness(t, true)
 	ctx := context.Background()
