@@ -61,6 +61,7 @@ type BackupRecordRepository interface {
 	ListSuccessfulByTask(context.Context, uint) ([]model.BackupRecord, error)
 	LatestSuccessID(context.Context, uint, time.Time) (uint, error)
 	LatestFull(context.Context, uint, uint) (*model.BackupRecord, error)
+	ReserveBase(context.Context, uint, uint, string) (bool, error)
 	CountDependentDifferentials(context.Context, uint) (int64, error)
 	CanRemove(context.Context, uint) (bool, error)
 	Count(context.Context) (int64, error)
@@ -263,6 +264,27 @@ func (r *GormBackupRecordRepository) ListSuccessfulByTask(ctx context.Context, t
 		return nil, err
 	}
 	return items, nil
+}
+
+// ReserveBase 在打包前登记依赖。先阻止删除，再用单条语句核对基线和执行状态，
+// 避免在读取清单后基线失效，或将过期的记录对象写回覆盖日志与终态。
+func (r *GormBackupRecordRepository) ReserveBase(ctx context.Context, id, baseID uint, kind string) (bool, error) {
+	if kind != model.BackupKindDifferential && kind != model.BackupKindBinlog {
+		return false, errors.New("unsupported dependent backup kind")
+	}
+	release := r.TryUse(baseID)
+	if release == nil {
+		return false, nil
+	}
+	defer release()
+	result := r.db.WithContext(ctx).Model(&model.BackupRecord{}).
+		Where("id = ? AND status = ?", id, model.BackupRecordStatusRunning).
+		Where("(base_record_id = 0 OR (base_record_id = ? AND backup_kind = ?))", baseID, kind).
+		Where(`EXISTS (SELECT 1 FROM backup_records AS base
+			WHERE base.id = ? AND base.task_id = backup_records.task_id AND base.node_id = backup_records.node_id
+			AND base.backup_kind = ? AND base.status = ? AND TRIM(base.storage_path) <> '')`, baseID, model.BackupKindFull, model.BackupRecordStatusSuccess).
+		UpdateColumns(map[string]any{"base_record_id": baseID, "backup_kind": kind})
+	return result.RowsAffected > 0, result.Error
 }
 
 // CountDependentDifferentials 统计成功或执行中的差异/MySQL 日志对全量基线的依赖。

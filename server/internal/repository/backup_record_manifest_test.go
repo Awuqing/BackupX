@@ -63,7 +63,44 @@ func TestLatestFullLoadsOnlyMatchingBaseline(t *testing.T) {
 	}
 }
 
-// 仅统计「成功且依赖给定全量」的差异备份：失败的或依赖其他全量的不计入。
+func TestReserveBaseOnlyForMatchingLiveRecords(t *testing.T) {
+	ctx := context.Background()
+	repo := newBackupRecordTestRepository(t)
+	add := func(nodeID uint, status string) uint {
+		t.Helper()
+		item := model.BackupRecord{TaskID: 1, NodeID: nodeID, StorageTargetID: 1, StartedAt: time.Now().UTC(), Status: status, BackupKind: "full", StoragePath: "base.tar", LogContent: "preserve"}
+		if err := repo.Create(ctx, &item); err != nil {
+			t.Fatal(err)
+		}
+		return item.ID
+	}
+	base, other, child := add(0, "success"), add(2, "success"), add(0, "running")
+	check := func(id, baseID uint, kind string, want bool) {
+		t.Helper()
+		if ok, err := repo.ReserveBase(ctx, id, baseID, kind); err != nil || ok != want {
+			t.Fatalf("reserve %d -> %d: %v, %v", id, baseID, ok, err)
+		}
+	}
+	check(child, other, "differential", false)
+	check(child, add(0, "failed"), "differential", false)
+	check(child, 9999, "binlog", false)
+	check(add(0, "failed"), base, "binlog", false)
+	release := repo.TryRemove(base)
+	check(child, base, "differential", false)
+	release()
+	check(child, base, "differential", true)
+	check(child, base, "differential", true)
+	check(child, add(0, "success"), "differential", false)
+	check(add(0, "running"), base, "binlog", true)
+	if count, err := repo.CountDependentDifferentials(ctx, base); err != nil || count != 2 {
+		t.Fatalf("expected 2 active dependents, got %d, %v", count, err)
+	}
+	if row, err := repo.FindByID(ctx, child); err != nil || row == nil || row.LogContent != "preserve" || row.Status != "running" || row.BaseRecordID != base {
+		t.Fatalf("unexpected child: %+v, %v", row, err)
+	}
+}
+
+// 只统计成功或运行中且依赖给定全量的备份。
 func TestCountDependentDifferentials(t *testing.T) {
 	ctx := context.Background()
 	repo := newBackupRecordTestRepository(t)
