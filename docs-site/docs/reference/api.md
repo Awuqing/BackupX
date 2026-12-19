@@ -213,6 +213,10 @@ An empty body or `{}` requests a full restore to the configured location. Omit u
 
 For template updates and applications, send the detail response's `updatedAt` unchanged as `expectedUpdatedAt`. A stale revision returns HTTP 409. Applying a template takes 1–100 `variables` entries with unique task names and returns one result per entry. An explicit `sourcePath` replaces all template paths. A non-empty `sourcePaths` list takes priority. Use `dbPath` for SQLite and `nodeId: 0` to select the Master explicitly.
 
+When editing a database task or template, re-enter `dbPassword` if the engine, host, port, user, execution node or pool changes. The same rule applies to SAP HANA instance numbers and SQL Server instance names or certificate trust. Only changes on the same connection, such as a different database name or schedule, may reuse a saved password.
+
+For each application row that changes `dbHost` or the execution location, supply `variables[].dbPassword` in the request body. This includes changing a node pool to `nodeId: 0`. A blank or masked password fails that row. A replacement applies only to its row and never updates the template. Check each result before retrying. The console accepts passwords separately from pasted columns and clears them after submission.
+
 Compliance requests accept `days` from 1 to 365 (default 30). Verification evidence belongs to the latest successful backup of each task. The CSV endpoint also accepts `q`, `risk` (`ok`, `at_risk`, `not_applicable`) and `verification` (`missing`, `no_backup`, `running`, `failed`, `success`). The dashboard timeline supports `?days=14&calendar=true` for UTC calendar days including today and days without runs.
 
 ## Notifications, settings, and administration

@@ -64,6 +64,8 @@ Protect a recoverable copy of the database, configuration and encryption key bef
 
 Review who had access to previous settings, templates, notifications and exports. If exposure is suspected, preserve evidence and plan credential replacement privately. Confirm that encrypted backups can be restored before changing key material.
 
+For existing database tasks and templates, review the assigned host, node and pool before the next run. Verify who can join each pool. A pool may select a different matching Agent at runtime. When you change the connection or execution location, [enter the password again](../reference/api#template-revisions-and-evidence). No existing assignment or password changes automatically.
+
 ## Protect control-plane secrets
 
 - Restrict `/etc/backupx/config.yaml` to `root:backupx` mode `0640` and the data directory to the service account.

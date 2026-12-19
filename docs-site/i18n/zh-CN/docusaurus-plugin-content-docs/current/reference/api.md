@@ -213,6 +213,10 @@ Master 本机的文件备份可先查看 `contents`，再按归档内的实际�
 
 更新或应用模板时，可将详情的 `updatedAt` 原样传入 `expectedUpdatedAt`。版本过期返回 HTTP 409。应用模板接受 1 至 100 行 `variables`，请使用不同的任务名。每行单独返回结果。指定 `sourcePath` 会替换模板的全部源路径，非空 `sourcePaths` 列表优先。SQLite 使用 `dbPath`，指定 `nodeId: 0` 可显式选择 Master。
 
+编辑数据库任务或模板时，若更改数据库类型、主机、端口、用户名、执行节点或节点池，请重新提供 `dbPassword`。SAP HANA 实例编号、SQL Server 实例名称或证书信任设置变更时也需重填。同一连接下只改数据库名、执行计划等参数可沿用原密码。
+
+应用模板时，覆盖 `dbHost` 或更换执行位置的行需在请求体中传入 `variables[].dbPassword`，包括从节点池切换为 `nodeId: 0`。留空或使用掩码会导致该行失败。新密码仅用于当前行，不会修改模板。请核对逐行结果再重试。控制台的表格粘贴不接受密码列，需逐行单独填写，提交后会清空。
+
 合规报表接受 1 至 365 的 `days`，默认 30。验证证据对应每项任务最近一次成功备份。CSV 接口还可传入 `q`、`risk`（`ok`、`at_risk`、`not_applicable`）和 `verification`（`missing`、`no_backup`、`running`、`failed`、`success`）。仪表盘时间线使用 `?days=14&calendar=true` 可按 UTC 自然日查询，包含今天及无执行记录的日期。
 
 ## 通知、设置与管理
