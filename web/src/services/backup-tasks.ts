@@ -7,8 +7,8 @@ import type {
 } from '../types/backup-tasks'
 import type { BackupRecordDetail } from '../types/backup-records'
 
-export async function listBackupTasks() {
-  const response = await http.get<ApiEnvelope<BackupTaskSummary[]>>('/backup/tasks')
+export async function listBackupTasks(signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<BackupTaskSummary[]>>('/backup/tasks', { signal })
   return unwrapApiEnvelope(response.data)
 }
 
