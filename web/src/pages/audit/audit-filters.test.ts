@@ -42,6 +42,9 @@ it('does not broaden malformed or reversed date filters to all records', () => {
 it('links only to known, non-deleted target IDs', () => {
   const target = { targetType: 'backup_record', targetId: '12', action: 'restore' }
   expect(auditTarget(target)).toBe('/backup/records?recordId=12')
+  expect(auditTarget({ ...target, targetType: 'task_template', action: 'apply' })).toBe(
+    '/task-templates?templateId=12',
+  )
   expect(auditTarget({ ...target, action: 'delete' })).toBeUndefined()
   expect(auditTarget({ ...target, targetType: '__proto__' })).toBeUndefined()
   expect(auditTarget({ ...target, targetId: '1&foo=2' })).toBeUndefined()

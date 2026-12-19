@@ -83,5 +83,7 @@ export function auditTarget({
       return '/storage-targets?storageTargetId=' + id
     case 'notification':
       return '/settings/notifications?notificationId=' + id
+    case 'task_template':
+      return '/task-templates?templateId=' + id
   }
 }
