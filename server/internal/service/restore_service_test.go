@@ -132,7 +132,7 @@ func newRestoreTestHarness(t *testing.T, remoteNode bool) *restoreTestHarness {
 	execution := NewBackupExecutionService(tasks, records, targets, storageRegistry, runnerRegistry, logHub, nil, cipher, nil, baseDir, 2, 10, "")
 	dispatcher := &fakeDispatcher{}
 	restoreLogHub := backup.NewLogHub()
-	restoreService := NewRestoreService(restores, records, tasks, targets, nodes, storageRegistry, runnerRegistry, restoreLogHub, cipher, dispatcher, baseDir, 2)
+	restoreService := NewRestoreService(restores, records, repository.NewReplicationRecordRepository(db), tasks, targets, nodes, storageRegistry, runnerRegistry, restoreLogHub, cipher, dispatcher, baseDir, 2)
 
 	return &restoreTestHarness{
 		service:    restoreService,

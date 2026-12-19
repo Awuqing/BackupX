@@ -168,9 +168,11 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	databaseDiscoveryService.SetClusterDependencies(nodeRepo, agentService)
 
 	// 恢复服务：集群感知（本地/远程路由），依赖 agentService 入队
+	replicationRecordRepo := repository.NewReplicationRecordRepository(db)
 	restoreService := service.NewRestoreService(
 		restoreRecordRepo,
 		backupRecordRepo,
+		replicationRecordRepo,
 		backupTaskRepo,
 		storageTargetRepo,
 		nodeRepo,
@@ -219,7 +221,6 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	storageTargetService.StartHealthMonitor(ctx, notificationService, 5*time.Minute)
 
 	// 备份复制服务（3-2-1 规则核心）
-	replicationRecordRepo := repository.NewReplicationRecordRepository(db)
 	replicationService := service.NewReplicationService(
 		replicationRecordRepo, backupRecordRepo, storageTargetRepo,
 		nodeRepo, storageRegistry, configCipher,

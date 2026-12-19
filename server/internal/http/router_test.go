@@ -290,7 +290,7 @@ func newTestHTTPRouter(t *testing.T) (http.Handler, *service.AuthService) {
 		TaskExportService:    service.NewTaskExportService(taskService, tasks, targets, nodes),
 		DashboardService:     service.NewDashboardService(tasks, records, targets),
 		BackupRecordService:  service.NewBackupRecordService(records, nil, nil),
-		RestoreService:       service.NewRestoreService(repository.NewRestoreRecordRepository(db), records, tasks, targets, nil, nil, nil, nil, cipher, nil, tempDir, 1),
+		RestoreService:       service.NewRestoreService(repository.NewRestoreRecordRepository(db), records, repository.NewReplicationRecordRepository(db), tasks, targets, nil, nil, nil, nil, cipher, nil, tempDir, 1),
 		VerificationService:  service.NewVerificationService(repository.NewVerificationRecordRepository(db), records, tasks, targets, nil, nil, nil, cipher, tempDir, 1),
 		ReplicationService:   service.NewReplicationService(repository.NewReplicationRecordRepository(db), records, targets, nil, nil, cipher, tempDir, 1),
 		Config:               cfg,

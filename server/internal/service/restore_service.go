@@ -32,6 +32,7 @@ import (
 type RestoreService struct {
 	restores        repository.RestoreRecordRepository
 	records         repository.BackupRecordRepository
+	copies          restoreCopyReader
 	tasks           repository.BackupTaskRepository
 	targets         repository.StorageTargetRepository
 	nodeRepo        repository.NodeRepository
@@ -64,6 +65,7 @@ func (s *RestoreService) SetBackgroundRunner(runner BackgroundRunner) {
 func NewRestoreService(
 	restores repository.RestoreRecordRepository,
 	records repository.BackupRecordRepository,
+	copies restoreCopyReader,
 	tasks repository.BackupTaskRepository,
 	targets repository.StorageTargetRepository,
 	nodeRepo repository.NodeRepository,
@@ -84,6 +86,7 @@ func NewRestoreService(
 	return &RestoreService{
 		restores:        restores,
 		records:         records,
+		copies:          copies,
 		tasks:           tasks,
 		targets:         targets,
 		nodeRepo:        nodeRepo,
