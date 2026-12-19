@@ -32,17 +32,47 @@ func (e *discoveryLocal) Run(_ context.Context, _ string, _ []string, opts backu
 	return err
 }
 
-type discoveryRemote struct{ nodeID uint }
+type discoveryRemote struct {
+	nodeID  uint
+	payload any
+}
 
-func (r *discoveryRemote) EnqueueCommand(_ context.Context, nodeID uint, kind string, _ any) (uint, error) {
+func (r *discoveryRemote) EnqueueCommand(_ context.Context, nodeID uint, kind string, payload any) (uint, error) {
 	if kind != model.AgentCommandTypeDiscoverDB {
 		return 0, errors.New("unexpected command")
 	}
 	r.nodeID = nodeID
+	r.payload = payload
 	return 8, nil
 }
 func (r *discoveryRemote) WaitForCommandResult(context.Context, uint, time.Duration) (*model.AgentCommand, error) {
 	return &model.AgentCommand{Status: model.AgentCommandStatusSucceeded, Result: `{"databases":["remote_db"]}`}, nil
+}
+
+func TestDatabaseDiscoveryValidatesBeforeChoosingNode(t *testing.T) {
+	local, remote := &discoveryLocal{}, &discoveryRemote{}
+	s := NewDatabaseDiscoveryService(local)
+	nodes := &discoveryNodeLookup{node: &model.Node{ID: 7, Status: model.NodeStatusOnline}}
+	s.SetClusterDependencies(nodes, remote)
+	valid := DatabaseDiscoverInput{NodeID: 7, Type: " MYSQL ", Host: " db ", Port: 65535, User: " operator ", Password: " pass "}
+	for _, change := range []func(*DatabaseDiscoverInput){
+		func(v *DatabaseDiscoverInput) { v.Host = "  " }, func(v *DatabaseDiscoverInput) { v.User = "  " },
+		func(v *DatabaseDiscoverInput) { v.Port = 0 }, func(v *DatabaseDiscoverInput) { v.Port = 65536 },
+		func(v *DatabaseDiscoverInput) { v.Password = "  " }, func(v *DatabaseDiscoverInput) { v.Password = " " + backupTaskMaskedValue + " " },
+	} {
+		input := valid
+		change(&input)
+		if _, err := s.Discover(t.Context(), input); err == nil || nodes.queries != 0 || remote.payload != nil || local.calls != 0 {
+			t.Fatal("invalid request reached node")
+		}
+	}
+	if _, err := s.Discover(t.Context(), valid); err != nil {
+		t.Fatal(err)
+	}
+	payload, ok := remote.payload.(map[string]any)
+	if !ok || payload["type"] != "mysql" || payload["host"] != "db" || payload["user"] != "operator" || payload["password"] != " pass " {
+		t.Fatal("unexpected normalization")
+	}
 }
 
 func TestDatabaseDiscoveryExplicitNodeNeverFallsBack(t *testing.T) {

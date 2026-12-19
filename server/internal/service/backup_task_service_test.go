@@ -371,6 +371,17 @@ func TestDatabasePasswordPlaceholderRequiresMatchingTask(t *testing.T) {
 	}
 }
 
+func TestDatabaseTaskPortValidation(t *testing.T) {
+	input := BackupTaskUpsertInput{Type: "mysql", DBHost: "db", DBName: "app", DBUser: "fixture", DBPassword: "fixture"}
+	for _, port := range []int{-1, 0, 1, 65535, 65536} {
+		input.DBPort = port
+		err := validateTaskTypeSpecificFields(input, true)
+		if (err == nil) != (port >= 1 && port <= 65535) {
+			t.Errorf("port %d: %v", port, err)
+		}
+	}
+}
+
 func TestSQLServerTaskValidation(t *testing.T) {
 	input := BackupTaskUpsertInput{Type: "sqlserver", DBHost: "localhost", DBPort: 1433, DBUser: "backup", DBPassword: "secret", DBName: "app", ExtraConfig: map[string]any{"instanceName": "SQLEXPRESS", "trustServerCertificate": true}}
 	if err := validateTaskTypeSpecificFields(input, true); err != nil {

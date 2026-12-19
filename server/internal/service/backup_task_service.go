@@ -655,8 +655,8 @@ func validateTaskTypeSpecificFields(input BackupTaskUpsertInput, passwordRequire
 		if strings.TrimSpace(input.DBHost) == "" {
 			return apperror.BadRequest("BACKUP_TASK_INVALID", "数据库主机不能为空", nil)
 		}
-		if input.DBPort <= 0 {
-			return apperror.BadRequest("BACKUP_TASK_INVALID", "数据库端口必须大于 0", nil)
+		if input.DBPort <= 0 || input.DBPort > 65535 {
+			return apperror.BadRequest("BACKUP_TASK_INVALID", "数据库端口应在 1 到 65535 之间", nil)
 		}
 		if strings.TrimSpace(input.DBUser) == "" {
 			return apperror.BadRequest("BACKUP_TASK_INVALID", "数据库用户名不能为空", nil)

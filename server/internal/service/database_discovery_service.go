@@ -15,10 +15,10 @@ import (
 
 type DatabaseDiscoverInput struct {
 	Type     string `json:"type" binding:"required,oneof=mysql postgresql"`
-	Host     string `json:"host" binding:"required"`
-	Port     int    `json:"port" binding:"required,min=1"`
-	User     string `json:"user" binding:"required"`
-	Password string `json:"password" binding:"required"`
+	Host     string `json:"host" binding:"required,max=255"`
+	Port     int    `json:"port" binding:"required,min=1,max=65535"`
+	User     string `json:"user" binding:"required,max=100"`
+	Password string `json:"password" binding:"required,max=255"`
 	// NodeID 执行发现的节点。0 或本机 → Master 本地执行；
 	// 远程节点 → 通过 Agent RPC 下发 discover_db 命令，目标主机在该节点视角解析。
 	NodeID uint `json:"nodeId"`
@@ -55,6 +55,11 @@ func (s *DatabaseDiscoveryService) Discover(ctx context.Context, input DatabaseD
 	dbType := strings.TrimSpace(strings.ToLower(input.Type))
 	if dbType != "mysql" && dbType != "postgresql" {
 		return nil, apperror.BadRequest("DATABASE_DISCOVER_INVALID_TYPE", "不支持的数据库类型", nil)
+	}
+	input.Type, input.Host, input.User = dbType, strings.TrimSpace(input.Host), strings.TrimSpace(input.User)
+	password := strings.TrimSpace(input.Password)
+	if input.Host == "" || input.Port < 1 || input.Port > 65535 || input.User == "" || password == "" || password == backupTaskMaskedValue {
+		return nil, apperror.BadRequest("DATABASE_DISCOVER_INVALID", "请填写有效的数据库连接信息和密码", nil)
 	}
 	// 显式指定节点时必须先确认身份。不能把失效的远端绑定回退到 Master。
 	if input.NodeID != 0 {
@@ -96,7 +101,7 @@ func (s *DatabaseDiscoveryService) discoverViaAgent(ctx context.Context, node *m
 		return nil, apperror.BadRequest("NODE_OFFLINE", fmt.Sprintf("节点 %s 当前离线，无法执行数据库发现", node.Name), nil)
 	}
 	cmdID, err := s.agentRPC.EnqueueCommand(ctx, node.ID, model.AgentCommandTypeDiscoverDB, map[string]any{
-		"type":     strings.ToLower(input.Type),
+		"type":     input.Type,
 		"host":     input.Host,
 		"port":     input.Port,
 		"user":     input.User,
