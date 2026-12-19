@@ -185,6 +185,29 @@ func TestMultiTargetBackupPrefersSuccessfulPrimary(t *testing.T) {
 			t.Fatalf("upload failed: %+v", result)
 		}
 	}
+	if _, err := h.repl.Start(ctx, backup.ID, 2, "tester"); err == nil || !strings.Contains(err.Error(), "原始副本") {
+		t.Fatalf("expected secondary upload to be protected from overwrite, got %v", err)
+	}
+}
+
+func TestReplicationRejectsIncompleteObjects(t *testing.T) {
+	h := newReplicationTestHarness(t)
+	ctx := context.Background()
+	for _, record := range []*model.BackupRecord{
+		{BackupKind: model.BackupKindRepository, StoragePath: "snapshots/1"},
+		{BackupKind: model.BackupKindFull, StoragePath: " "},
+	} {
+		record.Status, record.TaskID, record.StorageTargetID = model.BackupRecordStatusSuccess, 1, 1
+		if err := h.records.Create(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.repl.Start(ctx, record.ID, 2, "tester"); err == nil {
+			t.Fatalf("accepted incomplete %s object", record.BackupKind)
+		}
+	}
+	if copies, err := h.repl.List(ctx, ReplicationRecordListInput{}); err != nil || len(copies) != 0 {
+		t.Fatalf("unexpected replication jobs: %+v, %v", copies, err)
+	}
 }
 
 func TestAutomaticReplicationReadsFinalizedSource(t *testing.T) {

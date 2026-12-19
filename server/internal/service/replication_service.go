@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -156,8 +157,25 @@ func (s *ReplicationService) Start(ctx context.Context, backupRecordID, destTarg
 	if record.Status != model.BackupRecordStatusSuccess {
 		return nil, apperror.BadRequest("REPLICATION_SOURCE_INVALID", "只能复制成功的备份记录", nil)
 	}
+	if record.BackupKind == model.BackupKindRepository {
+		return nil, apperror.BadRequest("REPLICATION_REPOSITORY_UNSUPPORTED", "CDC 快照依赖完整仓库，请在备份任务中选择多个存储目标", nil)
+	}
+	if strings.TrimSpace(record.StoragePath) == "" {
+		return nil, apperror.BadRequest("REPLICATION_SOURCE_INVALID", "备份记录缺少源对象路径", nil)
+	}
 	if destTargetID == 0 || destTargetID == record.StorageTargetID {
 		return nil, apperror.BadRequest("REPLICATION_DEST_INVALID", "目标存储无效或与源相同", nil)
+	}
+	if strings.TrimSpace(record.StorageUploadResults) != "" {
+		var copies []StorageUploadResultItem
+		if err := json.Unmarshal([]byte(record.StorageUploadResults), &copies); err != nil {
+			return nil, apperror.Internal("REPLICATION_SOURCE_INVALID", "无法确认已有备份副本", err)
+		}
+		for _, copy := range copies {
+			if copy.StorageTargetID == destTargetID && copy.Status == model.BackupRecordStatusSuccess {
+				return nil, apperror.Conflict("REPLICATION_DEST_HAS_BACKUP", "该存储已在备份时写入成功，不能覆盖原始副本", nil)
+			}
+		}
 	}
 	if err := s.validateClusterAccessible(ctx, record); err != nil {
 		return nil, err
