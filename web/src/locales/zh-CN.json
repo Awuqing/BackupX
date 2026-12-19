@@ -1444,6 +1444,15 @@
     "offset": "每次触发的分钟数",
     "days": "星期",
     "frequency": "重复方式",
-    "newExpr": "新表达式"
+    "newExpr": "新表达式",
+    "retry": "重试预览",
+    "pending": "正在预览计划…",
+    "manualWindow": "仅手动执行，维护窗口格式有效。",
+    "skip": "窗口外，跳过",
+    "note": "按服务器当前时间估算。间隔任务以实际注册时刻为起点，触发后仍需满足运行条件。",
+    "failed": "无法预览计划",
+    "expected": "预计触发 {{time}}",
+    "outside": "未来 {{count}} 次中 {{skipped}} 次在窗口外",
+    "visit": "查看 {{count}} 次"
   }
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Tag } from '@arco-design/web-react'
 import { previewSchedule, type ScheduledTrigger } from '../../services/backup-tasks'
 import { resolveErrorMessage } from '../../utils/error'
@@ -16,12 +17,13 @@ function serverTime(value: string) {
 }
 
 export function SchedulePreview({ expr, windows = '' }: Props) {
+  const { t } = useTranslation()
   const [items, setItems] = useState<ScheduledTrigger[]>()
-  const [error, setError] = useState('')
+  const [error, setError] = useState<string>()
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     setItems(undefined)
-    setError('')
+    setError(undefined)
     if (!expr.trim() && !windows.trim()) return
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
@@ -30,7 +32,7 @@ export function SchedulePreview({ expr, windows = '' }: Props) {
           if (!controller.signal.aborted) setItems(result)
         })
         .catch((reason) => {
-          if (!controller.signal.aborted) setError(resolveErrorMessage(reason, '无法预览计划'))
+          if (!controller.signal.aborted) setError(resolveErrorMessage(reason, ''))
         })
     }, 400)
     return () => {
@@ -42,31 +44,31 @@ export function SchedulePreview({ expr, windows = '' }: Props) {
   const skipped = items?.filter((item) => item.outsideWindow).length
   return (
     <div className="bx-schedule-preview" aria-live="polite">
-      {error ? (
+      {error !== undefined ? (
         <div className="bx-form-error">
-          {error}{' '}
+          {error || t('cron.failed')}{' '}
           <button
             type="button"
             className="bx-link"
             onClick={() => setAttempt((value) => value + 1)}
           >
-            重试预览
+            {t('cron.retry')}
           </button>
         </div>
       ) : !items ? (
-        <span>正在预览计划…</span>
+        <span>{t('cron.pending')}</span>
       ) : !items.length ? (
-        <span>仅手动执行，维护窗口格式有效。</span>
+        <span>{t('cron.manualWindow')}</span>
       ) : (
         <details>
           <summary>
-            预计触发 {serverTime(items[0].at)}
+            {t('cron.expected', { time: serverTime(items[0].at) })}
             {skipped ? (
               <Tag color="orange" size="small">
-                未来 {items.length} 次中 {skipped} 次在窗口外
+                {t('cron.outside', { count: items.length, skipped })}
               </Tag>
             ) : (
-              <span>查看 {items.length} 次</span>
+              <span>{t('cron.visit', { count: items.length })}</span>
             )}
           </summary>
           <ol>
@@ -75,13 +77,13 @@ export function SchedulePreview({ expr, windows = '' }: Props) {
                 <time dateTime={item.at}>{serverTime(item.at)}</time>
                 {item.outsideWindow ? (
                   <Tag size="small" color="orange">
-                    窗口外，跳过
+                    {t('cron.skip')}
                   </Tag>
                 ) : null}
               </li>
             ))}
           </ol>
-          <span>按服务器当前时间估算。间隔任务以实际注册时刻为起点，触发后仍需满足运行条件。</span>
+          <span>{t('cron.note')}</span>
         </details>
       )}
     </div>

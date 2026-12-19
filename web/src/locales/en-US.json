@@ -1444,6 +1444,15 @@
     "offset": "Minute of the hour",
     "days": "Days of the week",
     "frequency": "Repeat",
-    "newExpr": "New expression"
+    "newExpr": "New expression",
+    "retry": "Retry preview",
+    "pending": "Loading schedule…",
+    "manualWindow": "Manual only. The maintenance window is valid.",
+    "skip": "Outside window · skipped",
+    "note": "Estimates use the server clock. Interval schedules start when registered. Each run must still meet task conditions.",
+    "failed": "Could not preview this schedule",
+    "expected": "Next trigger · {{time}}",
+    "outside": "{{skipped}} of {{count}} outside window",
+    "visit": "View next {{count}}"
   }
 }

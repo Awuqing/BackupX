@@ -1,13 +1,15 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { previewSchedule } from '../../services/backup-tasks'
+import { setApplicationLanguage } from '../../i18n'
 import { SchedulePreview } from './SchedulePreview'
 
 vi.mock('../../services/backup-tasks', () => ({ previewSchedule: vi.fn() }))
-afterEach(() => {
+afterEach(async () => {
   cleanup()
   vi.useRealTimers()
   vi.resetAllMocks()
+  await setApplicationLanguage('zh-CN')
 })
 
 it('coalesces typing, cancels obsolete previews and shows the server offset', async () => {
@@ -37,4 +39,9 @@ it('coalesces typing, cancels obsolete previews and shows the server offset', as
   )
   fireEvent.click(screen.getByText(/预计触发 2026-03-11 07:30:00 UTC\+08:00/))
   expect(screen.getByText('窗口外，跳过')).toBeVisible()
+  await act(() => setApplicationLanguage('en-US'))
+  await act(() => vi.advanceTimersByTimeAsync(410).then(() => undefined))
+  expect(screen.getByText('Outside window · skipped')).toBeVisible()
+  expect(screen.getByText(/Next trigger · 2026-03-11 07:30:00 UTC\+08:00/)).toBeVisible()
+  expect(previewSchedule).toHaveBeenCalledTimes(2)
 })
