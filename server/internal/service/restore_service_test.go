@@ -390,13 +390,32 @@ func TestRestoreServiceStart_RestoresToAlternatePath(t *testing.T) {
 	}
 }
 
+func TestMissingClusterNodeNeverFallsBackToMaster(t *testing.T) {
+	h := newRestoreTestHarness(t, true)
+	ctx := context.Background()
+	original, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := &nodeRepoStub{}
+	h.execution.SetClusterDependencies(missing, h.dispatcher)
+	h.service.nodeRepo = missing
+	if _, err := h.execution.RunTaskByIDSync(ctx, 1); err == nil || !strings.Contains(err.Error(), "已停止调度") {
+		t.Fatalf("missing node did not stop backup: %v", err)
+	}
+	if _, err := h.service.Start(ctx, original.ID, "test"); err == nil || !strings.Contains(err.Error(), "已停止调度") {
+		t.Fatalf("missing node did not stop restore: %v", err)
+	}
+	if calls := h.dispatcher.snapshot(); len(calls) != 0 {
+		t.Fatalf("unexpected commands: %+v", calls)
+	}
+}
+
 func TestRestoreServiceStart_RemoteNodeEnqueuesCommand(t *testing.T) {
 	h := newRestoreTestHarness(t, true)
 	ctx := context.Background()
 
-	// 先在本地执行一次备份（备份路由对 RestoreService 无影响，仅用来生成源记录）
-	// 备份执行服务的 isRemoteNode 同样走 nodeRepo，但因为 execution.SetClusterDependencies 未注入，
-	// 会被判定为本地执行 → 测试保持纯粹。
+	// 备份服务按单机模式生成测试记录，恢复服务按集群模式路由。
 	backupDetail, err := h.execution.RunTaskByIDSync(ctx, 1)
 	if err != nil {
 		t.Fatalf("RunTaskByIDSync: %v", err)

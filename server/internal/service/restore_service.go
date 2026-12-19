@@ -156,17 +156,21 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 	if task == nil {
 		return nil, apperror.New(404, "BACKUP_TASK_NOT_FOUND", "关联的备份任务不存在", fmt.Errorf("backup task %d not found", record.TaskID))
 	}
+	restoreNodeID := s.resolveRestoreNodeID(record, task)
+	remoteNode, err := resolveRemoteExecutionNode(ctx, s.nodeRepo, restoreNodeID)
+	if err != nil {
+		return nil, err
+	}
 	if len(selectedPaths) > 0 {
 		if task.Type != model.BackupTaskTypeFile {
 			return nil, apperror.BadRequest("RESTORE_SELECTIVE_UNSUPPORTED", "按需（选择性）恢复仅支持文件类型备份", nil)
 		}
-		if s.resolveRemoteNode(ctx, s.resolveRestoreNodeID(record, task)) != nil {
+		if remoteNode != nil {
 			return nil, apperror.BadRequest("RESTORE_SELECTIVE_REMOTE_UNSUPPORTED", "按需恢复当前仅支持本机 Master 执行", nil)
 		}
 	}
 
 	startedAt := s.now()
-	restoreNodeID := s.resolveRestoreNodeID(record, task)
 
 	// 恢复到指定目录：仅文件类型 + 本机执行支持；需为绝对路径。
 	targetPath = strings.TrimSpace(targetPath)
@@ -177,7 +181,7 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 		if !filepath.IsAbs(targetPath) {
 			return nil, apperror.BadRequest("RESTORE_TARGET_INVALID", "恢复目录必须是绝对路径", nil)
 		}
-		if s.isRemoteNode(ctx, restoreNodeID) {
+		if remoteNode != nil {
 			return nil, apperror.BadRequest("RESTORE_TARGET_REMOTE_UNSUPPORTED", "远程节点恢复暂不支持指定目录，请在该节点本地操作", nil)
 		}
 	}
@@ -220,7 +224,7 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 	}
 
 	// 远程节点路由
-	if remoteNode := s.resolveRemoteNode(ctx, restoreNodeID); remoteNode != nil {
+	if remoteNode != nil {
 		if s.dispatcher == nil {
 			message := "Agent 下发通道未就绪"
 			if finalizeErr := s.finalize(ctx, restore.ID, model.RestoreRecordStatusFailed, message); finalizeErr != nil {
@@ -273,16 +277,6 @@ func (s *RestoreService) resolveRestoreNodeID(record *model.BackupRecord, task *
 		return task.NodeID
 	}
 	return 0
-}
-
-// isRemoteNode 判断 NodeID 是否指向有效的远程节点。
-func (s *RestoreService) isRemoteNode(ctx context.Context, nodeID uint) bool {
-	return s.resolveRemoteNode(ctx, nodeID) != nil
-}
-
-// resolveRemoteNode 返回远程节点指针（含 Status），用于离线判定。
-func (s *RestoreService) resolveRemoteNode(ctx context.Context, nodeID uint) *model.Node {
-	return resolveRemoteExecutionNode(ctx, s.nodeRepo, s.dispatcher != nil, nodeID)
 }
 
 // executeLocally 在 Master 本地执行恢复。

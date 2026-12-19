@@ -119,18 +119,23 @@ func prepareBackupArtifact(cipher *codec.ConfigCipher, artifactPath string, logg
 	return current, nil
 }
 
-// resolveRemoteExecutionNode 返回远程（非本机）节点指针，用于判定任务应下发给
-// Agent 还是在 Master 本地执行。clusterEnabled 通常为「该服务是否注入了 Agent
-// 下发能力」。本机 / 未启用集群 / nodeID=0 / 未找到时返回 nil（走本地执行）。
-func resolveRemoteExecutionNode(ctx context.Context, nodeRepo repository.NodeRepository, clusterEnabled bool, nodeID uint) *model.Node {
-	if nodeRepo == nil || !clusterEnabled || nodeID == 0 {
-		return nil
+// 单机模式未接入节点仓储。集群模式中，已指定的执行节点必须能被确认，
+// 不能因为节点被移除或查询失败而改在 Master 执行。
+func resolveRemoteExecutionNode(ctx context.Context, nodeRepo repository.NodeRepository, nodeID uint) (*model.Node, error) {
+	if nodeRepo == nil || nodeID == 0 {
+		return nil, nil
 	}
 	node, err := nodeRepo.FindByID(ctx, nodeID)
-	if err != nil || node == nil || node.IsLocal {
-		return nil
+	if err != nil {
+		return nil, apperror.Internal("EXECUTION_NODE_LOOKUP_FAILED", "无法检查执行节点", err)
 	}
-	return node
+	if node == nil {
+		return nil, apperror.Conflict("EXECUTION_NODE_NOT_FOUND", fmt.Sprintf("执行节点 #%d 不存在，已停止调度", nodeID), nil)
+	}
+	if node.IsLocal {
+		return nil, nil
+	}
+	return node, nil
 }
 
 // remoteDiskOwner 仅对 Agent 直写的本地磁盘返回远端节点。归属不明时，

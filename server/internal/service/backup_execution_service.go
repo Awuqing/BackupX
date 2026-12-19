@@ -430,7 +430,14 @@ func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async b
 			return nil, perr
 		}
 	}
-	if strings.EqualFold(task.BackupMode, model.BackupModeRepository) && s.resolveRemoteNode(ctx, resolvedNodeID) != nil {
+	remoteNode, err := resolveRemoteExecutionNode(ctx, s.nodeRepo, resolvedNodeID)
+	if err != nil {
+		return nil, err
+	}
+	if remoteNode != nil && s.agentDispatcher == nil {
+		return nil, apperror.Internal("BACKUP_DISPATCH_UNAVAILABLE", "Agent 下发通道未就绪", nil)
+	}
+	if strings.EqualFold(task.BackupMode, model.BackupModeRepository) && remoteNode != nil {
 		return nil, apperror.BadRequest("BACKUP_TASK_REPOSITORY_REMOTE_UNSUPPORTED", "CDC 仓库模式当前仅支持 Master 本机单写者执行", nil)
 	}
 	startedAt := s.now()
@@ -456,7 +463,7 @@ func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async b
 	}
 	// 多节点路由：task.NodeID 指向远程节点时，把执行任务入队给 Agent；
 	// NodeID=0 或本机节点时由 Master 直接执行。
-	if remoteNode := s.resolveRemoteNode(ctx, resolvedNodeID); remoteNode != nil {
+	if remoteNode != nil {
 		// 节点离线 → 立即把刚创建的 running 记录标记 failed，返回明确错误
 		if remoteNode.Status != model.NodeStatusOnline {
 			offlineMsg := fmt.Sprintf("节点 %s 当前离线，无法执行备份任务", remoteNode.Name)
@@ -645,18 +652,6 @@ func (s *BackupExecutionService) acquireNodeSemaphore(ctx context.Context, nodeI
 	created := make(chan struct{}, node.MaxConcurrent)
 	actual, _ := s.nodeSemaphores.LoadOrStore(nodeID, created)
 	return actual.(chan struct{})
-}
-
-// isRemoteNode 判断 NodeID 是否指向一个有效的远程（非本机）节点。
-// 当未注入集群依赖、nodeID 为 0、或节点为本机时，均返回 false（走本地执行）。
-func (s *BackupExecutionService) isRemoteNode(ctx context.Context, nodeID uint) bool {
-	return s.resolveRemoteNode(ctx, nodeID) != nil
-}
-
-// resolveRemoteNode 返回 NodeID 对应的远程节点指针，或 nil 表示本机执行。
-// 相比 isRemoteNode，它让调用方能读取节点状态（在线/离线）做进一步判断。
-func (s *BackupExecutionService) resolveRemoteNode(ctx context.Context, nodeID uint) *model.Node {
-	return resolveRemoteExecutionNode(ctx, s.nodeRepo, s.agentDispatcher != nil, nodeID)
 }
 
 // resolveDifferentialBase 为差异备份解析基线全量：仅本机（NodeID=0）文件任务且 BackupMode=differential 时生效。
