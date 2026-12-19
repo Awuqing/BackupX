@@ -54,6 +54,7 @@ type BackupRecordRepository interface {
 	FindRunningByTaskAndNode(context.Context, uint, uint) (*model.BackupRecord, error)
 	Create(context.Context, *model.BackupRecord) error
 	Update(context.Context, *model.BackupRecord) error
+	FinalizeRunning(context.Context, *model.BackupRecord) (bool, error)
 	UpdateRunning(context.Context, *model.BackupRecord, string) (bool, error)
 	AppendCompletionLog(context.Context, uint, string) error
 	SetLocked(context.Context, uint, bool) (bool, error)
@@ -192,6 +193,17 @@ func updateRecord(query *gorm.DB, item *model.BackupRecord) *gorm.DB {
 	// 避免已加载的旧关联把刚修改的外键（例如首个成功上传目标）覆盖回去。
 	return query.Model(item).Select("*").
 		Omit("ID", "CreatedAt", "Task", "StorageTarget", "Locked").Updates(item)
+}
+
+// FinalizeRunning 一次写入 Master 的完整执行结果。迟到的回执不能改写终态或其他任务的记录。
+func (r *GormBackupRecordRepository) FinalizeRunning(ctx context.Context, item *model.BackupRecord) (bool, error) {
+	if item == nil || item.ID == 0 || item.TaskID == 0 || item.CompletedAt == nil ||
+		(item.Status != model.BackupRecordStatusSuccess && item.Status != model.BackupRecordStatusFailed) {
+		return false, errors.New("incomplete backup result")
+	}
+	query := r.db.WithContext(ctx).Where("task_id = ? AND status = ?", item.TaskID, model.BackupRecordStatusRunning)
+	result := updateRecord(query, item)
+	return result.RowsAffected == 1, result.Error
 }
 
 // UpdateRunning 仅写入 Agent 本次上报的字段。用 SQL 在最新日志末尾追加，

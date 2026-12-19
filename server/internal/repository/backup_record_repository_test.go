@@ -69,6 +69,40 @@ func TestCompletionLogOnlyAppendsToExistingTerminalRecords(t *testing.T) {
 	}
 }
 
+func TestFinalizeRunningKeepsFirstTerminalResultAndLock(t *testing.T) {
+	ctx := t.Context()
+	repo := newBackupRecordTestRepository(t)
+	start := time.Now().UTC()
+	item := &model.BackupRecord{TaskID: 1, StorageTargetID: 1, StartedAt: start, Status: "running"}
+	if err := repo.Create(ctx, item); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := repo.FinalizeRunning(ctx, item); err == nil || ok {
+		t.Fatal("incomplete result accepted")
+	}
+	if ok, err := repo.SetLocked(ctx, item.ID, true); err != nil || !ok {
+		t.Fatalf("lock: %t %v", ok, err)
+	}
+	end := start.Add(time.Minute)
+	item.Status, item.CompletedAt, item.Manifest = "success", &end, "original"
+	item.TaskID = 2
+	if ok, err := repo.FinalizeRunning(ctx, item); err != nil || ok {
+		t.Fatalf("different task: %t %v", ok, err)
+	}
+	item.TaskID = 1
+	if ok, err := repo.FinalizeRunning(ctx, item); err != nil || !ok {
+		t.Fatalf("save: %t %v", ok, err)
+	}
+	item.Status, item.Manifest = "failed", ""
+	if ok, err := repo.FinalizeRunning(ctx, item); err != nil || ok {
+		t.Fatalf("late failure: %t %v", ok, err)
+	}
+	saved, err := repo.FindByID(ctx, item.ID)
+	if err != nil || saved == nil || saved.Status != "success" || !saved.Locked || saved.Manifest != "original" {
+		t.Fatalf("terminal state was lost: %+v %v", saved, err)
+	}
+}
+
 func TestRecordLockSurvivesConcurrentUpload(t *testing.T) {
 	ctx := context.Background()
 	repo := newBackupRecordTestRepository(t)
