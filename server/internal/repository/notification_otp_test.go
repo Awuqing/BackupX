@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"errors"
 	"testing"
 
 	"backupx/server/internal/model"
@@ -39,5 +40,76 @@ func TestLoginOTPChannelMigration(t *testing.T) {
 	email := model.Notification{Type: "email", Name: "mail", ConfigCiphertext: "fixture", LoginOTP: true}
 	if err := db.Create(&email).Error; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLoginOTPDesignationIsAtomicAndGuardsInUseChannels(t *testing.T) {
+	repo := newNotificationTestRepository(t)
+	ctx := t.Context()
+	create := func(name string, active bool) *model.Notification {
+		item := &model.Notification{Name: name, Type: "webhook", ConfigCiphertext: "fixture", Enabled: active, LoginOTP: true}
+		if err := repo.Create(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+		if item.LoginOTP {
+			t.Fatal("ordinary create assigned an OTP channel")
+		}
+		return item
+	}
+	get := func(id uint) *model.Notification {
+		item, err := repo.FindByID(ctx, id)
+		if err != nil || item == nil {
+			t.Fatalf("missing channel: %v", err)
+		}
+		return item
+	}
+	first, second, paused := create("first", true), create("second", true), create("paused", false)
+	if err := repo.SetLoginOTP(ctx, first, 0, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Update(ctx, first); err == nil {
+		t.Fatal("ordinary update changed a login channel")
+	}
+	if err := repo.Delete(ctx, first.ID); err == nil {
+		t.Fatal("ordinary delete removed a login channel")
+	}
+	if err := repo.SetLoginOTP(ctx, second, 0, true); !errors.Is(err, ErrLoginOTPChanged) {
+		t.Fatalf("stale previous ID: %v", err)
+	}
+	if err := repo.SetLoginOTP(ctx, paused, first.ID, true); !errors.Is(err, ErrLoginOTPChanged) {
+		t.Fatalf("accepted paused channel: %v", err)
+	}
+	stale := *second
+	second.Name = "updated"
+	if err := repo.Update(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetLoginOTP(ctx, &stale, first.ID, true); !errors.Is(err, ErrLoginOTPChanged) {
+		t.Fatalf("accepted stale recipient: %v", err)
+	}
+	if !get(first.ID).LoginOTP || get(second.ID).LoginOTP {
+		t.Fatal("replacement lost previous channel")
+	}
+	user := &model.User{Username: "operator", PasswordHash: "local", Role: model.UserRoleOperator, SMSOTPEnabled: true}
+	if err := repo.db.Create(user).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetLoginOTP(ctx, get(first.ID), first.ID, false); !errors.Is(err, ErrLoginOTPInUse) {
+		t.Fatalf("unassigned active account: %v", err)
+	}
+	if err := repo.SetLoginOTP(ctx, get(second.ID), first.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if get(first.ID).LoginOTP || !get(second.ID).LoginOTP {
+		t.Fatal("replacement not applied")
+	}
+	if err := repo.db.Model(user).Update("sms_otp_enabled", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetLoginOTP(ctx, get(second.ID), second.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if get(second.ID).LoginOTP {
+		t.Fatal("failed to clear unused binding")
 	}
 }
