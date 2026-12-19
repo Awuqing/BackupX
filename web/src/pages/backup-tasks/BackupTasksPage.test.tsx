@@ -1,4 +1,4 @@
-import '../../i18n'
+import { setApplicationLanguage } from '../../i18n'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -79,12 +79,29 @@ vi.mock('../../components/backup-tasks/BackupTaskFormDrawer', () => ({
   BackupTaskFormDrawer: () => null,
 }))
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
   vi.useRealTimers()
   useEventStore.getState().clear()
   vi.clearAllMocks()
   useAuthStore.setState({ user: null })
+  await setApplicationLanguage('zh-CN')
+})
+
+it('keeps the filter values when switching to English and lets users select paused tasks', async () => {
+  render(
+    <MemoryRouter initialEntries={['/backup/tasks?view=failed']}>
+      <BackupTasksPage />
+    </MemoryRouter>,
+  )
+  await screen.findByText('订单归档')
+  await act(() => setApplicationLanguage('en-US'))
+  expect(screen.getByPlaceholderText('Task, node, storage or tag')).toBeInTheDocument()
+  expect(screen.getByText('Last run failed')).toBeInTheDocument()
+  expect(screen.queryByText('异地文件')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Paused/ }))
+  expect(await screen.findByText('异地文件')).toBeInTheDocument()
+  expect(screen.queryByText('订单归档')).toBeNull()
 })
 
 it('reloads only task summaries after backup completion and cancels in-flight refreshes', async () => {

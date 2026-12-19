@@ -1347,5 +1347,23 @@
     "notice": "依据写入记录筛选。恢复前会逐份下载校验，失败后停止，不会自动换源。",
     "retry": "刷新副本",
     "selected": "指定副本"
+  },
+  "taskList": {
+    "status": "任务状态",
+    "search": "搜索任务",
+    "keyword": "任务、节点、存储或标签",
+    "allTypes": "全部类型",
+    "protection": "保护配置",
+    "tags": "任务标签",
+    "matchTags": "同时包含标签",
+    "task": "任务",
+    "storage": "存储",
+    "noResults": "当前筛选下无任务",
+    "empty": "暂无备份任务",
+    "all": "全部任务",
+    "recentFailure": "最近失败",
+    "paused": "已停用",
+    "noCheck": "未设定时验证",
+    "outsideNext": "下次在维护窗口外"
   }
 }

@@ -588,10 +588,11 @@ export function BackupTasksPage() {
 
       <section className="bx-panel">
         <FilterTabs
-          label="任务状态"
+          label={t('taskList.status')}
           value={view}
           options={taskViews.map((item) => ({
             ...item,
+            label: t(item.label),
             count: scopedTasks.filter((task) => matchesTaskView(task, item.value)).length,
           }))}
           onChange={(value) => changeFilter('view', value)}
@@ -599,10 +600,10 @@ export function BackupTasksPage() {
         <div className="bx-tools bx-task-filters">
           <div className="bx-search-field">
             <Input
-              aria-label="搜索任务"
+              aria-label={t('taskList.search')}
               allowClear
               prefix={<IconSearch />}
-              placeholder="任务、节点、存储或标签"
+              placeholder={t('taskList.keyword')}
               value={filters.get('q') ?? ''}
               onChange={(value) => changeFilter('q', value)}
             />
@@ -619,28 +620,28 @@ export function BackupTasksPage() {
           </div>
           <div className="bx-tools bx-task-refinements" id={filterId} data-expanded={showFilters}>
             <Select
-              aria-label="备份类型"
+              aria-label={t('backup.taskType')}
               allowClear
-              placeholder="全部类型"
+              placeholder={t('taskList.allTypes')}
               style={{ width: 148 }}
               options={backupTaskTypeOptions(t)}
               value={filters.get('type') || undefined}
               onChange={(value) => changeFilter('type', value)}
             />
             <Select
-              aria-label="保护配置"
+              aria-label={t('taskList.protection')}
               allowClear
-              placeholder="保护配置"
+              placeholder={t('taskList.protection')}
               style={{ width: 165 }}
-              options={protectionFilters}
+              options={protectionFilters.map((item) => ({ ...item, label: t(item.label) }))}
               value={filters.get('protection') || undefined}
               onChange={(value) => changeFilter('protection', value)}
             />
             {(availableTags.length > 0 || filters.has('tag')) && (
               <Select
-                aria-label="任务标签"
+                aria-label={t('taskList.tags')}
                 mode="multiple"
-                placeholder="同时包含标签"
+                placeholder={t('taskList.matchTags')}
                 style={{ width: 190 }}
                 value={filters.getAll('tag')}
                 options={availableTags.map((tag) => ({ label: tag, value: tag }))}
@@ -651,10 +652,10 @@ export function BackupTasksPage() {
           </div>
           {(
             [
-              ['taskId', '任务'],
-              ['nodeId', '节点'],
-              ['nodePool', '节点池'],
-              ['storageTargetId', '存储'],
+              ['taskId', t('taskList.task')],
+              ['nodeId', t('dashboard.node')],
+              ['nodePool', t('dashboard.pool')],
+              ['storageTargetId', t('taskList.storage')],
             ] as const
           ).map(
             ([key, label]) =>
@@ -666,7 +667,7 @@ export function BackupTasksPage() {
           )}
           {hasFilters && (
             <Button type="text" onClick={() => setFilters({}, { replace: true })}>
-              重置筛选
+              {t('common.reset')}
             </Button>
           )}
         </div>
@@ -711,7 +712,9 @@ export function BackupTasksPage() {
           columns={columns}
           data={filteredTasks}
           pagination={{ pageSize: 10, hideOnSinglePage: true, size: 'small' }}
-          noDataElement={<Empty description={hasFilters ? '当前筛选下无任务' : '暂无备份任务'} />}
+          noDataElement={
+            <Empty description={hasFilters ? t('taskList.noResults') : t('taskList.empty')} />
+          }
           rowSelection={
             writable
               ? {

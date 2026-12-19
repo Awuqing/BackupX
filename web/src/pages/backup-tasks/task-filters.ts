@@ -2,17 +2,17 @@ import type { BackupTaskSummary } from '../../types/backup-tasks'
 import { canScheduleVerification } from '../../utils/verification'
 
 export const taskViews = [
-  { value: '', label: '全部任务' },
-  { value: 'running', label: '执行中' },
-  { value: 'failed', label: '最近失败' },
-  { value: 'enabled', label: '已启用' },
-  { value: 'disabled', label: '已停用' },
+  { value: '', label: 'taskList.all' },
+  { value: 'running', label: 'records.statusRunning' },
+  { value: 'failed', label: 'taskList.recentFailure' },
+  { value: 'enabled', label: 'common.enabled' },
+  { value: 'disabled', label: 'taskList.paused' },
 ]
 
 export const protectionFilters = [
-  { value: 'noVerification', label: '未设定时验证' },
-  { value: 'noRpo', label: '未设 RPO' },
-  { value: 'outsideWindow', label: '下次在维护窗口外' },
+  { value: 'noVerification', label: 'taskList.noCheck' },
+  { value: 'noRpo', label: 'reports.noRpo' },
+  { value: 'outsideWindow', label: 'taskList.outsideNext' },
 ]
 
 export function taskTags(task: BackupTaskSummary) {

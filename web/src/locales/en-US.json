@@ -1347,5 +1347,23 @@
     "notice": "Based on recorded writes. Each archive is downloaded and checked before restore. Failure stops the operation without switching storage.",
     "retry": "Refresh copies",
     "selected": "Selected copy"
+  },
+  "taskList": {
+    "status": "Task status",
+    "search": "Search tasks",
+    "keyword": "Task, node, storage or tag",
+    "allTypes": "All types",
+    "protection": "Protection",
+    "tags": "Task tags",
+    "matchTags": "Match all tags",
+    "task": "Task",
+    "storage": "Storage",
+    "noResults": "No tasks match the filters",
+    "empty": "No backup tasks yet",
+    "all": "All tasks",
+    "recentFailure": "Last run failed",
+    "paused": "Paused",
+    "noCheck": "No verification schedule",
+    "outsideNext": "Next run outside window"
   }
 }
