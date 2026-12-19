@@ -15,7 +15,7 @@ export async function fetchDashboardStats() {
 
 export async function fetchDashboardTimeline(days = 30) {
   const response = await http.get<ApiEnvelope<BackupTimelinePoint[]>>('/dashboard/timeline', {
-    params: { days },
+    params: { days, calendar: true },
   })
   return unwrapApiEnvelope(response.data)
 }

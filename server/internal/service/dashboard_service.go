@@ -127,6 +127,29 @@ func (s *DashboardService) Timeline(ctx context.Context, days int) ([]repository
 	return items, nil
 }
 
+// CalendarTimeline 以 UTC 自然日统计并补齐无记录的日期，保留原 Timeline 的滚动窗口语义。
+func (s *DashboardService) CalendarTimeline(ctx context.Context, days int) ([]repository.BackupTimelinePoint, error) {
+	if days < 1 || days > 366 {
+		return nil, apperror.BadRequest("DASHBOARD_TIMELINE_INVALID", "自然日范围为 1 至 366 天", nil)
+	}
+	start := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, 1-days)
+	items, err := s.records.TimelineSince(ctx, start)
+	if err != nil {
+		return nil, apperror.Internal("DASHBOARD_TIMELINE_FAILED", "无法获取备份时间线", err)
+	}
+	byDate := make(map[string]repository.BackupTimelinePoint, len(items))
+	for _, item := range items {
+		byDate[item.Date] = item
+	}
+	points := make([]repository.BackupTimelinePoint, days)
+	for offset := range points {
+		day := start.AddDate(0, 0, offset).Format(time.DateOnly)
+		points[offset] = byDate[day]
+		points[offset].Date = day
+	}
+	return points, nil
+}
+
 // SLAViolation 任务 SLA 违约详情。
 // 判定规则：任务设置了 SLAHoursRPO > 0，且距最近一次 success 备份的时间 > SLAHoursRPO。
 // 从未成功过的任务（LastSuccessAt = nil）若启用也视为违约（from createdAt 起算）。

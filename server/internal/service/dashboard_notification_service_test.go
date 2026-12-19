@@ -154,3 +154,26 @@ func TestBackupRecordPageFiltersCountsAndStableOrdering(t *testing.T) {
 		t.Fatalf("unlocked: %#v, %v", unlocked, err)
 	}
 }
+
+func TestCalendarTimelineFillsQuietDaysAndExcludesOtherDates(t *testing.T) {
+	svc, _, _, tasks, records, _ := newDashboardNotificationTestDeps(t)
+	ctx := context.Background()
+	if err := tasks.Create(ctx, &model.BackupTask{Name: "db", StorageTargetID: 1, Type: "file", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	for _, day := range []int{-3, -2, 0, 1} {
+		if err := records.Create(ctx, &model.BackupRecord{TaskID: 1, StorageTargetID: 1, StartedAt: today.AddDate(0, 0, day), Status: "success"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	series, err := svc.CalendarTimeline(ctx, 3)
+	if err != nil || len(series) != 3 || series[0].Success != 1 || series[1].Total != 0 || series[2].Success != 1 || series[1].Date != today.AddDate(0, 0, -1).Format(time.DateOnly) {
+		t.Fatalf("unexpected calendar timeline: %#v, %v", series, err)
+	}
+	for _, n := range []int{0, -1, 367} {
+		if _, err := svc.CalendarTimeline(ctx, n); err == nil {
+			t.Fatalf("accepted %d days", n)
+		}
+	}
+}
