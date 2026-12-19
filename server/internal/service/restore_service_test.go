@@ -707,3 +707,33 @@ func TestRestoreServiceStart_FailsOnNonSuccessBackup(t *testing.T) {
 		t.Fatalf("expected error when restoring from failed backup, got nil")
 	}
 }
+
+func TestRestoreSelectionUsesSnapshotAndAlternateDirectory(t *testing.T) {
+	h := newRestoreTestHarness(t, false)
+	ctx := context.Background()
+	if err := os.WriteFile(filepath.Join(h.sourceDir, "other"), []byte("skip"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	source, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest := t.TempDir()
+	h.service.async = func(job func(context.Context)) bool { job(ctx); return true }
+	for _, name := range []string{"", ".", "/absolute", "../relative", "source/./index.html", "source/missing", "source/not-present/child"} {
+		if _, err := h.service.StartSelective(ctx, source.ID, []string{"source/index.html", name}, dest, "test"); err == nil {
+			t.Fatalf("accepted invalid selection: %q", name)
+		}
+	}
+	if records, err := h.service.List(ctx, RestoreRecordListInput{}); err != nil || len(records) != 0 {
+		t.Fatalf("invalid selection created records: %+v %v", records, err)
+	}
+	detail, err := h.service.StartSelective(ctx, source.ID, []string{"source/index.html"}, dest, "test")
+	if err != nil || detail.Status != "success" {
+		t.Fatalf("restore: %+v %v", detail, err)
+	}
+	files, err := os.ReadDir(filepath.Join(dest, "source"))
+	if err != nil || len(files) != 1 || files[0].Name() != "index.html" {
+		t.Fatalf("restored %v: %v", files, err)
+	}
+}

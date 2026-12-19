@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -208,8 +209,14 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 		parsed = parsed.UTC()
 		restoreTime = &parsed
 	}
-	if _, err := s.buildRestoreChain(ctx, record); err != nil {
+	chain, err := s.buildRestoreChain(ctx, record)
+	if err != nil {
 		return nil, apperror.BadRequest("RESTORE_CHAIN_INVALID", err.Error(), err)
+	}
+	if len(selectedPaths) > 0 {
+		if err := validateRestoreSelection(chain, selectedPaths); err != nil {
+			return nil, err
+		}
 	}
 	restore := &model.RestoreRecord{
 		BackupRecordID: backupRecordID,
@@ -269,6 +276,39 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 		return nil, backgroundTaskUnavailable("RESTORE_SERVICE_SHUTTING_DOWN")
 	}
 	return s.getDetail(ctx, restore.ID)
+}
+
+// 只在有精确清单时校验成员关系。旧差异记录的基线无法列出备份后新增的路径。
+func validateRestoreSelection(chain []model.BackupRecord, selected []string) error {
+	pending := make(map[string]struct{}, len(selected))
+	for _, name := range selected {
+		if name == "." || !fs.ValidPath(name) || strings.ContainsRune(name, 0) {
+			return apperror.BadRequest("RESTORE_PATH_INVALID", "请选择清单中的归档相对路径", nil)
+		}
+		pending[name] = struct{}{}
+	}
+	if strings.TrimSpace(chain[0].Manifest) == "" || (len(chain) > 1 && strings.TrimSpace(chain[1].Manifest) == "") {
+		return nil
+	}
+	manifest, _, err := contentManifest(chain)
+	if err != nil {
+		return err
+	}
+	for _, entry := range manifest.Entries {
+		// 文件源根目录可能没有独立条目，也允许选择清单中的父目录。
+		for name := entry.Path; name != ""; {
+			delete(pending, name)
+			idx := strings.LastIndexByte(name, '/')
+			if idx < 0 {
+				break
+			}
+			name = name[:idx]
+		}
+		if len(pending) == 0 {
+			return nil
+		}
+	}
+	return apperror.BadRequest("RESTORE_PATH_NOT_FOUND", "部分路径不在本次备份中，请刷新清单后重试", nil)
 }
 
 // executeLocally 在 Master 本地执行恢复。
