@@ -9,6 +9,7 @@ import {
   streamBackupRecordLogs,
 } from '../../services/backup-records'
 import { getBackupTask } from '../../services/backup-tasks'
+import type { RestoreOptions } from '../../types/restore-records'
 import { startRestoreFromBackup } from '../../services/restore-records'
 import { VerificationModePicker } from '../verification-records/VerificationModePicker'
 import { supportsVerification } from '../../utils/verification'
@@ -154,11 +155,7 @@ export function BackupRecordLogDrawer({
     }
   }
 
-  async function handleConfirmRestore(
-    targetPath?: string,
-    restoreTime?: string,
-    sourceTargetId?: number,
-  ) {
+  async function handleConfirmRestore(options: RestoreOptions) {
     const controller = restoreRequest.current
     if (
       !recordId ||
@@ -175,11 +172,9 @@ export function BackupRecordLogDrawer({
     setRestoreLoading(true)
     try {
       const restore = await startRestoreFromBackup(recordId, {
+        ...options,
         expectedTaskUpdatedAt: restoreTask.updatedAt,
-        sourceTargetId,
         selectedPaths: selection,
-        targetPath,
-        restoreTime,
       })
       if (controller.signal.aborted) return
       Message.success(t('records.restoreStarted'))

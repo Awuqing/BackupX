@@ -79,11 +79,11 @@ vi.mock('../restore-records/RestoreConfirmModal', () => ({
     visible: boolean
     selectedPaths?: string[]
     onCancel: () => void
-    onConfirm: (target?: string) => void
+    onConfirm: (options: { targetPath?: string }) => void
   }) =>
     visible ? (
       <>
-        <button onClick={() => onConfirm(selectedPaths ? '/srv/restore' : undefined)}>
+        <button onClick={() => onConfirm(selectedPaths ? { targetPath: '/srv/restore' } : {})}>
           模拟确认
         </button>
         <button onClick={onCancel}>返回清单</button>

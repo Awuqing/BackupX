@@ -66,7 +66,7 @@ it('loads on demand, allows a complete copy only and preserves the output direct
   fireEvent.click(copy)
   expect(start).toBeEnabled()
   fireEvent.click(start)
-  expect(onConfirm).toHaveBeenCalledWith('/srv/new', undefined, 8)
+  expect(onConfirm).toHaveBeenCalledWith({ targetPath: '/srv/new', sourceTargetId: 8 })
   fireEvent.click(screen.getByText('刷新副本'))
   expect(start).toBeDisabled()
   await screen.findByText('异地副本 · #8')
@@ -74,7 +74,7 @@ it('loads on demand, allows a complete copy only and preserves the output direct
   fireEvent.click(screen.getByText('改用原存储'))
   expect(start).toBeEnabled()
   fireEvent.click(start)
-  expect(onConfirm).toHaveBeenLastCalledWith('/srv/new', undefined, undefined)
+  expect(onConfirm).toHaveBeenLastCalledWith({ targetPath: '/srv/new' })
 })
 
 it('keeps failures and empty results pending until explicitly returning to the original', async () => {

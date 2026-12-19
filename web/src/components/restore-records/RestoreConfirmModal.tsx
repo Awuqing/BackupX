@@ -2,6 +2,7 @@ import { Alert, Input, Modal, Radio, Tag } from '@arco-design/web-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { BackupRecordDetail } from '../../types/backup-records'
+import type { RestoreOptions } from '../../types/restore-records'
 import type { BackupTaskDetail } from '../../types/backup-tasks'
 import { formatUtcTime } from '../../utils/format'
 import { RestoreSourcePicker } from './RestoreSourcePicker'
@@ -14,7 +15,7 @@ interface RestoreConfirmModalProps {
   task: BackupTaskDetail | null
   selectedPaths?: string[]
   onCancel: () => void
-  onConfirm: (targetPath?: string, restoreTime?: string, sourceTargetId?: number) => void
+  onConfirm: (options: Omit<RestoreOptions, 'selectedPaths' | 'expectedTaskUpdatedAt'>) => void
 }
 
 // 与服务端保持一致，接受带时区的 RFC3339，并按秒恢复。拒绝 Date.parse 自动进位的日期。
@@ -108,11 +109,11 @@ export function RestoreConfirmModal({
       onCancel={onCancel}
       onOk={() => {
         if (!disabled)
-          onConfirm(
-            useAlt ? targetPath.trim() : undefined,
-            requested === null ? undefined : new Date(requested).toISOString(),
-            sourceTarget ?? undefined,
-          )
+          onConfirm({
+            targetPath: useAlt ? targetPath.trim() : undefined,
+            restoreTime: requested === null ? undefined : new Date(requested).toISOString(),
+            sourceTargetId: sourceTarget ?? undefined,
+          })
       }}
       unmountOnExit
       afterClose={() => {
