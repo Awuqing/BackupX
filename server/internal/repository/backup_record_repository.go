@@ -46,6 +46,8 @@ type NodeRunTotals struct {
 }
 
 type BackupRecordRepository interface {
+	TryUse(uint) func()
+	TryRemove(uint) func()
 	List(context.Context, BackupRecordListOptions) ([]model.BackupRecord, error)
 	FindByID(context.Context, uint) (*model.BackupRecord, error)
 	FindRunningByTaskAndNode(context.Context, uint, uint) (*model.BackupRecord, error)
@@ -74,6 +76,7 @@ type BackupRecordRepository interface {
 }
 
 type GormBackupRecordRepository struct {
+	recordAccess
 	db *gorm.DB
 }
 
