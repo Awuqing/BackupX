@@ -50,3 +50,32 @@ func TestSearchLinksAndPartialFailures(t *testing.T) {
 		t.Fatalf("empty query: %+v %v", empty, err)
 	}
 }
+
+func TestSearchRecordByIDBeyondRecentHistory(t *testing.T) {
+	ctx := context.Background()
+	_, _, tasks, targets, records, _, _ := newExecutionTestServices(t)
+	search := NewSearchService(tasks, records, targets, nil)
+	now := time.Now().UTC()
+	for i := 0; i < 103; i++ {
+		name := "new"
+		if i == 1 {
+			name = "legacy.tar"
+		}
+		record := &model.BackupRecord{TaskID: 1, StorageTargetID: 1, StartedAt: now.Add(time.Duration(i) * time.Minute), FileName: name, Status: "success"}
+		if err := records.Create(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recent, err := search.Search(ctx, "legacy")
+	if err != nil || recent.TotalCount != 0 {
+		t.Fatalf("recent query returned old records: %+v %v", recent, err)
+	}
+	exact, err := search.Search(ctx, " #2 ")
+	if err != nil || exact.TotalCount != 1 || len(exact.Records) != 1 || exact.Records[0].Title != "legacy.tar" || exact.Records[0].URL != "/backup/records?recordId=2" {
+		t.Fatalf("record ID search: %+v %v", exact, err)
+	}
+	many, err := search.Search(ctx, "new")
+	if err != nil || len(many.Records) != 10 || many.Records[0].ID != 103 {
+		t.Fatalf("limit: %+v %v", many, err)
+	}
+}

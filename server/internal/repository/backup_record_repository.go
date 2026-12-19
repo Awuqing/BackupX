@@ -10,6 +10,7 @@ import (
 )
 
 type BackupRecordListOptions struct {
+	RecordID        *uint
 	TaskID          *uint
 	StorageTargetID *uint
 	Locked          *bool
@@ -78,6 +79,9 @@ func NewBackupRecordRepository(db *gorm.DB) *GormBackupRecordRepository {
 
 func (r *GormBackupRecordRepository) filteredRecords(ctx context.Context, options BackupRecordListOptions) *gorm.DB {
 	query := r.db.WithContext(ctx).Model(&model.BackupRecord{})
+	if options.RecordID != nil {
+		query = query.Where("id = ?", *options.RecordID)
+	}
 	if options.TaskID != nil {
 		query = query.Where("task_id = ?", *options.TaskID)
 	}
