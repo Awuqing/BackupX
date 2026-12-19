@@ -17,6 +17,7 @@ import (
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
+	"backupx/server/internal/notify"
 	"backupx/server/internal/repository"
 	"go.uber.org/zap"
 )
@@ -51,15 +52,11 @@ const maxAuditInFlight = 64
 
 func NewAuditService(repo repository.AuditLogRepository) *AuditService {
 	return &AuditService{
-		repo: repo,
-		httpClient: &http.Client{
-			Timeout: 3 * time.Second, // 短超时：审计 webhook 不应拖慢业务
-			// 审计内容和签名只能发往管理员指定的地址。
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
-		async:    runDetached,
-		logger:   zap.NewNop(),
-		inFlight: make(chan struct{}, maxAuditInFlight),
+		repo:       repo,
+		httpClient: notify.NewDeliveryClient(3 * time.Second),
+		async:      runDetached,
+		logger:     zap.NewNop(),
+		inFlight:   make(chan struct{}, maxAuditInFlight),
 	}
 }
 
@@ -249,21 +246,7 @@ func (s *AuditService) fireWebhook(ctx context.Context, record *model.AuditLog) 
 		mac.Write(body)
 		req.Header.Set("X-BackupX-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	}
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		// net/http 返回的错误可能带完整 URL，路径和查询参数中可能含有凭据。
-		return errors.New("audit webhook delivery failed")
-	}
-	if err := resp.Body.Close(); err != nil {
-		return errors.New("close audit webhook response failed")
-	}
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("audit webhook returned status %d", resp.StatusCode)
-	}
-	return nil
+	return notify.DeliverHTTP(s.httpClient, req)
 }
 
 // List 分页查询审计日志

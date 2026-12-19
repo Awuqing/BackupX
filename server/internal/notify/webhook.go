@@ -17,11 +17,7 @@ type WebhookNotifier struct {
 }
 
 func NewWebhookNotifier() *WebhookNotifier {
-	return &WebhookNotifier{client: &http.Client{
-		Timeout: 10 * time.Second,
-		// 请求头和正文都可能含敏感数据，只投递到配置的接收方。
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}
+	return &WebhookNotifier{client: NewDeliveryClient(10 * time.Second)}
 }
 func (n *WebhookNotifier) Type() string { return "webhook" }
 
@@ -60,22 +56,5 @@ func (n *WebhookNotifier) Send(ctx context.Context, config map[string]any, messa
 	if secret := strings.TrimSpace(asString(config["secret"])); secret != "" {
 		request.Header.Set("X-BackupX-Secret", secret)
 	}
-	response, err := n.client.Do(request)
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		var requestErr *url.Error
-		if errors.As(err, &requestErr) && requestErr.Timeout() {
-			return errors.New("webhook request timed out")
-		}
-		return errors.New("send webhook request failed")
-	}
-	if err := response.Body.Close(); err != nil {
-		return fmt.Errorf("close webhook response: %w", err)
-	}
-	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return fmt.Errorf("webhook response status: %d", response.StatusCode)
-	}
-	return nil
+	return DeliverHTTP(n.client, request)
 }
