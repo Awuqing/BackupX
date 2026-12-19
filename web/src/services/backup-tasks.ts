@@ -1,4 +1,5 @@
-import { http, getAccessToken, type ApiEnvelope, unwrapApiEnvelope } from './http'
+import { http, type ApiEnvelope, unwrapApiEnvelope } from './http'
+import { downloadExport } from './download'
 import type {
   BackupTaskDetail,
   BackupTaskPayload,
@@ -107,22 +108,11 @@ export interface TaskImportResult {
 
 /** 导出任务配置为 JSON 文件。ids 为空则导出全部。 */
 export async function exportBackupTasks(ids?: number[]): Promise<void> {
-  const token = getAccessToken()
-  const qs = ids && ids.length > 0 ? `?ids=${ids.join(',')}` : ''
-  const response = await fetch(`/api/backup/tasks/export${qs}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-  })
-  if (!response.ok) throw new Error(`导出失败 (HTTP ${response.status})`)
-  const blob = await response.blob()
-  const cd = response.headers.get('content-disposition') ?? ''
-  const match = cd.match(/filename="?([^";]+)"?/i)
-  const filename = match?.[1] ?? `backupx-tasks-${new Date().toISOString().slice(0, 10)}.json`
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  link.click()
-  URL.revokeObjectURL(url)
+  return downloadExport(
+    '/backup/tasks/export',
+    { ids: ids?.length ? ids.join(',') : undefined },
+    `backupx-tasks-${new Date().toISOString().slice(0, 10)}.json`,
+  )
 }
 
 export async function importBackupTasks(payload: unknown) {
