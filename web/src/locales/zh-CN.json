@@ -928,7 +928,7 @@
     "append": "加入 {{count}} 行",
     "active": "创建后启用",
     "paused": "创建后暂停",
-    "defaults": "仅任务名称必填，其余各项留空沿用模板。填写源路径将替换整份路径列表。",
+    "defaults": "仅任务名称必填，其他字段留空沿用模板。",
     "instance": "整个实例",
     "credentials": "新任务会使用模板中已保存的数据库密码。",
     "unavailable": "下列存储目标已停用或不存在，请先核对模板。{{names}}",
@@ -960,6 +960,7 @@
     "remove": "删除任务模板",
     "removed": "已删除任务模板",
     "removeFailed": "删除任务模板失败",
-    "removeConfirm": "确定删除模板「{{name}}」？已创建的任务和备份记录都会保留。"
+    "removeConfirm": "确定删除模板「{{name}}」？已创建的任务和备份记录都会保留。",
+    "replaceRoots": "填写源路径会替换整份路径列表。"
   }
 }

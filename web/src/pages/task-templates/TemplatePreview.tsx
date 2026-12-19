@@ -61,13 +61,15 @@ export function TemplatePreview({
             <>
               <dt>{t('backup.verify')}</dt>
               <dd>
-                {payload.verifyCronExpr} · {payload.verifyMode || 'quick'}
+                {payload.verifyCronExpr} ·{' '}
+                {t(payload.verifyMode === 'deep' ? 'operations.deep' : 'operations.quick')}
               </dd>
             </>
           )}
         </dl>
         <div className="bx-muted">
           {t('template.defaults')}
+          {payload.type === 'file' ? ' ' + t('template.replaceRoots') : ''}
           {db && detail.maskedFields?.includes('dbPassword') ? ' ' + t('template.credentials') : ''}
         </div>
       </section>

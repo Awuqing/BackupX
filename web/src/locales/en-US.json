@@ -928,7 +928,7 @@
     "append": "Add {{count}} rows",
     "active": "Enabled on creation",
     "paused": "Paused on creation",
-    "defaults": "Only the task name is required. Blank fields keep the defaults. File paths replace the entire list.",
+    "defaults": "Only the task name is required. Leave fields blank to use the template.",
     "instance": "Entire instance",
     "credentials": "New tasks use the database password saved in this template.",
     "unavailable": "Review disabled or missing targets before applying. {{names}}",
@@ -960,6 +960,7 @@
     "remove": "Delete task template",
     "removed": "Template deleted",
     "removeFailed": "Could not delete the template",
-    "removeConfirm": "Delete “{{name}}”? Existing tasks and backup records will be kept."
+    "removeConfirm": "Delete “{{name}}”? Existing tasks and backup records will be kept.",
+    "replaceRoots": "File paths replace the entire list."
   }
 }

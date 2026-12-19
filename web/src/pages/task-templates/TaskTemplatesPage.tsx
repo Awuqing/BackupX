@@ -151,7 +151,7 @@ export function TaskTemplatesPage() {
       )}
       <section className="bx-panel">
         <div className="bx-tools">
-          <div className="bx-search-field">
+          <div className="bx-search-field" style={{ width: 'min(310px, 100%)' }}>
             <Input
               allowClear
               aria-label={t('template.search')}

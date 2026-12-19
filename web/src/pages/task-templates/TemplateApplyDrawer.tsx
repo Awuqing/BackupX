@@ -90,34 +90,40 @@ export function TemplateApplyDrawer({ detail, nodes, targets, close }: Props) {
       className="bx-edit-drawer"
       maskClosable={false}
       onCancel={() => {
+        if (paste) {
+          setPaste(false)
+          return
+        }
         if (!working) close()
       }}
       closable={!working}
       escToExit={!working}
       footer={
-        <>
-          {error && (
-            <div className="bx-form-error" role="alert">
-              {error}
-            </div>
-          )}
-          <div className="bx-edit-actions">
-            <Button disabled={working} onClick={close}>
-              {t(results ? 'template.done' : 'common.cancel')}
-            </Button>
-            {results ? (
-              failures.length > 0 && (
-                <Button type="primary" onClick={retryFailed}>
-                  {t('template.retry', { count: failures.length })}
-                </Button>
-              )
-            ) : (
-              <Button type="primary" disabled={paste} loading={working} onClick={apply}>
-                {t('template.submit', { count: rows.length })}
-              </Button>
+        paste ? null : (
+          <>
+            {error && (
+              <div className="bx-form-error" role="alert">
+                {error}
+              </div>
             )}
-          </div>
-        </>
+            <div className="bx-edit-actions">
+              <Button disabled={working} onClick={close}>
+                {t(results ? 'template.done' : 'common.cancel')}
+              </Button>
+              {results ? (
+                failures.length > 0 && (
+                  <Button type="primary" onClick={retryFailed}>
+                    {t('template.retry', { count: failures.length })}
+                  </Button>
+                )
+              ) : (
+                <Button type="primary" loading={working} onClick={apply}>
+                  {t('template.submit', { count: rows.length })}
+                </Button>
+              )}
+            </div>
+          </>
+        )
       }
     >
       <div className="bx-template-body">
