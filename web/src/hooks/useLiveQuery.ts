@@ -13,7 +13,9 @@ export function useLiveQuery<Q, T>(
   const [response, setResponse] = useState<{ query: Q; data: T }>()
   const [reload, setReload] = useState(0)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  // 只保留错误内容。界面语言变化时更新兜底提示，不打断当前请求。
+  const [message, setMessage] = useState<string>()
+  const error = message === undefined ? '' : message || failure
   const refresh = useCallback(() => setReload((version) => version + 1), [])
   const result = response && response.query === query ? response.data : undefined
   useEventRefresh(events, refresh, !loading && result && pollWhile?.(result) ? 15_000 : undefined)
@@ -21,7 +23,7 @@ export function useLiveQuery<Q, T>(
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
-    setError('')
+    setMessage(undefined)
     void load(query, controller.signal)
       .then((data) => {
         if (!controller.signal.aborted) setResponse({ query, data })
@@ -29,12 +31,12 @@ export function useLiveQuery<Q, T>(
       .catch((reason) => {
         if (controller.signal.aborted) return
         setResponse(undefined)
-        setError(resolveErrorMessage(reason, failure))
+        setMessage(resolveErrorMessage(reason, ''))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [query, load, reload, failure])
+  }, [query, load, reload])
   return { result, loading, error, refresh }
 }
