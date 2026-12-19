@@ -127,6 +127,8 @@ export async function listBackupTaskTags() {
 export interface BatchResult {
   id: number
   name?: string
+  recordId?: number
+  unconfirmed?: boolean
   success: boolean
   error?: string
 }
