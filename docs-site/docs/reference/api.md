@@ -104,8 +104,12 @@ Use an interactive JWT, not an automation API key, for account-security endpoint
 | `GET` | `/api/backup/tasks` | Auth | List tasks |
 | `GET` | `/api/backup/tasks/tags` | Auth | List task tags |
 | `GET` | `/api/backup/tasks/export` | Auth | Download all task definitions, or select them with `?ids=1,2` |
+| `POST` | `/api/backup/tasks/schedule-preview` | Operator | Check the next five triggers against maintenance windows |
+| `POST` | `/api/backup/tasks/:id/retention-preview` | Operator | Estimate retention against existing backups |
+| `POST` | `/api/backup/tasks/import-preview` | Operator | Validate task definitions and references without creating tasks |
 | `POST` | `/api/backup/tasks/import` | Operator | Import task definitions, up to 1 MiB |
 | `POST` | `/api/backup/tasks/batch/toggle` | Operator | Enable or disable tasks in bulk |
+| `POST` | `/api/backup/tasks/batch/delete-preview` | Operator | Check dependencies, history and retention locks |
 | `POST` | `/api/backup/tasks/batch/delete` | Operator | Delete tasks in bulk |
 | `POST` | `/api/backup/tasks/batch/run` | Operator | Run tasks in bulk |
 | `GET` | `/api/backup/tasks/:id` | Auth | Read a task |
@@ -116,7 +120,21 @@ Use an interactive JWT, not an automation API key, for account-security endpoint
 | `POST` | `/api/backup/tasks/:id/run` | Operator | Trigger a backup |
 | `POST` | `/api/backup/tasks/:id/verify` | Operator | Trigger verification from a task |
 
-Task export intentionally excludes database passwords and storage credentials. It is useful for migration and review, not a complete control-plane backup.
+### Schedule and retention previews
+
+Send `{"cronExpr":"0 2 * * *","maintenanceWindows":"time=01:00-03:00"}` to the schedule preview. Each item includes an RFC 3339 `at` and an `outsideWindow` flag. An empty expression means manual execution. A task summary may include `nextBackupAt`, `nextBackupOutsideWindow`, `nextVerifyAt` and `verificationSupported`.
+
+Retention preview accepts the same nonnegative limits as task creation. Omitted `retentionDays` and `maxBackups` default to 30 and 10. Explicit zero disables that limit. Any positive `keepDaily`, `keepWeekly`, `keepMonthly` or `keepYearly` selects tiered retention. The result includes `total`, `candidates`, `candidateSize` in bytes, `locked`, `protectedBases` and up to three `oldestIds`. The preview examines successful records without touching stored files.
+
+### Task migration
+
+1. Export v2 JSON with an optional comma-separated list of positive `ids`. The file uses names for nodes, storage targets and dependencies. It omits database passwords and storage credentials. Back up the control plane separately.
+2. POST the `version` and `tasks` to `import-preview`. The server accepts v1, v2 and older unversioned files. Both requests are limited to 1 MiB. Results follow the input order and include a one-based `position`, `name`, `success` and optional `taskId`, `skipped`, `error` or `needsPassword`. Check each row. Existing names are skipped.
+3. Submit the reviewed tasks to `import`. Add `databasePasswords` keyed by task name only in this request. Send `pauseOnImport: true` to disable new tasks, as the console does by default. Omitting the flag preserves the imported enabled state. The server creates dependencies first. Individual rows can fail. Recheck before retrying.
+
+### Task deletion
+
+Send `{"ids":[7,9]}` to `batch/delete-preview` and inspect each task's `recordCount`, `totalSize`, `runningCount`, `lockedCount` and `blockedBy`. Keep the opaque `revision` for each ID. Supply it as `?expectedRevision=…` on single deletion or send `expectedRevisions` keyed by ID alongside `ids` for a batch. On conflict, refresh and review the selection. A batch reports results per task. See [retention and deletion](/docs/features/backup-types) for cleanup scope.
 
 ## Backup and restore records
 

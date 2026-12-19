@@ -104,8 +104,12 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 | `GET` | `/api/backup/tasks` | 已认证 | 任务列表 |
 | `GET` | `/api/backup/tasks/tags` | 已认证 | 任务标签 |
 | `GET` | `/api/backup/tasks/export` | 已认证 | 下载全部任务 JSON，或用 `?ids=1,2` 选择任务 |
+| `POST` | `/api/backup/tasks/schedule-preview` | 运维 | 试算接下来五次触发及维护窗口匹配情况 |
+| `POST` | `/api/backup/tasks/:id/retention-preview` | 运维 | 对现有备份试算保留策略 |
+| `POST` | `/api/backup/tasks/import-preview` | 运维 | 预检任务与依赖，不写入任务 |
 | `POST` | `/api/backup/tasks/import` | 运维 | 导入任务，最大 1 MiB |
 | `POST` | `/api/backup/tasks/batch/toggle` | 运维 | 批量启用或停用 |
+| `POST` | `/api/backup/tasks/batch/delete-preview` | 运维 | 预览依赖、历史记录与保留锁 |
 | `POST` | `/api/backup/tasks/batch/delete` | 运维 | 批量删除 |
 | `POST` | `/api/backup/tasks/batch/run` | 运维 | 批量执行 |
 | `GET` | `/api/backup/tasks/:id` | 已认证 | 读取任务 |
@@ -116,7 +120,21 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 | `POST` | `/api/backup/tasks/:id/run` | 运维 | 触发备份 |
 | `POST` | `/api/backup/tasks/:id/verify` | 运维 | 从任务触发验证 |
 
-任务导出会主动排除数据库密码与存储凭据，适合迁移和审阅，不是完整控制面备份。
+### 调度与保留试算
+
+向调度预览发送 `{"cronExpr":"0 2 * * *","maintenanceWindows":"time=01:00-03:00"}`。每项含 RFC 3339 格式的 `at` 和窗口外标记 `outsideWindow`。留空表示仅手动执行。任务摘要可包含 `nextBackupAt`、`nextBackupOutsideWindow`、`nextVerifyAt` 与 `verificationSupported`。
+
+保留试算接受与创建任务相同的非负参数。省略 `retentionDays` 和 `maxBackups` 时分别默认 30 天和 10 份，显式填 0 可关闭相应限制。只要 `keepDaily`、`keepWeekly`、`keepMonthly`、`keepYearly` 之一大于 0，就启用分层保留。响应包含 `total`、`candidates`、按字节计的 `candidateSize`、`locked`、`protectedBases` 和最多三个 `oldestIds`。试算只检查成功记录，不接触存储文件。
+
+### 迁移任务
+
+1. 导出 v2 JSON。可用英文逗号分隔的正整数 `ids` 指定范围。文件按名称引用节点、存储和依赖，排除数据库密码与存储凭据。控制面数据需另行备份。
+2. 将 `version` 和 `tasks` 提交到 `import-preview`。支持 v1、v2 和未标版本的旧文件。预检和确认请求各限 1 MiB。结果按输入顺序返回，包含从 1 开始的 `position`、`name`、`success`，以及可选的 `taskId`、`skipped`、`error`、`needsPassword`。请逐行核对，同名任务会跳过。
+3. 将确认过的任务提交到 `import`，只在这一步附上以任务名为键的 `databasePasswords`。设置 `pauseOnImport: true` 可停用新任务，控制台默认这样处理。API 省略此项时沿用文件中的启用状态。服务端先创建上游任务，各行可能部分成功，重试前请重新预检。
+
+### 删除任务
+
+将 `{"ids":[7,9]}` 提交到 `batch/delete-preview`，核对每项的 `recordCount`、`totalSize`、`runningCount`、`lockedCount` 和 `blockedBy`。保留各 ID 对应的 `revision` 原值。单项删除时传入 `?expectedRevision=…`，批量时在 `ids` 之外附上以 ID 为键的 `expectedRevisions`。遇到冲突请刷新并重新核对范围。批量操作逐项返回结果。清理范围详见[保留策略与删除](/docs/features/backup-types)。
 
 ## 备份与恢复记录
 
