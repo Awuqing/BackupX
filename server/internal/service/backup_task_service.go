@@ -702,7 +702,7 @@ func (s *BackupTaskService) buildTask(existing *model.BackupTask, input BackupTa
 	kind := normalizeBackupTaskType(input.Type)
 	if kind != model.BackupTaskTypeFile && kind != model.BackupTaskTypeSQLite {
 		if text := strings.TrimSpace(input.DBPassword); text != "" && text != backupTaskMaskedValue {
-			ciphertext, encryptErr := s.cipher.Encrypt([]byte(text))
+			ciphertext, encryptErr := s.cipher.Encrypt([]byte(input.DBPassword))
 			if encryptErr != nil {
 				return nil, apperror.Internal("BACKUP_TASK_ENCRYPT_FAILED", "无法保存数据库密码", encryptErr)
 			}

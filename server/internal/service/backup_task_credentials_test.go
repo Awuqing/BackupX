@@ -43,7 +43,7 @@ func TestTaskPasswordBoundToDatabaseLogin(t *testing.T) {
 		t.Fatalf("rejected update changed task: %v", err)
 	}
 	input.DBHost = "new.invalid"
-	input.DBPassword = "second-test-only"
+	input.DBPassword = " second-test-only "
 	updated, err := svc.Update(ctx, task.ID, input)
 	if err != nil || len(updated.MaskedFields) != 1 {
 		t.Fatalf("replacement password: %v", err)
