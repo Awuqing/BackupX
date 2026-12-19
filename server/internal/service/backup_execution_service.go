@@ -844,7 +844,8 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			result.MySQLCheckpoint = mysqlCheckpoint
 		}
 		result.LogContent = logger.String()
-		if finalizeErr := s.finalizeRecord(persistCtx, recordID, startedAt, result); finalizeErr != nil {
+		finalizeErr := s.finalizeRecord(persistCtx, recordID, startedAt, result)
+		if finalizeErr != nil {
 			logger.Errorf("写回备份记录失败：%v", finalizeErr)
 			readyForRetention = false
 		} else if status == model.BackupRecordStatusSuccess {
@@ -852,6 +853,8 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		}
 		// 采集任务执行结果到 Prometheus（耗时 + 产出字节 + 状态计数）
 		s.metrics.ObserveTaskRun(task.Type, status, time.Since(startedAt).Seconds(), fileSize)
+		// 上传结果先落库。清理和通知的摘要独立追加，避免覆盖期间用户设置的保留锁。
+		completion := backup.NewExecutionLogger(recordID, s.logHub)
 		if ctx.Err() == nil && readyForRetention && s.retention != nil && len(retentionProviders) > 0 {
 			targetIDs := make([]uint, 0, len(retentionProviders))
 			for targetID := range retentionProviders {
@@ -861,19 +864,33 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			cleanupResult, cleanupErr := s.retention.CleanupProviders(ctx, task, retentionProviders)
 			unlock()
 			if cleanupErr != nil {
-				logger.Warnf("执行保留策略失败：%v", cleanupErr)
+				completion.Warnf("执行保留策略失败，请检查历史备份与存储连接")
 			} else {
-				for _, warning := range cleanupResult.Warnings {
-					logger.Warnf("保留策略警告：%s", warning)
+				if cleanupResult.DeletedRecords > 0 || cleanupResult.DeletedObjects > 0 {
+					completion.Infof("保留策略已清理 %d 条记录、%d 个存储对象", cleanupResult.DeletedRecords, cleanupResult.DeletedObjects)
+				}
+				if len(cleanupResult.Warnings) > 0 {
+					completion.Warnf("保留策略有 %d 条警告，请核对历史备份的存储位置与权限", len(cleanupResult.Warnings))
 				}
 			}
 		}
-		if s.shouldNotify(persistCtx, task, status) {
-			if err := s.notifier.NotifyBackupResult(persistCtx, BackupExecutionNotification{Task: task, Record: &model.BackupRecord{ID: recordID, TaskID: task.ID, Status: status, FileName: fileName, FileSize: fileSize, StoragePath: storagePath, ErrorMessage: errMessage, StartedAt: startedAt}, Error: buildOptionalError(errMessage)}); err != nil {
-				logger.Warnf("发送备份通知失败：%v", err)
+		// 清理大仓库可能耗尽写回记录的超时时间，通知使用独立的收尾时限。
+		notifyCtx, stopNotify := finalizationContext(ctx)
+		if s.shouldNotify(notifyCtx, task, status) {
+			if err := s.notifier.NotifyBackupResult(notifyCtx, BackupExecutionNotification{Task: task, Record: &model.BackupRecord{ID: recordID, TaskID: task.ID, Status: status, FileName: fileName, FileSize: fileSize, StoragePath: storagePath, ErrorMessage: errMessage, StartedAt: startedAt}, Error: buildOptionalError(errMessage)}); err != nil {
+				// 渠道返回的错误可能包含带令牌的 URL。
+				completion.Warnf("发送备份通知失败，请检查通知渠道的连接与凭据")
 			}
 		} else {
-			logger.Infof("连续失败次数未达通知阈值（%d），跳过本次告警", task.AlertOnConsecutiveFails)
+			completion.Infof("连续失败次数未达通知阈值（%d），跳过本次告警", task.AlertOnConsecutiveFails)
+		}
+		stopNotify()
+		if lines := completion.String(); finalizeErr == nil && lines != "" {
+			logCtx, stopLog := finalizationContext(ctx)
+			if err := s.records.AppendCompletionLog(logCtx, recordID, lines); err != nil {
+				s.logger.Warn("追加备份收尾日志失败", zap.Uint("record_id", recordID), zap.Error(err))
+			}
+			stopLog()
 		}
 		s.logHub.Complete(recordID, status)
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"backupx/server/internal/model"
@@ -102,9 +103,30 @@ func TestRetentionWaitsForDurableSuccessAndCleansAllTargets(t *testing.T) {
 	}
 	assertBackupCopies(t, paths, second, true)
 	assertBackupCopies(t, paths, first, false)
+	if !strings.Contains(second.LogContent, "保留策略已清理 1 条记录、2 个存储对象") {
+		t.Errorf("missing persisted cleanup summary: %s", second.LogContent)
+	}
 	remaining, err := records.ListSuccessfulByTask(ctx, 1)
 	if err != nil || len(remaining) != 1 || remaining[0].ID != second.ID {
 		t.Fatalf("unexpected retention result: %+v, %v", remaining, err)
+	}
+}
+
+type unavailableBackupNotifier struct{}
+
+func (unavailableBackupNotifier) NotifyBackupResult(context.Context, BackupExecutionNotification) error {
+	return errors.New("https://example.invalid/webhook?token=private-marker")
+}
+
+func TestBackupNotificationWarningPersistsWithoutEndpoint(t *testing.T) {
+	s, _ := newDualTargetTask(t)
+	s.notifier = unavailableBackupNotifier{}
+	record, err := s.RunTaskByIDSync(t.Context(), 1)
+	if err != nil || record.Status != "success" {
+		t.Fatalf("run: %+v %v", record, err)
+	}
+	if strings.Count(record.LogContent, "发送备份通知失败") != 1 || strings.Contains(record.LogContent, "private-marker") {
+		t.Fatalf("unexpected notification summary: %s", record.LogContent)
 	}
 }
 
