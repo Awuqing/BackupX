@@ -175,6 +175,31 @@ func TestBackupExecutionServiceRunTaskByIDSync(t *testing.T) {
 	}
 }
 
+func TestBackupExecutionServiceRespectsFailureThresholdFromFirstRun(t *testing.T) {
+	execution, _, _, _, records, _, _ := newExecutionTestServices(t)
+	ctx := context.Background()
+	task := &model.BackupTask{ID: 1, AlertOnConsecutiveFails: 2}
+	started := time.Now().UTC()
+	for index, step := range []struct {
+		status string
+		notify bool
+	}{
+		{"failed", false}, {"failed", true}, {"success", true},
+		{"failed", false}, {"failed", true},
+	} {
+		record := &model.BackupRecord{
+			TaskID: task.ID, StorageTargetID: 1, Status: step.status,
+			StartedAt: started.Add(time.Duration(index) * time.Minute),
+		}
+		if err := records.Create(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+		if got := execution.shouldNotify(ctx, task, step.status); got != step.notify {
+			t.Fatalf("run %d: shouldNotify = %v, want %v", index+1, got, step.notify)
+		}
+	}
+}
+
 func TestBackupExecutionServiceSQLiteBackupRemainsFull(t *testing.T) {
 	executionService, _, tasks, _, records, sourceDir, _ := newExecutionTestServices(t)
 	dbPath := filepath.Join(sourceDir, "finance.db")

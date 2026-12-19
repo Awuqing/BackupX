@@ -546,17 +546,18 @@ func (s *BackupExecutionService) shouldNotify(ctx context.Context, task *model.B
 	if status != model.BackupRecordStatusFailed {
 		return true
 	}
-	items, err := s.records.ListByTask(ctx, task.ID)
-	if err != nil || len(items) < threshold {
+	items, err := s.records.List(ctx, repository.BackupRecordListOptions{
+		TaskID: &task.ID, Limit: threshold, SummaryOnly: true,
+	})
+	if err != nil {
+		// 查询失败时仍发送告警，避免漏报。
 		return true
 	}
-	// ListByTask 默认按 id desc 返回：取前 threshold 条
-	count := threshold
-	if len(items) < count {
-		count = len(items)
+	if len(items) < threshold {
+		return false
 	}
-	for i := 0; i < count; i++ {
-		if items[i].Status != model.BackupRecordStatusFailed {
+	for _, item := range items {
+		if item.Status != model.BackupRecordStatusFailed {
 			return false
 		}
 	}
