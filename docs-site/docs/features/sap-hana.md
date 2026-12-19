@@ -12,6 +12,8 @@ BackupX provides two SAP HANA backup modes. Pick whichever fits your operations 
 
 Create a SAP HANA backup task in the Web console. The backend invokes `hdbsql` to execute the backup. Use this when BackupX should own the schedule.
 
+Enter a single database per task. For remote execution, update the Agent along with the Master so it uses the selected backup type, level, channel count and attempt limit.
+
 **Source configuration supports:**
 
 | Field | Options | Description |
@@ -19,8 +21,8 @@ Create a SAP HANA backup task in the Web console. The backend invokes `hdbsql` t
 | Backup type | `data` / `log` | Data or log backup |
 | Backup level | `full` / `incremental` / `differential` | Auto-disabled for log backups |
 | Parallel channels | `1 ~ 32` | Multi-path SQL (`BACKUP DATA USING FILE ('c1', 'c2', ...)`) |
-| Retry count | `1 ~ 10` | Exponential backoff (`5s × attempt²`) |
-| Instance number | Optional | Inferred from port or specified manually |
+| Maximum attempts | `1 ~ 10` | Includes the initial attempt. A retry waits `5s × attempt²`. |
+| Instance number | Optional | A log label inferred from the port when omitted. The host and TCP port determine the connection. |
 
 ## Mode 2: Backint Protocol Agent (HANA native)
 
