@@ -113,3 +113,37 @@ func TestLoginOTPDesignationIsAtomicAndGuardsInUseChannels(t *testing.T) {
 		t.Fatal("failed to clear unused binding")
 	}
 }
+
+func TestOTPEnableAndUnassignCannotBothCommit(t *testing.T) {
+	channels := newNotificationTestRepository(t)
+	users := NewUserRepository(channels.db)
+	db, err := channels.db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	ctx := t.Context()
+	user := &model.User{Username: "member", PasswordHash: "test", Role: model.UserRoleViewer}
+	if err := users.Create(ctx, user); err != nil {
+		t.Fatal(err)
+	}
+	channel := &model.Notification{Name: "smtp", Type: "email", Enabled: true, ConfigCiphertext: "fixture"}
+	if err := channels.Create(ctx, channel); err != nil {
+		t.Fatal(err)
+	}
+	if err := channels.SetLoginOTP(ctx, channel, 0, true); err != nil {
+		t.Fatal(err)
+	}
+	current, err := channels.FindByID(ctx, channel.ID)
+	if err != nil || current == nil {
+		t.Fatalf("missing channel: %v", err)
+	}
+	user.EmailOTPEnabled = true
+	done := make(chan error, 2)
+	go func() { done <- users.Update(ctx, user) }()
+	go func() { done <- channels.SetLoginOTP(ctx, current, current.ID, false) }()
+	a, b := <-done, <-done
+	if (a == nil) == (b == nil) || !(errors.Is(errors.Join(a, b), ErrUserChanged) || errors.Is(errors.Join(a, b), ErrLoginOTPInUse)) {
+		t.Fatalf("expected one successful write and one conflict: %v, %v", a, b)
+	}
+}

@@ -112,6 +112,14 @@ func (r *GormUserRepository) CreateInitialAdmin(ctx context.Context, user *model
 func (r *GormUserRepository) Update(ctx context.Context, user *model.User) error {
 	// 登录和账户管理都会更新用户，不能用旧的 MFA 快照覆盖新的权限或恢复已删除的用户。
 	query := r.db.WithContext(ctx).Model(user).Where("id = ? AND updated_at = ?", user.ID, user.UpdatedAt)
+	// 新增邮件或短信验证须和投递渠道的存在性在同一语句校验，避免刚好与解绑交错。
+	// 已启用的旧账号仍允许修改资料、绑定其他验证方式并完成升级。
+	if user.EmailOTPEnabled {
+		query = query.Where("(email_otp_enabled = ? OR EXISTS (SELECT 1 FROM notifications WHERE type = ? AND login_otp = ? AND enabled = ?))", true, "email", true, true)
+	}
+	if user.SMSOTPEnabled {
+		query = query.Where("(sms_otp_enabled = ? OR EXISTS (SELECT 1 FROM notifications WHERE type = ? AND login_otp = ? AND enabled = ?))", true, "webhook", true, true)
+	}
 	if user.Disabled || user.Role != model.UserRoleAdmin {
 		query = keepEnabledAdmin(query, user.ID)
 	}
