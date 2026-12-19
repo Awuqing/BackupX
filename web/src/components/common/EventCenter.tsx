@@ -8,6 +8,7 @@ import {
   Tag,
   Typography,
 } from '@arco-design/web-react'
+import { useTranslation } from 'react-i18next'
 import { IconNotification } from '../icons'
 import { useEffect, useState } from 'react'
 import { useEventStream, type SystemEvent } from '../../hooks/useEventStream'
@@ -43,6 +44,7 @@ function labelFor(type: string): string {
  * - 点击 Bell 打开右侧抽屉查看历史
  */
 export function EventCenter() {
+  const { t } = useTranslation()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const events = useEventStore((s) => s.events)
   const unreadCount = useEventStore((s) => s.unreadCount)
@@ -73,10 +75,13 @@ export function EventCenter() {
 
   return (
     <>
-      <Badge count={unreadCount} dot={unreadCount > 0 && unreadCount <= 0}>
-        <Button type="text" icon={<IconNotification />} onClick={() => setDrawerOpen(true)}>
-          {unreadCount > 0 ? `${unreadCount}` : ''}
-        </Button>
+      <Badge count={unreadCount}>
+        <Button
+          type="text"
+          aria-label={t('menu.events') + ' (' + unreadCount + ')'}
+          icon={<IconNotification />}
+          onClick={() => setDrawerOpen(true)}
+        />
       </Badge>
 
       <Drawer

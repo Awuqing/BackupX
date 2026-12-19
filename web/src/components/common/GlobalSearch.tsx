@@ -1,4 +1,5 @@
 import { Empty, Input, Modal, Space, Spin, Tag, Typography } from '@arco-design/web-react'
+import { useTranslation } from 'react-i18next'
 import { IconSearch } from '../icons'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -28,6 +29,7 @@ const KIND_COLORS: Record<SearchKind, string> = {
  * Ctrl/Cmd+K 快捷键唤起 Modal，输入 300ms 后触发搜索，避免高频请求。
  */
 export function GlobalSearch() {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const [visible, setVisible] = useState(false)
   const [query, setQuery] = useState('')
@@ -128,30 +130,24 @@ export function GlobalSearch() {
 
   return (
     <>
-      <div
+      <button
+        type="button"
+        className="bx-search-trigger"
+        aria-label={t('common.search')}
+        aria-keyshortcuts="Control+k Meta+k"
         onClick={() => setVisible(true)}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
-          padding: '4px 12px',
-          borderRadius: 16,
-          cursor: 'pointer',
-          backgroundColor: 'var(--color-fill-2)',
-          color: 'var(--color-text-3)',
-          fontSize: 12,
-        }}
       >
         <IconSearch />
-        <span>搜索任务/记录/存储... (Ctrl+K)</span>
-      </div>
+        <span>{t('common.search')}</span>
+        <kbd>Ctrl K</kbd>
+      </button>
 
       <Modal
         visible={visible}
         title={null}
         footer={null}
         onCancel={() => setVisible(false)}
-        style={{ width: 720, top: 80 }}
+        style={{ width: 'min(660px, calc(100% - 24px))', top: '8vh' }}
         unmountOnExit
         maskClosable
       >

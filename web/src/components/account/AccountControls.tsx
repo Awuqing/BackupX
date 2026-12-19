@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { IconDown, IconLock, IconPoweroff, IconSafe } from '../icons'
 import type { UserInfo } from '../../services/auth'
 import { useAuthStore } from '../../stores/auth'
-import { roleLabel } from '../../utils/permissions'
+import { useTranslation } from 'react-i18next'
 import { ChangePasswordModal } from './ChangePasswordModal'
 import { MfaSettingsModal } from './MfaSettingsModal'
 
@@ -12,6 +12,9 @@ interface AccountControlsProps {
 }
 
 export function AccountControls({ user }: AccountControlsProps) {
+  const { t } = useTranslation()
+  const name = user?.displayName || user?.username || t('menu.account')
+  const role = user?.role === 'admin' ? 'administrator' : user?.role
   const [passwordVisible, setPasswordVisible] = useState(false)
   const [securityVisible, setSecurityVisible] = useState(false)
   const logout = useAuthStore((state) => state.logout)
@@ -30,15 +33,15 @@ export function AccountControls({ user }: AccountControlsProps) {
     >
       <Menu.Item key="password">
         <IconLock style={{ marginRight: 8 }} />
-        修改密码
+        {t('auth.changePassword')}
       </Menu.Item>
       <Menu.Item key="two-factor">
         <IconSafe style={{ marginRight: 8 }} />
-        多因素认证
+        {t('menu.security')}
       </Menu.Item>
       <Menu.Item key="logout">
         <IconPoweroff style={{ marginRight: 8 }} />
-        退出登录
+        {t('auth.logout')}
       </Menu.Item>
     </Menu>
   )
@@ -46,13 +49,17 @@ export function AccountControls({ user }: AccountControlsProps) {
   return (
     <>
       <Dropdown droplist={droplist} position="br">
-        <Button type="text" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <Button
+          type="text"
+          aria-label={t('menu.account') + ' · ' + name}
+          style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+        >
           <Avatar size={28} style={{ backgroundColor: 'var(--color-primary-6)' }}>
-            {(user?.displayName ?? user?.username ?? '管')[0]}
+            {Array.from(name)[0]}
           </Avatar>
-          <span>{user?.displayName ?? user?.username ?? '管理员'}</span>
-          <span style={{ color: 'var(--color-text-3)', fontSize: 12 }}>
-            [{roleLabel(user?.role)}]
+          <span className="bx-account-name">{name}</span>
+          <span className="bx-role" style={{ color: 'var(--bx-muted)', fontSize: 12 }}>
+            {role && t('menu.' + role, role)}
           </span>
           <IconDown />
         </Button>
