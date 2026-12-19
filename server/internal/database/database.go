@@ -69,7 +69,7 @@ func Open(cfg config.DatabaseConfig, logger *zap.Logger) (*gorm.DB, error) {
 		return nil, fmt.Errorf("reconcile interrupted operations: %w", err)
 	}
 	if reconciled > 0 {
-		logger.Warn("interrupted operations marked as failed", zap.Int64("records", reconciled))
+		logger.Warn("reconciled interrupted operations and task summaries", zap.Int64("records", reconciled))
 	}
 
 	logger.Info("database initialized", zap.String("path", cfg.Path))
@@ -145,9 +145,15 @@ func reconcileInterruptedOperations(db *gorm.DB, completedAt time.Time) (int64, 
 			return fmt.Errorf("replication records: %w", err)
 		}
 
+		// 终态记录可能已提交，只有任务摘要未写回。仅采信同次运行的最新记录，
+		// 避免当前记录缺失时沿用更早一次备份的成功状态。
+		lastStatus := gorm.Expr(`CASE WHEN (
+			SELECT b.status = ? AND b.started_at = backup_tasks.last_run_at
+			FROM backup_records b WHERE b.task_id = backup_tasks.id ORDER BY b.id DESC LIMIT 1
+		) THEN ? ELSE ? END`, model.BackupRecordStatusSuccess, model.BackupTaskStatusSuccess, model.BackupTaskStatusFailed)
 		result := tx.Model(&model.BackupTask{}).
 			Where("last_status = ? AND NOT EXISTS (SELECT 1 FROM backup_records WHERE backup_records.task_id = backup_tasks.id AND backup_records.status = ?)", model.BackupTaskStatusRunning, model.BackupRecordStatusRunning).
-			Update("last_status", model.BackupTaskStatusFailed)
+			UpdateColumn("last_status", lastStatus)
 		if result.Error != nil {
 			return fmt.Errorf("backup tasks: %w", result.Error)
 		}

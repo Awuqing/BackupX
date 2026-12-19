@@ -111,6 +111,66 @@ func TestReconcileInterruptedOperations(t *testing.T) {
 	}
 }
 
+func TestReconcileInterruptedOperationsMatchesSummaryToLastRun(t *testing.T) {
+	log, err := logger.New(config.LogConfig{Level: "error"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(config.DatabaseConfig{Path: filepath.Join(t.TempDir(), "stale-summary.db")}, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := sqlDB.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	start := time.Now().UTC().Add(-time.Minute)
+	for _, tc := range []struct {
+		name         string
+		previous     bool
+		newerFailure bool
+		want         string
+	}{
+		{"committed", false, false, "success"},
+		{"previous", true, false, "failed"},
+		{"same start time", false, true, "failed"},
+	} {
+		task := model.BackupTask{Name: tc.name, Type: model.BackupTaskTypeFile, LastRunAt: &start, LastStatus: "running"}
+		if err := db.Create(&task).Error; err != nil {
+			t.Fatal(err)
+		}
+		end := start.Add(time.Second)
+		record := model.BackupRecord{TaskID: task.ID, Status: "success", StartedAt: start, CompletedAt: &end}
+		if tc.previous {
+			record.StartedAt = start.Add(-time.Hour)
+		}
+		if err := db.Create(&record).Error; err != nil {
+			t.Fatal(err)
+		}
+		if tc.newerFailure {
+			latest := model.BackupRecord{TaskID: task.ID, Status: "failed", StartedAt: start, CompletedAt: &end}
+			if err := db.Create(&latest).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		if count, err := reconcileInterruptedOperations(db, time.Now().UTC()); err != nil || count != 1 {
+			t.Fatalf("%s: count=%d err=%v", tc.name, count, err)
+		}
+		var updated model.BackupTask
+		if err := db.First(&updated, task.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		if updated.LastStatus != tc.want || !updated.UpdatedAt.Equal(task.UpdatedAt) {
+			t.Fatalf("%s: state=%s updatedAt=%v", tc.name, updated.LastStatus, updated.UpdatedAt)
+		}
+	}
+}
+
 func TestReconcileInterruptedOperationsPreservesRemoteAgentWork(t *testing.T) {
 	log, err := logger.New(config.LogConfig{Level: "error"})
 	if err != nil {
