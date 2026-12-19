@@ -313,18 +313,19 @@ func (r *GormBackupTaskRepository) ListByNodeID(ctx context.Context, nodeID uint
 }
 
 func (r *GormBackupTaskRepository) Create(ctx context.Context, item *model.BackupTask) error {
-	enabled := item.Enabled
+	enabled, days, copies := item.Enabled, item.RetentionDays, item.MaxBackups
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(item).Error; err != nil {
 			return err
 		}
-		// GORM 在 Create 时将 false 替换为默认值 true。事务提交前恢复用户选择，
-		// 确保调度器拿到的实例与数据库一致。
-		if !enabled && item.Enabled {
-			if err := tx.Model(item).UpdateColumn("enabled", false).Error; err != nil {
+		// GORM 的字段默认值会覆盖 false 和 0。提交前恢复用户明确选择的停用和不限期策略。
+		if item.Enabled != enabled || item.RetentionDays != days || item.MaxBackups != copies {
+			if err := tx.Model(item).UpdateColumns(map[string]any{
+				"enabled": enabled, "retention_days": days, "max_backups": copies,
+			}).Error; err != nil {
 				return err
 			}
-			item.Enabled = false
+			item.Enabled, item.RetentionDays, item.MaxBackups = enabled, days, copies
 		}
 		return NewBackupTaskRepository(tx).syncStorageTargets(ctx, item)
 	})

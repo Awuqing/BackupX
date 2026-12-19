@@ -121,7 +121,7 @@ func (s *TaskTemplateService) loadTemplate(ctx context.Context, id uint) (*TaskT
 const encryptedTemplatePrefix = "encrypted:v1:"
 
 func (s *TaskTemplateService) decodePayload(raw string) (BackupTaskUpsertInput, error) {
-	var payload BackupTaskUpsertInput
+	payload := DefaultBackupTaskInput()
 	var err error
 	if value, ok := strings.CutPrefix(raw, encryptedTemplatePrefix); ok {
 		if s.tasks == nil || s.tasks.cipher == nil {

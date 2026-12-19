@@ -61,8 +61,8 @@ type ExportedTask struct {
 	Tags                    string   `json:"tags,omitempty"`
 	Compression             string   `json:"compression,omitempty"`
 	Encrypt                 bool     `json:"encrypt,omitempty"`
-	RetentionDays           int      `json:"retentionDays,omitempty"`
-	MaxBackups              int      `json:"maxBackups,omitempty"`
+	RetentionDays           *int     `json:"retentionDays,omitempty"`
+	MaxBackups              *int     `json:"maxBackups,omitempty"`
 	VerifyEnabled           bool     `json:"verifyEnabled,omitempty"`
 	VerifyCronExpr          string   `json:"verifyCronExpr,omitempty"`
 	VerifyMode              string   `json:"verifyMode,omitempty"`
@@ -252,8 +252,8 @@ func (s *TaskExportService) toExported(item *model.BackupTask, targetNames, node
 		Tags:                    item.Tags,
 		Compression:             item.Compression,
 		Encrypt:                 item.Encrypt,
-		RetentionDays:           item.RetentionDays,
-		MaxBackups:              item.MaxBackups,
+		RetentionDays:           &item.RetentionDays,
+		MaxBackups:              &item.MaxBackups,
 		VerifyEnabled:           item.VerifyEnabled,
 		VerifyCronExpr:          item.VerifyCronExpr,
 		VerifyMode:              item.VerifyMode,
@@ -264,6 +264,13 @@ func (s *TaskExportService) toExported(item *model.BackupTask, targetNames, node
 }
 
 func (s *TaskExportService) toUpsertInput(t ExportedTask, targetsByName, nodesByName map[string]uint, deps []uint) BackupTaskUpsertInput {
+	policy := DefaultBackupTaskInput()
+	if t.RetentionDays != nil {
+		policy.RetentionDays = *t.RetentionDays
+	}
+	if t.MaxBackups != nil {
+		policy.MaxBackups = *t.MaxBackups
+	}
 	return BackupTaskUpsertInput{
 		Name:                    t.Name,
 		Type:                    t.Type,
@@ -284,8 +291,8 @@ func (s *TaskExportService) toUpsertInput(t ExportedTask, targetsByName, nodesBy
 		Tags:                    t.Tags,
 		Compression:             t.Compression,
 		Encrypt:                 t.Encrypt,
-		RetentionDays:           t.RetentionDays,
-		MaxBackups:              t.MaxBackups,
+		RetentionDays:           policy.RetentionDays,
+		MaxBackups:              policy.MaxBackups,
 		VerifyEnabled:           t.VerifyEnabled,
 		VerifyCronExpr:          t.VerifyCronExpr,
 		VerifyMode:              t.VerifyMode,

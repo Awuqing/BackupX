@@ -78,7 +78,8 @@ func (h *BackupTaskHandler) PreviewSchedule(c *gin.Context) {
 }
 
 func (h *BackupTaskHandler) Create(c *gin.Context) {
-	input := service.BackupTaskUpsertInput{Enabled: true}
+	input := service.DefaultBackupTaskInput()
+	input.Enabled = true
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.Error(c, apperror.BadRequest("BACKUP_TASK_INVALID", "备份任务参数不合法", err))
 		return
@@ -99,7 +100,7 @@ func (h *BackupTaskHandler) Update(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var input service.BackupTaskUpsertInput
+	input := service.DefaultBackupTaskInput()
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.Error(c, apperror.BadRequest("BACKUP_TASK_INVALID", "备份任务参数不合法", err))
 		return

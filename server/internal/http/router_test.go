@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -300,6 +301,20 @@ func TestCreateDistinguishesOmittedEnabledFromExplicitFalse(t *testing.T) {
 	create("/api/backup/tasks", task, true)
 	task["name"], task["enabled"] = "disabled", false
 	create("/api/backup/tasks", task, false)
+	for i, limits := range [][2]int{{30, 10}, {0, 0}, {7, 0}, {0, 4}} {
+		task["name"] = []string{"defaults", "no-limits", "age-only", "count-only"}[i]
+		delete(task, "retentionDays")
+		delete(task, "maxBackups")
+		if i != 0 {
+			task["retentionDays"], task["maxBackups"] = limits[0], limits[1]
+		}
+		taskID := create("/api/backup/tasks", task, false)
+		res := doAccountRequest(t, router, session.Token, "GET", "/backup/tasks/"+strconv.FormatUint(uint64(taskID), 10), "", 200)
+		var result struct{ Data service.BackupTaskDetail }
+		if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil || result.Data.RetentionDays != limits[0] || result.Data.MaxBackups != limits[1] {
+			t.Fatalf("changed policy %s: %d days, %d copies, %v", task["name"], result.Data.RetentionDays, result.Data.MaxBackups, err)
+		}
+	}
 }
 
 func TestBackupRecordPageValidationAndLegacyResponse(t *testing.T) {

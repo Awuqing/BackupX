@@ -18,6 +18,11 @@ import (
 
 const backupTaskMaskedValue = "********"
 
+// DefaultBackupTaskInput 在解析请求前设置默认值。显式的 0 表示不按相应维度清理。
+func DefaultBackupTaskInput() BackupTaskUpsertInput {
+	return BackupTaskUpsertInput{RetentionDays: 30, MaxBackups: 10}
+}
+
 type BackupTaskUpsertInput struct {
 	Name             string   `json:"name" binding:"required,min=1,max=100"`
 	Type             string   `json:"type" binding:"required,oneof=file mysql sqlite postgresql pgsql saphana mongodb sqlserver"`
@@ -700,10 +705,6 @@ func (s *BackupTaskService) buildTask(existing *model.BackupTask, input BackupTa
 	if compression == "" {
 		compression = "gzip"
 	}
-	maxBackups := input.MaxBackups
-	if maxBackups == 0 {
-		maxBackups = 10
-	}
 	targetIDs := resolveStorageTargetIDs(input)
 	// 保持旧字段兼容：取第一个
 	primaryTargetID := uint(0)
@@ -748,7 +749,7 @@ func (s *BackupTaskService) buildTask(existing *model.BackupTask, input BackupTa
 		RetentionDays:           input.RetentionDays,
 		Compression:             compression,
 		Encrypt:                 input.Encrypt,
-		MaxBackups:              maxBackups,
+		MaxBackups:              input.MaxBackups,
 		LastStatus:              "idle",
 		VerifyEnabled:           input.VerifyEnabled,
 		VerifyCronExpr:          strings.TrimSpace(input.VerifyCronExpr),
