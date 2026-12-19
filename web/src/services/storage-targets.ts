@@ -18,8 +18,10 @@ function unwrap<T>(response: ApiEnvelope<T>) {
   return response.data
 }
 
-export async function listStorageTargets() {
-  const response = await http.get<ApiEnvelope<StorageTargetSummary[]>>('/storage-targets')
+export async function listStorageTargets(signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<StorageTargetSummary[]>>('/storage-targets', {
+    signal,
+  })
   return unwrap(response.data)
 }
 
@@ -105,7 +107,9 @@ export async function toggleStorageTargetStar(id: number) {
   return unwrap(response.data)
 }
 
-export async function getStorageTargetUsage(id: number) {
-  const response = await http.get<ApiEnvelope<StorageTargetUsage>>(`/storage-targets/${id}/usage`)
+export async function getStorageTargetUsage(id: number, signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<StorageTargetUsage>>(`/storage-targets/${id}/usage`, {
+    signal,
+  })
   return unwrap(response.data)
 }
