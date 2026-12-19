@@ -48,4 +48,9 @@ it('links only to known, non-deleted target IDs', () => {
   expect(auditTarget({ ...target, action: 'delete' })).toBeUndefined()
   expect(auditTarget({ ...target, targetType: '__proto__' })).toBeUndefined()
   expect(auditTarget({ ...target, targetId: '1&foo=2' })).toBeUndefined()
+  const key = { ...target, targetType: 'api_key', action: 'enable' }
+  expect(auditTarget(key)).toBeUndefined()
+  expect(auditTarget(key, true)).toBe('/admin/api-keys?keyId=12')
+  expect(auditTarget({ ...key, action: 'revoke' }, true)).toBeUndefined()
+  expect(auditTarget({ ...target, targetType: 'user' }, true)).toBe('/admin/users?userId=12')
 })

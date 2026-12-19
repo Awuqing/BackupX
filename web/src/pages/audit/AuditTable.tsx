@@ -3,6 +3,8 @@ import type { ColumnProps } from '@arco-design/web-react/es/Table'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import type { AuditLog } from '../../types/audit'
+import { useAuthStore } from '../../stores/auth'
+import { isAdmin } from '../../utils/permissions'
 import { formatUtcTime } from '../../utils/format'
 import { auditTarget, type AuditFilters } from './audit-filters'
 import { useAuditLabels } from './useAuditLabels'
@@ -29,6 +31,7 @@ function AuditDetail({ detail }: { detail: string }) {
 }
 
 export function AuditTable({ items, loading, narrow }: Props) {
+  const admin = isAdmin(useAuthStore((s) => s.user))
   const { t } = useTranslation()
   const labels = useAuditLabels()
   const columns: ColumnProps<AuditLog>[] = [
@@ -102,7 +105,7 @@ export function AuditTable({ items, loading, narrow }: Props) {
       dataIndex: 'targetName',
       width: '21%',
       render: (_, row) => {
-        const to = auditTarget(row)
+        const to = auditTarget(row, admin)
         const name = row.targetName || labels.category.label(row.targetType) || '—'
         return (
           <div className="bx-stack">

@@ -65,11 +65,10 @@ export function auditQuery(params: URLSearchParams) {
   }
 }
 
-export function auditTarget({
-  targetType,
-  targetId,
-  action,
-}: Pick<AuditLog, 'targetType' | 'targetId' | 'action'>) {
+export function auditTarget(
+  { targetType, targetId, action }: Pick<AuditLog, 'targetType' | 'targetId' | 'action'>,
+  admin = false,
+) {
   const id = positiveId(targetId)
   if (!id || action === 'delete' || action === 'batch_delete') return
   switch (targetType) {
@@ -85,5 +84,9 @@ export function auditTarget({
       return '/settings/notifications?notificationId=' + id
     case 'task_template':
       return '/task-templates?templateId=' + id
+    case 'user':
+      return admin ? '/admin/users?userId=' + id : undefined
+    case 'api_key':
+      return admin && action !== 'revoke' ? '/admin/api-keys?keyId=' + id : undefined
   }
 }
