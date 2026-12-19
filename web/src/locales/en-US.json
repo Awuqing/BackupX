@@ -1487,7 +1487,16 @@
     "save": "Save task",
     "basics": "Basics",
     "source": "Source",
-    "policy": "Storage & policy"
+    "policy": "Storage & policy",
+    "poolHint": "At runtime, the least busy online agent with this label is selected.",
+    "remoteName": "the remote server",
+    "fixedHint": "This backup type requires a fixed source server.",
+    "localHint": "Runs locally by default. Enter a pool label to use an online agent with that label.",
+    "server": "Source server",
+    "poolOptional": "Pool label (optional)",
+    "pool": "Pool label",
+    "poolExample": "Match an online server by label",
+    "remoteHint": "The agent on {{name}} creates and uploads the backup."
   },
   "databasePicker": {
     "placeholder": "Database names, separated by commas",

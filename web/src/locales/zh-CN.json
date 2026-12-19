@@ -1487,7 +1487,16 @@
     "save": "保存任务",
     "basics": "基础信息",
     "source": "源配置",
-    "policy": "存储与策略"
+    "policy": "存储与策略",
+    "poolHint": "运行时从匹配标签的在线 Agent 中选择负载最低的节点。",
+    "remoteName": "远程服务器",
+    "fixedHint": "当前备份方式需要固定源服务器。",
+    "localHint": "默认在本机运行。填写池标签后，任务会在匹配标签的在线 Agent 上运行。",
+    "server": "源服务器",
+    "poolOptional": "服务器池标签（可选）",
+    "pool": "服务器池标签",
+    "poolExample": "按标签从在线源服务器中选择",
+    "remoteHint": "由 {{name}} 上的 Agent 就地备份并上传。"
   },
   "databasePicker": {
     "placeholder": "数据库名称（多个以逗号分隔）",
