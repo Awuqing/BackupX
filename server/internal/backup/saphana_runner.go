@@ -3,6 +3,7 @@ package backup
 import (
 	"archive/tar"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -41,7 +42,7 @@ func (r *SAPHANARunner) Type() string {
 //   - BackupType:  data / log
 //   - BackupChannels: 并行通道数（>1 时生成多路径 SQL）
 //   - MaxRetries: hdbsql 执行失败的重试次数
-func (r *SAPHANARunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (*RunResult, error) {
+func (r *SAPHANARunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (result *RunResult, err error) {
 	tenantDB, err := singleDatabaseName(r.Type(), task.Database.Names, "SYSTEMDB")
 	if err != nil {
 		return nil, err
@@ -64,6 +65,8 @@ func (r *SAPHANARunner) Run(ctx context.Context, task TaskSpec, writer LogWriter
 	if err != nil {
 		return nil, err
 	}
+
+	defer finishDump(nil, tempDir, &result, &err)
 
 	// Create a sub-directory where HANA will write its backup data files.
 	backupDir := filepath.Join(tempDir, "hana_data")
@@ -114,14 +117,15 @@ func (r *SAPHANARunner) Run(ctx context.Context, task TaskSpec, writer LogWriter
 		return nil, fmt.Errorf("package HANA backup files: %w", err)
 	}
 
-	info, _ := os.Stat(artifactPath)
-	sizeStr := "未知"
-	var fileSize int64
-	if info != nil {
-		fileSize = info.Size()
-		sizeStr = formatFileSize(fileSize)
+	info, err := os.Stat(artifactPath)
+	if err != nil {
+		return nil, fmt.Errorf("读取 SAP HANA 归档: %w", err)
 	}
-	writer.WriteLine(fmt.Sprintf("SAP HANA 备份完成（归档大小: %s）", sizeStr))
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return nil, errors.New("SAP HANA 未生成有效归档")
+	}
+	fileSize := info.Size()
+	writer.WriteLine(fmt.Sprintf("SAP HANA 备份完成（归档大小: %s）", formatFileSize(fileSize)))
 
 	return &RunResult{
 		ArtifactPath: artifactPath,
@@ -135,7 +139,7 @@ func (r *SAPHANARunner) Run(ctx context.Context, task TaskSpec, writer LogWriter
 // Restore executes a SAP HANA restore using RECOVER DATA USING FILE.
 // It extracts the tar archive to get the original backup files, then issues
 // the recovery SQL command via hdbsql.
-func (r *SAPHANARunner) Restore(ctx context.Context, task TaskSpec, artifactPath string, writer LogWriter) error {
+func (r *SAPHANARunner) Restore(ctx context.Context, task TaskSpec, artifactPath string, writer LogWriter) (err error) {
 	options, err := ValidateSAPHANAOptions(task.Database)
 	if err != nil {
 		return err
@@ -157,11 +161,11 @@ func (r *SAPHANARunner) Restore(ctx context.Context, task TaskSpec, artifactPath
 	writer.WriteLine(fmt.Sprintf("开始恢复 SAP HANA 数据库: %s", tenantDB))
 
 	// Extract the tar archive to a temporary directory.
-	restoreDir, err := os.MkdirTemp("", "backupx-hana-restore-*")
+	restoreDir, err := os.MkdirTemp(task.TempDir, "backupx-hana-restore-*")
 	if err != nil {
 		return fmt.Errorf("create restore temp dir: %w", err)
 	}
-	defer os.RemoveAll(restoreDir)
+	defer func() { err = errors.Join(err, os.RemoveAll(restoreDir)) }()
 
 	if err := extractTarArchive(artifactPath, restoreDir); err != nil {
 		return fmt.Errorf("extract HANA backup tar: %w", err)
