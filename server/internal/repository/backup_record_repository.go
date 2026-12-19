@@ -50,6 +50,7 @@ type BackupRecordRepository interface {
 	TryRemove(uint) func()
 	List(context.Context, BackupRecordListOptions) ([]model.BackupRecord, error)
 	FindByID(context.Context, uint) (*model.BackupRecord, error)
+	FindExecution(context.Context, uint) (*model.BackupRecord, error)
 	FindRunningByTaskAndNode(context.Context, uint, uint) (*model.BackupRecord, error)
 	Create(context.Context, *model.BackupRecord) error
 	Update(context.Context, *model.BackupRecord) error
@@ -149,6 +150,19 @@ func (r *GormBackupRecordRepository) FindByID(ctx context.Context, id uint) (*mo
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
+		return nil, err
+	}
+	return &item, nil
+}
+
+// FindExecution 用于 Agent 增量上报。鉴权与检查终态仅需执行标识，无需加载累积的日志和关联配置。
+func (r *GormBackupRecordRepository) FindExecution(ctx context.Context, id uint) (*model.BackupRecord, error) {
+	var item model.BackupRecord
+	err := r.db.WithContext(ctx).Select("id", "task_id", "node_id", "status", "started_at").First(&item, id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	return &item, nil

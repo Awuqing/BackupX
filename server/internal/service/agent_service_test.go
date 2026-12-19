@@ -1021,6 +1021,10 @@ func (r *staleRunningRead) FindByID(ctx context.Context, id uint) (*model.Backup
 	return &copy, nil
 }
 
+func (r *staleRunningRead) FindExecution(ctx context.Context, id uint) (*model.BackupRecord, error) {
+	return r.FindByID(ctx, id)
+}
+
 func TestAgentProgressPreservesConcurrentLogsAndMetadata(t *testing.T) {
 	ctx := context.Background()
 	svc, _, records, _, owner, _ := newAgentServicePoolTestHarness(t)
@@ -1042,6 +1046,10 @@ func TestAgentProgressPreservesConcurrentLogsAndMetadata(t *testing.T) {
 	final, err := records.FindByID(ctx, 1)
 	if err != nil || final.FileName != "archive.tar" || final.LogContent != "first\nsecond\ndone" || final.Status != "success" {
 		t.Fatalf("lost progress: %+v, %v", final, err)
+	}
+	execution, err := records.FindExecution(ctx, 1)
+	if err != nil || execution == nil || execution.Status != "success" || execution.LogContent != "" || execution.Task.ID != 0 || execution.StorageTarget.ID != 0 {
+		t.Fatalf("execution lookup loaded details: %+v, %v", execution, err)
 	}
 }
 

@@ -474,7 +474,7 @@ type AgentRecordUpdate struct {
 
 // UpdateRecord 更新备份记录的状态/日志。Agent 在执行过程中可多次调用。
 func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recordID uint, update AgentRecordUpdate) error {
-	record, err := s.recordRepo.FindByID(ctx, recordID)
+	record, err := s.recordRepo.FindExecution(ctx, recordID)
 	if err != nil {
 		return err
 	}
@@ -653,19 +653,7 @@ func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recor
 	appendAgentLogs(s.backupLogHub, record.ID, update.LogAppend)
 	if isBackupRecordTerminal(patch.Status) {
 		record.Status = patch.Status
-		record.CompletedAt = patch.CompletedAt
-		record.DurationSeconds = patch.DurationSeconds
-		if patch.StorageTargetID > 0 {
-			record.StorageTargetID = patch.StorageTargetID
-			record.StorageTransferMode = patch.StorageTransferMode
-		}
-		if patch.StoragePath != "" {
-			record.StoragePath = patch.StoragePath
-		}
-		if patch.MySQLCheckpoint != "" {
-			record.BackupKind, record.BaseRecordID = patch.BackupKind, patch.BaseRecordID
-		}
-
+		record.Task.Name = task.Name
 		if s.backupLogHub != nil {
 			s.backupLogHub.Complete(record.ID, record.Status)
 		}
@@ -678,6 +666,14 @@ func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recor
 			return err
 		}
 		if record.Status == model.BackupRecordStatusSuccess && s.afterBackupSuccess != nil {
+			// 终态回调需要完整、已提交的存储位置，可能由此前的上报写入。
+			record, err := s.recordRepo.FindByID(persistCtx, recordID)
+			if err != nil {
+				return fmt.Errorf("read completed backup: %w", err)
+			}
+			if record == nil || record.Status != model.BackupRecordStatusSuccess {
+				return nil
+			}
 			// 旧版 Agent 直写的对象可能不在记录专属路径下，避免自动镜像其他记录的对象。
 			snapshot := *task
 			if snapshot.ReplicationTargetIDs != "" && record.StoragePath != backup.BuildRecordStorageKey(task.Type, record.StartedAt, record.ID, path.Base(record.StoragePath)) {
