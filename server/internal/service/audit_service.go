@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -53,6 +54,8 @@ func NewAuditService(repo repository.AuditLogRepository) *AuditService {
 		repo: repo,
 		httpClient: &http.Client{
 			Timeout: 3 * time.Second, // 短超时：审计 webhook 不应拖慢业务
+			// 审计内容和签名只能发往管理员指定的地址。
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		async:    runDetached,
 		logger:   zap.NewNop(),
@@ -237,7 +240,7 @@ func (s *AuditService) fireWebhook(ctx context.Context, record *model.AuditLog) 
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("build audit webhook request: %w", err)
+		return errors.New("invalid audit webhook address")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "BackupX-Audit/1.0")
@@ -248,10 +251,16 @@ func (s *AuditService) fireWebhook(ctx context.Context, record *model.AuditLog) 
 	}
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("post audit webhook: %w", err)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		// net/http 返回的错误可能带完整 URL，路径和查询参数中可能含有凭据。
+		return errors.New("audit webhook delivery failed")
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
+	if err := resp.Body.Close(); err != nil {
+		return errors.New("close audit webhook response failed")
+	}
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return fmt.Errorf("audit webhook returned status %d", resp.StatusCode)
 	}
 	return nil

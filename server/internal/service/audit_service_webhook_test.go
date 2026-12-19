@@ -6,9 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -49,6 +51,35 @@ func (r *fakeAuditRepo) ListAll(context.Context, repository.AuditLogListOptions)
 
 func (r *fakeAuditRepo) DeleteBefore(context.Context, time.Time) (int64, error) {
 	return 0, nil
+}
+
+type auditTransport func(*http.Request) (*http.Response, error)
+
+func (f auditTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestAuditWebhookRequiresDirectDeliveryAndHidesEndpoints(t *testing.T) {
+	for _, status := range []int{0, 204, 301, 307, 308, 400} {
+		s := NewAuditService(newFakeAuditRepo())
+		s.SetWebhook("https://audit.invalid/path-marker?key=query-marker", "secret-marker")
+		calls := 0
+		s.httpClient.Transport = auditTransport(func(req *http.Request) (*http.Response, error) {
+			calls++
+			if req.URL.Host != "audit.invalid" || req.Header.Get("X-BackupX-Signature") == "" {
+				t.Fatal("unexpected destination or missing signature")
+			}
+			if err := req.Body.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if status == 0 {
+				return nil, errors.New("transport-marker")
+			}
+			return &http.Response{Request: req, StatusCode: status, Body: http.NoBody, Header: http.Header{"Location": {"https://other.invalid"}}}, nil
+		})
+		err := s.fireWebhook(t.Context(), &model.AuditLog{Detail: "body-marker"})
+		if calls != 1 || (err == nil) != (status == 204) || err != nil && strings.Contains(err.Error(), "marker") {
+			t.Fatalf("status=%d calls=%d error=%v", status, calls, err)
+		}
+	}
 }
 
 func TestAuditService_WebhookDeliversSignedPayload(t *testing.T) {
