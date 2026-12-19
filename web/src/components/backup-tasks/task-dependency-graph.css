@@ -1,0 +1,70 @@
+.bx-dependency-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr);
+  border-block: 1px solid var(--bx-line);
+}
+.bx-dependency-chart {
+  min-width: 0;
+  height: 320px;
+  background: #f7f9fc;
+  overflow: hidden;
+}
+.bx-edges {
+  min-width: 0;
+  padding-inline: 16px;
+  border-left: 1px solid var(--bx-line);
+}
+.bx-edges h3 {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  margin: 12px 0;
+}
+.bx-edges ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 276px;
+  overflow: auto;
+}
+.bx-edges li {
+  display: grid;
+  align-items: center;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  border-top: 1px solid var(--bx-line);
+  padding: 12px 4px;
+  overflow-wrap: anywhere;
+}
+.bx-edge-task {
+  display: grid;
+  gap: 5px;
+}
+.bx-edge-task small {
+  display: flex;
+  gap: 6px;
+  color: var(--bx-muted);
+  font-size: 12px;
+  align-items: center;
+}
+.bx-edge-task i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.bx-task-graph p {
+  margin: 10px 16px;
+}
+@media (max-width: 1020px) {
+  .bx-dependency-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bx-dependency-chart {
+    height: 260px;
+  }
+  .bx-edges {
+    border: 0;
+    border-top: 1px solid var(--bx-line);
+  }
+}

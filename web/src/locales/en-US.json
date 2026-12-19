@@ -278,7 +278,14 @@
     "failures": "{{count}} consecutive failures",
     "mode": "Backup mode",
     "fullEvery": "Full every {{count}} days",
-    "poolName": "Pool {{pool}}"
+    "poolName": "Pool {{pool}}",
+    "graphTitle": "Task dependencies",
+    "hideGraph": "Hide dependencies",
+    "relationships": "Upstream → downstream",
+    "dependencyCount": "{{tasks}} tasks, {{links}} dependencies",
+    "missingTask": "Missing task #{{id}}",
+    "notRun": "Not run",
+    "dependencyHelp": "Select a task to see details or drag a node to move it."
   },
   "records": {
     "title": "Backup Records",

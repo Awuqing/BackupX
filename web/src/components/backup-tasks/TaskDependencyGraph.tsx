@@ -1,104 +1,144 @@
-import { Alert, Card, Empty, Typography } from '@arco-design/web-react'
 import ReactEChartsCore from 'echarts-for-react/lib/core'
 import { GraphChart } from 'echarts/charts'
 import * as echarts from 'echarts/core'
 import { TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { BackupTaskSummary } from '../../types/backup-tasks'
+import './task-dependency-graph.css'
 
 echarts.use([GraphChart, TooltipComponent, CanvasRenderer])
 
 interface Props {
   tasks: BackupTaskSummary[]
+  onSelect: (id: number) => void
+}
+const statuses = {
+  success: { color: '#14835c', label: 'records.statusSuccess' },
+  failed: { color: '#c84239', label: 'records.statusFailed' },
+  running: { color: '#2167d5', label: 'records.statusRunning' },
+  idle: { color: '#788499', label: 'backup.notRun' },
 }
 
-const STATUS_COLORS: Record<string, string> = {
-  success: '#00B42A',
-  failed: '#F53F3F',
-  running: '#165DFF',
-  idle: '#86909C',
-}
-
-/**
- * TaskDependencyGraph 任务依赖有向图可视化。
- * - 节点 = 任务，按最近状态着色
- * - 边 = 依赖关系（上游 → 下游）
- * - 只显示有依赖关系或被依赖的任务（孤岛任务忽略，减少视觉噪音）
- */
-export function TaskDependencyGraph({ tasks }: Props) {
-  const { nodes, links, hasAny } = useMemo(() => {
-    const nodeIds = new Set<number>()
-    const allLinks: { source: string; target: string }[] = []
-    for (const task of tasks) {
-      const deps = task.dependsOnTaskIds ?? []
-      if (deps.length === 0) continue
-      nodeIds.add(task.id)
-      for (const dep of deps) {
-        nodeIds.add(dep)
-        allLinks.push({ source: String(dep), target: String(task.id) })
-      }
-    }
-    const taskMap = new Map(tasks.map((t) => [t.id, t]))
-    const graphNodes = Array.from(nodeIds).map((id) => {
-      const t = taskMap.get(id)
-      const status = t?.lastStatus ?? 'idle'
+export function TaskDependencyGraph({ tasks, onSelect }: Props) {
+  const { t } = useTranslation()
+  const { taskMap, links, nodes } = useMemo(() => {
+    const taskMap = new Map(tasks.map((task) => [task.id, task]))
+    const ids = new Set<number>()
+    const links = tasks.flatMap((task) =>
+      Array.from(new Set(task.dependsOnTaskIds ?? [])).map((source) => {
+        ids.add(source)
+        ids.add(task.id)
+        return { source: String(source), target: String(task.id) }
+      }),
+    )
+    const nodes = Array.from(ids).map((id) => {
+      const task = taskMap.get(id)
       return {
         id: String(id),
-        name: t?.name ?? `#${id}`,
-        symbolSize: 40,
-        itemStyle: { color: STATUS_COLORS[status] ?? '#86909C' },
-        label: { show: true, fontSize: 11, color: 'var(--color-text-1)' },
+        name: task?.name ?? '#' + id,
+        itemStyle: { color: statuses[task?.lastStatus ?? 'idle']?.color ?? statuses.idle.color },
       }
     })
-    return { nodes: graphNodes, links: allLinks, hasAny: allLinks.length > 0 }
+    return { taskMap, links, nodes }
   }, [tasks])
 
   const option = useMemo(
     () => ({
-      tooltip: { trigger: 'item' as const, formatter: '{b}' },
-      animationDuration: 800,
+      tooltip: { trigger: 'item', renderMode: 'richText', confine: true, formatter: '{b}' },
+      animation: false,
       series: [
         {
-          type: 'graph' as const,
-          layout: 'force' as const,
+          type: 'graph',
+          layout: 'force',
           roam: true,
           draggable: true,
-          force: { repulsion: 180, gravity: 0.08, edgeLength: 120 },
-          label: { show: true, position: 'bottom' as const },
-          edgeSymbol: ['none', 'arrow'] as [string, string],
-          edgeSymbolSize: [0, 10] as [number, number],
-          lineStyle: { color: 'var(--color-border-3)', curveness: 0.1 },
+          force: {
+            initLayout: 'circular',
+            repulsion: 225,
+            gravity: 0.12,
+            edgeLength: 125,
+            layoutAnimation: false,
+          },
+          symbolSize: 26,
+          label: {
+            show: true,
+            color: '#243754',
+            position: 'bottom',
+            distance: 9,
+            fontSize: 12,
+            width: 124,
+            overflow: 'truncate',
+          },
+          emphasis: { focus: 'adjacency' },
+          edgeSymbol: ['none', 'arrow'],
+          edgeSymbolSize: [0, 9],
+          lineStyle: { color: '#778ba9', opacity: 0.88, width: 1.5, curveness: 0.04 },
           data: nodes,
           links,
         },
       ],
     }),
-    [nodes, links],
+    [links, nodes],
   )
 
-  if (!hasAny) {
+  if (!links.length) return null
+
+  function taskLink(id: number) {
+    const task = taskMap.get(id)
+    if (!task) return <span className="bx-muted">{t('backup.missingTask', { id })}</span>
+    const status = statuses[task.lastStatus] ?? statuses.idle
     return (
-      <Card>
-        <Empty
-          description={
-            <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-              暂无任务依赖关系。可在任务表单的"任务依赖"中配置上游任务，形成自动化工作流。
-            </Typography.Paragraph>
-          }
-        />
-      </Card>
+      <div className="bx-edge-task">
+        <button type="button" className="bx-link" onClick={() => onSelect(id)}>
+          {task.name}
+        </button>
+        <small>
+          <i style={{ backgroundColor: status.color }} />
+          {t(status.label)}
+          {!task.enabled && ' · ' + t('common.disabled')}
+        </small>
+      </div>
     )
   }
 
   return (
-    <Card title="任务依赖图">
-      <Alert
-        type="info"
-        content="节点颜色按最近执行状态：绿=成功 / 红=失败 / 蓝=执行中 / 灰=未运行。箭头方向 = 上游 → 下游。"
-        style={{ marginBottom: 12 }}
-      />
-      <ReactEChartsCore echarts={echarts} option={option} style={{ height: 420 }} />
-    </Card>
+    <section className="bx-panel bx-task-graph">
+      <div className="bx-panel-heading">
+        <h2>{t('backup.graphTitle')}</h2>
+        <span className="bx-muted">
+          {t('backup.dependencyCount', { tasks: nodes.length, links: links.length })}
+        </span>
+      </div>
+      <div className="bx-dependency-body">
+        <div className="bx-dependency-chart" aria-hidden="true">
+          <ReactEChartsCore
+            echarts={echarts}
+            option={option}
+            style={{ height: '100%' }}
+            onEvents={{
+              click: ({ dataType, data }: { dataType: string; data?: { id?: string } }) => {
+                const id = Number(data?.id)
+                if (dataType === 'node' && taskMap.has(id)) onSelect(id)
+              },
+            }}
+          />
+        </div>
+        <div className="bx-edges">
+          <h3>{t('backup.relationships')}</h3>
+          <ol>
+            {links.map(({ source, target }) => (
+              <li key={source + '-' + target}>
+                {taskLink(Number(source))}
+                <span aria-hidden="true">→</span>
+                {taskLink(Number(target))}
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+      <p className="bx-muted">{t('backup.dependencyHelp')}</p>
+    </section>
   )
 }

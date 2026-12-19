@@ -527,7 +527,7 @@ export function BackupTasksPage() {
         />
         {tasks.some((task) => task.dependsOnTaskIds?.length) && (
           <Button aria-expanded={showGraph} onClick={() => setShowGraph(!showGraph)}>
-            {showGraph ? '收起依赖图' : '任务依赖图'}
+            {t(showGraph ? 'backup.hideGraph' : 'backup.graphTitle')}
           </Button>
         )}
         <Button disabled={!filteredTasks.length || loading} onClick={() => void handleExport()}>
@@ -570,7 +570,7 @@ export function BackupTasksPage() {
       )}
       {showGraph && (
         <DeferredContent>
-          <TaskDependencyGraph tasks={tasks} />
+          <TaskDependencyGraph tasks={tasks} onSelect={(id) => void openDetail(id)} />
         </DeferredContent>
       )}
 

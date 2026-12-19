@@ -278,7 +278,14 @@
     "failures": "连续失败 {{count}} 次",
     "mode": "备份模式",
     "fullEvery": "每 {{count}} 天全量",
-    "poolName": "节点池 {{pool}}"
+    "poolName": "节点池 {{pool}}",
+    "graphTitle": "任务依赖图",
+    "hideGraph": "收起依赖图",
+    "relationships": "上游任务 → 下游任务",
+    "dependencyCount": "{{tasks}} 个任务，{{links}} 条依赖关系",
+    "missingTask": "未找到任务 #{{id}}",
+    "notRun": "未运行",
+    "dependencyHelp": "选择任务可查看详情，拖动节点可调整布局。"
   },
   "records": {
     "title": "备份记录",
