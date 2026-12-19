@@ -3,6 +3,7 @@ package backup
 import (
 	"archive/tar"
 	"bufio"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -141,40 +142,32 @@ func verifyDumpHeader(artifactPath string, markers []string, label string) (*Ver
 	}, nil
 }
 
-// VerifySAPHANAArchive 校验 SAP HANA 归档 tar 中是否包含 databackup/logbackup 标志文件。
-func VerifySAPHANAArchive(artifactPath string) (*VerifyReport, error) {
-	file, err := os.Open(artifactPath)
-	if err != nil {
-		return nil, fmt.Errorf("open hana archive: %w", err)
-	}
-	defer file.Close()
-	tr := tar.NewReader(file)
+// VerifySAPHANAArchive 校验文件结构，并区分可单独使用的完整备份和需要恢复链的卷。
+func VerifySAPHANAArchive(ctx context.Context, artifactPath string) (*VerifyReport, error) {
 	report := &VerifyReport{}
-	var foundDataBackup bool
-	for {
-		header, err := tr.Next()
-		if err == io.EOF {
-			break
+	var archive hanaArchive
+	err := walkDatabaseArchive(ctx, artifactPath, func(name string, size int64, body io.Reader) error {
+		if err := archive.add(name); err != nil {
+			return err
 		}
+		n, err := io.Copy(io.Discard, body)
 		if err != nil {
-			return report, fmt.Errorf("read tar entry: %w", err)
+			return err
+		}
+		if n != size {
+			return io.ErrUnexpectedEOF
 		}
 		report.TotalEntries++
-		name := strings.ToLower(header.Name)
-		if strings.Contains(name, "databackup") || strings.Contains(name, "logbackup") || strings.HasPrefix(name, "hana_") {
-			foundDataBackup = true
-		}
-		if header.Typeflag == tar.TypeReg || header.Typeflag == tar.TypeRegA {
-			n, copyErr := io.Copy(io.Discard, tr)
-			if copyErr != nil {
-				return report, fmt.Errorf("read entry %s: %w", header.Name, copyErr)
-			}
-			report.FileBytes += n
-		}
+		report.FileBytes += n
+		return nil
+	})
+	if err != nil {
+		return report, err
 	}
-	if !foundDataBackup {
-		return report, fmt.Errorf("HANA archive missing databackup/logbackup markers")
+	detail := "完整数据备份，仅检查归档结构，未执行数据库恢复"
+	if archive.kind != "full" {
+		detail = archive.kind + " 备份，需手动核对完整备份链，不能单独恢复"
 	}
-	report.Detail = fmt.Sprintf("HANA 归档包含 %d 条目（%d 字节），已识别备份标志文件", report.TotalEntries, report.FileBytes)
+	report.Detail = fmt.Sprintf("SAP HANA %d 个备份卷（%d 字节），%s", report.TotalEntries, report.FileBytes, detail)
 	return report, nil
 }

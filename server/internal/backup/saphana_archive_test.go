@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -55,5 +56,25 @@ func TestSAPHANARestoreRequiresOneFullArchiveForTheReviewedTenant(t *testing.T) 
 	archive := writeTestTar(t, map[string][]byte{base + "0_1": []byte("fixture"), base + "1_1": []byte("fixture")})
 	if err := NewSAPHANARunner(executor).Restore(t.Context(), spec, archive, NopLogWriter{}); err != nil || executor.lastName != "hdbsql" {
 		t.Fatalf("complete archive: %v", err)
+	}
+}
+
+func TestSAPHANAQuickCheckDistinguishesDataAndDelta(t *testing.T) {
+	const prefix = "hana_orders_20261218_000000_"
+	for name, hint := range map[string]string{
+		"databackup_0_1":                    "未执行数据库恢复",
+		"logbackup_1_1":                     "不能单独恢复",
+		"databackup_incremental_12_34_1_1":  "不能单独恢复",
+		"databackup_differential_12_34_1_1": "不能单独恢复",
+	} {
+		path := writeTestTar(t, map[string][]byte{prefix + name: []byte("data")})
+		report, err := VerifySAPHANAArchive(t.Context(), path)
+		if err != nil || report.FileBytes != 4 || report.TotalEntries != 1 || !strings.Contains(report.Detail, hint) {
+			t.Fatalf("%s: %+v %v", name, report, err)
+		}
+	}
+	path := writeTestTar(t, map[string][]byte{"hana_notes.txt": []byte("databackup")})
+	if _, err := VerifySAPHANAArchive(t.Context(), path); err == nil {
+		t.Fatal("accepted unrelated file")
 	}
 }

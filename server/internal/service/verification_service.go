@@ -383,7 +383,7 @@ func (s *VerificationService) executeLocally(ctx context.Context, verID uint, ta
 		logger.Infof("对隔离副本执行 SQLite integrity_check")
 		report, verifyErr = backup.VerifySQLiteIntegrity(ctx, preparedPath)
 	} else {
-		report, verifyErr = s.verifyByType(task.Type, preparedPath, logger)
+		report, verifyErr = s.verifyByType(ctx, task.Type, preparedPath, logger)
 	}
 	if verifyErr != nil {
 		errMessage = verifyErr.Error()
@@ -401,7 +401,7 @@ func (s *VerificationService) executeLocally(ctx context.Context, verID uint, ta
 }
 
 // verifyByType 按任务类型分派到对应 Verify* 结构校验策略（不含 SHA-256 比对）。
-func (s *VerificationService) verifyByType(taskType, artifactPath string, logger *backup.ExecutionLogger) (*backup.VerifyReport, error) {
+func (s *VerificationService) verifyByType(ctx context.Context, taskType, artifactPath string, logger *backup.ExecutionLogger) (*backup.VerifyReport, error) {
 	switch strings.ToLower(strings.TrimSpace(taskType)) {
 	case "file":
 		logger.Infof("执行文件归档校验")
@@ -417,7 +417,7 @@ func (s *VerificationService) verifyByType(taskType, artifactPath string, logger
 		return backup.VerifyPostgreSQLDump(artifactPath)
 	case "saphana":
 		logger.Infof("执行 SAP HANA 归档校验")
-		return backup.VerifySAPHANAArchive(artifactPath)
+		return backup.VerifySAPHANAArchive(ctx, artifactPath)
 	default:
 		return nil, fmt.Errorf("unsupported task type for verification: %s", taskType)
 	}
