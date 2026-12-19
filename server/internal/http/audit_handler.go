@@ -25,7 +25,7 @@ func NewAuditHandler(auditService *service.AuditService) *AuditHandler {
 }
 
 // List 多字段筛选分页查询审计日志。
-// 支持参数：category, action, username, targetId, keyword, dateFrom, dateTo, limit, offset。
+// 支持参数：category, action, username, clientIp, targetType, targetId, keyword, dateFrom, dateTo, limit, offset。
 // 向后兼容：若仅传 category + limit + offset，行为与旧版一致。
 func (h *AuditHandler) List(c *gin.Context) {
 	opts, err := parseAuditFilter(c)
@@ -86,21 +86,27 @@ func (h *AuditHandler) Export(c *gin.Context) {
 // parseAuditFilter 解析查询参数为 repository 选项。
 func parseAuditFilter(c *gin.Context) (repository.AuditLogListOptions, error) {
 	opts := repository.AuditLogListOptions{
-		Category: strings.TrimSpace(c.Query("category")),
-		Action:   strings.TrimSpace(c.Query("action")),
-		Username: strings.TrimSpace(c.Query("username")),
-		TargetID: strings.TrimSpace(c.Query("targetId")),
-		Keyword:  strings.TrimSpace(c.Query("keyword")),
+		Category:   strings.TrimSpace(c.Query("category")),
+		Action:     strings.TrimSpace(c.Query("action")),
+		Username:   strings.TrimSpace(c.Query("username")),
+		ClientIP:   strings.TrimSpace(c.Query("clientIp")),
+		TargetType: strings.TrimSpace(c.Query("targetType")),
+		TargetID:   strings.TrimSpace(c.Query("targetId")),
+		Keyword:    strings.TrimSpace(c.Query("keyword")),
 	}
 	if v := strings.TrimSpace(c.Query("limit")); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			opts.Limit = n
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 10000 {
+			return opts, apperror.BadRequest("AUDIT_FILTER_INVALID", "limit 须为 1 到 10000 的整数", err)
 		}
+		opts.Limit = n
 	}
 	if v := strings.TrimSpace(c.Query("offset")); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
-			opts.Offset = n
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return opts, apperror.BadRequest("AUDIT_FILTER_INVALID", "offset 须为非负整数", err)
 		}
+		opts.Offset = n
 	}
 	if v := strings.TrimSpace(c.Query("dateFrom")); v != "" {
 		parsed, err := time.Parse(time.RFC3339, v)
@@ -115,6 +121,9 @@ func parseAuditFilter(c *gin.Context) (repository.AuditLogListOptions, error) {
 			return opts, apperror.BadRequest("AUDIT_FILTER_INVALID", "dateTo 必须为 RFC3339 时间格式", err)
 		}
 		opts.DateTo = &parsed
+	}
+	if opts.DateFrom != nil && opts.DateTo != nil && opts.DateTo.Before(*opts.DateFrom) {
+		return opts, apperror.BadRequest("AUDIT_FILTER_INVALID", "结束时间不能早于开始时间", nil)
 	}
 	return opts, nil
 }
