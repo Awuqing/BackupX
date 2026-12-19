@@ -5,7 +5,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"backupx/server/internal/config"
@@ -63,17 +65,48 @@ func runResetPassword(args []string) {
 		os.Exit(1)
 	}
 
-	db, err := gorm.Open(sqlite.Open(cfg.Database.Path), &gorm.Config{Logger: gormlogger.Default.LogMode(gormlogger.Silent)})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "打开数据库失败：%v\n", err)
-		os.Exit(1)
-	}
-
-	if err := resetAccountPassword(db, *username, value); err != nil {
+	if err := resetExistingDatabase(cfg.Database.Path, *username, value); err != nil {
 		fmt.Fprintf(os.Stderr, "密码更新失败：%v\n", err)
 		os.Exit(1)
 	}
 	fmt.Printf("用户 %q 密码已重置，原登录会话和可信设备授权已失效\n", *username)
+}
+
+// 恢复命令不初始化数据库。路径有误时直接失败，避免在当前目录留下一个空库。
+func resetExistingDatabase(path, username, password string) (err error) {
+	var uri *url.URL
+	if strings.HasPrefix(path, "file:") {
+		uri, err = url.Parse(path)
+		if err != nil {
+			return fmt.Errorf("配置中的数据库 URI 无效: %w", err)
+		}
+	} else {
+		filename, query, _ := strings.Cut(path, "?")
+		absolute, err := filepath.Abs(filename)
+		if err != nil {
+			return err
+		}
+		uri = &url.URL{Scheme: "file", Path: filepath.ToSlash(absolute), RawQuery: query}
+	}
+	options, err := url.ParseQuery(uri.RawQuery)
+	if err != nil {
+		return err
+	}
+	if mode := options.Get("mode"); mode != "" && mode != "rw" && mode != "rwc" {
+		return errors.New("重置密码需要可写的现有数据库")
+	}
+	options.Set("mode", "rw")
+	uri.RawQuery = options.Encode()
+	db, err := gorm.Open(sqlite.Open(uri.String()), &gorm.Config{Logger: gormlogger.Default.LogMode(gormlogger.Silent)})
+	if err != nil {
+		return fmt.Errorf("打开已有数据库失败: %w", err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, sqlDB.Close()) }()
+	return resetAccountPassword(db, username, password)
 }
 
 func resetAccountPassword(db *gorm.DB, username, password string) error {

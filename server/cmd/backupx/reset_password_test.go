@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -35,8 +37,19 @@ func TestReadResetPassword(t *testing.T) {
 	}
 }
 
+func TestCLIResetNeverCreatesMissingDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.db")
+	if err := resetExistingDatabase(path, "admin", "local-test-password"); err == nil {
+		t.Fatal("accepted missing database")
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected file: %v", err)
+	}
+}
+
 func TestCLIResetRevokesSessionsWithoutChangingPermissions(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "test.db")), &gorm.Config{})
+	path := filepath.Join(t.TempDir(), "测试 #2.db")
+	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +73,7 @@ func TestCLIResetRevokesSessionsWithoutChangingPermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	const password = "local-test-password"
-	if err := resetAccountPassword(db, original.Username, password); err != nil {
+	if err := resetExistingDatabase(path, original.Username, password); err != nil {
 		t.Fatal(err)
 	}
 	if active, err := repo.SessionActive(t.Context(), original.ID, original.Username, original.Role, 4); err != nil || active {
