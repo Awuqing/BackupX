@@ -196,7 +196,19 @@
     "file": "Files",
     "targetFallback": "Storage #{{id}}",
     "pool": "Node pool",
-    "storageNote": "Totals use recorded file sizes. Storage usage may differ."
+    "storageNote": "Totals use recorded file sizes. Storage usage may differ.",
+    "overview": "Backup overview",
+    "updated": "Updated {{time}} · Refreshes every minute",
+    "partial": "Some data is unavailable. Missing metrics are shown as “—”.",
+    "enabledCount": "{{total}} tasks in total",
+    "completedCount": "{{days}} days · {{count}} finished",
+    "failedRecords": "Failed runs",
+    "failedHint": "{{days}} days · UTC",
+    "files": "Backup size",
+    "allRecords": "{{count}} records in total",
+    "firstTask": "Connect a storage target, then add your first backup task.",
+    "setupStorage": "Set up storage",
+    "setupTask": "Add a backup task"
   },
   "backup": {
     "tasks": "Backup Tasks",

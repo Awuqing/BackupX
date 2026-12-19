@@ -52,7 +52,7 @@ export function EventCenter() {
   const markAllRead = useEventStore((s) => s.markAllRead)
   const clear = useEventStore((s) => s.clear)
 
-  // 订阅全部事件（ Dashboard 的 useEventStream 另一套实例只过滤 Dashboard 关心的事件）
+  // 事件中心统一订阅，仪表盘等页面从 store 读取更新。
   useEventStream((event: SystemEvent) => {
     addEvent(event)
     const config = EVENT_CONFIG[event.type]
