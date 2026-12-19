@@ -537,7 +537,9 @@
     "storage_unhealthy": "Storage unavailable",
     "storage_capacity_warning": "Storage capacity warning",
     "replication_failed": "Replication failed",
-    "agent_outdated": "Agent out of date"
+    "agent_outdated": "Agent out of date",
+    "verify_success": "Verification passed",
+    "replication_success": "Replication succeeded"
   },
   "operations": {
     "restoreHint": "Review restores by UTC date. Open the source backup for file and checksum details.",

@@ -15,6 +15,12 @@ it('filters attention items, links the most specific resource and clears the ses
   const { addEvent } = useEventStore.getState()
   const event = { title: '订单', body: '', timestamp: '2026-04-01T00:00:00Z' }
   addEvent({ ...event, type: 'backup_success', fields: { recordId: 7, taskId: 3 } })
+  addEvent({ ...event, type: 'verify_success', fields: { verifyId: 11, backupRecordId: 8 } })
+  addEvent({
+    ...event,
+    type: 'replication_success',
+    fields: { replicationId: 12, backupRecordId: 8 },
+  })
   addEvent({
     ...event,
     type: 'verify_failed',
@@ -31,15 +37,21 @@ it('filters attention items, links the most specific resource and clears the ses
       <EventCenter />
     </MemoryRouter>,
   )
-  fireEvent.click(screen.getByRole('button', { name: '实时事件 (4)' }))
+  fireEvent.click(screen.getByRole('button', { name: '实时事件 (6)' }))
   expect(useEventStore.getState().unreadCount).toBe(0)
   expect(screen.getByText('已连接')).toBeInTheDocument()
   expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
     '/replication/records?replicationId=18',
     '/verify/records?verifyId=9',
+    '/replication/records?replicationId=12',
+    '/verify/records?verifyId=11',
     '/backup/records?recordId=7',
   ])
+  expect(screen.getByText('验证通过')).toBeInTheDocument()
+  expect(screen.getByText('复制成功')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: /需关注/ }))
+  expect(screen.queryByText('验证通过')).not.toBeInTheDocument()
+  expect(screen.queryByText('复制成功')).not.toBeInTheDocument()
   expect(screen.queryByText('备份成功')).not.toBeInTheDocument()
   expect(screen.getByText('验证未通过')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '清空本次记录' }))

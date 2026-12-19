@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react'
 import { useEventStore } from '../stores/events'
 
 export const backupEvents = new Set(['backup_success', 'backup_failed'])
+export const verificationEvents = new Set(['verify_success', 'verify_failed'])
+export const replicationEvents = new Set(['replication_success', 'replication_failed'])
 
 // 各页面共享事件中心的连接。合并短时间内的连续事件，隐藏时暂停，返回页面时补刷一次。
 export function useEventRefresh(

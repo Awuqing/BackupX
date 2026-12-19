@@ -6,6 +6,7 @@ import { RecordStatus } from '../../components/backup-records/RecordStatus'
 import { RecordTimes } from '../../components/backup-records/RecordTimes'
 import { PageHeading } from '../../components/common/PageHeading'
 import { IconRefresh } from '../../components/icons'
+import { replicationEvents, verificationEvents } from '../../hooks/useEventRefresh'
 import {
   getOperationPage,
   type OperationKind,
@@ -28,13 +29,13 @@ const operations = {
     title: 'menu.verification',
     intro: 'operations.verifyHint',
     column: 'operations.mode',
-    events: new Set(['verify_failed']),
+    events: verificationEvents,
   },
   replication: {
     title: 'menu.replication',
     intro: 'operations.replicationHint',
     column: 'operations.route',
-    events: new Set(['replication_failed']),
+    events: replicationEvents,
   },
 }
 

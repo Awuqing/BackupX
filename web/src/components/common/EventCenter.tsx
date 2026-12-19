@@ -14,10 +14,12 @@ const severity = new Map<string, 'success' | 'error' | 'warning'>([
   ['backup_failed', 'error'],
   ['restore_success', 'success'],
   ['restore_failed', 'error'],
+  ['verify_success', 'success'],
   ['verify_failed', 'error'],
   ['sla_violation', 'warning'],
   ['storage_unhealthy', 'error'],
   ['storage_capacity_warning', 'warning'],
+  ['replication_success', 'success'],
   ['replication_failed', 'error'],
   ['agent_outdated', 'warning'],
 ])
@@ -57,7 +59,9 @@ export function EventCenter() {
   const connection = useEventStream((event) => {
     addEvent(event)
     const tone = severity.get(event.type)
-    if (!tone || visible) return
+    // 一份备份可能触发多次自动复制和验证，成功时只更新列表和未读计数。
+    if (!tone || visible || event.type === 'verify_success' || event.type === 'replication_success')
+      return
     Notification[tone]({
       title: t('events.' + event.type),
       content:

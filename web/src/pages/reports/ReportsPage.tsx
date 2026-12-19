@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router-dom'
 import { FilterTabs } from '../../components/common/FilterTabs'
 import { PageHeading } from '../../components/common/PageHeading'
 import { IconDownload, IconRefresh, IconSearch } from '../../components/icons'
-import { backupEvents } from '../../hooks/useEventRefresh'
+import { backupEvents, verificationEvents } from '../../hooks/useEventRefresh'
 import { useLiveQuery } from '../../hooks/useLiveQuery'
 import { downloadComplianceCSV, fetchComplianceReport } from '../../services/reports'
 import { resolveErrorMessage } from '../../utils/error'
@@ -17,7 +17,7 @@ import { ReportTable } from './ReportTable'
 import { checks, filterRows, ranges, reportQuery, risks } from './report-filters'
 import './reports.css'
 
-const events = new Set([...backupEvents, 'verify_failed', 'verify_success'])
+const events = new Set([...backupEvents, ...verificationEvents])
 
 export function ReportsPage() {
   const { t } = useTranslation()

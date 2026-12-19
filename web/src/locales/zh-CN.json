@@ -537,7 +537,9 @@
     "storage_unhealthy": "存储不可用",
     "storage_capacity_warning": "存储容量预警",
     "replication_failed": "复制失败",
-    "agent_outdated": "Agent 版本落后"
+    "agent_outdated": "Agent 版本落后",
+    "verify_success": "验证通过",
+    "replication_success": "复制成功"
   },
   "operations": {
     "restoreHint": "按 UTC 日期查看恢复进度。选择源备份可核对原文件和校验信息。",
