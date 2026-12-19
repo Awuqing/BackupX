@@ -158,3 +158,37 @@ func TestReplicationService_RejectsSameTarget(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func TestAutomaticReplicationReadsFinalizedSource(t *testing.T) {
+	h := newReplicationTestHarness(t)
+	ctx := context.Background()
+	task, err := h.execution.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.ReplicationTargetIDs = "2"
+	if err := h.execution.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	h.execution.SetReplicationTrigger(h.repl)
+	h.repl.async = func(job func(context.Context)) bool { job(ctx); return true }
+
+	source, err := h.execution.RunTaskByIDSync(ctx, task.ID)
+	if err != nil || source.Status != model.BackupRecordStatusSuccess {
+		t.Fatalf("backup: %+v %v", source, err)
+	}
+	copies, err := h.repl.List(ctx, ReplicationRecordListInput{BackupRecordID: &source.ID})
+	if err != nil || len(copies) != 1 {
+		t.Fatalf("expected one automatic replica for successful backup #%d, got %d: %v", source.ID, len(copies), err)
+	}
+	replica := copies[0]
+	if replica.Status != model.ReplicationStatusSuccess || replica.TriggeredBy != "system" || replica.SourceTargetID != 1 || replica.DestTargetID != 2 {
+		t.Fatalf("unexpected automatic replica: %+v", replica)
+	}
+	for _, dir := range []string{h.srcDir, h.destDir} {
+		sum, err := fileSHA256(filepath.Join(dir, filepath.FromSlash(source.StoragePath)))
+		if err != nil || sum != source.Checksum {
+			t.Fatalf("artifact does not match original checksum: %v", err)
+		}
+	}
+}

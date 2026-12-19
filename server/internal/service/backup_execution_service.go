@@ -867,6 +867,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		defer cancel()
 		readyForRepositoryRetention := status == model.BackupRecordStatusSuccess
 		result := model.BackupRecord{
+			ID: recordID, TaskID: task.ID, NodeID: task.NodeID, StartedAt: startedAt,
 			Status: status, ErrorMessage: errMessage, FileName: fileName, FileSize: fileSize,
 			Checksum: checksum, StoragePath: storagePath, StorageTargetID: selectedStorageTargetID,
 		}
@@ -889,6 +890,10 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		if finalizeErr := s.finalizeRecord(persistCtx, recordID, startedAt, result); finalizeErr != nil {
 			logger.Errorf("写回备份记录失败：%v", finalizeErr)
 			readyForRepositoryRetention = false
+		} else if status == model.BackupRecordStatusSuccess && backupKind != model.BackupKindRepository &&
+			s.replicationHook != nil && strings.TrimSpace(task.ReplicationTargetIDs) != "" {
+			// 复制服务会重新读取源记录，必须等状态和实际存储位置写入成功。
+			s.replicationHook.TriggerAutoReplication(persistCtx, task, &result)
 		}
 		// 采集任务执行结果到 Prometheus（耗时 + 产出字节 + 状态计数）
 		s.metrics.ObserveTaskRun(task.Type, status, time.Since(startedAt).Seconds(), fileSize)
@@ -1214,7 +1219,6 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			logger.Warnf("部分存储目标上传失败：%s", strings.Join(failedMessages, "; "))
 		}
 		logger.Infof("备份执行完成")
-		// 自动派发复制（3-2-1）：任务配置 ReplicationTargetIDs 且本次有任意目标成功时生效
 		// 触发下游依赖任务（best-effort，失败仅 warn）
 		if s.dependentsResolver != nil {
 			accepted := s.async(func(runCtx context.Context) {
@@ -1235,29 +1239,6 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			if !accepted {
 				logger.Warnf("服务正在关闭，跳过触发任务 %s 的下游依赖", task.Name)
 			}
-		}
-		if s.replicationHook != nil && strings.TrimSpace(task.ReplicationTargetIDs) != "" {
-			record := &model.BackupRecord{
-				ID:              recordID,
-				TaskID:          task.ID,
-				StorageTargetID: selectedStorageTargetID,
-				NodeID:          task.NodeID,
-				Status:          "success",
-				FileName:        fileName,
-				FileSize:        fileSize,
-				Checksum:        checksum,
-				StoragePath:     storagePath,
-				StartedAt:       startedAt,
-			}
-			// 取第一个成功的上传作为源 target，避免从失败目标拉取
-			for _, r := range uploadResults {
-				if r.Status == "success" {
-					record.StorageTargetID = r.StorageTargetID
-					break
-				}
-			}
-			logger.Infof("触发自动复制（3-2-1 规则）：%s", task.ReplicationTargetIDs)
-			s.replicationHook.TriggerAutoReplication(ctx, task, record)
 		}
 	} else {
 		errMessage = strings.Join(failedMessages, "; ")
