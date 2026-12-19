@@ -48,9 +48,11 @@ export function SourceServerSelector({
           onChange={(value) => onNodeChange(Number(value ?? 0))}
         />
         <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-          {isRemote
-            ? `源路径与数据库在 ${selectedNode?.name ?? '远程服务器'} 上解析，由 Agent 就地生成备份。网络存储由 Agent 直传；启用 Master 中转的本地磁盘目标会通过认证连接写入中央目录。`
-            : '源路径与数据库在 Master 本机解析。要集中备份其他服务器，请先在“节点管理”安装 Agent，再在这里选择对应源服务器。'}
+          {nodePoolTag.trim()
+            ? '执行时将从服务器池中选择节点，源配置需要在池内各节点上保持一致。'
+            : isRemote
+              ? `源路径与数据库在 ${selectedNode?.name ?? '远程服务器'} 上解析，由 Agent 就地生成备份。网络存储由 Agent 直传；启用 Master 中转的本地磁盘目标会通过认证连接写入中央目录。`
+              : '源路径与数据库在 Master 本机解析。要集中备份其他服务器，请先在“节点管理”安装 Agent，再在这里选择对应源服务器。'}
         </Typography.Paragraph>
       </div>
       {fixedOnly && !nodePoolTag ? (

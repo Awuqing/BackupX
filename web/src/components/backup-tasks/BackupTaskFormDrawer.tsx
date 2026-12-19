@@ -137,8 +137,9 @@ export function BackupTaskFormDrawer({
   const [quickCreateLoading, setQuickCreateLoading] = useState(false)
   const [quickCreateTesting, setQuickCreateTesting] = useState(false)
   const draftId = useRef<number>()
-  const usesAgent =
-    (draft.nodeId > 0 && draft.nodeId !== localNodeId) || Boolean(draft.nodePoolTag?.trim())
+  const hasPool = Boolean(draft.nodePoolTag?.trim())
+  const usesAgent = (draft.nodeId > 0 && draft.nodeId !== localNodeId) || hasPool
+  const browseNodeId = hasPool ? undefined : draft.nodeId || localNodeId
   const mysqlPitrEnabled = draft.type === 'mysql' && draft.extraConfig?.mysqlPitr === true
 
   useEffect(() => {
@@ -447,6 +448,12 @@ export function BackupTaskFormDrawer({
     const paths = draft.sourcePaths?.length > 0 ? draft.sourcePaths : ['']
     return (
       <Space direction="vertical" size="large" style={{ width: '100%' }}>
+        {hasPool && (
+          <Alert
+            type="info"
+            content="任务运行时才会选定服务器。请手动填写源配置，并确认池内各节点均可访问。"
+          />
+        )}
         {isFileBackupTask(draft.type) ? (
           <>
             <div>
@@ -459,7 +466,7 @@ export function BackupTaskFormDrawer({
                         value={p}
                         placeholder={`源路径 ${index + 1}，例如：/var/www/html`}
                         mode="directory"
-                        nodeId={draft.nodeId && draft.nodeId > 0 ? draft.nodeId : localNodeId}
+                        nodeId={browseNodeId}
                         onChange={(value) => updateSourcePath(index, value)}
                       />
                     </Grid.Col>
@@ -498,7 +505,7 @@ export function BackupTaskFormDrawer({
               value={draft.dbPath}
               placeholder="例如：/data/app.db"
               mode="file"
-              nodeId={draft.nodeId && draft.nodeId > 0 ? draft.nodeId : localNodeId}
+              nodeId={browseNodeId}
               onChange={(value) => updateDraft({ dbPath: value })}
             />
           </div>
@@ -592,7 +599,7 @@ export function BackupTaskFormDrawer({
               <Typography.Text>数据库名称</Typography.Text>
               {mysqlPitrEnabled ? (
                 <Input value="*（整个实例）" readOnly />
-              ) : draft.type === 'mysql' || draft.type === 'postgresql' ? (
+              ) : !hasPool && (draft.type === 'mysql' || draft.type === 'postgresql') ? (
                 <DatabasePicker
                   dbType={draft.type}
                   dbHost={draft.dbHost}

@@ -115,11 +115,15 @@ it('uses the new database default port and keeps a scoped MySQL name across PITR
 
 it('keeps a pool on the selected agents and prevents local-only backup modes', async () => {
   const props = setup()
-  render(<BackupTaskFormDrawer {...props} />)
+  render(<BackupTaskFormDrawer {...props} localNodeId={1} />)
   fireEvent.change(await screen.findByPlaceholderText(/按标签从在线源服务器/), {
     target: { value: 'west' },
   })
   await fill()
+  fireEvent.click(screen.getByRole('button', { name: '上一步' }))
+  expect(screen.queryByRole('button', { name: /浏览/ })).toBeNull()
+  expect(screen.getByText(/任务运行时才会选定服务器/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
   fireEvent.click(screen.getByText('全量备份'))
   const option = await screen.findByText('差异备份（仅文件、本机）')
   fireEvent.click(option)
