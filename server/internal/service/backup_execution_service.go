@@ -1345,7 +1345,7 @@ func (s *BackupExecutionService) getRecordDetail(ctx context.Context, recordID u
 	if record == nil {
 		return nil, apperror.New(404, "BACKUP_RECORD_NOT_FOUND", "备份记录不存在", fmt.Errorf("backup record %d not found", recordID))
 	}
-	return toBackupRecordDetail(record, s.logHub), nil
+	return toBackupRecordDetail(ctx, record, s.logHub, s.nodeRepo)
 }
 
 func writeReaderToFile(targetPath string, reader io.ReadCloser) error {

@@ -38,7 +38,14 @@ type BackupRecordSummary struct {
 }
 
 type BackupRecordDetail struct {
-	MySQLCheckpoint *backup.MySQLCheckpoint `json:"mysqlCheckpoint,omitempty"`
+	TaskType          string                  `json:"taskType"`
+	StorageTargetType string                  `json:"storageTargetType"`
+	NodeID            uint                    `json:"nodeId"`
+	NodeName          string                  `json:"nodeName,omitempty"`
+	NodeLocal         bool                    `json:"nodeLocal"`
+	BaseRecordID      uint                    `json:"baseRecordId,omitempty"`
+	HasManifest       bool                    `json:"hasManifest"`
+	MySQLCheckpoint   *backup.MySQLCheckpoint `json:"mysqlCheckpoint,omitempty"`
 	BackupRecordSummary
 	LogContent           string                    `json:"logContent"`
 	LogEvents            []backup.LogEvent         `json:"logEvents,omitempty"`
@@ -89,7 +96,11 @@ func (s *BackupRecordService) Get(ctx context.Context, id uint) (*BackupRecordDe
 	if item == nil {
 		return nil, apperror.New(404, "BACKUP_RECORD_NOT_FOUND", "备份记录不存在", err)
 	}
-	return toBackupRecordDetail(item, s.logHub), nil
+	var nodes repository.NodeRepository
+	if s.execution != nil {
+		nodes = s.execution.nodeRepo
+	}
+	return toBackupRecordDetail(ctx, item, s.logHub, nodes)
 }
 
 // BackupContentEntry 描述备份内单个条目（文件或目录），用于内容浏览。
@@ -206,8 +217,23 @@ func toBackupRecordSummary(item *model.BackupRecord) BackupRecordSummary {
 	}
 }
 
-func toBackupRecordDetail(item *model.BackupRecord, logHub *backup.LogHub) *BackupRecordDetail {
-	detail := &BackupRecordDetail{BackupRecordSummary: toBackupRecordSummary(item), LogContent: item.LogContent}
+func toBackupRecordDetail(ctx context.Context, item *model.BackupRecord, logHub *backup.LogHub, nodes repository.NodeRepository) (*BackupRecordDetail, error) {
+	detail := &BackupRecordDetail{
+		BackupRecordSummary: toBackupRecordSummary(item), LogContent: item.LogContent,
+		TaskType: item.Task.Type, StorageTargetType: item.StorageTarget.Type,
+		NodeID: item.NodeID, NodeLocal: item.NodeID == 0,
+		BaseRecordID: item.BaseRecordID, HasManifest: strings.TrimSpace(item.Manifest) != "",
+	}
+	// 节点池的实际执行位置保存在记录上，任务的当前配置可能已变化。
+	if item.NodeID != 0 && nodes != nil {
+		node, err := nodes.FindByID(ctx, item.NodeID)
+		if err != nil {
+			return nil, apperror.Internal("BACKUP_RECORD_NODE_GET_FAILED", "无法读取备份执行节点", err)
+		}
+		if node != nil {
+			detail.NodeName, detail.NodeLocal = node.Name, node.IsLocal
+		}
+	}
 	if item.MySQLCheckpoint != "" {
 		var checkpoint backup.MySQLCheckpoint
 		if err := json.Unmarshal([]byte(item.MySQLCheckpoint), &checkpoint); err == nil {
@@ -232,5 +258,5 @@ func toBackupRecordDetail(item *model.BackupRecord, logHub *backup.LogHub) *Back
 			detail.StorageUploadResults = uploadResults
 		}
 	}
-	return detail
+	return detail, nil
 }
