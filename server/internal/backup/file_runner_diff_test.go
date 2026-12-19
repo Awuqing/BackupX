@@ -92,6 +92,14 @@ func TestFileRunnerDifferentialRoundTrip(t *testing.T) {
 	if diff.Manifest != nil {
 		t.Fatalf("differential backup must not produce a manifest")
 	}
+	if diff.ManifestDelta == nil || len(diff.ManifestDelta.Changed) != 2 || len(diff.ManifestDelta.Deleted) != 1 {
+		t.Fatalf("unexpected manifest delta: %+v", diff.ManifestDelta)
+	}
+	merged := full.Manifest.ApplyDelta(*diff.ManifestDelta).index()
+	if len(merged) != 4 || merged["src/a.txt"].Size != int64(len("ALPHA-modified-and-longer")) ||
+		merged["src/sub/c.txt"].Size != 7 || merged["src/d.txt"].Size != 5 || merged["src/b.txt"].Path != "" {
+		t.Fatalf("merged entries do not match the snapshot: %+v", merged)
+	}
 
 	// 差异归档应包含变更/新增条目与删除清单，但不含未变更的 sub/c.txt
 	names := diffArchiveNames(t, diff.ArtifactPath)

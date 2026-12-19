@@ -60,7 +60,9 @@ func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*R
 	baseIndex := map[string]ManifestEntry{}
 	seen := map[string]struct{}{}
 	var manifest *Manifest
+	var delta *ManifestDelta
 	if differential {
+		delta = &ManifestDelta{Changed: make([]ManifestEntry, 0)}
 		baseIndex = task.BaseManifest.index()
 		writer.WriteLine(fmt.Sprintf("差异备份模式：基线含 %d 个条目", len(baseIndex)))
 	} else {
@@ -109,6 +111,7 @@ func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*R
 				if !changedSince(baseIndex, entry) {
 					return nil // 自全量以来未变更，跳过
 				}
+				delta.Changed = append(delta.Changed, entry)
 			} else {
 				manifest.Entries = append(manifest.Entries, entry)
 			}
@@ -163,6 +166,7 @@ func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*R
 
 	if differential {
 		deletions := deletedPaths(baseIndex, seen)
+		delta.Deleted = deletions
 		if err := writeDeletionsEntry(tw, deletions); err != nil {
 			return nil, err
 		}
@@ -170,7 +174,7 @@ func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*R
 	} else if len(sourcePaths) > 1 {
 		writer.WriteLine(fmt.Sprintf("全部源路径打包完成（共 %d 个目录，%d 个文件）", totalDirCount, totalFileCount))
 	}
-	return &RunResult{ArtifactPath: artifactPath, FileName: filepath.Base(artifactPath), TempDir: tempDir, Manifest: manifest}, nil
+	return &RunResult{ArtifactPath: artifactPath, FileName: filepath.Base(artifactPath), TempDir: tempDir, Manifest: manifest, ManifestDelta: delta}, nil
 }
 
 func (r *FileRunner) Restore(_ context.Context, task TaskSpec, artifactPath string, writer LogWriter) error {

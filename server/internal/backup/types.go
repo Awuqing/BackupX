@@ -60,6 +60,8 @@ type RunResult struct {
 	StorageKey      string
 	// Manifest 为全量备份产出的条目清单，供后续差异备份比对；差异备份运行时为 nil。
 	Manifest *Manifest
+	// ManifestDelta 仅由差异归档产出，与 Manifest 互斥。
+	ManifestDelta *ManifestDelta
 }
 
 type LogEvent struct {
