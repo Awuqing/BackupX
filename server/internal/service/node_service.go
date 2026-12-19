@@ -110,19 +110,24 @@ func (s *NodeService) EnsureLocalNode(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	hostname, err := os.Hostname()
+	if err != nil {
+		return fmt.Errorf("read local hostname: %w", err)
+	}
 	if existing != nil {
 		existing.Status = model.NodeStatusOnline
 		existing.LastSeen = time.Now().UTC()
-		hostname, _ := os.Hostname()
 		existing.Hostname = hostname
 		existing.IPAddress = detectLocalIP()
 		existing.AgentVer = s.version
 		existing.OS = runtime.GOOS
 		existing.Arch = runtime.GOARCH
-		return s.repo.Update(ctx, existing)
+		return s.repo.UpdateHeartbeat(ctx, existing)
 	}
-	hostname, _ := os.Hostname()
-	token, _ := generateToken()
+	token, err := generateToken()
+	if err != nil {
+		return fmt.Errorf("generate local token: %w", err)
+	}
 	node := &model.Node{
 		Name:      "本机 (Local)",
 		Hostname:  hostname,
@@ -359,7 +364,7 @@ func (s *NodeService) Heartbeat(ctx context.Context, token string, hostname stri
 		node.Arch = runtime.GOARCH
 	}
 	node.LastSeen = time.Now().UTC()
-	return s.repo.Update(ctx, node)
+	return s.repo.UpdateHeartbeat(ctx, node)
 }
 
 // Update 编辑节点名称。
@@ -372,13 +377,16 @@ func (s *NodeService) Update(ctx context.Context, id uint, input NodeUpdateInput
 		return nil, apperror.New(http.StatusNotFound, "NODE_NOT_FOUND", "节点不存在", nil)
 	}
 	node.Name = strings.TrimSpace(input.Name)
+	if node.Name == "" {
+		return nil, apperror.BadRequest("NODE_INVALID", "节点名称不能为空", nil)
+	}
 	if input.MaxConcurrent < 0 {
 		return nil, apperror.BadRequest("NODE_INVALID", "并发上限不能为负数", nil)
 	}
 	node.MaxConcurrent = input.MaxConcurrent
 	node.BandwidthLimit = strings.TrimSpace(input.BandwidthLimit)
 	node.Labels = normalizeLabels(input.Labels)
-	if err := s.repo.Update(ctx, node); err != nil {
+	if err := s.repo.UpdateSettings(ctx, node); err != nil {
 		return nil, err
 	}
 	return s.Get(ctx, id)
@@ -537,11 +545,12 @@ func (s *NodeService) RotateToken(ctx context.Context, id uint) (string, error) 
 		return "", fmt.Errorf("generate: %w", err)
 	}
 	expires := time.Now().UTC().Add(24 * time.Hour)
-	node.PrevToken = node.Token
-	node.PrevTokenExpires = &expires
-	node.Token = newTok
-	if err := s.repo.Update(ctx, node); err != nil {
+	ok, err := s.repo.RotateToken(ctx, id, node.Token, newTok, expires)
+	if err != nil {
 		return "", err
+	}
+	if !ok {
+		return "", apperror.Conflict("NODE_CHANGED", "节点已删除或令牌已轮换，请刷新后重试", nil)
 	}
 	return newTok, nil
 }

@@ -29,8 +29,12 @@ func (s *nodeRepoStub) FindByToken(context.Context, string) (*model.Node, error)
 func (s *nodeRepoStub) FindLocal(context.Context) (*model.Node, error)           { return nil, nil }
 func (s *nodeRepoStub) Create(context.Context, *model.Node) error                { return nil }
 func (s *nodeRepoStub) BatchCreate(context.Context, []*model.Node) error         { return nil }
-func (s *nodeRepoStub) Update(context.Context, *model.Node) error                { return nil }
-func (s *nodeRepoStub) Delete(context.Context, uint) error                       { return nil }
+func (s *nodeRepoStub) UpdateSettings(context.Context, *model.Node) error        { return nil }
+func (s *nodeRepoStub) UpdateHeartbeat(context.Context, *model.Node) error       { return nil }
+func (s *nodeRepoStub) RotateToken(context.Context, uint, string, string, time.Time) (bool, error) {
+	return true, nil
+}
+func (s *nodeRepoStub) Delete(context.Context, uint) error { return nil }
 func (s *nodeRepoStub) MarkStaleOffline(context.Context, time.Time) (int64, error) {
 	return 0, nil
 }

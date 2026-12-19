@@ -17,7 +17,9 @@ type NodeRepository interface {
 	Create(context.Context, *model.Node) error
 	// BatchCreate 在单一事务内批量创建节点，任一失败即全部回滚。
 	BatchCreate(ctx context.Context, nodes []*model.Node) error
-	Update(context.Context, *model.Node) error
+	UpdateSettings(context.Context, *model.Node) error
+	UpdateHeartbeat(context.Context, *model.Node) error
+	RotateToken(context.Context, uint, string, string, time.Time) (bool, error)
 	Delete(context.Context, uint) error
 	MarkStaleOffline(ctx context.Context, threshold time.Time) (int64, error)
 }
@@ -104,8 +106,31 @@ func (r *GormNodeRepository) BatchCreate(ctx context.Context, nodes []*model.Nod
 	})
 }
 
-func (r *GormNodeRepository) Update(ctx context.Context, item *model.Node) error {
-	return r.db.WithContext(ctx).Save(item).Error
+func (r *GormNodeRepository) UpdateSettings(ctx context.Context, item *model.Node) error {
+	return r.updateFields(ctx, item, "Name", "Labels", "MaxConcurrent", "BandwidthLimit", "UpdatedAt")
+}
+
+func (r *GormNodeRepository) UpdateHeartbeat(ctx context.Context, item *model.Node) error {
+	return r.updateFields(ctx, item, "Status", "LastSeen", "Hostname", "IPAddress", "AgentVer", "OS", "Arch", "UpdatedAt")
+}
+
+// 心跳和管理员编辑可能交错，严格限制各自的写入范围。节点删除后不再接受过期写入。
+func (r *GormNodeRepository) updateFields(ctx context.Context, item *model.Node, fields ...string) error {
+	result := r.db.WithContext(ctx).Model(item).Select(fields).Updates(item)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+func (r *GormNodeRepository) RotateToken(ctx context.Context, id uint, current, next string, expires time.Time) (bool, error) {
+	result := r.db.WithContext(ctx).Model(&model.Node{}).
+		Where("id = ? AND is_local = ? AND token = ?", id, false, current).
+		Updates(map[string]any{"token": next, "prev_token": current, "prev_token_expires": expires})
+	return result.RowsAffected > 0, result.Error
 }
 
 func (r *GormNodeRepository) Delete(ctx context.Context, id uint) error {
