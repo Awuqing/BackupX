@@ -7,6 +7,27 @@ import (
 	"backupx/server/internal/model"
 )
 
+func TestOnlyFirstInitializationCreatesAnAdministrator(t *testing.T) {
+	db := newTestDB(t)
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB.SetMaxOpenConns(1)
+	if err := db.AutoMigrate(&model.User{}); err != nil {
+		t.Fatal(err)
+	}
+	first := &model.User{Username: "alpha", DisplayName: "Alpha", PasswordHash: "test-hash"}
+	created, err := NewUserRepository(db).CreateInitialAdmin(t.Context(), first)
+	if err != nil || !created || first.ID == 0 || first.Username != "alpha" || first.Role != model.UserRoleAdmin || first.UpdatedAt.IsZero() {
+		t.Fatalf("initial account: %v %v", created, err)
+	}
+	second := &model.User{Username: "bravo", DisplayName: "Bravo", PasswordHash: "other-hash"}
+	if created, err := NewUserRepository(db).CreateInitialAdmin(t.Context(), second); err != nil || created || second.ID != 0 {
+		t.Fatalf("second initialization: %v %v", created, err)
+	}
+}
+
 func TestConcurrentAdminChanges(t *testing.T) {
 	db := newTestDB(t)
 	sqlDB, err := db.DB()

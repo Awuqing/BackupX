@@ -12,6 +12,7 @@ type UserRepository interface {
 	Count(context.Context) (int64, error)
 	CountByRole(context.Context, string) (int64, error)
 	Create(context.Context, *model.User) error
+	CreateInitialAdmin(context.Context, *model.User) (bool, error)
 	Update(context.Context, *model.User) error
 	Delete(context.Context, uint) error
 	List(context.Context) ([]model.User, error)
@@ -89,6 +90,23 @@ func (r *GormUserRepository) Delete(ctx context.Context, id uint) error {
 
 func (r *GormUserRepository) Create(ctx context.Context, user *model.User) error {
 	return r.db.WithContext(ctx).Create(user).Error
+}
+
+// 初始化状态的读取和密码计算之间可能有其他请求完成初始化。把最终检查与写入
+// 放在同一条 SQLite 语句中，只有真正插入首个账号的请求才能签发登录凭据。
+func (r *GormUserRepository) CreateInitialAdmin(ctx context.Context, user *model.User) (bool, error) {
+	now := r.db.NowFunc()
+	var inserted model.User
+	result := r.db.WithContext(ctx).Raw(`
+		INSERT INTO users (username, password_hash, display_name, role, created_at, updated_at)
+		SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)
+		RETURNING *`,
+		user.Username, user.PasswordHash, user.DisplayName, model.UserRoleAdmin, now, now).Scan(&inserted)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return false, result.Error
+	}
+	*user = inserted
+	return true, nil
 }
 
 func (r *GormUserRepository) Update(ctx context.Context, user *model.User) error {
