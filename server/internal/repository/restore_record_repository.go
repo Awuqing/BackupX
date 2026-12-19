@@ -68,9 +68,10 @@ func (r *GormRestoreRecordRepository) FindByID(ctx context.Context, id uint) (*m
 func (r *GormRestoreRecordRepository) List(ctx context.Context, options RestoreRecordListOptions) ([]model.RestoreRecord, error) {
 	query := r.db.WithContext(ctx).
 		Model(&model.RestoreRecord{}).
-		Preload("Task").
-		Preload("BackupRecord").
-		Order("started_at desc")
+		Omit("LogContent").
+		Preload("Task", selectRecordName).
+		Preload("BackupRecord", selectBackupFile).
+		Order("started_at desc, id desc")
 	if options.TaskID != nil {
 		query = query.Where("task_id = ?", *options.TaskID)
 	}

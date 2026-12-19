@@ -67,9 +67,10 @@ func (r *GormVerificationRecordRepository) FindByID(ctx context.Context, id uint
 func (r *GormVerificationRecordRepository) List(ctx context.Context, options VerificationRecordListOptions) ([]model.VerificationRecord, error) {
 	query := r.db.WithContext(ctx).
 		Model(&model.VerificationRecord{}).
-		Preload("Task").
-		Preload("BackupRecord").
-		Order("started_at desc")
+		Omit("LogContent").
+		Preload("Task", selectRecordName).
+		Preload("BackupRecord", selectBackupFile).
+		Order("started_at desc, id desc")
 	if options.TaskID != nil {
 		query = query.Where("task_id = ?", *options.TaskID)
 	}
