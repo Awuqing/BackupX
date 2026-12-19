@@ -187,6 +187,7 @@ func agentCommandFailureMessage(message string) string {
 // AgentTaskSpec 给 Agent 返回的任务规格，包含解密后的存储配置，供 Agent 直接执行。
 // 敏感信息：此接口仅供 Agent 调用（token 认证），避免通过公共 API 泄露。
 type AgentTaskSpec struct {
+	RecordStartedAt *time.Time                 `json:"recordStartedAt,omitempty"`
 	MySQLPITR       bool                       `json:"mysqlPitr"`
 	MySQLBase       *backup.MySQLCheckpoint    `json:"mysqlBase,omitempty"`
 	BaseRecordID    uint                       `json:"baseRecordId,omitempty"`
@@ -230,17 +231,22 @@ func (s *AgentService) GetTaskSpec(ctx context.Context, node *model.Node, taskID
 	if err := s.ensureTaskSpecAccess(ctx, node, task); err != nil {
 		return nil, err
 	}
-	encryptionKey := ""
-	if task.Encrypt {
-		if len(recordIDs) != 1 || recordIDs[0] == 0 {
-			return nil, apperror.BadRequest("AGENT_ENCRYPTION_RECORD_REQUIRED", "加密备份需要升级 Agent 并指定备份记录", nil)
-		}
-		record, err := s.recordRepo.FindByID(ctx, recordIDs[0])
+	var record *model.BackupRecord
+	var recordStartedAt *time.Time
+	if len(recordIDs) == 1 && recordIDs[0] != 0 {
+		record, err = s.recordRepo.FindByID(ctx, recordIDs[0])
 		if err != nil {
 			return nil, err
 		}
 		if record == nil || record.TaskID != taskID || !recordBelongsToNode(record, task, node.ID) || record.Status != model.BackupRecordStatusRunning {
 			return nil, apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "备份记录不属于当前节点的运行任务", nil)
+		}
+		recordStartedAt = &record.StartedAt
+	}
+	encryptionKey := ""
+	if task.Encrypt {
+		if record == nil {
+			return nil, apperror.BadRequest("AGENT_ENCRYPTION_RECORD_REQUIRED", "加密备份需要升级 Agent 并指定备份记录", nil)
 		}
 		encryptionKey = hex.EncodeToString(backupcrypto.RecordKey(s.cipher.Key(), record.ID))
 	}
@@ -295,15 +301,8 @@ func (s *AgentService) GetTaskSpec(ctx context.Context, node *model.Node, taskID
 		return nil, err
 	}
 	if baseID > 0 {
-		if len(recordIDs) != 1 {
+		if record == nil {
 			return nil, apperror.BadRequest("MYSQL_PITR_INVALID", "PITR 需要升级 Agent 并指定备份记录", nil)
-		}
-		record, err := s.recordRepo.FindByID(ctx, recordIDs[0])
-		if err != nil {
-			return nil, err
-		}
-		if record == nil || record.TaskID != taskID || !recordBelongsToNode(record, task, node.ID) || record.Status != model.BackupRecordStatusRunning {
-			return nil, apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "备份记录不属于当前运行任务", nil)
 		}
 		record.BackupKind, record.BaseRecordID = model.BackupKindBinlog, baseID
 		updated, err := s.recordRepo.UpdateRunning(ctx, record)
@@ -315,8 +314,9 @@ func (s *AgentService) GetTaskSpec(ctx context.Context, node *model.Node, taskID
 		}
 	}
 	return &AgentTaskSpec{
-		MySQLPITR: task.Type == model.BackupTaskTypeMySQL && backup.MySQLPITREnabled(task.ExtraConfig),
-		MySQLBase: mysqlBase, BaseRecordID: baseID,
+		RecordStartedAt: recordStartedAt,
+		MySQLPITR:       task.Type == model.BackupTaskTypeMySQL && backup.MySQLPITREnabled(task.ExtraConfig),
+		MySQLBase:       mysqlBase, BaseRecordID: baseID,
 		TaskID:          task.ID,
 		Name:            task.Name,
 		Type:            task.Type,

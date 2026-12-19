@@ -151,6 +151,7 @@ func (c *MasterClient) SubmitCommandResult(ctx context.Context, cmdID uint, succ
 
 // TaskSpec 与 service.AgentTaskSpec 对齐
 type TaskSpec struct {
+	RecordStartedAt *time.Time              `json:"recordStartedAt,omitempty"`
 	MySQLPITR       bool                    `json:"mysqlPitr"`
 	MySQLBase       *backup.MySQLCheckpoint `json:"mysqlBase,omitempty"`
 	BaseRecordID    uint                    `json:"baseRecordId,omitempty"`

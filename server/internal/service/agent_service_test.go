@@ -204,6 +204,13 @@ func TestAgentSuccessReplicatesRelayedObjectExactlyOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	payload := []byte("remote file")
+	spec, err := svc.GetTaskSpec(ctx, owner, task.ID, record.ID)
+	if err != nil || spec.RecordStartedAt == nil || !spec.RecordStartedAt.Equal(record.StartedAt) {
+		t.Fatalf("record date not returned to the Agent: %v", err)
+	}
+	if _, err := svc.GetTaskSpec(ctx, owner, task.ID, record.ID+1); err == nil {
+		t.Fatal("accepted a non-existent record")
+	}
 	key := backup.BuildRecordStorageKey(task.Type, record.StartedAt, record.ID, "archive.tar")
 	checksum := fmt.Sprintf("%x", sha256.Sum256(payload))
 	if err := svc.UploadArtifact(ctx, owner, record.ID, 1, key, int64(len(payload)), checksum, bytes.NewReader(payload)); err != nil {

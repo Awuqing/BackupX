@@ -121,7 +121,12 @@ func (e *Executor) ExecuteRunTask(ctx context.Context, taskID, recordID uint) er
 	}
 	fileName := filepath.Base(finalPath)
 	fileSize := info.Size()
-	storagePath := backup.BuildRecordStorageKey(spec.Type, startedAt, recordID, fileName)
+	// 入队与实际开跑可能跨 UTC 零点。对象归属按 Master 的记录日期校验。
+	recordTime := startedAt
+	if spec.RecordStartedAt != nil && !spec.RecordStartedAt.IsZero() {
+		recordTime = *spec.RecordStartedAt
+	}
+	storagePath := backup.BuildRecordStorageKey(spec.Type, recordTime, recordID, fileName)
 
 	// 5) 计算 checksum（一次读一次）并上传到所有目标
 	checksum, err := computeFileSHA256(finalPath)

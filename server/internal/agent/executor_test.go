@@ -142,6 +142,7 @@ func TestExecuteRunTaskRecordsPerTargetUploadResults(t *testing.T) {
 }
 
 func TestExecuteRunTaskRelaysMasterLocalDiskTarget(t *testing.T) {
+	queuedAt := time.Date(2022, 1, 1, 23, 59, 59, 0, time.UTC)
 	sourceDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(sourceDir, "index.html"), []byte("centralize me"), 0o644); err != nil {
 		t.Fatalf("WriteFile returned error: %v", err)
@@ -152,11 +153,12 @@ func TestExecuteRunTaskRelaysMasterLocalDiskTarget(t *testing.T) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/agent/tasks/1":
 			writeAgentEnvelope(t, w, TaskSpec{
-				TaskID:      1,
-				Name:        "remote-source",
-				Type:        "file",
-				SourcePath:  sourceDir,
-				Compression: "gzip",
+				TaskID:          1,
+				Name:            "remote-source",
+				RecordStartedAt: &queuedAt,
+				Type:            "file",
+				SourcePath:      sourceDir,
+				Compression:     "gzip",
 				StorageTargets: []StorageTargetConfig{{
 					ID: 11, Name: "master-disk", Type: storage.TypeLocalDisk, TransferMode: storage.TransferModeMasterRelay,
 				}},
@@ -171,7 +173,7 @@ func TestExecuteRunTaskRelaysMasterLocalDiskTarget(t *testing.T) {
 				t.Fatalf("relay checksum header = %q", got)
 			}
 			objectKey := r.Header.Get("X-BackupX-Object-Key")
-			if !strings.Contains(objectKey, "/records/99/") || r.ContentLength != int64(len(body)) {
+			if !strings.Contains(objectKey, "/220101/records/99/") || r.ContentLength != int64(len(body)) {
 				t.Fatalf("invalid relay metadata: key=%q length=%d body=%d", objectKey, r.ContentLength, len(body))
 			}
 			relayed = append([]byte(nil), body...)
