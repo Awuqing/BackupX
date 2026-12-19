@@ -256,7 +256,7 @@ export function StorageTargetsPage() {
       title: t('common.actions'),
       dataIndex: 'actions',
       className: 'bx-row-actions',
-      width: writable ? 200 : 153,
+      width: 280,
       render: (_: unknown, item: StorageTargetSummary) => (
         <div className="bx-stack">
           <div className="bx-actions">
