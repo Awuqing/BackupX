@@ -105,6 +105,10 @@ Test restores for encrypted backups after every key-management change. A backup 
 
 BackupX records privileged actions in the audit log and can forward signed audit events to an external webhook. Send high-value audit records to a separately administered SIEM or append-only store so a compromised Master cannot erase the only copy.
 
+Administrators can open **Audit log → Audit delivery** to review status, replace the destination or disable forwarding. A save takes effect immediately and the configuration event itself may be delivered. Audit events include the actor, source IP, target and action details. Send them only to a trusted receiver. Use a direct HTTPS URL and keep signing enabled. When enabled, `X-BackupX-Signature` contains `sha256=` followed by the lowercase hex HMAC-SHA256 of the raw request body using the shared secret.
+
+The console never reads back the receiver URL or secret. Re-enter both to convert legacy plain-text settings to encrypted storage. Disabling clears both fields but leaves local logs and previously forwarded events intact. Delivery requires HTTP 2xx and never follows redirects. It runs asynchronously without a durable retry queue. Confirm receipt at the destination and monitor the Master log for delivery errors.
+
 After suspected compromise:
 
 1. Isolate the Master without deleting evidence.
