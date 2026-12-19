@@ -326,15 +326,17 @@ func (s *RestoreService) executeLocally(ctx context.Context, restoreID uint, tas
 	errMessage := ""
 
 	defer func() {
-		persistCtx, cancel := finalizationContext(ctx)
-		defer cancel()
-		finalizeErr := s.finalizeWithLog(persistCtx, restoreID, status, errMessage, logger.String())
-		if finalizeErr != nil {
-			logger.Errorf("写回恢复记录失败：%v", finalizeErr)
+		if err := s.finalizeWithLog(ctx, restoreID, status, errMessage, logger.String()); err != nil {
+			status = model.RestoreRecordStatusFailed
+			errMessage = "无法确认恢复记录已保存。目标内容可能已经改变，请核对后再决定是否重试"
+			logger.Errorf("%s", errMessage)
+			s.metrics.ObserveRestore(status)
 		}
 		defer s.logHub.Complete(restoreID, status)
-		if dispatchErr := s.dispatchRestoreEvent(persistCtx, restoreID, status, errMessage, task); dispatchErr != nil {
-			logger.Warnf("派发恢复结果事件失败：%v", dispatchErr)
+		notifyCtx, cancel := finalizationContext(ctx)
+		defer cancel()
+		if dispatchErr := s.dispatchRestoreEvent(notifyCtx, restoreID, status, errMessage, task); dispatchErr != nil {
+			logger.Warnf("派发恢复结果事件失败，请检查通知渠道")
 		}
 	}()
 
@@ -398,7 +400,7 @@ func (s *RestoreService) executeLocally(ctx context.Context, restoreID uint, tas
 		return
 	}
 	status = model.RestoreRecordStatusSuccess
-	logger.Infof("恢复执行成功")
+	logger.Infof("恢复操作已执行，正在保存结果")
 }
 
 // 所有归档先完成下载、校验、解密和解压，避免差异文件损坏时已经用基线覆盖当前数据。
@@ -538,6 +540,8 @@ func (s *RestoreService) finalize(ctx context.Context, restoreID uint, status, e
 
 // finalizeWithLog 把恢复记录写成终态。
 func (s *RestoreService) finalizeWithLog(ctx context.Context, restoreID uint, status, errMessage, logContent string) error {
+	ctx, cancel := finalizationContext(ctx)
+	defer cancel()
 	record, err := s.restores.FindByID(ctx, restoreID)
 	if err != nil {
 		return err
@@ -548,13 +552,30 @@ func (s *RestoreService) finalizeWithLog(ctx context.Context, restoreID uint, st
 	completedAt := s.now()
 	record.Status = status
 	record.ErrorMessage = strings.TrimSpace(errMessage)
-	if strings.TrimSpace(logContent) != "" {
-		record.LogContent = strings.TrimSpace(logContent)
-	}
 	record.DurationSeconds = int(completedAt.Sub(record.StartedAt).Seconds())
 	record.CompletedAt = &completedAt
+	// 只重试记录写入，绝不因回执丢失重复恢复文件或数据库。
+	for attempt := 0; ; attempt++ {
+		updated, writeErr := s.restores.UpdateRunning(ctx, record, strings.TrimSpace(logContent))
+		if writeErr == nil {
+			if !updated {
+				return fmt.Errorf("restore record %d is no longer running", restoreID)
+			}
+			break
+		}
+		saved, readErr := s.restores.FindByID(ctx, restoreID)
+		if readErr != nil || saved == nil {
+			return errors.Join(writeErr, readErr)
+		}
+		if saved.Status == status && saved.CompletedAt != nil && saved.CompletedAt.Equal(completedAt) {
+			break
+		}
+		if attempt > 0 || saved.Status != model.RestoreRecordStatusRunning {
+			return writeErr
+		}
+	}
 	s.metrics.ObserveRestore(status)
-	return s.restores.Update(ctx, record)
+	return nil
 }
 
 // Get 查恢复记录详情。
