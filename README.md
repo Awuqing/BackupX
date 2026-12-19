@@ -26,14 +26,16 @@
 
 ---
 
+The screenshots use sample data. Select an image to view it at full size.
+
 <table>
 <tr>
-<td width="50%"><img src="screenshots/dashboard.png" alt="BackupX dashboard with 30-day backup trends, storage distribution, and task health"><br><sub><strong>Dashboard</strong> — 30-day success and failure trends, storage distribution, task volume, and cluster health.</sub></td>
-<td width="50%"><img src="screenshots/backup-tasks.png" alt="BackupX task list with schedules, targets, retention, tags, RPO, and verification status"><br><sub><strong>Backup tasks</strong> — schedules, multi-target policies, retention, tags, RPO goals, and recurring verification.</sub></td>
+<td width="50%"><a href="screenshots/console/dashboard.png"><img src="screenshots/console/dashboard.png" alt="BackupX Dashboard"></a><br><sub><strong>Dashboard</strong> · Open any day’s backup history, spot missed recovery points and check upcoming runs.</sub></td>
+<td width="50%"><a href="screenshots/console/backup-tasks.png"><img src="screenshots/console/backup-tasks.png" alt="BackupX Backup tasks"></a><br><sub><strong>Backup tasks</strong> · Check destinations, retention, maintenance windows and the next verification time.</sub></td>
 </tr>
 <tr>
-<td><img src="screenshots/storage-targets.png" alt="BackupX storage targets with connection health, capacity usage, and redundancy roles"><br><sub><strong>Storage targets</strong> — connection health, live capacity, favourites, and redundancy roles at a glance.</sub></td>
-<td><img src="screenshots/backup-records.png" alt="BackupX backup history with success and failure states, checksums, destinations, and retention locks"><br><sub><strong>Backup records</strong> — success and failure states, checksums, destinations, execution logs, and retention locks.</sub></td>
+<td><a href="screenshots/console/storage-targets.png"><img src="screenshots/console/storage-targets.png" alt="BackupX Storage targets"></a><br><sub><strong>Storage targets</strong> · Compare disk capacity and backup quotas, review connection tests and find incoming copies.</sub></td>
+<td><a href="screenshots/console/backup-records.png"><img src="screenshots/console/backup-records.png" alt="BackupX Backup records"></a><br><sub><strong>Backup records</strong> · Filter by date, destination or lock, then open a record for files, logs and recovery options.</sub></td>
 </tr>
 </table>
 
