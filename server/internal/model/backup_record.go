@@ -43,7 +43,7 @@ type BackupRecord struct {
 	BackupKind string `gorm:"column:backup_kind;size:16;not null;default:'full';index" json:"backupKind"`
 	// BaseRecordID 差异或 MySQL 日志备份依赖的全量记录 ID（全量记录为 0）。
 	BaseRecordID uint `gorm:"column:base_record_id;index;not null;default:0" json:"baseRecordId"`
-	// Manifest 全量备份的条目清单（JSON），供后续差异备份比对；差异记录为空。
+	// Manifest 文件清单（JSON）。全量和 CDC 存完整清单，差异仅存相对基线的变更，旧差异记录为空。
 	Manifest     string     `gorm:"column:manifest;type:text" json:"-"`
 	ErrorMessage string     `gorm:"column:error_message;size:2000" json:"errorMessage"`
 	LogContent   string     `gorm:"column:log_content;type:text" json:"logContent"`

@@ -121,8 +121,29 @@ type BackupRecordContents struct {
 
 const backupContentsMaxEntries = 10000
 
-// ListContents 返回某备份记录的文件清单（仅文件类型的新全量备份会记录清单）。
-// 差异记录回退到其基线全量的清单，近似展示恢复后的目录结构。无清单时返回明确错误。
+// contentManifest 还原指定时点的完整清单。只有未存变更集的旧差异记录需要标明近似基线。
+func contentManifest(chain []model.BackupRecord) (backup.Manifest, uint, error) {
+	if len(chain) == 0 || strings.TrimSpace(chain[0].Manifest) == "" {
+		return backup.Manifest{}, 0, apperror.New(422, "BACKUP_CONTENTS_UNAVAILABLE", "该备份未记录文件清单，请重新执行一次文件全量备份后再试。", nil)
+	}
+	manifest, err := backup.DecodeManifest([]byte(chain[0].Manifest))
+	if err != nil || manifest.Entries == nil {
+		return backup.Manifest{}, 0, apperror.Internal("BACKUP_CONTENTS_DECODE_FAILED", "解析备份清单失败", err)
+	}
+	if len(chain) == 1 {
+		return manifest, 0, nil
+	}
+	if strings.TrimSpace(chain[1].Manifest) == "" {
+		return manifest, chain[0].ID, nil
+	}
+	var delta backup.ManifestDelta
+	if err := json.Unmarshal([]byte(chain[1].Manifest), &delta); err != nil || delta.Changed == nil {
+		return backup.Manifest{}, 0, apperror.Internal("BACKUP_CONTENTS_DECODE_FAILED", "解析差异清单失败", err)
+	}
+	return manifest.ApplyDelta(delta), 0, nil
+}
+
+// ListContents 合并差异变更后再排序和截断，避免漏掉基线截断范围之外的新文件。
 func (s *BackupRecordService) ListContents(ctx context.Context, id uint) (*BackupRecordContents, error) {
 	item, err := s.records.FindByID(ctx, id)
 	if err != nil {
@@ -131,24 +152,16 @@ func (s *BackupRecordService) ListContents(ctx context.Context, id uint) (*Backu
 	if item == nil {
 		return nil, apperror.New(404, "BACKUP_RECORD_NOT_FOUND", "备份记录不存在", nil)
 	}
-	manifestJSON := item.Manifest
-	basedOnFull := uint(0)
-	if item.BackupKind == model.BackupKindDifferential {
-		chain, chainErr := loadBackupChain(ctx, s.records, item)
-		if chainErr != nil {
-			return nil, apperror.New(422, "BACKUP_CONTENTS_CHAIN_INVALID", "无法读取差异备份的全量基线", chainErr)
-		}
-		if strings.TrimSpace(manifestJSON) == "" {
-			manifestJSON = chain[0].Manifest
-			basedOnFull = chain[0].ID
-		}
+	if item.BackupKind == model.BackupKindBinlog {
+		return nil, apperror.New(422, "BACKUP_CONTENTS_UNAVAILABLE", "日志归档不支持文件浏览", nil)
 	}
-	if strings.TrimSpace(manifestJSON) == "" {
-		return nil, apperror.New(422, "BACKUP_CONTENTS_UNAVAILABLE", "该备份未记录文件清单（仅文件类型的新全量备份支持内容浏览），请重新执行一次全量备份后再试。", nil)
+	chain, err := loadBackupChain(ctx, s.records, item)
+	if err != nil {
+		return nil, apperror.New(422, "BACKUP_CONTENTS_CHAIN_INVALID", "无法读取差异备份的全量基线", err)
 	}
-	manifest, decErr := backup.DecodeManifest([]byte(manifestJSON))
-	if decErr != nil {
-		return nil, apperror.Internal("BACKUP_CONTENTS_DECODE_FAILED", "解析备份清单失败", decErr)
+	manifest, basedOnFull, err := contentManifest(chain)
+	if err != nil {
+		return nil, err
 	}
 	entries := manifest.Entries
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })

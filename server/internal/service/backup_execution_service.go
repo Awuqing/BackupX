@@ -1037,6 +1037,14 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		}
 	} else if spec.Differential {
 		backupKind = model.BackupKindDifferential
+		if result.ManifestDelta != nil {
+			data, err := json.Marshal(result.ManifestDelta)
+			if err != nil {
+				logger.Warnf("差异清单序列化失败，内容浏览仅展示基线：%v", err)
+			} else {
+				manifestJSON = string(data)
+			}
+		}
 	} else {
 		backupKind = model.BackupKindFull
 	}

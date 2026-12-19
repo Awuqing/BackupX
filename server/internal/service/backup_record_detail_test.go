@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"backupx/server/internal/model"
@@ -61,5 +63,53 @@ func TestDifferentialContentsAndRestoreRequireUsableBase(t *testing.T) {
 		if _, err := h.service.buildRestoreChain(ctx, &bad); err == nil {
 			t.Fatalf("accepted invalid restore chain: %+v", tc)
 		}
+	}
+}
+
+func TestDifferentialContentsShowActualChanges(t *testing.T) {
+	h := newRestoreTestHarness(t, false)
+	ctx := context.Background()
+	task, err := h.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.BackupMode = model.BackupModeDifferential
+	if err := h.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(h.sourceDir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("keep", "same")
+	write("gone", "old")
+	full, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil || full.Status != "success" {
+		t.Fatalf("full: %+v %v", full, err)
+	}
+	write("index.html", "updated")
+	write("new", "added")
+	if err := os.Remove(filepath.Join(h.sourceDir, "gone")); err != nil {
+		t.Fatal(err)
+	}
+	service := NewBackupRecordService(h.records, h.execution, nil)
+	diff, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil || diff.Status != "success" || diff.BackupKind != model.BackupKindDifferential {
+		t.Fatalf("diff: %+v %v", diff, err)
+	}
+	got, err := service.ListContents(ctx, diff.ID)
+	if err != nil || got.BasedOnFull != 0 || got.Total != 3 || len(got.Entries) != 3 {
+		t.Fatalf("contents: %+v %v", got, err)
+	}
+	for i, want := range []BackupContentEntry{{Path: "source/index.html", Size: 7}, {Path: "source/keep", Size: 4}, {Path: "source/new", Size: 5}} {
+		if got.Entries[i] != want {
+			t.Fatalf("got %+v, want %+v", got.Entries[i], want)
+		}
+	}
+	before, err := service.ListContents(ctx, full.ID)
+	if err != nil || before.Entries[0].Path != "source/gone" {
+		t.Fatalf("modified baseline: %+v %v", before, err)
 	}
 }
