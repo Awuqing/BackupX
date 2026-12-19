@@ -208,10 +208,12 @@ func (s *BackupTaskService) ListTags(ctx context.Context) ([]string, error) {
 
 // BatchResult 单条批量操作结果。best-effort：失败不中断其他。
 type BatchResult struct {
-	ID      uint   `json:"id"`
-	Name    string `json:"name,omitempty"`
-	Success bool   `json:"success"`
-	Error   string `json:"error,omitempty"`
+	ID          uint   `json:"id"`
+	Name        string `json:"name,omitempty"`
+	RecordID    uint   `json:"recordId,omitempty"`
+	Unconfirmed bool   `json:"unconfirmed,omitempty"`
+	Success     bool   `json:"success"`
+	Error       string `json:"error,omitempty"`
 }
 
 // BatchToggle 批量启停任务。

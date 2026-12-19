@@ -1,10 +1,32 @@
 package http
 
 import (
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
+	"backupx/server/internal/apperror"
 	"backupx/server/internal/service"
 )
+
+func TestBatchRunResultLinksOnlyTheAcceptedTaskAndHidesInternalErrors(t *testing.T) {
+	record := &service.BackupRecordDetail{BackupRecordSummary: service.BackupRecordSummary{ID: 19, TaskID: 5, TaskName: "site", Status: "running"}}
+	if result := batchRunResult(5, record, nil); !result.Success || result.RecordID != 19 || result.Name != "site" || result.Unconfirmed {
+		t.Fatalf("accepted: %+v", result)
+	}
+	cause := errors.New("internal detail")
+	rejected := fmt.Errorf("start: %w", apperror.Conflict("BUSY", "busy", cause))
+	if result := batchRunResult(5, nil, rejected); result.Success || result.Unconfirmed || result.Error != "busy" {
+		t.Fatalf("rejected: %+v", result)
+	}
+	for _, err := range []error{nil, cause, apperror.Internal("FAILED", "internal detail", cause)} {
+		result := batchRunResult(9, record, err)
+		if result.Success || !result.Unconfirmed || result.RecordID != 0 || result.Error == "" || strings.Contains(result.Error, "internal detail") {
+			t.Fatalf("unconfirmed: %+v", result)
+		}
+	}
+}
 
 func TestBatchTasksValidateWholeSelectionBeforeChanges(t *testing.T) {
 	router, auth := newTestHTTPRouter(t)
