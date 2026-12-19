@@ -1,0 +1,64 @@
+package main
+
+import (
+	"path/filepath"
+	"testing"
+
+	"backupx/server/internal/model"
+	"backupx/server/internal/repository"
+	"backupx/server/internal/security"
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+)
+
+func TestCLIResetRevokesSessionsWithoutChangingPermissions(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "test.db")), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := sqlDB.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := db.AutoMigrate(&model.User{}); err != nil {
+		t.Fatal(err)
+	}
+	repo := repository.NewUserRepository(db)
+	original := model.User{Username: "editor", PasswordHash: "initial", DisplayName: "Operator", Role: model.UserRoleOperator, SessionVersion: 4,
+		TrustedDevices: "trusted", OutOfBandOTPCiphertext: "otp", WebAuthnChallengeCiphertext: "challenge", WebAuthnCredentials: "passkey",
+		TwoFactorEnabled: true, TwoFactorSecretCiphertext: "mfa"}
+	if err := repo.Create(t.Context(), &original); err != nil {
+		t.Fatal(err)
+	}
+	const password = "local-test-password"
+	if err := resetAccountPassword(db, original.Username, password); err != nil {
+		t.Fatal(err)
+	}
+	if active, err := repo.SessionActive(t.Context(), original.ID, original.Username, original.Role, 4); err != nil || active {
+		t.Fatalf("session: %t %v", active, err)
+	}
+	user, err := repo.FindByID(t.Context(), original.ID)
+	if err != nil || user == nil {
+		t.Fatalf("read account: %v", err)
+	}
+	if user.SessionVersion != 5 || user.TrustedDevices != "" || user.WebAuthnChallengeCiphertext != "" || user.OutOfBandOTPCiphertext != "" {
+		t.Fatal("old login or challenge still valid")
+	}
+	if user.Disabled || user.Role != original.Role || !user.TwoFactorEnabled || user.WebAuthnCredentials != "passkey" || user.TwoFactorSecretCiphertext != "mfa" {
+		t.Fatal("permissions or MFA changed")
+	}
+	if err := security.ComparePassword(user.PasswordHash, password); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Update(t.Context(), &original); err == nil {
+		t.Fatal("accepted stale account update")
+	}
+	if err := resetAccountPassword(db, "missing", password); err == nil {
+		t.Fatal("reset nonexistent account")
+	}
+}

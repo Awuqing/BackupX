@@ -10,6 +10,7 @@ import (
 
 	"backupx/server/internal/app"
 	"backupx/server/internal/config"
+	"backupx/server/internal/model"
 	"backupx/server/internal/security"
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
@@ -85,8 +86,8 @@ func runResetPassword(args []string) {
 		fs.Usage()
 		os.Exit(1)
 	}
-	if len(*password) < 8 {
-		fmt.Fprintln(os.Stderr, "错误：密码长度至少 8 个字符")
+	if err := security.ValidateNewPassword(*password); err != nil {
+		fmt.Fprintf(os.Stderr, "密码不符合要求：%v\n", err)
 		os.Exit(1)
 	}
 
@@ -102,24 +103,31 @@ func runResetPassword(args []string) {
 		os.Exit(1)
 	}
 
-	var count int64
-	db.Table("users").Where("username = ?", *username).Count(&count)
-	if count == 0 {
-		fmt.Fprintf(os.Stderr, "错误：用户 %q 不存在\n", *username)
+	if err := resetAccountPassword(db, *username, *password); err != nil {
+		fmt.Fprintf(os.Stderr, "密码更新失败：%v\n", err)
 		os.Exit(1)
 	}
+	fmt.Printf("用户 %q 密码已重置，原登录会话和可信设备授权已失效\n", *username)
+}
 
-	hash, err := security.HashPassword(*password)
+func resetAccountPassword(db *gorm.DB, username, password string) error {
+	hash, err := security.HashPassword(password)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "密码哈希失败：%v\n", err)
-		os.Exit(1)
+		return fmt.Errorf("处理新密码失败: %w", err)
 	}
-
-	result := db.Table("users").Where("username = ?", *username).Update("password_hash", hash)
+	// 密码和会话版本必须同时写入。更新时保留已绑定的 MFA、角色及账号启用状态。
+	result := db.Model(&model.User{}).Where("username = ?", username).Updates(map[string]any{
+		"password_hash":                 hash,
+		"session_version":               gorm.Expr("session_version + 1"),
+		"trusted_devices":               "",
+		"out_of_band_otp_ciphertext":    "",
+		"webauthn_challenge_ciphertext": "",
+	})
 	if result.Error != nil {
-		fmt.Fprintf(os.Stderr, "密码更新失败：%v\n", result.Error)
-		os.Exit(1)
+		return result.Error
 	}
-
-	fmt.Printf("用户 %q 密码已重置成功\n", *username)
+	if result.RowsAffected != 1 {
+		return fmt.Errorf("找不到用户 %q", username)
+	}
+	return nil
 }
