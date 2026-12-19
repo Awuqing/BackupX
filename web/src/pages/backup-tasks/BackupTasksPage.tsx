@@ -33,6 +33,7 @@ import { taskBatchRows, type BatchAction, type TaskBatch } from './task-batch'
 import { TaskImportDrawer } from './TaskImportDrawer'
 import { TaskRemovalDialog } from './TaskRemovalDialog'
 import { BackupTaskDetailDrawer } from '../../components/backup-tasks/BackupTaskDetailDrawer'
+import { TaskStorageLinks } from '../../components/backup-tasks/TaskStorageLinks'
 import { BackupTaskFormDrawer } from '../../components/backup-tasks/BackupTaskFormDrawer'
 import { DeferredContent } from '../../components/common/DeferredContent'
 import {
@@ -378,7 +379,7 @@ export function BackupTasksPage() {
         return (
           <div className="bx-stack">
             <span className="bx-mobile-label">存储 / 保留</span>
-            {task.storageTargetNames?.join('、') || task.storageTargetName || '—'}
+            <TaskStorageLinks task={task} targets={storageTargets} />
             <span className="bx-muted">{retentionLabel(task, t)}</span>
           </div>
         )

@@ -9,6 +9,7 @@ import { RecordStatus } from '../backup-records/RecordStatus'
 import { IconHistory } from '../icons'
 import { getBackupTaskTypeLabel, getCompressionLabel, isDatabaseBackupTask } from './field-config'
 import { retentionLabel } from './retention-label'
+import { TaskStorageLinks } from './TaskStorageLinks'
 import '../common/detail-drawer.css'
 
 interface BackupTaskDetailDrawerProps {
@@ -40,12 +41,6 @@ export function BackupTaskDetailDrawer({
         : task.dependsOnTaskIds?.length
           ? t('backup.onSuccess')
           : t('backup.manual')
-  const targetLinks = (ids: number[], names?: string[]) =>
-    ids.map((id, i) => (
-      <Link key={id} className="bx-link" to={'/storage-targets?storageTargetId=' + id}>
-        {names?.[i] || targets?.find((item) => item.id === id)?.name || '#' + id}
-      </Link>
-    ))
   const booleanLabel = (enabled: boolean) => t(enabled ? 'common.enabled' : 'common.disabled')
   return (
     <Drawer
@@ -194,17 +189,15 @@ export function BackupTaskDetailDrawer({
       <h3>{t('backup.policy')}</h3>
       <dl>
         <dt>{t('backup.storageTarget')}</dt>
-        <dd className="bx-actions">
-          {task.storageTargetIds?.length
-            ? targetLinks(task.storageTargetIds, task.storageTargetNames)
-            : task.storageTargetId
-              ? targetLinks([task.storageTargetId], [task.storageTargetName])
-              : '—'}
+        <dd className="bx-actions" aria-label={t('backup.storageTarget')}>
+          <TaskStorageLinks task={task} targets={targets} />
         </dd>
         {!!task.replicationTargetIds?.length && (
           <>
             <dt>{t('backup.replicas')}</dt>
-            <dd className="bx-actions">{targetLinks(task.replicationTargetIds)}</dd>
+            <dd className="bx-actions">
+              <TaskStorageLinks task={task} targets={targets} replicas />
+            </dd>
           </>
         )}
         <dt>{t('backup.mode')}</dt>

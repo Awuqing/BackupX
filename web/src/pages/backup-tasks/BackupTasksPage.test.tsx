@@ -1,5 +1,5 @@
 import '../../i18n'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useAuthStore } from '../../stores/auth'
@@ -117,6 +117,14 @@ it('shows the actual last run and verification even without an RPO target', asyn
   expect(await screen.findByText('订单归档')).toBeInTheDocument()
   expect(screen.getByText('失败')).toBeInTheDocument()
   expect(screen.getByText('定时验证')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Archive' })).toHaveAttribute(
+    'href',
+    '/storage-targets?storageTargetId=1',
+  )
+  expect(screen.getByRole('link', { name: '#9' })).toHaveAttribute(
+    'href',
+    '/storage-targets?storageTargetId=9',
+  )
   expect(screen.getByText('维护窗口外')).toBeInTheDocument()
   expect(screen.getAllByRole('time').map((item) => item.getAttribute('datetime'))).toEqual([
     '2026-12-20T02:00:00Z',
@@ -181,10 +189,9 @@ it('shows live triggers, GFS retention, legacy empty rules and related resources
   expect(screen.getByText(/下次验证 ·/)).toBeInTheDocument()
   expect(screen.getByText('日 4 / 周 2')).toBeInTheDocument()
   expect(screen.getByText(/\/srv\/data/)).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Archive' })).toHaveAttribute(
-    'href',
-    '/storage-targets?storageTargetId=1',
-  )
+  expect(
+    within(screen.getByLabelText('存储目标')).getByRole('link', { name: 'Archive' }),
+  ).toHaveAttribute('href', '/storage-targets?storageTargetId=1')
   expect(screen.getByRole('link', { name: 'Edge A' })).toHaveAttribute('href', '/nodes?nodeId=5')
   expect(screen.getByRole('link', { name: '查看备份记录' })).toHaveAttribute(
     'href',
