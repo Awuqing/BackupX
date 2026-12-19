@@ -1,5 +1,5 @@
 import { Alert, Button, Message, Tag, Typography } from '@arco-design/web-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import {
@@ -46,7 +46,15 @@ export function BackupRecordLogDrawer({
   const { record, refresh } = detail
   const [acting, setActing] = useState(false)
   const [actionError, setActionError] = useState('')
-  const [restoreModalVisible, setRestoreModalVisible] = useState(false)
+  const [selection, setSelection] = useState<string[]>()
+  const restoreRequest = useRef<AbortController | null>(null)
+  const submittingRestore = useRef(false)
+  useEffect(
+    () => () => {
+      restoreRequest.current?.abort()
+    },
+    [recordId, visible],
+  )
   const [restoreTask, setRestoreTask] = useState<BackupTaskDetail | null>(null)
   const [restoreLoading, setRestoreLoading] = useState(false)
   const [restorePreparing, setRestorePreparing] = useState(false)
@@ -100,19 +108,24 @@ export function BackupRecordLogDrawer({
 
   // handleOpenRestore 准备恢复所需的任务上下文并打开确认弹窗。
   // 只有在用户明确二次确认后，才会真正触发异步恢复流程。
-  async function handleOpenRestore() {
-    if (!record) {
+  async function handleOpenRestore(paths?: string[]) {
+    if (!record || !writable || !success || disabled || (paths && (!paths.length || remote))) {
       return
     }
+    restoreRequest.current?.abort()
+    const controller = new AbortController()
+    restoreRequest.current = controller
     setRestorePreparing(true)
     try {
-      const task = await getBackupTask(record.taskId)
+      const task = await getBackupTask(record.taskId, controller.signal)
+      if (controller.signal.aborted) return
+      setSelection(paths)
       setRestoreTask(task)
-      setRestoreModalVisible(true)
     } catch (prepareError) {
+      if (controller.signal.aborted) return
       Message.error(resolveErrorMessage(prepareError, t('records.loadTaskError')))
     } finally {
-      setRestorePreparing(false)
+      if (!controller.signal.aborted) setRestorePreparing(false)
     }
   }
 
@@ -132,38 +145,33 @@ export function BackupRecordLogDrawer({
   }
 
   async function handleConfirmRestore(targetPath?: string, restoreTime?: string) {
-    if (!recordId) {
+    const controller = restoreRequest.current
+    if (
+      !recordId ||
+      !writable ||
+      !success ||
+      !restoreTask ||
+      !controller ||
+      controller.signal.aborted ||
+      submittingRestore.current ||
+      (selection && remote)
+    )
       return
-    }
+    submittingRestore.current = true
     setRestoreLoading(true)
     try {
-      const restore = await startRestoreFromBackup(recordId, undefined, targetPath, restoreTime)
+      const restore = await startRestoreFromBackup(recordId, selection, targetPath, restoreTime)
+      if (controller.signal.aborted) return
       Message.success(t('records.restoreStarted'))
-      setRestoreModalVisible(false)
+      setContentsVisible(false)
       setRestoreTask(null)
       navigate(`/restore/records?restoreId=${restore.id}`)
     } catch (restoreError) {
-      Message.error(resolveErrorMessage(restoreError, t('records.restoreError')))
+      if (!controller.signal.aborted)
+        Message.error(resolveErrorMessage(restoreError, t('records.restoreError')))
     } finally {
-      setRestoreLoading(false)
-    }
-  }
-
-  // handleSelectiveRestore 按需恢复：仅还原内容浏览中勾选的文件/目录到原位置。
-  async function handleSelectiveRestore(paths: string[]) {
-    if (!recordId || paths.length === 0) {
-      return
-    }
-    if (!window.confirm(t('records.selectConfirm', { count: paths.length }))) {
-      return
-    }
-    try {
-      const restore = await startRestoreFromBackup(recordId, paths)
-      Message.success(t('records.restoreStarted'))
-      setContentsVisible(false)
-      navigate(`/restore/records?restoreId=${restore.id}`)
-    } catch (restoreError) {
-      Message.error(resolveErrorMessage(restoreError, t('records.restoreError')))
+      submittingRestore.current = false
+      if (!controller.signal.aborted) setRestoreLoading(false)
     }
   }
 
@@ -232,7 +240,7 @@ export function BackupRecordLogDrawer({
             {writable && success && (
               <Button
                 type="primary"
-                loading={restorePreparing}
+                loading={restorePreparing && !contentsVisible}
                 disabled={disabled}
                 onClick={() => void handleOpenRestore()}
               >
@@ -385,24 +393,31 @@ export function BackupRecordLogDrawer({
           onCancel={() => setCopyVisible(false)}
         />
       )}
-      <RestoreConfirmModal
-        visible={restoreModalVisible}
-        loading={restoreLoading}
-        backupRecord={record ?? null}
-        task={restoreTask}
-        onCancel={() => {
-          if (restoreLoading) return
-          setRestoreModalVisible(false)
-          setRestoreTask(null)
-        }}
-        onConfirm={(targetPath, restoreTime) => void handleConfirmRestore(targetPath, restoreTime)}
-      />
+      {writable && restoreTask && (
+        <RestoreConfirmModal
+          visible={visible}
+          selectedPaths={selection}
+          loading={restoreLoading}
+          backupRecord={record ?? null}
+          task={restoreTask}
+          onCancel={() => {
+            if (restoreLoading) return
+            setSelection(undefined)
+            setRestoreTask(null)
+          }}
+          onConfirm={(targetPath, restoreTime) =>
+            void handleConfirmRestore(targetPath, restoreTime)
+          }
+        />
+      )}
       <BackupRecordContentsModal
-        visible={contentsVisible}
+        visible={contentsVisible && visible}
+        preparing={restorePreparing}
+        confirming={!!restoreTask}
         recordId={recordId}
         onClose={() => setContentsVisible(false)}
         onRestoreSelected={
-          writable && success && !remote ? (paths) => void handleSelectiveRestore(paths) : undefined
+          writable && success && !remote ? (paths) => void handleOpenRestore(paths) : undefined
         }
       />
     </RecordDrawer>

@@ -3,11 +3,22 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import '../../i18n'
 import { useAuthStore } from '../../stores/auth'
+import { startRestoreFromBackup } from '../../services/restore-records'
 import { startReplication } from '../../services/replication-records'
 import { listStorageTargets } from '../../services/storage-targets'
 import { BackupRecordLogDrawer } from './BackupRecordLogDrawer'
 
+const source = vi.hoisted(() => ({ local: false }))
 vi.mock('../../services/backup-records', () => ({
+  getBackupRecordContents: async () => ({
+    recordId: 4,
+    total: 2,
+    truncated: false,
+    entries: [
+      { path: 'docs/index', size: 1 },
+      { path: 'docs/data', size: 2 },
+    ],
+  }),
   streamBackupRecordLogs: vi.fn(),
   getBackupRecord: async () => ({
     id: 4,
@@ -26,6 +37,7 @@ vi.mock('../../services/backup-records', () => ({
     backupKind: 'differential',
     baseRecordId: 3,
     nodeId: 8,
+    nodeLocal: source.local,
     nodeName: 'Edge',
     storageTargetType: 's3',
     checksum: 'c'.repeat(64),
@@ -50,11 +62,29 @@ vi.mock('../../services/backup-tasks', () => ({
   getBackupTask: async () => ({ id: 1, type: 'file' }),
 }))
 vi.mock('../../services/restore-records', () => ({
-  startRestoreFromBackup: async () => ({ id: 6 }),
+  startRestoreFromBackup: vi.fn(async () => ({ id: 6 })),
 }))
 vi.mock('../restore-records/RestoreConfirmModal', () => ({
-  RestoreConfirmModal: ({ visible, onConfirm }: { visible: boolean; onConfirm: () => void }) =>
-    visible ? <button onClick={onConfirm}>模拟确认</button> : null,
+  RestoreConfirmModal: ({
+    visible,
+    selectedPaths,
+    onCancel,
+    onConfirm,
+  }: {
+    visible: boolean
+    selectedPaths?: string[]
+    onCancel: () => void
+    onConfirm: (target?: string) => void
+  }) =>
+    visible ? (
+      <>
+        <button onClick={() => onConfirm(selectedPaths ? '/srv/restore' : undefined)}>
+          模拟确认
+        </button>
+        <button onClick={onCancel}>返回清单</button>
+        <span>{selectedPaths?.join(',')}</span>
+      </>
+    ) : null,
 }))
 
 function Preview() {
@@ -68,6 +98,7 @@ function Preview() {
 }
 
 beforeEach(() => {
+  source.local = false
   useAuthStore.setState({ user: { id: 1, role: 'operator', username: 'ops', displayName: 'Ops' } })
 })
 function openDrawer() {
@@ -140,4 +171,19 @@ it('displays the full checksum and blocks deletion while locked', async () => {
   expect(screen.getByText('Edge')).toHaveAttribute('href', '/nodes?nodeId=8')
   expect(screen.getByText('备份记录 #3')).toHaveAttribute('href', '/backup/records?recordId=3')
   expect(screen.getByRole('button', { name: '删除' })).toBeDisabled()
+})
+
+it('confirms selective restore with a custom location and preserves selection on cancel', async () => {
+  source.local = true
+  openDrawer()
+  fireEvent.click(await screen.findByRole('button', { name: '查看内容' }))
+  fireEvent.click(await screen.findByText('docs/data'))
+  fireEvent.click(screen.getByRole('button', { name: '恢复选中 (1)' }))
+  fireEvent.click(await screen.findByText('返回清单'))
+  expect(startRestoreFromBackup).not.toHaveBeenCalled()
+  fireEvent.click(await screen.findByRole('button', { name: '恢复选中 (1)' }))
+  fireEvent.click(await screen.findByText('模拟确认'))
+  expect(await screen.findByText('/restore/records?restoreId=6')).toBeInTheDocument()
+  expect(startRestoreFromBackup).toHaveBeenCalledOnce()
+  expect(startRestoreFromBackup).toHaveBeenCalledWith(4, ['docs/data'], '/srv/restore', undefined)
 })

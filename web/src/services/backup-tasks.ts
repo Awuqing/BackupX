@@ -30,8 +30,8 @@ export async function listBackupTasks(signal?: AbortSignal) {
   return unwrapApiEnvelope(response.data)
 }
 
-export async function getBackupTask(id: number) {
-  const response = await http.get<ApiEnvelope<BackupTaskDetail>>(`/backup/tasks/${id}`)
+export async function getBackupTask(id: number, signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<BackupTaskDetail>>(`/backup/tasks/${id}`, { signal })
   return unwrapApiEnvelope(response.data)
 }
 

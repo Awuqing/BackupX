@@ -359,7 +359,6 @@
     "restoreError": "Could not start restore",
     "deleteError": "Could not delete backup",
     "deleteConfirm": "Delete backup #{{id}} and its storage object? This cannot be undone.",
-    "selectConfirm": "Restore {{count}} items to the original location and overwrite existing files?",
     "manual": "Actions"
   },
   "storage": {
