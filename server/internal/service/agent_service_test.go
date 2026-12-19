@@ -1064,3 +1064,49 @@ func TestAgentServiceFirstTerminalUpdateWins(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentRecordStreamsCommittedLinesAndCompletion(t *testing.T) {
+	for _, result := range []string{"success", "failed", "timeout"} {
+		t.Run(result, func(t *testing.T) {
+			ctx := context.Background()
+			svc, _, _, _, owner, _ := newAgentServicePoolTestHarness(t)
+			hub := backup.NewLogHub()
+			svc.SetBackupLogHub(hub)
+			stream, cancel := hub.Subscribe(1, 10)
+			defer cancel()
+			if err := svc.UpdateRecord(ctx, owner, 1, AgentRecordUpdate{LogAppend: "preparing\r\n\nprogress\n"}); err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"preparing", "progress"} {
+				select {
+				case event := <-stream:
+					if event.Message != want || event.Completed {
+						t.Fatalf("bad event: %+v", event)
+					}
+				default:
+					t.Fatal("missing log event")
+				}
+			}
+			want := result
+			if result == "timeout" {
+				want = "failed"
+				if err := svc.failLinkedRecord(ctx, &model.AgentCommand{Type: model.AgentCommandTypeRunTask, Payload: `{"recordId":1}`}); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := svc.UpdateRecord(ctx, owner, 1, AgentRecordUpdate{Status: result}); err != nil {
+				t.Fatal(err)
+			}
+			if err := svc.UpdateRecord(ctx, owner, 1, AgentRecordUpdate{LogAppend: "late"}); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case event := <-stream:
+				if !event.Completed || event.Status != want || len(hub.Snapshot(1)) != 0 {
+					t.Fatalf("unexpected completion: %+v", event)
+				}
+			default:
+				t.Fatal("missing completion")
+			}
+		})
+	}
+}

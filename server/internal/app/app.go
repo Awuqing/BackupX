@@ -150,6 +150,7 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	agentService.SetBackgroundRunner(background)
 	agentService.SetRestoreRepository(restoreRecordRepo)
 	agentService.SetBroadcaster(eventBroadcaster)
+	agentService.SetBackupLogHub(logHub)
 
 	// 一键部署：install token service + 后台 GC
 	installTokenRepo := repository.NewAgentInstallTokenRepository(db)

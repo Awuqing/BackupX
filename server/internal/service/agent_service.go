@@ -26,6 +26,7 @@ import (
 // AgentService 实现 Master 端 Agent 协议，提供给远程 Agent 通过 HTTP 调用。
 // 所有方法使用 Agent Token 进行节点认证，避免暴露 JWT 给 Agent。
 type AgentService struct {
+	backupLogHub       *backup.LogHub
 	nodeRepo           repository.NodeRepository
 	taskRepo           repository.BackupTaskRepository
 	recordRepo         repository.BackupRecordRepository
@@ -39,6 +40,10 @@ type AgentService struct {
 	cipher             *codec.ConfigCipher
 	logger             *zap.Logger
 	background         BackgroundRunner
+}
+
+func (s *AgentService) SetBackupLogHub(hub *backup.LogHub) {
+	s.backupLogHub = hub
 }
 
 func (s *AgentService) SetBroadcaster(events *EventBroadcaster) {
@@ -666,7 +671,11 @@ func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recor
 		return err
 	}
 	// 同步更新任务的 last_status
+	appendAgentLogs(s.backupLogHub, record.ID, update.LogAppend)
 	if update.Status == model.BackupRecordStatusSuccess || update.Status == model.BackupRecordStatusFailed {
+		if s.backupLogHub != nil {
+			s.backupLogHub.Complete(record.ID, record.Status)
+		}
 		persistCtx, cancel := finalizationContext(ctx)
 		defer cancel()
 		if err := s.taskRepo.UpdateRunStatus(persistCtx, record); err != nil {
@@ -956,6 +965,9 @@ func (s *AgentService) failLinkedRecord(ctx context.Context, cmd *model.AgentCom
 		}
 		if !updated {
 			return nil
+		}
+		if s.backupLogHub != nil {
+			s.backupLogHub.Complete(record.ID, record.Status)
 		}
 		if err := s.taskRepo.UpdateRunStatus(ctx, record); err != nil {
 			return fmt.Errorf("update backup task summary for record %d: %w", record.ID, err)
