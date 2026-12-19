@@ -1038,6 +1038,26 @@
     "unprotected": "Missing MFA",
     "coverage": "Enabled users with MFA · {{count}} / {{total}}",
     "searchUsers": "Username, name, contact or ID",
-    "more": "More actions for {{name}}"
+    "more": "More actions for {{name}}",
+    "keyRequired": "Enter a key name.",
+    "invalidTtl": "Enter a whole number of hours from 1 to 87600.",
+    "issueFailed": "Could not create an API key",
+    "copied": "Copied to clipboard",
+    "copyManual": "Select and copy the key manually.",
+    "saveKey": "Save API key",
+    "issue": "New API key",
+    "savedKey": "I saved the key",
+    "generate": "Generate",
+    "once": "This is the only time you can view the key. Save it to a password manager before closing.",
+    "keyValue": "Full key",
+    "copy": "Copy key",
+    "hideKey": "Hide key",
+    "revealKey": "Reveal key",
+    "endsAt": "Expires {{time}} UTC",
+    "lifetime": "Lifetime",
+    "days": "{{count}} days",
+    "custom": "Custom hours",
+    "hours": "Hours (1–87600)",
+    "unlimitedHint": "This key has no expiry date. Revoke it when it is no longer needed."
   }
 }

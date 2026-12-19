@@ -1038,6 +1038,26 @@
     "unprotected": "未开启 MFA",
     "coverage": "已覆盖 {{count}} / {{total}} 个启用账号",
     "searchUsers": "搜索用户名、名称、联系方式或编号",
-    "more": "{{name}} 更多操作"
+    "more": "{{name}} 更多操作",
+    "keyRequired": "请填写密钥名称。",
+    "invalidTtl": "请输入 1 到 87600 之间的整数小时。",
+    "issueFailed": "生成 API Key 失败",
+    "copied": "已复制到剪贴板",
+    "copyManual": "请手动选择密钥文本复制。",
+    "saveKey": "保存 API Key",
+    "issue": "生成 API Key",
+    "savedKey": "我已保存",
+    "generate": "生成",
+    "once": "明文密钥只能在当前窗口查看。关闭前请将它保存到密钥管理工具。",
+    "keyValue": "完整密钥",
+    "copy": "复制密钥",
+    "hideKey": "隐藏密钥",
+    "revealKey": "显示密钥",
+    "endsAt": "到期时间 {{time}} UTC",
+    "lifetime": "有效期",
+    "days": "{{count}} 天",
+    "custom": "自定义小时数",
+    "hours": "有效小时数（1–87600）",
+    "unlimitedHint": "此密钥没有到期时间，请在不再使用时主动撤销。"
   }
 }
