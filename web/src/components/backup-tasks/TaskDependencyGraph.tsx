@@ -54,6 +54,7 @@ export function TaskDependencyGraph({ tasks, onSelect }: Props) {
         {
           type: 'graph',
           layout: 'none',
+          preserveAspect: 'contain',
           left: 58,
           right: 58,
           top: 32,

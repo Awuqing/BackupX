@@ -18,7 +18,7 @@ export function dependencyLayout(links: { source: string; target: string }[]) {
     layer.sort((a, b) => Number(a) - Number(b))
     const next: string[] = []
     layer.forEach((id, row) => {
-      positions.push({ id, x: column * 170, y: (row - (layer.length - 1) / 2) * 112 })
+      positions.push({ id, x: column * 156, y: (row - (layer.length - 1) / 2) * 140 })
       incoming.delete(id)
       for (const target of downstream.get(id) ?? []) {
         const count = incoming.get(target)
