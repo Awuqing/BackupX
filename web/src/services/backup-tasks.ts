@@ -7,6 +7,24 @@ import type {
 } from '../types/backup-tasks'
 import type { BackupRecordDetail } from '../types/backup-records'
 
+export interface ScheduledTrigger {
+  at: string
+  outsideWindow: boolean
+}
+
+export async function previewSchedule(
+  cronExpr: string,
+  maintenanceWindows: string,
+  signal: AbortSignal,
+) {
+  const response = await http.post<ApiEnvelope<ScheduledTrigger[]>>(
+    '/backup/tasks/schedule-preview',
+    { cronExpr, maintenanceWindows },
+    { signal },
+  )
+  return unwrapApiEnvelope(response.data)
+}
+
 export async function listBackupTasks(signal?: AbortSignal) {
   const response = await http.get<ApiEnvelope<BackupTaskSummary[]>>('/backup/tasks', { signal })
   return unwrapApiEnvelope(response.data)

@@ -15,6 +15,7 @@ import {
 import { IconDelete, IconPlus } from '../icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CronInput } from '../CronInput'
+import { SchedulePreview } from './SchedulePreview'
 import type {
   StorageTargetDetail,
   StorageTargetPayload,
@@ -405,9 +406,7 @@ export function BackupTaskFormDrawer({
             value={draft.cronExpr}
             onChange={(value) => updateDraft({ cronExpr: value })}
           />
-          <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            留空表示仅手动执行；已填写时由服务端调度器自动触发。
-          </Typography.Paragraph>
+          {visible && <SchedulePreview expr={draft.cronExpr} windows={draft.maintenanceWindows} />}
         </div>
         <Space align="center" size="medium">
           <Typography.Text>启用任务</Typography.Text>
@@ -955,6 +954,7 @@ export function BackupTaskFormDrawer({
           <Typography.Text>允许执行的时段</Typography.Text>
           <Input
             value={draft.maintenanceWindows}
+            aria-label="允许执行的时段"
             placeholder="例如：time=22:00-06:00  或  days=sat|sun,time=00:00-23:59"
             onChange={(v) => updateDraft({ maintenanceWindows: v })}
           />
@@ -962,6 +962,7 @@ export function BackupTaskFormDrawer({
             留空 = 无限制。非窗口时间调度会自动跳过，手动执行会被拒绝。多段用{' '}
             <Typography.Text code>;</Typography.Text> 分隔。
           </Typography.Paragraph>
+          {visible && <SchedulePreview expr={draft.cronExpr} windows={draft.maintenanceWindows} />}
         </div>
 
         <Divider style={{ margin: '8px 0' }} orientation="left">
@@ -1028,8 +1029,9 @@ export function BackupTaskFormDrawer({
                 value={draft.verifyCronExpr}
                 onChange={(value) => updateDraft({ verifyCronExpr: value })}
               />
+              {visible && <SchedulePreview expr={draft.verifyCronExpr} />}
               <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-                定期从最新成功备份自动校验可恢复性，满足企业合规（SOC2/ISO27001）。
+                验证使用最新成功的备份，独立于备份维护窗口。
               </Typography.Paragraph>
             </div>
             <div>
