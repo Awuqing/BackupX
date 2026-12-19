@@ -93,4 +93,18 @@ func TestDatabaseLoginIncludesNodeInstanceAndTrust(t *testing.T) {
 	if !sameDatabaseLogin(old, next) {
 		t.Error("unrelated HANA options changed the login")
 	}
+	next.DBName = "OTHER"
+	if sameDatabaseLogin(old, next) {
+		t.Error("changed HANA tenant inherited direct credentials")
+	}
+	next = old
+	next.ExtraConfig = map[string]any{"instanceNumber": "01", "ViaSystemDB": true}
+	if sameDatabaseLogin(old, next) {
+		t.Error("system connection inherited tenant credentials")
+	}
+	old = next
+	next.DBName = "OTHER"
+	if !sameDatabaseLogin(old, next) {
+		t.Error("system connection changed with the target tenant")
+	}
 }

@@ -7,6 +7,7 @@ import (
 )
 
 type SAPHANAOptions struct {
+	ViaSystemDB    bool   `json:"viaSystemDB"` // 明确使用系统库凭据操作租户。旧配置仍直连任务数据库。
 	InstanceNumber string `json:"instanceNumber"`
 	BackupType     string `json:"backupType"`
 	BackupLevel    string `json:"backupLevel"`
