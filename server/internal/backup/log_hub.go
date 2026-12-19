@@ -13,6 +13,7 @@ type LogHub struct {
 
 type logStreamState struct {
 	nextSequence int64
+	lastProgress map[string]time.Time
 	events       []LogEvent
 	subscribers  map[int]chan LogEvent
 	nextSubID    int
@@ -112,7 +113,7 @@ func (h *LogHub) Complete(recordID uint, status string) {
 	}
 }
 
-// AppendProgress 推送上传进度事件（节流：每个 recordID 每 500ms 最多一次，最终值始终推送）。
+// AppendProgress 按记录和目标分别节流，每 500ms 最多一次，最终值始终推送。
 func (h *LogHub) AppendProgress(recordID uint, progress ProgressInfo) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -121,12 +122,13 @@ func (h *LogHub) AppendProgress(recordID uint, progress ProgressInfo) {
 	// 节流：距上次 progress 事件不足 500ms 且未完成则跳过（100% 始终推送）
 	now := time.Now().UTC()
 	isFinal := progress.Percent >= 100
-	if !isFinal && len(state.events) > 0 {
-		last := state.events[len(state.events)-1]
-		if last.Progress != nil && now.Sub(last.Timestamp) < 500*time.Millisecond {
-			return
-		}
+	if state.lastProgress == nil {
+		state.lastProgress = make(map[string]time.Time)
 	}
+	if !isFinal && now.Sub(state.lastProgress[progress.TargetName]) < 500*time.Millisecond {
+		return
+	}
+	state.lastProgress[progress.TargetName] = now
 
 	state.nextSequence++
 	event := LogEvent{

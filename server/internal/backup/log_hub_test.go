@@ -61,6 +61,20 @@ func TestLogHubReleasesCompletedAndEmptyStreams(t *testing.T) {
 	}
 }
 
+func TestLogHubKeepsProgressForConcurrentDestinations(t *testing.T) {
+	hub := NewLogHub()
+	for _, name := range []string{"primary", "mirror"} {
+		hub.AppendProgress(3, ProgressInfo{TargetName: name, Percent: 10})
+	}
+	hub.Append(3, "info", "copy in progress")
+	hub.AppendProgress(3, ProgressInfo{TargetName: "primary", Percent: 12})
+	hub.AppendProgress(3, ProgressInfo{TargetName: "mirror", Percent: 100})
+	events := hub.Snapshot(3)
+	if len(events) != 4 || events[1].Progress == nil || events[1].Progress.TargetName != "mirror" || events[3].Progress.Percent != 100 {
+		t.Fatalf("unexpected progress sequence: %+v", events)
+	}
+}
+
 func TestLogHubAppendSubscribeAndComplete(t *testing.T) {
 	hub := NewLogHub()
 	channel, cancel := hub.Subscribe(1, 4)
