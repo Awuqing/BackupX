@@ -190,6 +190,12 @@ it('requires consent for the reviewed tenant and never silently reuses it', () =
     onCancel: vi.fn(),
   }
   const view = render(<RestoreConfirmModal {...props} />)
+  const destination = screen.getByText('db:3306 / FIN')
+  expect(destination.closest('.bx-restore-target')).toHaveTextContent('数据库用户 · backup')
+  expect(
+    destination.compareDocumentPosition(screen.getByText(record.fileName)) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
   const start = screen.getByRole('button', { name: '开始恢复' })
   expect(start).toBeDisabled()
   fireEvent.click(screen.getByRole('checkbox', { name: /租户 FIN 已离线/ }))

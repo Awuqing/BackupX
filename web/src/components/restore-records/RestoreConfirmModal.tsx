@@ -5,6 +5,7 @@ import type { BackupRecordDetail } from '../../types/backup-records'
 import type { RestoreOptions } from '../../types/restore-records'
 import type { BackupTaskDetail } from '../../types/backup-tasks'
 import { formatUtcTime } from '../../utils/format'
+import { getBackupTaskTypeLabel } from '../backup-tasks/field-config'
 import { RestoreSourcePicker } from './RestoreSourcePicker'
 import './restore-confirm.css'
 
@@ -113,6 +114,28 @@ export function RestoreConfirmModal({
     invalidSelection ||
     invalidSource ||
     !target
+  const targetReview = task && (
+    <div className="bx-restore-target">
+      <span className="bx-muted">
+        {task.type === 'file' ? t('restoreDialog.root') : t('restoreDialog.database')}
+      </span>
+      {invalidPath || !target ? (
+        <span className="bx-restore-invalid">
+          {useAlt
+            ? t(sqlite ? 'restoreDialog.newPath' : 'restoreDialog.absolute')
+            : t('restoreDialog.missing')}
+        </span>
+      ) : (
+        <code>{target}</code>
+      )}
+      {!allowAlt && task.dbUser && (
+        <span className="bx-muted">
+          {t('backup.dbUser')} · {task.dbUser}
+        </span>
+      )}
+      {task.type === 'file' && <span className="bx-muted">{t('restoreDialog.rootHint')}</span>}
+    </div>
+  )
   return (
     <Modal
       visible={visible}
@@ -151,10 +174,11 @@ export function RestoreConfirmModal({
       {ready ? (
         <div className="bx-restore-review">
           <div className="bx-restore-body">
+            {!allowAlt && targetReview}
             <div className="bx-restore-source">
               <div className="bx-actions">
                 <Tag color="arcoblue" size="small">
-                  {task.type.toUpperCase()}
+                  {getBackupTaskTypeLabel(task.type, t)}
                 </Tag>
                 <span>{task.name}</span>
               </div>
@@ -236,23 +260,7 @@ export function RestoreConfirmModal({
                 )}
               </div>
             )}
-            <div className="bx-restore-target">
-              <span className="bx-muted">
-                {task.type === 'file' ? t('restoreDialog.root') : t('restoreDialog.database')}
-              </span>
-              {invalidPath || !target ? (
-                <span className="bx-restore-invalid">
-                  {useAlt
-                    ? t(sqlite ? 'restoreDialog.newPath' : 'restoreDialog.absolute')
-                    : t('restoreDialog.missing')}
-                </span>
-              ) : (
-                <code>{target}</code>
-              )}
-              {task.type === 'file' && (
-                <span className="bx-muted">{t('restoreDialog.rootHint')}</span>
-              )}
-            </div>
+            {allowAlt && targetReview}
             {checkpoint && (
               <div className="bx-stack">
                 <span>{t('restoreDialog.time')}</span>
