@@ -466,5 +466,18 @@
     "max": "并发上限 {{count}}",
     "noAgent": "尚未上报心跳",
     "partial": "部分节点的队列数据不可用，仍可查看节点连接状态。"
+  },
+  "search": {
+    "title": "全局搜索",
+    "placeholder": "输入名称、标签、文件名或 #编号",
+    "hint": "关键词查最近 100 条备份，输入 #编号 可查更早的记录。",
+    "shortcuts": "快速访问",
+    "loading": "正在搜索…",
+    "total": "显示 {{count}} 个结果",
+    "empty": "没有匹配的结果",
+    "partial": "部分数据不可用（{{sources}}）",
+    "failed": "搜索失败，请检查连接后重试。",
+    "keyboard": "↑ ↓ 选择 · Enter 打开 · Esc 关闭",
+    "risk": "需关注的存储"
   }
 }

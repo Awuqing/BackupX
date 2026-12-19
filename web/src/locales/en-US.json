@@ -466,5 +466,18 @@
     "max": "Limit {{count}}",
     "noAgent": "No heartbeat reported",
     "partial": "Some command queues are unavailable. Node connection status is still shown."
+  },
+  "search": {
+    "title": "Global search",
+    "placeholder": "Name, label, filename or #ID",
+    "hint": "Keywords search the latest 100 backups. Use #ID for older records.",
+    "shortcuts": "Quick links",
+    "loading": "Searching…",
+    "total": "Showing {{count}} results",
+    "empty": "No matching results",
+    "partial": "Some sources are unavailable ({{sources}})",
+    "failed": "Search failed. Check your connection and try again.",
+    "keyboard": "↑ ↓ Select · Enter Open · Esc Close",
+    "risk": "Storage needing attention"
   }
 }
