@@ -87,15 +87,7 @@ func (s *Service) cleanup(ctx context.Context, task *model.BackupTask, resolvePr
 	if err != nil {
 		return nil, fmt.Errorf("list successful records: %w", err)
 	}
-	var candidates []model.BackupRecord
-	if gfsEnabled(task) {
-		// GFS 策略：按天/周/月/年分层保留代表性备份，取代简单的天数/数量策略。
-		candidates = selectGFSToDelete(records, task.KeepDaily, task.KeepWeekly, task.KeepMonthly, task.KeepYearly)
-	} else {
-		candidates = selectRecordsToDelete(records, task.RetentionDays, task.MaxBackups, s.now())
-	}
-	// 差异链保护：保留仍被存活差异依赖的全量，避免删除基线后差异无法恢复。
-	candidates = protectDifferentialBases(records, candidates)
+	candidates, _ := policyCandidates(records, task, s.now())
 	result := &CleanupResult{}
 	repositoryProviders := make(map[uint]storage.StorageProvider)
 	touchedProviders := make(map[uint]storage.StorageProvider)
