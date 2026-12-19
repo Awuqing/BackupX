@@ -27,6 +27,34 @@ import (
 	"github.com/glebarez/sqlite"
 )
 
+type captureBackupResult struct{ record *model.BackupRecord }
+
+func (c *captureBackupResult) NotifyBackupResult(_ context.Context, event BackupExecutionNotification) error {
+	c.record = event.Record
+	return nil
+}
+
+func TestBackupNoticeUsesPersistedDuration(t *testing.T) {
+	s, _, _, _, _, _, _ := newExecutionTestServices(t)
+	notice := &captureBackupResult{}
+	s.notifier = notice
+	now := time.Now().UTC()
+	s.now = func() time.Time {
+		now = now.Add(17*time.Second + 450*time.Millisecond)
+		return now
+	}
+	record, err := s.RunTaskByIDSync(t.Context(), 1)
+	if err != nil || record.DurationSeconds != 17 {
+		t.Fatalf("record: %+v %v", record, err)
+	}
+	got := notice.record
+	if got == nil || got.ID != record.ID || got.DurationSeconds != record.DurationSeconds ||
+		got.CompletedAt == nil || !got.CompletedAt.Equal(*record.CompletedAt) ||
+		got.LogContent != "" || got.Manifest != "" {
+		t.Fatalf("unexpected notification: %+v", got)
+	}
+}
+
 type testStorageFactory struct {
 	providers map[string]*testStorageProvider
 }

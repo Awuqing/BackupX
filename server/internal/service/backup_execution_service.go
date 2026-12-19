@@ -823,8 +823,10 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		if status == model.BackupRecordStatusSuccess && !readyForRetention {
 			logger.Warnf("部分存储目标未写入新备份，本次保留所有历史记录")
 		}
+		completedAt := s.now()
 		result := model.BackupRecord{
 			ID: recordID, TaskID: task.ID, NodeID: task.NodeID, StartedAt: startedAt,
+			CompletedAt: &completedAt, DurationSeconds: int(completedAt.Sub(startedAt).Seconds()),
 			Status: status, ErrorMessage: errMessage, FileName: fileName, FileSize: fileSize,
 			Checksum: checksum, StoragePath: storagePath, StorageTargetID: selectedStorageTargetID,
 		}
@@ -877,7 +879,12 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		// 清理大仓库可能耗尽写回记录的超时时间，通知使用独立的收尾时限。
 		notifyCtx, stopNotify := finalizationContext(ctx)
 		if s.shouldNotify(notifyCtx, task, status) {
-			if err := s.notifier.NotifyBackupResult(notifyCtx, BackupExecutionNotification{Task: task, Record: &model.BackupRecord{ID: recordID, TaskID: task.ID, Status: status, FileName: fileName, FileSize: fileSize, StoragePath: storagePath, ErrorMessage: errMessage, StartedAt: startedAt}, Error: buildOptionalError(errMessage)}); err != nil {
+			notice := model.BackupRecord{
+				ID: recordID, TaskID: task.ID, Status: status, FileName: fileName, FileSize: fileSize,
+				StoragePath: storagePath, ErrorMessage: errMessage, StartedAt: startedAt,
+				CompletedAt: result.CompletedAt, DurationSeconds: result.DurationSeconds,
+			}
+			if err := s.notifier.NotifyBackupResult(notifyCtx, BackupExecutionNotification{Task: task, Record: &notice, Error: buildOptionalError(errMessage)}); err != nil {
 				// 渠道返回的错误可能包含带令牌的 URL。
 				completion.Warnf("发送备份通知失败，请检查通知渠道的连接与凭据")
 			}
@@ -1210,7 +1217,10 @@ func (s *BackupExecutionService) finalizeRecord(ctx context.Context, recordID ui
 	if record == nil {
 		return fmt.Errorf("backup record %d not found", recordID)
 	}
-	completedAt := s.now()
+	if result.CompletedAt == nil {
+		completedAt := s.now()
+		result.CompletedAt = &completedAt
+	}
 	record.Status = result.Status
 	if result.StorageTargetID > 0 {
 		record.StorageTargetID = result.StorageTargetID
@@ -1227,10 +1237,10 @@ func (s *BackupExecutionService) finalizeRecord(ctx context.Context, recordID ui
 		record.Manifest = result.Manifest
 		record.MySQLCheckpoint = result.MySQLCheckpoint
 	}
-	record.DurationSeconds = int(completedAt.Sub(startedAt).Seconds())
+	record.DurationSeconds = int(result.CompletedAt.Sub(startedAt).Seconds())
 	record.ErrorMessage = strings.TrimSpace(result.ErrorMessage)
 	record.LogContent = strings.TrimSpace(result.LogContent)
-	record.CompletedAt = &completedAt
+	record.CompletedAt = result.CompletedAt
 	if err := s.records.Update(ctx, record); err != nil {
 		return err
 	}
