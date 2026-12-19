@@ -385,24 +385,26 @@ export function BackupTaskFormDrawer({
   function renderBasicStep() {
     return (
       <Space direction="vertical" size={18} className="bx-task-fields">
-        <div>
-          <Typography.Text>任务名称</Typography.Text>
-          <Input
-            aria-label="任务名称"
-            maxLength={100}
-            value={draft.name}
-            placeholder="例如：生产站点每日备份"
-            onChange={(value) => updateDraft({ name: value })}
-          />
-        </div>
-        <div>
-          <Typography.Text>备份类型</Typography.Text>
-          <Select
-            aria-label="备份类型"
-            value={draft.type}
-            options={backupTaskTypeOptions as unknown as { label: string; value: string }[]}
-            onChange={(value) => updateTaskType(value as BackupTaskType)}
-          />
+        <div className="bx-task-pair">
+          <div>
+            <Typography.Text>任务名称</Typography.Text>
+            <Input
+              aria-label="任务名称"
+              maxLength={100}
+              value={draft.name}
+              placeholder="例如：生产站点每日备份"
+              onChange={(value) => updateDraft({ name: value })}
+            />
+          </div>
+          <div>
+            <Typography.Text>备份类型</Typography.Text>
+            <Select
+              aria-label="备份类型"
+              value={draft.type}
+              options={backupTaskTypeOptions as unknown as { label: string; value: string }[]}
+              onChange={(value) => updateTaskType(value as BackupTaskType)}
+            />
+          </div>
         </div>
         <SourceServerSelector
           nodeId={draft.nodeId ?? 0}
@@ -431,7 +433,7 @@ export function BackupTaskFormDrawer({
           }
         />
         <div>
-          <Typography.Text>Cron 表达式</Typography.Text>
+          <Typography.Text>执行计划</Typography.Text>
           <CronInput
             value={draft.cronExpr}
             onChange={(value) => updateDraft({ cronExpr: value })}
@@ -441,6 +443,7 @@ export function BackupTaskFormDrawer({
         <Space align="center" size="medium">
           <Typography.Text>启用任务</Typography.Text>
           <Switch
+            aria-label="启用任务"
             checked={draft.enabled}
             onChange={(checked) => updateDraft({ enabled: checked })}
           />

@@ -38,41 +38,42 @@ export function SourceServerSelector({
   const selectedNode = nodes?.find((node) => node.id === nodeId)
   const isRemote = nodeId > 0 && nodeId !== localNodeId
 
+  const showPool = (!fixedOnly || nodePoolTag) && !isRemote
+  const hint = nodePoolTag.trim()
+    ? '运行时从匹配标签的在线 Agent 中选择负载最低的节点。'
+    : isRemote
+      ? `由 ${selectedNode?.name ?? '远程服务器'} 上的 Agent 就地备份并上传。`
+      : fixedOnly
+        ? '当前备份方式需要固定源服务器。'
+        : '默认在本机运行。填写池标签后，任务会在匹配标签的在线 Agent 上运行。'
   return (
-    <>
-      <div>
-        <Typography.Text>源服务器</Typography.Text>
-        <Select
-          value={nodeId === localNodeId ? 0 : nodeId}
-          options={options}
-          onChange={(value) => onNodeChange(Number(value ?? 0))}
-        />
-        <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-          {nodePoolTag.trim()
-            ? '执行时将从服务器池中选择节点，源配置需要在池内各节点上保持一致。'
-            : isRemote
-              ? `源路径与数据库在 ${selectedNode?.name ?? '远程服务器'} 上解析，由 Agent 就地生成备份。网络存储由 Agent 直传；启用 Master 中转的本地磁盘目标会通过认证连接写入中央目录。`
-              : '源路径与数据库在 Master 本机解析。要集中备份其他服务器，请先在“节点管理”安装 Agent，再在这里选择对应源服务器。'}
-        </Typography.Paragraph>
-      </div>
-      {fixedOnly && !nodePoolTag ? (
-        <Typography.Text type="secondary">当前备份方式需要固定源服务器。</Typography.Text>
-      ) : (
+    <div>
+      <div className="bx-task-pair">
         <div>
-          <Typography.Text>源服务器池标签（可选）</Typography.Text>
-          <Input
-            maxLength={64}
-            placeholder="按标签从在线源服务器中动态选择（与固定源服务器互斥）"
-            value={nodePoolTag}
-            disabled={isRemote}
-            onChange={onNodePoolTagChange}
+          <Typography.Text>源服务器</Typography.Text>
+          <Select
+            aria-label="源服务器"
+            value={nodeId === localNodeId ? 0 : nodeId}
+            options={options}
+            onChange={(value) => onNodeChange(Number(value ?? 0))}
           />
-          <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            仅在选择 Master 本机时可填写；系统从 Labels 命中该标签的在线 Agent
-            中选择当前运行任务最少的一台。
-          </Typography.Paragraph>
         </div>
-      )}
-    </>
+        {showPool && (
+          <div>
+            <Typography.Text>服务器池标签（可选）</Typography.Text>
+            <Input
+              aria-label="服务器池标签"
+              maxLength={64}
+              placeholder="按标签从在线源服务器中选择"
+              value={nodePoolTag}
+              onChange={onNodePoolTagChange}
+            />
+          </div>
+        )}
+      </div>
+      <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 6 }}>
+        {hint}
+      </Typography.Paragraph>
+    </div>
   )
 }

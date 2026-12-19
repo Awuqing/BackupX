@@ -6,6 +6,15 @@
 .bx-task-fields {
   width: 100%;
 }
+.bx-task-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 216px), 1fr));
+  gap: 14px;
+}
+.bx-task-pair > div {
+  min-width: 0;
+}
+.bx-task-pair > div > .arco-typography:first-child,
 .bx-task-fields > .arco-space-item > div > .arco-typography:first-child {
   display: block;
   margin: 0 0 6px;
