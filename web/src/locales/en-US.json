@@ -643,5 +643,15 @@
     "empty": "No matching paths",
     "clear": "Clear selection",
     "restore": "Restore selected ({{count}})"
+  },
+  "checks": {
+    "mode": "Verification mode",
+    "title": "Verify backup #{{id}}",
+    "start": "Start verification",
+    "quick": "Check the object checksum and format. Older records without a checksum receive a format check only.",
+    "repository": "Verify the CDC snapshot and every referenced block.",
+    "files": "Rehearse the full restore chain in a temporary directory and compare paths, entry types and sizes when a complete manifest is available.",
+    "sqlite": "Run SQLite integrity_check on a read-only copy to check database pages and indexes.",
+    "temporary": "Allow space for downloads and extraction on the Master. The original data is untouched."
   }
 }

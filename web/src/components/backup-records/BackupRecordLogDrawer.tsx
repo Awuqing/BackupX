@@ -10,6 +10,11 @@ import {
 } from '../../services/backup-records'
 import { getBackupTask } from '../../services/backup-tasks'
 import { startRestoreFromBackup } from '../../services/restore-records'
+import {
+  VerificationModePicker,
+  supportsVerification,
+} from '../verification-records/VerificationModePicker'
+import type { VerificationMode } from '../../types/verification-records'
 import { startVerifyByRecord } from '../../services/verification-records'
 import { useAuthStore } from '../../stores/auth'
 import { canWrite } from '../../utils/permissions'
@@ -60,6 +65,7 @@ export function BackupRecordLogDrawer({
   const [restoreTask, setRestoreTask] = useState<BackupTaskDetail | null>(null)
   const [restoreLoading, setRestoreLoading] = useState(false)
   const [restorePreparing, setRestorePreparing] = useState(false)
+  const [verifyMode, setVerifyMode] = useState<VerificationMode>()
   const [verifyLoading, setVerifyLoading] = useState(false)
   const [contentsVisible, setContentsVisible] = useState(false)
   const [copyVisible, setCopyVisible] = useState(false)
@@ -70,11 +76,10 @@ export function BackupRecordLogDrawer({
     remote &&
     record?.storageTargetType === 'local_disk' &&
     record.storageTransferMode !== 'master_relay'
-  const canVerify =
-    record?.taskType !== 'sqlserver' &&
-    record?.taskType !== 'mongodb' &&
-    !record?.mysqlCheckpoint &&
-    record?.backupKind !== 'binlog'
+  const canVerify = supportsVerification(
+    record?.taskType,
+    !!record?.mysqlCheckpoint || record?.backupKind === 'binlog',
+  )
   const canBrowse =
     success &&
     (record.hasManifest ||
@@ -131,12 +136,12 @@ export function BackupRecordLogDrawer({
     }
   }
 
-  // handleVerify 基于当前备份记录启动一次快速验证，验证结果在"验证演练"页面查看。
   async function handleVerify() {
-    if (!recordId) return
+    if (!recordId || !verifyMode || disabled || !writable || !success || !canVerify || remoteDisk)
+      return
     setVerifyLoading(true)
     try {
-      const verify = await startVerifyByRecord(recordId, 'quick')
+      const verify = await startVerifyByRecord(recordId, verifyMode)
       Message.success(t('records.verifyStarted'))
       navigate(`/verify/records?verifyId=${verify.id}`)
     } catch (e) {
@@ -272,7 +277,7 @@ export function BackupRecordLogDrawer({
               <Button
                 loading={verifyLoading}
                 disabled={disabled}
-                onClick={() => void handleVerify()}
+                onClick={() => setVerifyMode('quick')}
               >
                 {t('records.verify')}
               </Button>
@@ -396,6 +401,38 @@ export function BackupRecordLogDrawer({
             refresh={refresh}
           />
         </>
+      )}
+      {writable && success && canVerify && !remoteDisk && verifyMode && (
+        <Modal
+          visible={visible}
+          title={t('checks.title', { id: record.id })}
+          style={{ width: 'min(470px, calc(100vw - 24px))' }}
+          okText={t('checks.start')}
+          cancelText={t('common.cancel')}
+          okButtonProps={{ disabled }}
+          confirmLoading={verifyLoading}
+          cancelButtonProps={{ disabled: verifyLoading }}
+          escToExit={!verifyLoading}
+          maskClosable={!verifyLoading}
+          closable={!verifyLoading}
+          onCancel={() => setVerifyMode(undefined)}
+          onOk={() => void handleVerify()}
+        >
+          <div className="bx-stack bx-verify-source">
+            <span>
+              {record.taskName} · {formatBytes(record.fileSize)}
+            </span>
+            <code>{record.fileName || record.storagePath}</code>
+            <VerificationModePicker
+              taskType={record.taskType}
+              repository={record.backupKind === 'repository'}
+              value={verifyMode}
+              onChange={setVerifyMode}
+              disabled={verifyLoading}
+            />
+            {verifyMode === 'deep' && <Alert type="info" content={t('checks.temporary')} />}
+          </div>
+        </Modal>
       )}
       {writable && record && deleteVisible && (
         <Modal

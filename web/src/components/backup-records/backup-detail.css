@@ -49,6 +49,7 @@
   }
 }
 
+.bx-verify-source,
 .bx-remove-source {
   overflow-wrap: anywhere;
   max-height: 55vh;

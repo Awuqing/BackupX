@@ -3,6 +3,7 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import '../../i18n'
 import { useAuthStore } from '../../stores/auth'
+import { startVerifyByRecord } from '../../services/verification-records'
 import { deleteBackupRecord } from '../../services/backup-records'
 import { startRestoreFromBackup } from '../../services/restore-records'
 import { startReplication } from '../../services/replication-records'
@@ -27,6 +28,7 @@ vi.mock('../../services/backup-records', () => ({
     taskId: 1,
     status: 'success',
     taskName: 'CRM',
+    taskType: 'file',
     fileName: 'orders.tar',
     locked: source.locked,
     storageTargetId: 1,
@@ -58,7 +60,7 @@ vi.mock('../../services/storage-targets', () => ({
   ]),
 }))
 vi.mock('../../services/verification-records', () => ({
-  startVerifyByRecord: async () => ({ id: 8 }),
+  startVerifyByRecord: vi.fn(async () => ({ id: 8 })),
 }))
 vi.mock('../../services/backup-tasks', () => ({
   getBackupTask: async () => ({ id: 1, type: 'file' }),
@@ -160,6 +162,11 @@ it('requires explicit confirmation for the selected destination and opens the ne
 it('keeps the verification detail URL after triggering a check', async () => {
   openDrawer()
   fireEvent.click(await screen.findByRole('button', { name: '验证' }))
+  expect(startVerifyByRecord).not.toHaveBeenCalled()
+  fireEvent.click(await screen.findByText('深度验证'))
+  expect(screen.getByText(/临时目录恢复完整备份链/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '开始验证' }))
+  expect(startVerifyByRecord).toHaveBeenCalledExactlyOnceWith(4, 'deep')
   expect(await screen.findByText('/verify/records?verifyId=8')).toBeInTheDocument()
 })
 it('keeps the restore detail URL after confirmation', async () => {
