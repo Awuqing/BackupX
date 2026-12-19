@@ -160,6 +160,11 @@ func (s *ReplicationService) TriggerAutoReplication(ctx context.Context, task *m
 
 // Start 开始一次复制。同步创建 ReplicationRecord → 异步执行。
 func (s *ReplicationService) Start(ctx context.Context, backupRecordID, destTargetID uint, triggeredBy string) (*ReplicationRecordSummary, error) {
+	release, err := acquireBackupUse(s.records, backupRecordID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	record, err := s.records.FindByID(ctx, backupRecordID)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_RECORD_GET_FAILED", "无法获取备份记录", err)

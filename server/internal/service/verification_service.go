@@ -205,6 +205,11 @@ func validateVerificationMode(taskType, mode string, pitr bool) error {
 
 // Start 触发一次验证。创建 VerificationRecord → 异步本地执行。
 func (s *VerificationService) Start(ctx context.Context, backupRecordID uint, mode, triggeredBy string) (*VerificationRecordDetail, error) {
+	release, err := acquireBackupUse(s.records, backupRecordID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	record, err := s.records.FindByID(ctx, backupRecordID)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_RECORD_GET_FAILED", "无法获取备份记录", err)

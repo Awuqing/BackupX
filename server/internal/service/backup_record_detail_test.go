@@ -2,12 +2,33 @@ package service
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
 )
+
+func TestBackupOperationsDeclineSourceBeingRemoved(t *testing.T) {
+	ctx := context.Background()
+	_, _, _, _, records, _, _ := newExecutionTestServices(t)
+	release := records.TryRemove(1)
+	if release == nil {
+		t.Fatal("cannot acquire deletion")
+	}
+	defer release()
+	_, restoreErr := (&RestoreService{records: records}).Start(ctx, 1, "tester")
+	_, verifyErr := (&VerificationService{records: records}).Start(ctx, 1, "quick", "tester")
+	_, replicationErr := (&ReplicationService{records: records}).Start(ctx, 1, 2, "tester")
+	for op, err := range map[string]error{"restore": restoreErr, "verify": verifyErr, "copy": replicationErr} {
+		var appErr *apperror.AppError
+		if !errors.As(err, &appErr) || appErr.Status != 409 || appErr.Code != "BACKUP_RECORD_REMOVING" {
+			t.Fatalf("%s accepted source or returned wrong error: %v", op, err)
+		}
+	}
+}
 
 func TestBackupRecordDetailReportsActualNodeAndManifest(t *testing.T) {
 	execution, service, _, _, records, _, _ := newExecutionTestServices(t)
