@@ -13,7 +13,7 @@ import {
   Grid,
 } from '@arco-design/web-react'
 import { IconDelete, IconPlus } from '../icons'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { CronInput } from '../CronInput'
 import type {
   StorageTargetDetail,
@@ -132,11 +132,18 @@ export function BackupTaskFormDrawer({
   const [quickCreateVisible, setQuickCreateVisible] = useState(false)
   const [quickCreateLoading, setQuickCreateLoading] = useState(false)
   const [quickCreateTesting, setQuickCreateTesting] = useState(false)
+  const draftId = useRef<number>()
 
   useEffect(() => {
     if (!visible) {
+      draftId.current = undefined
+      setQuickCreateVisible(false)
       return
     }
+    // 快速新建存储会刷新选项，只有打开抽屉或切换任务时才初始化草稿。
+    const id = initialValue?.id ?? 0
+    if (draftId.current === id) return
+    draftId.current = id
 
     if (!initialValue) {
       const nextDraft = createEmptyDraft(storageTargets)
@@ -199,7 +206,7 @@ export function BackupTaskFormDrawer({
       maintenanceWindows: initialValue.maintenanceWindows ?? '',
       dependsOnTaskIds: initialValue.dependsOnTaskIds ?? [],
     })
-    setExcludePatternsText(initialValue.excludePatterns.join('\n'))
+    setExcludePatternsText((initialValue.excludePatterns ?? []).join('\n'))
     setCurrentStep(0)
     setError('')
   }, [initialValue, storageTargets, visible])
@@ -674,11 +681,22 @@ export function BackupTaskFormDrawer({
       const created = await onCreateStorageTarget(value)
       setQuickCreateVisible(false)
       if (onStorageTargetCreated) {
-        await onStorageTargetCreated()
+        try {
+          await onStorageTargetCreated()
+        } catch {
+          setError('存储已创建，但刷新目标列表失败。请重新加载后选择。')
+          return
+        }
       }
-      const currentIds = draft.storageTargetIds ?? []
-      const nextIds = [...currentIds, created.id]
-      updateDraft({ storageTargetIds: nextIds, storageTargetId: nextIds[0] ?? 0 })
+      if (!created.enabled) {
+        setError('新建存储已停用，请先启用再关联。')
+        return
+      }
+      setDraft((current) => {
+        const ids = Array.from(new Set([...current.storageTargetIds, created.id]))
+        return { ...current, storageTargetIds: ids, storageTargetId: ids[0] }
+      })
+      setError('')
     } finally {
       setQuickCreateLoading(false)
     }
