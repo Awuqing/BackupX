@@ -76,6 +76,38 @@ func TestTaskTemplateApplyOverride(t *testing.T) {
 	}
 }
 
+func TestTaskTemplateApplyPartialErrors(t *testing.T) {
+	s := templateHarness(t)
+	ctx := t.Context()
+	tpl, err := s.Create(ctx, "operator", TaskTemplateUpsertInput{Name: "database", Payload: BackupTaskUpsertInput{Type: "sqlite", Name: "example", StorageTargetID: 1, DBPath: "/a.db"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []int{0, 101} {
+		if _, err := s.Apply(ctx, tpl.ID, TaskTemplateApplyInput{Variables: make([]TaskTemplateVariables, size)}); err == nil {
+			t.Fatalf("accepted %d rows", size)
+		}
+	}
+	names := []TaskTemplateVariables{
+		{Name: "   "}, {Name: strings.Repeat("甲", 101)}, {Name: " 甲 ", DBPath: "/other.db"},
+		{Name: "甲"}, {Name: "乙", Tags: strings.Repeat("t", 501)}, {Name: "丙"},
+	}
+	results, err := s.Apply(ctx, tpl.ID, TaskTemplateApplyInput{Variables: names})
+	if err != nil || len(results) != len(names) {
+		t.Fatalf("apply: %+v %v", results, err)
+	}
+	for i, r := range results {
+		ok := i == 2 || i == 5
+		if r.Name != strings.TrimSpace(names[i].Name) || r.Success != ok || (r.TaskID > 0) != ok || (r.Error == "") != ok {
+			t.Fatalf("row %d: %+v", i, r)
+		}
+	}
+	task, err := s.tasks.Get(ctx, results[2].TaskID)
+	if err != nil || task.DBPath != "/other.db" {
+		t.Fatalf("SQLite path: %v %v", task, err)
+	}
+}
+
 func TestTaskTemplateCredentials(t *testing.T) {
 	ctx := t.Context()
 	s := templateHarness(t)

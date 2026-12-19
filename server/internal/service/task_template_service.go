@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"unicode/utf8"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
@@ -236,6 +237,9 @@ func (s *TaskTemplateService) Delete(ctx context.Context, id uint) error {
 // Apply 从模板批量创建任务。best-effort：单个失败不影响其他。
 // 每行按 name 覆盖任务名，其他字段非空则覆盖。显式 nodeId=0 表示本机。
 func (s *TaskTemplateService) Apply(ctx context.Context, id uint, input TaskTemplateApplyInput) ([]TaskTemplateApplyResult, error) {
+	if len(input.Variables) == 0 || len(input.Variables) > 100 {
+		return nil, apperror.BadRequest("TASK_TEMPLATE_INVALID", "每次可创建 1 至 100 个任务", nil)
+	}
 	template, err := s.loadTemplate(ctx, id)
 	if err != nil {
 		return nil, err
@@ -245,15 +249,21 @@ func (s *TaskTemplateService) Apply(ctx context.Context, id uint, input TaskTemp
 	}
 	results := make([]TaskTemplateApplyResult, 0, len(input.Variables))
 	for _, v := range input.Variables {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		payload := mergeVariables(template.Payload, v)
+		result := TaskTemplateApplyResult{Name: payload.Name}
+		if result.Error = validateTemplateVariables(payload); result.Error != "" {
+			results = append(results, result)
+			continue
+		}
 		detail, createErr := s.tasks.Create(ctx, payload)
-		result := TaskTemplateApplyResult{Name: v.Name}
 		if createErr != nil {
-			result.Success = false
 			if appErr, ok := createErr.(*apperror.AppError); ok {
 				result.Error = appErr.Message
 			} else {
-				result.Error = createErr.Error()
+				result.Error = "无法创建备份任务"
 			}
 		} else {
 			result.Success = true
@@ -262,6 +272,28 @@ func (s *TaskTemplateService) Apply(ctx context.Context, id uint, input TaskTemp
 		results = append(results, result)
 	}
 	return results, nil
+}
+
+// 批量接口不能用 dive 拒绝整批，逐行执行与单个任务相同的字段长度约束。
+func validateTemplateVariables(payload BackupTaskUpsertInput) string {
+	if payload.Name == "" || utf8.RuneCountInString(payload.Name) > 100 {
+		return "任务名称须为 1 至 100 个字符"
+	}
+	if utf8.RuneCountInString(payload.Tags) > 500 {
+		return "标签不能超过 500 个字符"
+	}
+	if utf8.RuneCountInString(payload.DBHost) > 255 || utf8.RuneCountInString(payload.DBName) > 255 {
+		return "数据库主机和名称分别不能超过 255 个字符"
+	}
+	if utf8.RuneCountInString(payload.DBPath) > 500 {
+		return "数据库文件路径不能超过 500 个字符"
+	}
+	for _, path := range resolveSourcePaths(payload) {
+		if utf8.RuneCountInString(path) > 500 {
+			return "单条源路径不能超过 500 个字符"
+		}
+	}
+	return ""
 }
 
 // mergeVariables 把 Variables 覆盖到模板 Payload 上。返回一个新的 Input（不污染模板）。
