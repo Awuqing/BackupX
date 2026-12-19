@@ -1210,6 +1210,9 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 }
 
 func (s *BackupExecutionService) finalizeRecord(ctx context.Context, recordID uint, startedAt time.Time, result model.BackupRecord) error {
+	// 创建记录后客户端断开也必须收尾，否则残留的运行中记录将阻止下一次执行。
+	ctx, cancel := finalizationContext(ctx)
+	defer cancel()
 	record, err := s.records.FindByID(ctx, recordID)
 	if err != nil {
 		return err
@@ -1241,13 +1244,43 @@ func (s *BackupExecutionService) finalizeRecord(ctx context.Context, recordID ui
 	record.ErrorMessage = strings.TrimSpace(result.ErrorMessage)
 	record.LogContent = strings.TrimSpace(result.LogContent)
 	record.CompletedAt = result.CompletedAt
-	if err := s.records.Update(ctx, record); err != nil {
+	if err := s.saveBackupResult(ctx, record); err != nil {
 		return err
 	}
 	if err := s.tasks.UpdateRunStatus(ctx, record); err != nil {
 		return err
 	}
 	return s.events.backupFinished(ctx, record)
+}
+
+// 写入报错时先核对实际终态，只有该记录还在执行才重试一次。成功后才可复制或清理历史。
+func (s *BackupExecutionService) saveBackupResult(ctx context.Context, record *model.BackupRecord) error {
+	for attempt := 0; ; attempt++ {
+		changed, err := s.records.FinalizeRunning(ctx, record)
+		if err == nil {
+			if !changed {
+				return fmt.Errorf("backup record %d is no longer running", record.ID)
+			}
+			return nil
+		}
+		saved, readErr := s.records.FindByID(ctx, record.ID)
+		if readErr != nil {
+			return errors.Join(err, readErr)
+		}
+		if saved == nil || saved.TaskID != record.TaskID {
+			return err
+		}
+		if saved.Status == record.Status && saved.CompletedAt != nil && saved.CompletedAt.Equal(*record.CompletedAt) &&
+			saved.StorageTargetID == record.StorageTargetID && saved.StoragePath == record.StoragePath &&
+			saved.FileName == record.FileName && saved.FileSize == record.FileSize && saved.Checksum == record.Checksum &&
+			saved.StorageUploadResults == record.StorageUploadResults && saved.BackupKind == record.BackupKind &&
+			saved.BaseRecordID == record.BaseRecordID && saved.Manifest == record.Manifest && saved.MySQLCheckpoint == record.MySQLCheckpoint {
+			return nil
+		}
+		if attempt != 0 || saved.Status != model.BackupRecordStatusRunning {
+			return err
+		}
+	}
 }
 
 func (s *BackupExecutionService) storageUsageSnapshot(ctx context.Context) (map[uint]int64, error) {

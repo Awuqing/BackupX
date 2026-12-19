@@ -472,9 +472,9 @@ type backupRecordUpdateObserver struct {
 	onUpdate func(*model.BackupRecord)
 }
 
-func (r *backupRecordUpdateObserver) Update(ctx context.Context, record *model.BackupRecord) error {
+func (r *backupRecordUpdateObserver) FinalizeRunning(ctx context.Context, record *model.BackupRecord) (bool, error) {
 	r.onUpdate(record)
-	return r.BackupRecordRepository.Update(ctx, record)
+	return r.BackupRecordRepository.FinalizeRunning(ctx, record)
 }
 
 func TestBackupExecutionServiceNodePoolSelectionDoesNotPersistTaskNodeID(t *testing.T) {
