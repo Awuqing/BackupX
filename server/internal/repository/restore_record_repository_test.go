@@ -129,3 +129,38 @@ func TestRestoreRecordRepositoryCRUD(t *testing.T) {
 		t.Fatalf("expected nil after delete, got %#v", afterDel)
 	}
 }
+
+func TestRestoreRecordConditionalUpdates(t *testing.T) {
+	ctx := context.Background()
+	repo, id := newRestoreRecordTestRepository(t)
+	item := &model.RestoreRecord{TaskID: 1, BackupRecordID: id, Status: "running", StartedAt: time.Now().UTC(), TargetPath: "/srv/selected"}
+	if err := repo.Create(ctx, item); err != nil {
+		t.Fatal(err)
+	}
+	update := func(status, log string, want bool) {
+		t.Helper()
+		copy := *item
+		copy.Status = status
+		copy.TargetPath = "/stale"
+		ok, err := repo.UpdateRunning(ctx, &copy, log)
+		if err != nil || ok != want {
+			t.Fatalf("update %s: %v %v", status, ok, err)
+		}
+	}
+	update("running", "first", true)
+	update("running", "second\n", true)
+	update("failed", "timeout", true)
+	update("success", "late", false)
+	update("running", "stale", false)
+	got, err := repo.FindByID(ctx, item.ID)
+	if err != nil || got.Status != "failed" || got.LogContent != "first\nsecond\ntimeout" || got.TargetPath != item.TargetPath {
+		t.Fatalf("unexpected record: %+v %v", got, err)
+	}
+	if err := repo.Delete(ctx, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	update("success", "resurrect", false)
+	if got, err := repo.FindByID(ctx, item.ID); err != nil || got != nil {
+		t.Fatalf("deleted record was reinserted: %+v %v", got, err)
+	}
+}
