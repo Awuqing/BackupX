@@ -53,6 +53,27 @@ func TestCreatePreservesDisabledBackupTask(t *testing.T) {
 	}
 }
 
+func TestStorageReferencesIncludeReplicaOnlyAndLegacyTasks(t *testing.T) {
+	ctx := context.Background()
+	repo := newBackupTaskTestRepository(t)
+	for _, task := range []*model.BackupTask{
+		{Name: "multi", StorageTargetID: 1, ReplicationTargetIDs: "12, 2,23"},
+		{Name: "other", StorageTargetID: 1, ReplicationTargetIDs: "12,23"},
+	} {
+		if err := repo.Create(ctx, task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.db.Where("backup_task_id = ?", 2).Delete(&model.BackupTaskStorageTarget{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[uint]int64{1: 2, 2: 1, 3: 0, 12: 2, 23: 2} {
+		if count, err := repo.CountByStorageTargetID(ctx, id); err != nil || count != want {
+			t.Fatalf("target %d got %d, want %d: %v", id, count, want, err)
+		}
+	}
+}
+
 func TestBackupTaskRepositoryCRUD(t *testing.T) {
 	ctx := context.Background()
 	repo := newBackupTaskTestRepository(t)

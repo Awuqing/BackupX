@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"strconv"
 	"time"
 
 	"backupx/server/internal/model"
@@ -247,7 +248,12 @@ func (r *GormBackupTaskRepository) CountEnabled(ctx context.Context) (int64, err
 
 func (r *GormBackupTaskRepository) CountByStorageTargetID(ctx context.Context, storageTargetID uint) (int64, error) {
 	var count int64
-	if err := r.db.WithContext(ctx).Model(&model.BackupTaskStorageTarget{}).Where("storage_target_id = ?", storageTargetID).Count(&count).Error; err != nil {
+	// 旧任务只有主存储列，多目标保存在关系表，异步复制目标则保存为 CSV。
+	uploads := r.db.Model(&model.BackupTaskStorageTarget{}).Select("backup_task_id").Where("storage_target_id = ?", storageTargetID)
+	token := "," + strconv.FormatUint(uint64(storageTargetID), 10) + ","
+	if err := r.db.WithContext(ctx).Model(&model.BackupTask{}).
+		Where("storage_target_id = ? OR id IN (?) OR instr(',' || replace(replication_target_ids, ' ', '') || ',', ?) > 0",
+			storageTargetID, uploads, token).Count(&count).Error; err != nil {
 		return 0, err
 	}
 	return count, nil
