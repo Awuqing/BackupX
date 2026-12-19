@@ -435,7 +435,13 @@
     "onFailure": "Notify on Failure",
     "keep": "Saved. Leave blank to keep",
     "optional": "Optional",
-    "clearSecret": "Clear saved {{label}}"
+    "clearSecret": "Clear saved {{label}}",
+    "events": "Subscribed to {{count}} events",
+    "alertsOnly": "Alerts only",
+    "selectAll": "All events",
+    "clear": "Clear",
+    "quiet": "Successful verification and replication appear in the console only.",
+    "noEvents": "No events selected. This channel will not send backup or operational notifications."
   },
   "settings": {
     "title": "Settings",

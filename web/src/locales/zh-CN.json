@@ -435,7 +435,13 @@
     "onFailure": "失败时通知",
     "keep": "已保存，留空保留原值",
     "optional": "选填",
-    "clearSecret": "清除已保存的{{label}}"
+    "clearSecret": "清除已保存的{{label}}",
+    "events": "已订阅 {{count}} 类事件",
+    "alertsOnly": "仅告警",
+    "selectAll": "全选",
+    "clear": "清空",
+    "quiet": "验证成功和复制成功仅在站内显示。",
+    "noEvents": "未选择事件，此渠道不会发送备份或运维通知。"
   },
   "settings": {
     "title": "系统设置",

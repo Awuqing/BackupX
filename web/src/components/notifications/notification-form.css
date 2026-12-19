@@ -1,0 +1,69 @@
+.bx-channel-form,
+.bx-channel-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.bx-channel-form {
+  gap: 20px;
+}
+
+.bx-channel-form > section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.bx-channel-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+
+.bx-channel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.bx-channel-actions > :first-child {
+  margin-right: auto;
+}
+
+.bx-subscriptions {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.bx-subscriptions legend {
+  padding: 0;
+  margin-bottom: 12px;
+}
+
+.bx-subscriptions .bx-channel-fields {
+  padding-block: 12px;
+}
+
+.bx-subscriptions .bx-channel-fields + .bx-channel-fields {
+  border-top: 1px solid var(--bx-line);
+}
+
+@media (max-width: 520px) {
+  .bx-channel-form > section .bx-channel-fields,
+  .bx-channel-form > .bx-channel-fields,
+  .bx-subscriptions:lang(en) .bx-channel-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 380px) {
+  .bx-subscriptions .bx-channel-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
