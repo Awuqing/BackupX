@@ -32,6 +32,7 @@ import type { BackupTaskDetail } from '../../types/backup-tasks'
 import { resolveErrorMessage } from '../../utils/error'
 import { formatBytes, formatDateTime, formatDuration } from '../../utils/format'
 import { RestoreConfirmModal } from '../restore-records/RestoreConfirmModal'
+import { RecordStatus } from './RecordStatus'
 import { BackupRecordContentsModal } from './BackupRecordContentsModal'
 
 interface BackupRecordLogDrawerProps {
@@ -39,17 +40,6 @@ interface BackupRecordLogDrawerProps {
   recordId?: number
   onCancel: () => void
   onChanged?: () => Promise<void> | void
-}
-
-function getStatusColor(status: BackupRecordStatus) {
-  switch (status) {
-    case 'success':
-      return 'green'
-    case 'failed':
-      return 'red'
-    default:
-      return 'arcoblue'
-  }
 }
 
 function buildLogText(record: BackupRecordDetail | null, events: BackupLogEvent[]) {
@@ -212,7 +202,6 @@ export function BackupRecordLogDrawer({
       const verify = await startVerifyByRecord(recordId, 'quick')
       Message.success('验证已启动，正在打开结果')
       navigate(`/verify/records?verifyId=${verify.id}`)
-      onCancel()
     } catch (e) {
       Message.error(resolveErrorMessage(e, '启动验证失败'))
     } finally {
@@ -230,9 +219,7 @@ export function BackupRecordLogDrawer({
       Message.success('恢复已启动，正在打开日志')
       setRestoreModalVisible(false)
       setRestoreTask(null)
-      await onChanged?.()
       navigate(`/restore/records?restoreId=${restore.id}`)
-      onCancel()
     } catch (restoreError) {
       Message.error(resolveErrorMessage(restoreError, '启动恢复失败'))
     } finally {
@@ -256,16 +243,14 @@ export function BackupRecordLogDrawer({
       const restore = await startRestoreFromBackup(recordId, paths)
       Message.success('按需恢复已启动，正在打开日志')
       setContentsVisible(false)
-      await onChanged?.()
       navigate(`/restore/records?restoreId=${restore.id}`)
-      onCancel()
     } catch (restoreError) {
       Message.error(resolveErrorMessage(restoreError, '启动按需恢复失败'))
     }
   }
 
   async function handleDelete() {
-    if (!recordId) {
+    if (!recordId || record?.locked || record?.status === 'running') {
       return
     }
     if (!window.confirm('确定删除该备份记录及远端对象吗？')) {
@@ -284,7 +269,13 @@ export function BackupRecordLogDrawer({
   }
 
   return (
-    <Drawer width={720} title="备份记录详情" visible={visible} onCancel={onCancel}>
+    <Drawer
+      width="min(720px, 100vw)"
+      footer={null}
+      title={`备份记录详情 #${recordId ?? ''}`}
+      visible={visible}
+      onCancel={onCancel}
+    >
       {loading ? (
         <Spin />
       ) : error ? (
@@ -296,16 +287,11 @@ export function BackupRecordLogDrawer({
             <Typography.Title heading={6} style={{ marginTop: 0, marginBottom: 4 }}>
               {record.taskName}
             </Typography.Title>
-            <Space>
-              {record.status && (
-                <Tag color={getStatusColor(record.status)} bordered>
-                  {record.status === 'success'
-                    ? '成功'
-                    : record.status === 'failed'
-                      ? '失败'
-                      : record.status === 'running'
-                        ? '执行中'
-                        : record.status}
+            <Space wrap>
+              <RecordStatus status={record.status} />
+              {record.locked && (
+                <Tag color="orange" size="small">
+                  已锁定
                 </Tag>
               )}
               {record.storageTargetName && (
@@ -320,6 +306,18 @@ export function BackupRecordLogDrawer({
             data={[
               { label: '文件名', value: record.fileName || '-' },
               { label: '文件大小', value: formatBytes(record.fileSize) },
+              ...(record.checksum
+                ? [
+                    {
+                      label: 'SHA-256',
+                      value: (
+                        <Typography.Text copyable style={{ overflowWrap: 'anywhere' }}>
+                          {record.checksum}
+                        </Typography.Text>
+                      ),
+                    },
+                  ]
+                : []),
               { label: '存储路径', value: record.storagePath || '-' },
               ...(record.storageTransferMode
                 ? [
@@ -338,11 +336,17 @@ export function BackupRecordLogDrawer({
               { label: '错误信息', value: record.errorMessage || '-' },
             ]}
           />
-          <Space>
-            <Button loading={acting} onClick={handleDownload}>
+          <Space wrap>
+            <Button
+              loading={acting}
+              disabled={record.status !== 'success'}
+              onClick={handleDownload}
+            >
               下载
             </Button>
-            <Button onClick={() => setContentsVisible(true)}>查看内容</Button>
+            <Button disabled={record.status !== 'success'} onClick={() => setContentsVisible(true)}>
+              查看内容
+            </Button>
             {writable && (
               <Button
                 type="primary"
@@ -363,7 +367,12 @@ export function BackupRecordLogDrawer({
               </Button>
             )}
             {writable && (
-              <Button loading={acting} status="danger" onClick={handleDelete}>
+              <Button
+                disabled={record.locked || record.status === 'running'}
+                loading={acting}
+                status="danger"
+                onClick={handleDelete}
+              >
                 删除
               </Button>
             )}
