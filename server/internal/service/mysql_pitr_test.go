@@ -11,6 +11,24 @@ import (
 	"backupx/server/internal/model"
 )
 
+func TestMySQLPITRMasterTaskSpec(t *testing.T) {
+	for _, tc := range []struct {
+		kind, extra string
+		want        bool
+	}{
+		{"mysql", `{"mysqlPitr":true,"fullIntervalHours":48}`, true},
+		{"mysql", `{"mysqlPitr":false}`, false},
+		{"mysql", "", false},
+		{"postgresql", `{"mysqlPitr":true}`, false},
+	} {
+		task := &model.BackupTask{Type: tc.kind, ExtraConfig: tc.extra, ExcludePatterns: "[]"}
+		spec, err := buildBackupTaskSpec(nil, task, time.Now(), "")
+		if err != nil || spec.MySQLPITR != tc.want {
+			t.Fatalf("%s %s: MySQLPITR=%t, err=%v", tc.kind, tc.extra, spec.MySQLPITR, err)
+		}
+	}
+}
+
 func TestMySQLPITRAgentReservesExistingBaseline(t *testing.T) {
 	ctx := context.Background()
 	svc, _, records, _, owner, _ := newAgentServicePoolTestHarness(t)
