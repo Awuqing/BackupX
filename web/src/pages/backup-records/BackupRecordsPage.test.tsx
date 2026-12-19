@@ -71,6 +71,26 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
+it('does not imply a full, zero-byte backup before a file is reported', async () => {
+  const page = fixture()
+  const unfinished = {
+    ...page.items[0],
+    fileName: '',
+    checksum: '',
+    fileSize: 0,
+    durationSeconds: 0,
+  }
+  page.items = [
+    { ...unfinished, status: 'running' },
+    { ...unfinished, status: 'failed', id: 6 },
+  ]
+  vi.mocked(getBackupRecordPage).mockResolvedValueOnce(page)
+  openPage()
+  expect(await screen.findByText('等待备份结果')).toBeInTheDocument()
+  expect(screen.getByText('暂无文件信息')).toBeInTheDocument()
+  expect(screen.queryByText(/全量 · 0 B/)).toBeNull()
+})
+
 it('updates the current page after a backup without blanking rows or changing filters', async () => {
   openPage()
   expect(await screen.findByText('site')).toBeInTheDocument()

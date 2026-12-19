@@ -222,7 +222,9 @@ export function BackupRecordLogDrawer({
       title={t('records.detailTitle', { id: recordId })}
       badges={
         <>
-          {record?.backupKind && <Tag size="small">{t('records.' + record.backupKind)}</Tag>}
+          {success && record?.backupKind && (
+            <Tag size="small">{t('records.' + record.backupKind)}</Tag>
+          )}
           {record?.locked && (
             <Tag size="small" color="orange">
               {t('records.locked')}

@@ -91,10 +91,20 @@ export function BackupRecordsPage() {
       render: (_: unknown, record: BackupRecordSummary) => (
         <div className="bx-stack">
           <span className="bx-mobile-label">{t('records.artifact')}</span>
-          <span>{record.fileName || '—'}</span>
-          <span className="bx-muted">
-            {t('records.' + (record.backupKind || 'full'))} · {formatBytes(record.fileSize)}
-          </span>
+          {record.fileName ? (
+            <span>{record.fileName}</span>
+          ) : (
+            <span className="bx-muted">
+              {t(record.status === 'running' ? 'records.awaitingArtifact' : 'records.noArtifact')}
+            </span>
+          )}
+          {record.status === 'success' ? (
+            <span className="bx-muted">
+              {t('records.' + (record.backupKind || 'full'))} · {formatBytes(record.fileSize)}
+            </span>
+          ) : record.fileSize > 0 ? (
+            <span className="bx-muted">{formatBytes(record.fileSize)}</span>
+          ) : null}
           {record.checksum && (
             <Typography.Text
               className="bx-muted"
