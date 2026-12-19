@@ -48,10 +48,13 @@
 | **备份类型** | 文件/目录（多源路径）、MySQL、PostgreSQL、SQLite、SQL Server（VDI，需 Linux/Windows 原生组件）、SAP HANA（完整/增量/差异/日志备份 + 并行通道 + 失败重试） |
 | **SAP HANA Backint 代理** | 内置 SAP HANA Backint 协议代理，HANA 原生备份接口可直接把数据路由到 BackupX 支持的任意存储后端 |
 | **70+ 存储后端** | 内置阿里云 OSS / 腾讯云 COS / 七牛云 / S3 / Google Drive / WebDAV / FTP + 通过 rclone 集成 SFTP、Azure Blob、Dropbox、OneDrive 等 70+ 后端 |
-| **自动调度** | Cron 定时 + 可视化编辑器 + 自动保留策略（按天数/份数清理，自动回收空目录） |
+| **自动调度** | Cron 编辑器预览未来 5 次触发，标出维护窗口外的计划。按天数、份数与周期保留历史，支持清理预览和保留锁。 |
+| **任务管理** | 按节点、存储与标签筛选。批量导入前可预检依赖关系，批量执行后可逐项追踪记录。 |
+| **恢复与验证** | 在文件清单中勾选路径并恢复到其他目录。深度验证会隔离恢复文件或检查 SQLite 快照完整性。 |
+| **运行报告** | 从 7、14 或 30 天趋势进入当日记录。按 RPO 风险与最新备份的验证结果筛选报表并导出 CSV。 |
 | **多节点集群** | Master-Agent 模式，基于 Agent 主动出站的 HTTP 轮询跨服务器管理备份，支持代理、私有 CA 与 SSH 堡垒机，无需反向连通性 |
 | **安全** | JWT + bcrypt + AES-256-GCM 加密配置 + 可选备份文件加密 + 完整审计日志 |
-| **通知** | 邮件 / Webhook / Telegram，备份成功或失败时自动推送 |
+| **通知** | 按事件订阅邮件、Webhook 或 Telegram 告警，单独指定登录验证码投递渠道。 |
 | **可观测性** | Prometheus `/metrics` 端点 + `/health` + `/ready` 探针 + SLA 违约监控 |
 | **审计外输** | HMAC-SHA256 签名 Webhook，对接 SIEM / WORM 存储满足 SOC2 / GDPR 合规 |
 | **流控** | 节点级带宽限速 + 节点级并发控制，大小节点分别配置，避免小内存 Agent 被挤爆 |
