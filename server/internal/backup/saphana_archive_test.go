@@ -9,7 +9,7 @@ import (
 )
 
 func TestSAPHANAOwnsOnlyItsTemporaryDirectories(t *testing.T) {
-	spec := TaskSpec{TempDir: t.TempDir(), Database: DatabaseSpec{MaxRetries: 1}}
+	spec := TaskSpec{TempDir: t.TempDir(), Database: DatabaseSpec{Names: []string{"FIN"}, ExtraConfig: `{"viaSystemDB":true}`, MaxRetries: 1}}
 	keep := filepath.Join(spec.TempDir, "unrelated")
 	if err := os.WriteFile(keep, []byte("keep"), 0600); err != nil {
 		t.Fatal(err)
@@ -31,7 +31,7 @@ func TestSAPHANAOwnsOnlyItsTemporaryDirectories(t *testing.T) {
 }
 
 func TestSAPHANARestoreRequiresOneFullArchiveForTheReviewedTenant(t *testing.T) {
-	spec := TaskSpec{TempDir: t.TempDir(), Database: DatabaseSpec{Names: []string{"FIN"}, MaxRetries: 1}}
+	spec := TaskSpec{TempDir: t.TempDir(), Database: DatabaseSpec{Names: []string{"FIN"}, MaxRetries: 1, ExtraConfig: `{"viaSystemDB":true}`}}
 	const base = "hana_fin_20261218_000000_databackup_"
 	for _, names := range [][]string{
 		{"hana_foo.log"},
@@ -76,5 +76,23 @@ func TestSAPHANAQuickCheckDistinguishesDataAndDelta(t *testing.T) {
 	path := writeTestTar(t, map[string][]byte{"hana_notes.txt": []byte("databackup")})
 	if _, err := VerifySAPHANAArchive(t.Context(), path); err == nil {
 		t.Fatal("accepted unrelated file")
+	}
+}
+
+func TestSAPHANARestoreRequiresSystemLoginAndNeverRetriesClearLog(t *testing.T) {
+	spec := TaskSpec{TempDir: t.TempDir(), Database: DatabaseSpec{Names: []string{"FIN"}, MaxRetries: 3}}
+	path := writeTestTar(t, map[string][]byte{"hana_fin_20261218_000000_databackup_0_1": []byte("fixture")})
+	attempts := 0
+	executor := &fakeCommandExecutor{runFunc: func(string, []string, CommandOptions) error {
+		attempts++
+		return errors.New("connection lost")
+	}}
+	runner := NewSAPHANARunner(executor)
+	if err := runner.Restore(t.Context(), spec, path, NopLogWriter{}); err == nil || attempts != 0 {
+		t.Fatal("tenant login reached recovery")
+	}
+	spec.Database.ExtraConfig = `{"viaSystemDB":true}`
+	if err := runner.Restore(t.Context(), spec, path, NopLogWriter{}); err == nil || attempts != 1 {
+		t.Fatal("unexpected recovery retry")
 	}
 }

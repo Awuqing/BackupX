@@ -46,3 +46,14 @@ func ValidateSAPHANAOptions(db DatabaseSpec) (SAPHANAOptions, error) {
 	opts.BackupLevel = normalizeBackupLevel(opts.BackupLevel)
 	return opts, nil
 }
+
+// ValidateRestore 只允许经在线系统库对离线租户发出一次恢复命令。
+func (opts SAPHANAOptions) ValidateRestore(tenant string) error {
+	if strings.EqualFold(strings.TrimSpace(tenant), "SYSTEMDB") {
+		return errors.New("请通过 SAP HANA cockpit 或 recoverSys.py 离线恢复 SYSTEMDB")
+	}
+	if !opts.ViaSystemDB {
+		return errors.New("恢复租户需使用明确配置的 SYSTEMDB 连接，请先核对系统库端口和凭据")
+	}
+	return nil
+}

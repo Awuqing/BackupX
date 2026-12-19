@@ -196,7 +196,7 @@ func TestSAPHANARunnerRun_LookPathError(t *testing.T) {
 	}
 }
 
-func TestSAPHANARunnerRestore_RecoverDataCommand(t *testing.T) {
+func TestSAPHANARunnerRestore_SystemDBRequiresOfflineRecovery(t *testing.T) {
 	// First, create a fake tar archive with a backup data file.
 	tarDir := t.TempDir()
 	dataDir := filepath.Join(tarDir, "hana_data")
@@ -228,16 +228,10 @@ func TestSAPHANARunnerRestore_RecoverDataCommand(t *testing.T) {
 		},
 	}, tarPath, NopLogWriter{})
 
-	if err != nil {
-		t.Fatalf("Restore returned error: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "recoverSys.py") || capturedSQL != "" {
+		t.Fatalf("expected offline recovery guidance without SQL, got: %v", err)
 	}
 
-	if !strings.Contains(capturedSQL, "RECOVER DATA USING FILE") {
-		t.Fatalf("expected RECOVER DATA USING FILE in SQL, got: %s", capturedSQL)
-	}
-	if !strings.Contains(capturedSQL, "CLEAR LOG") {
-		t.Fatalf("expected CLEAR LOG in SQL, got: %s", capturedSQL)
-	}
 }
 
 func TestSAPHANARunnerRestore_TenantRecoverCommand(t *testing.T) {
@@ -255,6 +249,9 @@ func TestSAPHANARunnerRestore_TenantRecoverCommand(t *testing.T) {
 	executor := &fakeCommandExecutor{
 		runFunc: func(name string, args []string, options CommandOptions) error {
 			capturedSQL = args[len(args)-1]
+			if !strings.Contains(strings.Join(args, " "), "-d SYSTEMDB ") || !strings.HasSuffix(capturedSQL, " CLEAR LOG") {
+				t.Fatal("expected a tenant recovery through SYSTEMDB with CLEAR LOG")
+			}
 			return nil
 		},
 	}
@@ -265,7 +262,7 @@ func TestSAPHANARunnerRestore_TenantRecoverCommand(t *testing.T) {
 		Type: "saphana",
 		Database: DatabaseSpec{
 			Host: "10.0.0.1", Port: 30015, User: "SYSTEM", Password: "secret",
-			Names: []string{"HDB"},
+			Names: []string{"HDB"}, ExtraConfig: `{"viaSystemDB":true}`,
 		},
 	}, tarPath, NopLogWriter{})
 

@@ -155,6 +155,9 @@ func (r *SAPHANARunner) Restore(ctx context.Context, task TaskSpec, artifactPath
 		return err
 	}
 
+	if err := options.ValidateRestore(tenantDB); err != nil {
+		return err
+	}
 	port := task.Database.Port
 	if port == 0 {
 		port = 30015
@@ -181,16 +184,11 @@ func (r *SAPHANARunner) Restore(ctx context.Context, task TaskSpec, artifactPath
 
 	writer.WriteLine(fmt.Sprintf("找到备份前缀: %s", filepath.Base(prefix)))
 
-	// Build RECOVER DATA SQL.
-	quoted := hanaFileLiteral(prefix)
-	recoverSQL := fmt.Sprintf(`RECOVER DATA USING FILE (%s) CLEAR LOG`, quoted)
-	if strings.ToUpper(tenantDB) != "SYSTEMDB" {
-		recoverSQL = fmt.Sprintf(`RECOVER DATA FOR %s USING FILE (%s) CLEAR LOG`, tenantDB, quoted)
-	}
+	recoverSQL := fmt.Sprintf(`RECOVER DATA FOR %s USING FILE (%s) CLEAR LOG`, tenantDB, hanaFileLiteral(prefix))
+	args := buildHdbsqlArgs(task.Database.Host, port, task.Database.User, task.Database.Password, "SYSTEMDB", recoverSQL)
 
-	args := buildHdbsqlArgs(task.Database.Host, port, task.Database.User, task.Database.Password, tenantDB, recoverSQL)
-
-	if err := r.runHdbsqlWithRetry(ctx, "hdbsql", args, options.MaxAttempts, writer); err != nil {
+	// 恢复涉及清空日志区。连接中断时无法判定服务端是否已执行，禁止自动重复。
+	if err := r.runHdbsqlWithRetry(ctx, "hdbsql", args, 1, writer); err != nil {
 		return fmt.Errorf("run hdbsql RECOVER DATA: %w", err)
 	}
 
