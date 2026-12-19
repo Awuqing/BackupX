@@ -111,18 +111,7 @@ func (r *GormBackupRecordRepository) filteredRecords(ctx context.Context, option
 }
 
 func (r *GormBackupRecordRepository) CountByStatus(ctx context.Context, options BackupRecordListOptions) (map[string]int64, error) {
-	var rows []struct {
-		Status string
-		Total  int64
-	}
-	if err := r.filteredRecords(ctx, options).Select("status, COUNT(*) AS total").Group("status").Scan(&rows).Error; err != nil {
-		return nil, err
-	}
-	counts := make(map[string]int64, len(rows))
-	for _, row := range rows {
-		counts[row.Status] = row.Total
-	}
-	return counts, nil
+	return countRecordStatuses(r.filteredRecords(ctx, options))
 }
 
 func (r *GormBackupRecordRepository) List(ctx context.Context, options BackupRecordListOptions) ([]model.BackupRecord, error) {

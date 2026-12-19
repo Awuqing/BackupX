@@ -56,4 +56,21 @@ func TestOperationListsOnlyLoadSummaryFields(t *testing.T) {
 	if record.ID != 2 || record.SourceTarget.Name != "local" || record.DestTarget.Name != "local" || record.DestTarget.ConfigCiphertext != "" || record.BackupRecord.Manifest != "" {
 		t.Fatal("replication should not preload credentials or source manifests")
 	}
+	other := uint(4)
+	counts, err := restores.CountByStatus(ctx, RestoreRecordListOptions{BackupRecordID: &backupID, DateFrom: &now, DateTo: &now, Limit: 1, Offset: 1})
+	if err != nil || counts["failed"] != 2 {
+		t.Fatalf("inclusive restore counts: %v, %v", counts, err)
+	}
+	counts, err = restores.CountByStatus(ctx, RestoreRecordListOptions{NodeID: &other})
+	if err != nil || len(counts) != 0 {
+		t.Fatalf("node filter: %v, %v", counts, err)
+	}
+	counts, err = verifies.CountByStatus(ctx, VerificationRecordListOptions{TaskID: &other})
+	if err != nil || len(counts) != 0 {
+		t.Fatalf("task filter: %v, %v", counts, err)
+	}
+	counts, err = copies.CountByStatus(ctx, ReplicationRecordListOptions{DestTargetID: &other})
+	if err != nil || len(counts) != 0 {
+		t.Fatalf("destination filter: %v, %v", counts, err)
+	}
 }

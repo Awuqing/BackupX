@@ -24,6 +24,7 @@ type ReplicationRecordRepository interface {
 	Create(ctx context.Context, record *model.ReplicationRecord) error
 	Update(ctx context.Context, record *model.ReplicationRecord) error
 	FindByID(ctx context.Context, id uint) (*model.ReplicationRecord, error)
+	CountByStatus(ctx context.Context, options ReplicationRecordListOptions) (map[string]int64, error)
 	List(ctx context.Context, opts ReplicationRecordListOptions) ([]model.ReplicationRecord, error)
 	Count(ctx context.Context) (int64, error)
 }
@@ -59,35 +60,28 @@ func (r *GormReplicationRecordRepository) FindByID(ctx context.Context, id uint)
 	return &item, nil
 }
 
-func (r *GormReplicationRecordRepository) List(ctx context.Context, opts ReplicationRecordListOptions) ([]model.ReplicationRecord, error) {
-	query := r.db.WithContext(ctx).
-		Model(&model.ReplicationRecord{}).
+func (r *GormReplicationRecordRepository) filteredRecords(ctx context.Context, options ReplicationRecordListOptions) *gorm.DB {
+	query := r.db.WithContext(ctx).Model(&model.ReplicationRecord{})
+	if options.DestTargetID != nil {
+		query = query.Where("dest_target_id = ?", *options.DestTargetID)
+	}
+	return filterOperationRecords(query, options.TaskID, options.BackupRecordID, options.Status, options.DateFrom, options.DateTo)
+}
+
+func (r *GormReplicationRecordRepository) CountByStatus(ctx context.Context, options ReplicationRecordListOptions) (map[string]int64, error) {
+	return countRecordStatuses(r.filteredRecords(ctx, options))
+}
+
+func (r *GormReplicationRecordRepository) List(ctx context.Context, options ReplicationRecordListOptions) ([]model.ReplicationRecord, error) {
+	query := r.filteredRecords(ctx, options).
 		Preload("SourceTarget", selectRecordName).
 		Preload("DestTarget", selectRecordName).
 		Order("started_at desc, id desc")
-	if opts.TaskID != nil {
-		query = query.Where("task_id = ?", *opts.TaskID)
+	if options.Limit > 0 {
+		query = query.Limit(options.Limit)
 	}
-	if opts.BackupRecordID != nil {
-		query = query.Where("backup_record_id = ?", *opts.BackupRecordID)
-	}
-	if opts.DestTargetID != nil {
-		query = query.Where("dest_target_id = ?", *opts.DestTargetID)
-	}
-	if opts.Status != "" {
-		query = query.Where("status = ?", opts.Status)
-	}
-	if opts.DateFrom != nil {
-		query = query.Where("started_at >= ?", opts.DateFrom.UTC())
-	}
-	if opts.DateTo != nil {
-		query = query.Where("started_at <= ?", opts.DateTo.UTC())
-	}
-	if opts.Limit > 0 {
-		query = query.Limit(opts.Limit)
-	}
-	if opts.Offset > 0 {
-		query = query.Offset(opts.Offset)
+	if options.Offset > 0 {
+		query = query.Offset(options.Offset)
 	}
 	var items []model.ReplicationRecord
 	if err := query.Find(&items).Error; err != nil {
