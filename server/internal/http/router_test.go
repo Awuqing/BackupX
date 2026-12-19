@@ -185,6 +185,48 @@ func TestTrustedDeviceCookieSkipsMFA(t *testing.T) {
 	if secondRecorder.Code != http.StatusOK {
 		t.Fatalf("expected trusted device login 200, got %d: %s", secondRecorder.Code, secondRecorder.Body.String())
 	}
+
+	other, err := authService.Login(context.Background(), service.LoginInput{
+		Username: "admin", Password: "password-123", TwoFactorCode: loginCode,
+		RememberDevice: true, TrustedDeviceName: "another browser",
+	}, "127.0.0.1")
+	if err != nil || other.TrustedDevice == nil {
+		t.Fatalf("register another browser: %v", err)
+	}
+	deviceRequest := func(method, path string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, "/api/auth/trusted-devices"+path, bytes.NewBufferString(`{"currentPassword":"password-123"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+loginResponse.Data.Token)
+		req.AddCookie(trustedCookie)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("trusted devices %s returned %d", method, rec.Code)
+		}
+		return rec
+	}
+	list := deviceRequest(http.MethodGet, "")
+	var devices struct{ Data []service.TrustedDeviceOutput }
+	if err := json.Unmarshal(list.Body.Bytes(), &devices); err != nil || len(devices.Data) != 2 {
+		t.Fatalf("list trusted devices: %v", err)
+	}
+	for _, item := range devices.Data {
+		if item.Current != (item.ID == loginResponse.Data.TrustedDevice.ID) {
+			t.Fatal("incorrect current browser indicator")
+		}
+	}
+	if bytes.Contains(list.Body.Bytes(), []byte(trustedCookie.Value)) || bytes.Contains(list.Body.Bytes(), []byte("tokenHash")) {
+		t.Fatal("trusted device list exposed a credential")
+	}
+	removeOther := deviceRequest(http.MethodDelete, "/"+other.TrustedDevice.ID)
+	if findCookie(removeOther.Result().Cookies(), trustedDeviceCookieName) != nil {
+		t.Fatal("revoking another browser changed this browser's cookie")
+	}
+	removeHere := deviceRequest(http.MethodDelete, "/"+loginResponse.Data.TrustedDevice.ID)
+	if cookie := findCookie(removeHere.Result().Cookies(), trustedDeviceCookieName); cookie == nil || cookie.MaxAge >= 0 {
+		t.Fatal("revoking this browser should expire its cookie")
+	}
 }
 
 func newTestHTTPRouter(t *testing.T) (http.Handler, *service.AuthService) {

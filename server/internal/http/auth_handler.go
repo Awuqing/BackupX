@@ -323,7 +323,7 @@ func (h *AuthHandler) ListTrustedDevices(c *gin.Context) {
 		response.Error(c, apperror.Unauthorized("AUTH_INVALID_SUBJECT", "无效登录态", err))
 		return
 	}
-	items, err := h.authService.ListTrustedDevices(c.Request.Context(), subject)
+	items, err := h.authService.ListTrustedDevices(c.Request.Context(), subject, trustedDeviceCookieValue(c))
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -343,11 +343,14 @@ func (h *AuthHandler) RevokeTrustedDevice(c *gin.Context) {
 		response.Error(c, apperror.BadRequest("AUTH_TRUSTED_DEVICE_INVALID", "参数不合法", err))
 		return
 	}
-	if err := h.authService.RevokeTrustedDevice(c.Request.Context(), subject, c.Param("id"), input); err != nil {
+	current, err := h.authService.RevokeTrustedDevice(c.Request.Context(), subject, c.Param("id"), trustedDeviceCookieValue(c), input)
+	if err != nil {
 		response.Error(c, err)
 		return
 	}
-	clearTrustedDeviceCookie(c)
+	if current {
+		clearTrustedDeviceCookie(c)
+	}
 	response.Success(c, gin.H{"deleted": true})
 }
 

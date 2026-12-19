@@ -15,7 +15,11 @@ import (
 	"backupx/server/internal/security"
 )
 
-func (s *AuthService) ListTrustedDevices(ctx context.Context, subject string) ([]TrustedDeviceOutput, error) {
+func (d TrustedDeviceRecord) matchesCookie(token string) bool {
+	return strings.TrimSpace(token) != "" && subtle.ConstantTimeCompare([]byte(d.TokenHash), []byte(trustedDeviceTokenHash(token))) == 1
+}
+
+func (s *AuthService) ListTrustedDevices(ctx context.Context, subject, currentToken string) ([]TrustedDeviceOutput, error) {
 	user, err := s.userBySubject(ctx, subject)
 	if err != nil {
 		return nil, err
@@ -30,7 +34,9 @@ func (s *AuthService) ListTrustedDevices(ctx context.Context, subject string) ([
 		if device.ExpiresAt.Before(now) {
 			continue
 		}
-		output = append(output, toTrustedDeviceOutput(device))
+		item := toTrustedDeviceOutput(device)
+		item.Current = device.matchesCookie(currentToken)
+		output = append(output, item)
 	}
 	return output, nil
 }
@@ -39,37 +45,39 @@ type TrustedDeviceRevokeInput struct {
 	CurrentPassword string `json:"currentPassword" binding:"required,min=8,max=128"`
 }
 
-func (s *AuthService) RevokeTrustedDevice(ctx context.Context, subject string, id string, input TrustedDeviceRevokeInput) error {
+// RevokeTrustedDevice 仅在删除的记录属于当前浏览器时返回 true，供 HTTP 层清除对应 Cookie。
+func (s *AuthService) RevokeTrustedDevice(ctx context.Context, subject, id, currentToken string, input TrustedDeviceRevokeInput) (bool, error) {
 	user, err := s.userBySubject(ctx, subject)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := security.ComparePassword(user.PasswordHash, input.CurrentPassword); err != nil {
-		return apperror.BadRequest("AUTH_WRONG_PASSWORD", "当前密码不正确", err)
+		return false, apperror.BadRequest("AUTH_WRONG_PASSWORD", "当前密码不正确", err)
 	}
 	devices, err := parseTrustedDevices(user.TrustedDevices)
 	if err != nil {
-		return apperror.Internal("AUTH_TRUSTED_DEVICE_INVALID", "可信设备配置异常", err)
+		return false, apperror.Internal("AUTH_TRUSTED_DEVICE_INVALID", "可信设备配置异常", err)
 	}
-	found := false
+	found, current := false, false
 	filtered := make([]TrustedDeviceRecord, 0, len(devices))
 	for _, device := range devices {
 		if device.ID == strings.TrimSpace(id) {
 			found = true
+			current = device.matchesCookie(currentToken)
 		} else {
 			filtered = append(filtered, device)
 		}
 	}
 	if !found {
-		return apperror.New(404, "AUTH_TRUSTED_DEVICE_NOT_FOUND", "可信设备不存在", nil)
+		return false, apperror.New(404, "AUTH_TRUSTED_DEVICE_NOT_FOUND", "可信设备不存在", nil)
 	}
 	encoded, err := encodeTrustedDevices(filtered)
 	if err != nil {
-		return apperror.Internal("AUTH_TRUSTED_DEVICE_INVALID", "可信设备配置异常", err)
+		return false, apperror.Internal("AUTH_TRUSTED_DEVICE_INVALID", "可信设备配置异常", err)
 	}
 	user.TrustedDevices = encoded
 	if err := s.users.Update(ctx, user); err != nil {
-		return apperror.Internal("AUTH_TRUSTED_DEVICE_REVOKE_FAILED", "无法移除可信设备", err)
+		return false, apperror.Internal("AUTH_TRUSTED_DEVICE_REVOKE_FAILED", "无法移除可信设备", err)
 	}
 	if s.auditService != nil {
 		s.auditService.Record(AuditEntry{
@@ -79,7 +87,7 @@ func (s *AuthService) RevokeTrustedDevice(ctx context.Context, subject string, i
 			Detail: "移除可信设备",
 		})
 	}
-	return nil
+	return current, nil
 }
 
 func (s *AuthService) verifyTrustedDevice(ctx context.Context, user *model.User, token string, clientKey string) (bool, error) {

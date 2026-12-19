@@ -52,6 +52,7 @@ type TrustedDeviceRecord struct {
 }
 
 type TrustedDeviceOutput struct {
+	Current    bool   `json:"current,omitempty"`
 	ID         string `json:"id"`
 	Name       string `json:"name"`
 	CreatedAt  string `json:"createdAt"`
