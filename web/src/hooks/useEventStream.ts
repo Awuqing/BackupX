@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react'
-import { getAccessToken } from '../services/http'
+import { useEffect, useRef, useState } from 'react'
+import { useAuthStore } from '../stores/auth'
 
 export interface SystemEvent {
   type: string
@@ -10,97 +10,99 @@ export interface SystemEvent {
 }
 
 export type EventHandler = (event: SystemEvent) => void
+type Connection = 'connecting' | 'connected' | 'reconnecting' | 'unavailable'
 
-/**
- * useEventStream 订阅后端 SSE 实时事件流。
- *
- * 因 EventSource 原生不支持自定义 header，这里使用 fetch + ReadableStream 解析 SSE 帧。
- * 优势：带 Authorization Bearer Token，无需把 token 放在 URL 里被日志记录。
- *
- * 连接中断时自动指数退避重连（1s / 2s / 4s / ... / 最大 30s）。
- */
-export function useEventStream(handler: EventHandler, types?: string[]) {
+// 用 fetch 传递 Authorization，避免把令牌写入 URL。
+export function useEventStream(handler: EventHandler, types?: readonly string[]) {
   const handlerRef = useRef(handler)
   handlerRef.current = handler
-
-  const typesKey = types ? types.sort().join(',') : ''
+  const token = useAuthStore((s) => s.token)
+  const typesKey = types ? [...types].sort().join(',') : undefined
+  const [connection, setConnection] = useState<Connection>('connecting')
 
   useEffect(() => {
+    if (!token) return
+    const allowed = typesKey === undefined ? undefined : new Set(typesKey.split(','))
     let active = true
-    let controller: AbortController | null = null
-    let reconnectTimer: number | null = null
+    let controller: AbortController | undefined
+    let timer: number | undefined
     let backoff = 1000
+    const current = () => active && token === useAuthStore.getState().token
 
     async function connect() {
-      if (!active) return
+      if (!current()) return
       controller = new AbortController()
-      const token = getAccessToken()
+      const started = Date.now()
       try {
         const response = await fetch('/api/events/stream', {
-          method: 'GET',
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+          headers: { Authorization: `Bearer ${token}` },
           signal: controller.signal,
         })
-        if (!response.ok || !response.body) {
-          throw new Error(`SSE 连接失败（HTTP ${response.status}）`)
+        if (!current()) return
+        if ([204, 401, 403].includes(response.status)) {
+          setConnection('unavailable')
+          return
         }
-        backoff = 1000 // 连上后重置退避
+        if (!response.ok || !response.body) throw new Error('SSE unavailable')
+        setConnection('connected')
         const reader = response.body.getReader()
         const decoder = new TextDecoder()
         let buffer = ''
-        while (active) {
+        while (current()) {
           const { value, done } = await reader.read()
-          if (done) break
+          if (done || !current()) break
           buffer += decoder.decode(value, { stream: true })
-          // 按 "\n\n" 分帧
-          while (buffer.includes('\n\n')) {
-            const boundary = buffer.indexOf('\n\n')
-            const frame = buffer.slice(0, boundary)
-            buffer = buffer.slice(boundary + 2)
-            const event = parseFrame(frame)
-            if (!event) continue
-            if (types && !types.includes(event.type)) continue
+          let boundary
+          while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
+            const event = parseFrame(buffer.slice(0, boundary.index))
+            buffer = buffer.slice(boundary.index + boundary[0].length)
+            if (!event || (allowed && !allowed.has(event.type))) continue
+            if (!current()) return
             handlerRef.current(event)
           }
         }
-      } catch (e) {
-        if (!active) return
-        // 连接断开，指数退避后重连
-        if (e instanceof DOMException && e.name === 'AbortError') return
-        reconnectTimer = window.setTimeout(connect, backoff)
-        backoff = Math.min(backoff * 2, 30000)
+      } catch {
+        // 代理正常关闭流和网络错误走同一重连路径。
+      } finally {
+        controller.abort()
       }
+      if (!current()) return
+      setConnection('reconnecting')
+      // 服务端每 25 秒发送心跳，短连接反复关闭时不要重置退避。
+      if (Date.now() - started >= 25_000) backoff = 1000
+      timer = window.setTimeout(connect, backoff)
+      backoff = Math.min(backoff * 2, 30_000)
     }
-
+    setConnection('connecting')
     void connect()
-
     return () => {
       active = false
-      if (controller) controller.abort()
-      if (reconnectTimer) window.clearTimeout(reconnectTimer)
+      controller?.abort()
+      window.clearTimeout(timer)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [typesKey])
+  }, [token, typesKey])
+  return token ? connection : 'unavailable'
 }
 
-// parseFrame 解析 SSE 帧（event: type\ndata: json）。
 function parseFrame(frame: string): SystemEvent | null {
-  const lines = frame.split('\n')
+  const data: string[] = []
   let eventType = ''
-  let dataLine = ''
-  for (const line of lines) {
-    if (line.startsWith(':')) continue // comment（心跳）
-    if (line.startsWith('event:')) {
-      eventType = line.slice(6).trim()
-    } else if (line.startsWith('data:')) {
-      dataLine = line.slice(5).trim()
-    }
+  for (const line of frame.split(/\r?\n/)) {
+    if (line.startsWith('event:')) eventType = line.slice(6).trim()
+    if (line.startsWith('data:')) data.push(line.slice(5).trimStart())
   }
-  if (!dataLine) return null
+  if (!data.length) return null
   try {
-    const parsed = JSON.parse(dataLine) as SystemEvent
-    if (eventType && !parsed.type) parsed.type = eventType
-    return parsed
+    const value = JSON.parse(data.join('\n'))
+    const type = value?.type || eventType
+    if (typeof type !== 'string' || !type || typeof value?.timestamp !== 'string') return null
+    return {
+      type,
+      title: typeof value.title === 'string' ? value.title : '',
+      body: typeof value.body === 'string' ? value.body : '',
+      fields: value.fields,
+      timestamp: value.timestamp,
+    }
   } catch {
     return null
   }
