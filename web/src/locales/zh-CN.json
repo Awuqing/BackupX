@@ -1364,6 +1364,20 @@
     "recentFailure": "最近失败",
     "paused": "已停用",
     "noCheck": "未设定时验证",
-    "outsideNext": "下次在维护窗口外"
+    "outsideNext": "下次在维护窗口外",
+    "taskNode": "任务 / 节点",
+    "host": "本机",
+    "schedule": "下次备份 / 调度",
+    "manual": "手动执行",
+    "outside": "维护窗口外",
+    "targets": "存储 / 保留",
+    "policy": "保护策略",
+    "never": "未执行",
+    "records": "记录",
+    "disable": "停用",
+    "intro": "按本地时间显示。维护窗口外的备份将跳过本轮。",
+    "refresh": "刷新任务",
+    "create": "新建任务",
+    "needTarget": "创建任务前，请先添加或启用存储目标。"
   }
 }

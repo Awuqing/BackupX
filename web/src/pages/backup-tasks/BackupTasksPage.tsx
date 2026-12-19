@@ -344,7 +344,7 @@ export function BackupTasksPage() {
 
   const columns = [
     {
-      title: '任务 / 节点',
+      title: t('taskList.taskNode'),
       dataIndex: 'name',
       className: 'bx-row-main',
       render: (_: unknown, task: BackupTaskSummary) => (
@@ -354,10 +354,12 @@ export function BackupTasksPage() {
           </button>
           <div className="bx-muted">
             {getBackupTaskTypeLabel(task.type, t)} ·{' '}
-            {task.nodePoolTag ? '节点池 ' + task.nodePoolTag : task.nodeName || '本机'}
+            {task.nodePoolTag
+              ? t('backup.poolName', { pool: task.nodePoolTag })
+              : task.nodeName || t('taskList.host')}
           </div>
           <div className="bx-actions">
-            {!task.enabled && <Tag size="small">已停用</Tag>}
+            {!task.enabled && <Tag size="small">{t('taskList.paused')}</Tag>}
             {taskTags(task).map((tag) => (
               <Tag key={tag} size="small">
                 {tag}
@@ -368,38 +370,38 @@ export function BackupTasksPage() {
       ),
     },
     {
-      title: '下次备份 / 调度',
+      title: t('taskList.schedule'),
       dataIndex: 'cronExpr',
       render: (_: unknown, task: BackupTaskSummary) => (
         <div className="bx-stack">
-          <span className="bx-mobile-label">下次备份</span>
+          <span className="bx-mobile-label">{t('backup.next')}</span>
           {task.nextBackupAt ? (
             <time dateTime={task.nextBackupAt}>{formatDateTime(task.nextBackupAt)}</time>
           ) : !task.enabled ? (
-            '已停用'
+            t('taskList.paused')
           ) : task.cronExpr ? (
-            '暂无触发时间'
+            t('backup.noSchedule')
           ) : task.dependsOnTaskIds?.length ? (
-            '依赖触发'
+            t('backup.onSuccess')
           ) : (
-            '手动执行'
+            t('taskList.manual')
           )}
           {task.cronExpr && <code className="bx-muted">{task.cronExpr}</code>}
           {task.nextBackupOutsideWindow && (
             <Tag size="small" color="orange">
-              维护窗口外
+              {t('taskList.outside')}
             </Tag>
           )}
         </div>
       ),
     },
     {
-      title: '存储 / 保留',
+      title: t('taskList.targets'),
       dataIndex: 'storageTargetNames',
       render: (_: unknown, task: BackupTaskSummary) => {
         return (
           <div className="bx-stack">
-            <span className="bx-mobile-label">存储 / 保留</span>
+            <span className="bx-mobile-label">{t('taskList.targets')}</span>
             <TaskStorageLinks task={task} targets={storageTargets} />
             <span className="bx-muted">{retentionLabel(task, t)}</span>
           </div>
@@ -407,11 +409,11 @@ export function BackupTasksPage() {
       },
     },
     {
-      title: '保护策略',
+      title: t('taskList.policy'),
       dataIndex: 'slaHoursRpo',
       render: (_: unknown, task: BackupTaskSummary) => (
         <div className="bx-stack">
-          <span className="bx-mobile-label">保护策略</span>
+          <span className="bx-mobile-label">{t('taskList.policy')}</span>
           {task.slaHoursRpo > 0 && (
             <Tag size="small" color="arcoblue">
               RPO {task.slaHoursRpo}h
@@ -423,10 +425,10 @@ export function BackupTasksPage() {
             </span>
           ) : task.verifyEnabled && task.verifyCronExpr?.trim() ? (
             <Tag size="small" color="green">
-              定时验证
+              {t('backup.verify')}
             </Tag>
           ) : (
-            !task.slaHoursRpo && <span className="bx-muted">未配置</span>
+            !task.slaHoursRpo && <span className="bx-muted">{t('backup.unset')}</span>
           )}
           {task.nextVerifyAt && (
             <time className="bx-muted" dateTime={task.nextVerifyAt}>
@@ -437,13 +439,13 @@ export function BackupTasksPage() {
       ),
     },
     {
-      title: '最近执行',
+      title: t('backup.lastRun'),
       dataIndex: 'lastStatus',
       render: (_: unknown, task: BackupTaskSummary) => (
         <div className="bx-stack">
-          <span className="bx-mobile-label">最近执行</span>
+          <span className="bx-mobile-label">{t('backup.lastRun')}</span>
           <Tag color={getBackupTaskStatusColor(task.lastStatus)} size="small">
-            {getBackupTaskStatusLabel(task.lastStatus, t) || '未执行'}
+            {getBackupTaskStatusLabel(task.lastStatus, t) || t('taskList.never')}
           </Tag>
           {task.lastRunAt && (
             <time className="bx-muted" dateTime={task.lastRunAt}>
@@ -454,14 +456,14 @@ export function BackupTasksPage() {
       ),
     },
     {
-      title: '操作',
+      title: t('common.actions'),
       dataIndex: 'actions',
       width: writable ? 192 : 82,
       className: 'bx-row-actions',
       render: (_: unknown, task: BackupTaskSummary) => (
         <div className="bx-actions">
           <Link className="bx-link" to={`/backup/records?taskId=${task.id}`}>
-            记录
+            {t('taskList.records')}
           </Link>
           {writable && (
             <>
@@ -471,7 +473,7 @@ export function BackupTasksPage() {
                 disabled={task.lastStatus === 'running'}
                 onClick={() => void handleRun(task)}
               >
-                立即执行
+                {t('backup.runNow')}
               </Button>
               <Dropdown
                 trigger="click"
@@ -484,15 +486,21 @@ export function BackupTasksPage() {
                       if (key === 'delete') setRemovalIds([task.id])
                     }}
                   >
-                    <Menu.Item key="edit">编辑</Menu.Item>
-                    <Menu.Item key="toggle">{task.enabled ? '停用' : '启用'}</Menu.Item>
+                    <Menu.Item key="edit">{t('common.edit')}</Menu.Item>
+                    <Menu.Item key="toggle">
+                      {task.enabled ? t('taskList.disable') : t('backup.enable')}
+                    </Menu.Item>
                     <Menu.Item key="delete">
-                      <Typography.Text type="error">删除</Typography.Text>
+                      <Typography.Text type="error">{t('common.delete')}</Typography.Text>
                     </Menu.Item>
                   </Menu>
                 }
               >
-                <Button size="small" aria-label={task.name + ' 更多操作'} icon={<IconMore />} />
+                <Button
+                  size="small"
+                  aria-label={t('storage.more', { name: task.name })}
+                  icon={<IconMore />}
+                />
               </Dropdown>
             </>
           )}
@@ -503,9 +511,9 @@ export function BackupTasksPage() {
 
   return (
     <div className="bx-page">
-      <PageHeading title="备份任务" description="按本地时间显示。维护窗口外的备份将跳过本轮。">
+      <PageHeading title={t('backup.tasks')} description={t('taskList.intro')}>
         <Button
-          aria-label="刷新任务"
+          aria-label={t('taskList.refresh')}
           icon={<IconRefresh />}
           loading={loading}
           onClick={() => void loadData()}
@@ -560,7 +568,7 @@ export function BackupTasksPage() {
               setDrawerVisible(true)
             }}
           >
-            新建任务
+            {t('taskList.create')}
           </Button>
         )}
       </PageHeading>
@@ -571,11 +579,10 @@ export function BackupTasksPage() {
           type="info"
           content={
             <>
-              创建任务前，请先添加或启用一个{' '}
+              {t('taskList.needTarget')}{' '}
               <Link className="bx-link" to="/storage-targets">
-                存储目标
+                {t('backup.storageTarget')}
               </Link>
-              。
             </>
           }
         />
@@ -698,7 +705,7 @@ export function BackupTasksPage() {
               {t('batchTasks.delete')}
             </Button>
             <Button size="small" type="text" onClick={() => setSelectedIds([])}>
-              取消
+              {t('common.cancel')}
             </Button>
           </div>
         )}

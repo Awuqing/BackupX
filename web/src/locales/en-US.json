@@ -1364,6 +1364,20 @@
     "recentFailure": "Last run failed",
     "paused": "Paused",
     "noCheck": "No verification schedule",
-    "outsideNext": "Next run outside window"
+    "outsideNext": "Next run outside window",
+    "taskNode": "Task / node",
+    "host": "Local",
+    "schedule": "Next run / schedule",
+    "manual": "Manual",
+    "outside": "Outside window",
+    "targets": "Storage / retention",
+    "policy": "Protection",
+    "never": "Not run",
+    "records": "Runs",
+    "disable": "Pause",
+    "intro": "Times are local. Runs outside maintenance windows are skipped.",
+    "refresh": "Refresh tasks",
+    "create": "New task",
+    "needTarget": "Add or enable a storage target before creating a task."
   }
 }
