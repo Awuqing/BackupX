@@ -68,8 +68,8 @@ func (s *UserService) Create(ctx context.Context, input UserUpsertInput) (*UserS
 	if !model.IsValidRole(input.Role) {
 		return nil, apperror.BadRequest("USER_INVALID", "非法的角色", nil)
 	}
-	if strings.TrimSpace(input.Password) == "" {
-		return nil, apperror.BadRequest("USER_INVALID", "创建用户必须指定密码", nil)
+	if err := validateAccountInput(input.Username, input.DisplayName, input.Password, true); err != nil {
+		return nil, err
 	}
 	existing, err := s.users.FindByUsername(ctx, strings.TrimSpace(input.Username))
 	if err != nil {
@@ -109,6 +109,9 @@ func (s *UserService) Update(ctx context.Context, id uint, input UserUpsertInput
 	if !model.IsValidRole(input.Role) {
 		return nil, apperror.BadRequest("USER_INVALID", "非法的角色", nil)
 	}
+	if err := validateAccountInput(input.Username, input.DisplayName, input.Password, false); err != nil {
+		return nil, err
+	}
 	// 校验用户名冲突
 	if strings.TrimSpace(input.Username) != existing.Username {
 		dup, err := s.users.FindByUsername(ctx, strings.TrimSpace(input.Username))
@@ -124,7 +127,7 @@ func (s *UserService) Update(ctx context.Context, id uint, input UserUpsertInput
 			return nil, err
 		}
 	}
-	passwordChanged := strings.TrimSpace(input.Password) != ""
+	passwordChanged := input.Password != ""
 	identityChanged := strings.TrimSpace(input.Username) != existing.Username || input.Role != existing.Role || input.Disabled != existing.Disabled
 	if passwordChanged || identityChanged {
 		existing.SessionVersion++

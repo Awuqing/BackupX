@@ -106,6 +106,9 @@ func (s *AuthService) Setup(ctx context.Context, input SetupInput) (*AuthPayload
 		return nil, apperror.Conflict("AUTH_SETUP_DISABLED", "系统已初始化，请直接登录", nil)
 	}
 
+	if err := validateAccountInput(input.Username, input.DisplayName, input.Password, true); err != nil {
+		return nil, err
+	}
 	hash, err := security.HashPassword(input.Password)
 	if err != nil {
 		return nil, apperror.Internal("AUTH_HASH_FAILED", "无法处理密码", err)
@@ -323,6 +326,9 @@ func (s *AuthService) ChangePassword(ctx context.Context, subject string, input 
 	}
 	if err := security.ComparePassword(user.PasswordHash, input.OldPassword); err != nil {
 		return apperror.BadRequest("AUTH_WRONG_PASSWORD", "旧密码不正确", err)
+	}
+	if err := validateAccountPassword(input.NewPassword); err != nil {
+		return err
 	}
 	hash, err := security.HashPassword(input.NewPassword)
 	if err != nil {
