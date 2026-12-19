@@ -59,6 +59,34 @@ func TestApiKeyService_CreateAndAuthenticate(t *testing.T) {
 	}
 }
 
+func TestApiKeyStreamFollowsAccessChanges(t *testing.T) {
+	ctx := t.Context()
+	s := newApiKeyTestService(t)
+	created, err := s.Create(ctx, "admin", ApiKeyCreateInput{Name: "reports:night", Role: "viewer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject, role, err := s.Authenticate(ctx, created.PlainKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want bool) {
+		t.Helper()
+		if active, err := s.StreamActive(ctx, subject, role); active != want || err != nil {
+			t.Fatalf("active %v: %v", active, err)
+		}
+	}
+	check(true)
+	if err := s.ToggleDisabled(ctx, created.ApiKey.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+	if err := s.Revoke(ctx, created.ApiKey.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}
+
 func TestApiKeyService_AuthenticateRejectsInvalid(t *testing.T) {
 	svc := newApiKeyTestService(t)
 	ctx := context.Background()

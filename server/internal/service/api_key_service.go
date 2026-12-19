@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -168,6 +169,23 @@ func (s *ApiKeyService) Authenticate(ctx context.Context, rawKey string) (string
 	}
 	subject := fmt.Sprintf("api_key:%d:%s", key.ID, key.Name)
 	return subject, key.Role, nil
+}
+
+// StreamActive 复核已建立的订阅，不保留原始凭据，也不把心跳计为一次调用。
+func (s *ApiKeyService) StreamActive(ctx context.Context, subject, role string) (bool, error) {
+	parts := strings.SplitN(subject, ":", 3)
+	if len(parts) != 3 || parts[0] != "api_key" {
+		return false, nil
+	}
+	id, err := strconv.ParseUint(parts[1], 10, strconv.IntSize)
+	if err != nil || id == 0 {
+		return false, nil
+	}
+	key, err := s.repo.FindByID(ctx, uint(id))
+	if err != nil {
+		return false, err
+	}
+	return key != nil && !key.Disabled && key.Role == role && key.Name == parts[2] && (key.ExpiresAt == nil || time.Now().Before(*key.ExpiresAt)), nil
 }
 
 func toApiKeySummary(key *model.ApiKey) ApiKeySummary {
