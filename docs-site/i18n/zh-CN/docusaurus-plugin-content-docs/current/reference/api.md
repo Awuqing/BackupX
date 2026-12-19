@@ -59,7 +59,7 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 | `POST` | `/api/auth/login` | 公开 | 完成密码或 MFA 登录并获取 JWT |
 | `POST` | `/api/auth/otp/send` | 公开 | 发送已配置的登录 OTP |
 | `POST` | `/api/auth/webauthn/login/options` | 公开 | 开始通行密钥登录 |
-| `POST` | `/api/auth/logout` | 已认证 | 确认登出；客户端必须丢弃无状态 JWT |
+| `POST` | `/api/auth/logout` | 已认证 | 确认本地登出，客户端需丢弃当前 JWT |
 | `GET` | `/api/auth/profile` | 已认证 | 读取当前账号 |
 | `PUT` | `/api/auth/password` | 已认证 | 修改当前账号密码 |
 | `POST` | `/api/auth/2fa/setup` | 已认证 | 准备 TOTP 注册 |

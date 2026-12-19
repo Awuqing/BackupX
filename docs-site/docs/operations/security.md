@@ -46,9 +46,17 @@ When an SSH bastion is required, bind tunnels to loopback, verify host keys, use
 
 Create separate named users instead of sharing the initial administrator. Enable two-factor authentication or passkeys for privileged accounts. Review trusted devices and recovery codes periodically.
 
-User JWTs are stateless. Logout removes the client copy but does not revoke a token that was already copied elsewhere. Set `security.jwt_expire` to the shortest practical lifetime, protect Bearer tokens, and rotate the JWT secret when all active sessions must be invalidated.
+The Master checks the current user, role, enabled state and session version on authenticated JWT requests. A password, username or role change, disabling an account or an administrator resetting MFA invalidates previous login sessions. Open event and log streams recheck access periodically. Keep at least one enabled administrator.
+
+Signing out clears the local login. To end all logins for one account, an administrator can use the **End sessions** action in Users. This also clears trusted devices. The password, MFA configuration and independently issued API keys remain in place. Disable or revoke affected keys separately. Set `security.jwt_expire` to a practical short lifetime.
 
 API keys use the same role checks as interactive users. Their plaintext is shown only once; the database stores a keyed hash. Give automation the lowest role it needs, set an expiry, keep the key in a secret manager, and revoke unused keys. Avoid administrator API keys for monitoring.
+
+## Upgrading existing installations
+
+Protect a recoverable copy of the database, configuration and encryption key before upgrading. New and edited task templates use encrypted storage. Existing templates remain readable and omit saved passwords from API responses. Review and re-save older database templates to encrypt their stored configuration. Historical snapshots may still hold older values.
+
+Review who had access to previous settings, templates, notifications and exports. If exposure is suspected, preserve evidence and plan credential replacement privately. Confirm that encrypted backups can be restored before changing key material.
 
 ## Protect control-plane secrets
 

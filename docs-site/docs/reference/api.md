@@ -59,7 +59,7 @@ Viewers can use read endpoints except node filesystem browsing. Operators can ru
 | `POST` | `/api/auth/login` | Public | Complete password or MFA login and obtain a JWT |
 | `POST` | `/api/auth/otp/send` | Public | Send a configured login OTP |
 | `POST` | `/api/auth/webauthn/login/options` | Public | Begin passkey login |
-| `POST` | `/api/auth/logout` | Auth | Acknowledge logout; the client must discard its stateless JWT |
+| `POST` | `/api/auth/logout` | Auth | Acknowledge local logout. The client must discard its JWT |
 | `GET` | `/api/auth/profile` | Auth | Read the current account |
 | `PUT` | `/api/auth/password` | Auth | Change the current account password |
 | `POST` | `/api/auth/2fa/setup` | Auth | Prepare TOTP enrollment |
