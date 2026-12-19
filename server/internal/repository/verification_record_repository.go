@@ -44,7 +44,7 @@ func (r *GormVerificationRecordRepository) Create(ctx context.Context, item *mod
 }
 
 func (r *GormVerificationRecordRepository) Update(ctx context.Context, item *model.VerificationRecord) error {
-	return r.db.WithContext(ctx).Save(item).Error
+	return updateOperationResult(r.db.WithContext(ctx), item.ID, item, "Summary", "LogContent")
 }
 
 func (r *GormVerificationRecordRepository) Delete(ctx context.Context, id uint) error {

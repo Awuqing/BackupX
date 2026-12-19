@@ -42,7 +42,7 @@ func (r *GormReplicationRecordRepository) Create(ctx context.Context, item *mode
 }
 
 func (r *GormReplicationRecordRepository) Update(ctx context.Context, item *model.ReplicationRecord) error {
-	return r.db.WithContext(ctx).Save(item).Error
+	return updateOperationResult(r.db.WithContext(ctx), item.ID, item, "Checksum", "FileSize")
 }
 
 func (r *GormReplicationRecordRepository) FindByID(ctx context.Context, id uint) (*model.ReplicationRecord, error) {

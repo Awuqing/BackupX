@@ -46,7 +46,7 @@ func (r *GormRestoreRecordRepository) Create(ctx context.Context, item *model.Re
 }
 
 func (r *GormRestoreRecordRepository) Update(ctx context.Context, item *model.RestoreRecord) error {
-	return r.db.WithContext(ctx).Save(item).Error
+	return updateOperationResult(r.db.WithContext(ctx), item.ID, item, "LogContent")
 }
 
 // UpdateRunning 仅更新执行字段。超时和节点回报竞争时只允许首个终态落库，
