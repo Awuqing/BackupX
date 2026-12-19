@@ -2,7 +2,26 @@ import type { BackupLogEvent } from './backup-records'
 
 export type RestoreRecordStatus = 'running' | 'success' | 'failed'
 
+export interface RestoreSource {
+  targetId: number
+  name: string
+  type: string
+  enabled: boolean
+  matched: number
+  required: number
+  selectable: boolean
+}
+
+export interface RestoreOptions {
+  sourceTargetId?: number
+  selectedPaths?: string[]
+  targetPath?: string
+  restoreTime?: string
+}
+
 export interface RestoreRecordSummary {
+  sourceTargetId?: number
+  sourceTargetName?: string
   restoreTime?: string
   id: number
   backupRecordId: number

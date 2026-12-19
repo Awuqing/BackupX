@@ -170,7 +170,11 @@ export function BackupRecordLogDrawer({
     submittingRestore.current = true
     setRestoreLoading(true)
     try {
-      const restore = await startRestoreFromBackup(recordId, selection, targetPath, restoreTime)
+      const restore = await startRestoreFromBackup(recordId, {
+        selectedPaths: selection,
+        targetPath,
+        restoreTime,
+      })
       if (controller.signal.aborted) return
       Message.success(t('records.restoreStarted'))
       setContentsVisible(false)

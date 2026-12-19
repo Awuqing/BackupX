@@ -196,7 +196,10 @@ it('confirms selective restore with a custom location and preserves selection on
   fireEvent.click(await screen.findByText('模拟确认'))
   expect(await screen.findByText('/restore/records?restoreId=6')).toBeInTheDocument()
   expect(startRestoreFromBackup).toHaveBeenCalledOnce()
-  expect(startRestoreFromBackup).toHaveBeenCalledWith(4, ['docs/data'], '/srv/restore', undefined)
+  expect(startRestoreFromBackup).toHaveBeenCalledWith(4, {
+    selectedPaths: ['docs/data'],
+    targetPath: '/srv/restore',
+  })
 })
 
 it('shows the exact object before deletion and does nothing when canceled', async () => {

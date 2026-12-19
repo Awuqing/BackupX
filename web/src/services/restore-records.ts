@@ -1,6 +1,8 @@
 import { http, type ApiEnvelope, unwrapApiEnvelope } from './http'
 import type { BackupLogEvent } from '../types/backup-records'
 import type {
+  RestoreOptions,
+  RestoreSource,
   RestoreRecordDetail,
   RestoreRecordListFilter,
   RestoreRecordSummary,
@@ -41,27 +43,19 @@ export async function getRestoreRecord(id: number, signal?: AbortSignal) {
   return unwrapApiEnvelope(response.data)
 }
 
-// startRestoreFromBackup 通过源备份记录启动恢复。两个可选项互不影响：
-//   - selectedPaths 非空时为按需（选择性）恢复，仅还原选中的文件/目录；
-//   - targetPath 指定本机文件归档的恢复目录，或 SQLite 的新文件绝对路径。
-// 返回新建的恢复记录详情。
-export async function startRestoreFromBackup(
-  backupRecordId: number,
-  selectedPaths?: string[],
-  targetPath?: string,
-  restoreTime?: string,
-) {
-  const body: { selectedPaths?: string[]; targetPath?: string; restoreTime?: string } = {}
-  if (selectedPaths !== undefined) {
-    body.selectedPaths = selectedPaths
-  }
-  if (targetPath !== undefined) {
-    body.targetPath = targetPath.trim()
-  }
-  if (restoreTime !== undefined) body.restoreTime = restoreTime
+export async function listRestoreSources(id: number, signal: AbortSignal) {
+  const response = await http.get<ApiEnvelope<RestoreSource[]>>(
+    `/backup/records/${id}/restore-sources`,
+    { signal },
+  )
+  return unwrapApiEnvelope(response.data)
+}
+
+// 仅传已确认的选项。省略 sourceTargetId 时继续从各归档的原存储恢复。
+export async function startRestoreFromBackup(backupRecordId: number, options: RestoreOptions = {}) {
   const response = await http.post<ApiEnvelope<RestoreRecordDetail>>(
     `/backup/records/${backupRecordId}/restore`,
-    body,
+    options,
   )
   return unwrapApiEnvelope(response.data)
 }
