@@ -61,9 +61,15 @@ func (h *TaskExportHandler) Export(c *gin.Context) {
 		fmt.Sprintf("导出 %d 个任务的配置为 JSON", payload.TaskCount))
 }
 
-// Import POST /api/backup/tasks/import
-// Body: ExportPayload JSON。返回每个任务的创建/跳过结果。
+func (h *TaskExportHandler) PreviewImport(c *gin.Context) {
+	h.processImport(c, true)
+}
+
 func (h *TaskExportHandler) Import(c *gin.Context) {
+	h.processImport(c, false)
+}
+
+func (h *TaskExportHandler) processImport(c *gin.Context, preview bool) {
 	const maxSize = 1 << 20
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxSize+1))
 	if err != nil {
@@ -78,7 +84,10 @@ func (h *TaskExportHandler) Import(c *gin.Context) {
 		response.Error(c, apperror.New(stdhttp.StatusRequestEntityTooLarge, "TASK_IMPORT_TOO_LARGE", "导入文件过大（上限 1 MiB）", nil))
 		return
 	}
-	var payload service.ExportPayload
+	var payload struct {
+		service.ExportPayload
+		service.TaskImportOptions
+	}
 	if err := json.Unmarshal(body, &payload); err != nil {
 		response.Error(c, apperror.BadRequest("TASK_IMPORT_INVALID", "JSON 格式不合法", err))
 		return
@@ -87,7 +96,20 @@ func (h *TaskExportHandler) Import(c *gin.Context) {
 		response.Error(c, apperror.BadRequest("TASK_IMPORT_INVALID", "文件中未包含任何任务", nil))
 		return
 	}
-	results, err := h.service.Import(c.Request.Context(), payload)
+	if preview {
+		if len(payload.DatabasePasswords) != 0 {
+			response.Error(c, apperror.BadRequest("TASK_IMPORT_INVALID", "预览请求不能包含数据库密码", nil))
+			return
+		}
+		items, err := h.service.PreviewImport(c.Request.Context(), payload.ExportPayload)
+		if err != nil {
+			response.Error(c, err)
+			return
+		}
+		response.Success(c, items)
+		return
+	}
+	results, err := h.service.ImportWithOptions(c.Request.Context(), payload.ExportPayload, payload.TaskImportOptions)
 	if err != nil {
 		response.Error(c, err)
 		return

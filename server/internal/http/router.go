@@ -168,6 +168,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		if deps.TaskExportService != nil {
 			taskExportHandler := NewTaskExportHandler(deps.TaskExportService, deps.AuditService)
 			backupTasks.GET("/export", taskExportHandler.Export)
+			backupTasks.POST("/import-preview", RequireNotViewer(), taskExportHandler.PreviewImport)
 			backupTasks.POST("/import", RequireNotViewer(), taskExportHandler.Import)
 		}
 		if deps.VerificationService != nil {
