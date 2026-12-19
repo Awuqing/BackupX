@@ -154,10 +154,11 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 }
 
 type RestoreOptions struct {
-	SourceTargetID uint
-	SelectedPaths  []string
-	TargetPath     string
-	RestoreTime    string
+	ExpectedTaskUpdatedAt *time.Time
+	SourceTargetID        uint
+	SelectedPaths         []string
+	TargetPath            string
+	RestoreTime           string
 }
 
 func (s *RestoreService) restoreRecord(ctx context.Context, backupRecordID uint) (*model.BackupRecord, error) {
@@ -209,6 +210,9 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 	}
 	if task == nil {
 		return nil, apperror.New(404, "BACKUP_TASK_NOT_FOUND", "关联的备份任务不存在", fmt.Errorf("backup task %d not found", record.TaskID))
+	}
+	if reviewed := options.ExpectedTaskUpdatedAt; reviewed != nil && !task.UpdatedAt.Equal(*reviewed) {
+		return nil, apperror.Conflict("RESTORE_TASK_CHANGED", "任务配置已变更，请关闭恢复窗口并重新核对目标", nil)
 	}
 	if err := validateDatabaseScope(task.Type, task.DBName); err != nil {
 		return nil, err

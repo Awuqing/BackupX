@@ -35,6 +35,13 @@ func decodeRestoreInput(body io.Reader) (service.RestoreOptions, error) {
 		}
 		seen[key] = true
 		switch key {
+		case "expectedTaskUpdatedAt":
+			if err := decoder.Decode(&input.ExpectedTaskUpdatedAt); err != nil {
+				return input, err
+			}
+			if input.ExpectedTaskUpdatedAt == nil || input.ExpectedTaskUpdatedAt.IsZero() {
+				return input, fmt.Errorf("expectedTaskUpdatedAt requires a timestamp")
+			}
 		case "sourceTargetId":
 			if err := decoder.Decode(&input.SourceTargetID); err != nil {
 				return input, err

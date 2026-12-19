@@ -1,0 +1,47 @@
+package service
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"backupx/server/internal/apperror"
+	"backupx/server/internal/model"
+)
+
+func recordedRestoreTask(t *testing.T, h *restoreTestHarness) (*model.BackupTask, *model.BackupRecord) {
+	t.Helper()
+	task, err := h.tasks.FindByID(t.Context(), 1)
+	if err != nil || task == nil {
+		t.Fatalf("task: %v", err)
+	}
+	now := time.Now().UTC()
+	source := &model.BackupRecord{TaskID: task.ID, NodeID: task.NodeID, StorageTargetID: task.StorageTargetID, Status: model.BackupRecordStatusSuccess, FileName: "data.tar", StoragePath: "fixture/data.tar", StartedAt: now, CompletedAt: &now}
+	if err := h.records.Create(t.Context(), source); err != nil {
+		t.Fatal(err)
+	}
+	return task, source
+}
+
+func TestRestoreReviewRejectsStaleTaskBeforeEnqueue(t *testing.T) {
+	h := newRestoreTestHarness(t, true)
+	ctx := t.Context()
+	task, record := recordedRestoreTask(t, h)
+	stale := task.UpdatedAt.Add(-time.Nanosecond)
+	detail, err := h.service.StartWithOptions(ctx, record.ID, "operator", RestoreOptions{ExpectedTaskUpdatedAt: &stale})
+	var appErr *apperror.AppError
+	if detail != nil || !errors.As(err, &appErr) || appErr.Code != "RESTORE_TASK_CHANGED" {
+		t.Fatalf("accepted stale review: %v", err)
+	}
+	if n, err := h.restores.Count(ctx); err != nil || n != 0 || len(h.dispatcher.snapshot()) != 0 {
+		t.Fatalf("stale review created work: %d %v", n, err)
+	}
+	reviewed := task.UpdatedAt.In(time.FixedZone("UTC+8", 8*3600))
+	if err := h.tasks.UpdateRunStatus(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	detail, err = h.service.StartWithOptions(ctx, record.ID, "operator", RestoreOptions{ExpectedTaskUpdatedAt: &reviewed})
+	if err != nil || detail == nil || len(h.dispatcher.snapshot()) != 1 {
+		t.Fatalf("unrelated run invalidated the review: %v", err)
+	}
+}
