@@ -389,31 +389,30 @@ export function BackupTasksPage() {
       },
     },
     {
-      title: 'SLA',
+      title: '保护策略',
       dataIndex: 'slaHoursRpo',
       render: (value: number, record: BackupTaskSummary) => {
-        if (value <= 0) return <span style={{ color: 'var(--color-text-3)' }}>未配置</span>
-        // 简单着色：仅根据是否启用验证/SLA 显示徽章（实时 SLA 违约见 Dashboard）
-        const bits = [
-          <Tag key="rpo" color="arcoblue" bordered size="small">
-            RPO {value}h
-          </Tag>,
-        ]
-        if (record.verifyEnabled)
-          bits.push(
-            <Tag key="verify" color="green" bordered size="small">
-              定时验证
-            </Tag>,
-          )
+        if (!value && !record.verifyEnabled)
+          return <Typography.Text type="secondary">未配置</Typography.Text>
         return (
           <Space size={4} wrap>
-            {bits}
+            {value > 0 && (
+              <Tag color="arcoblue" bordered size="small">
+                RPO {value}h
+              </Tag>
+            )}
+            {record.verifyEnabled && (
+              <Tag color="green" bordered size="small">
+                定时验证
+              </Tag>
+            )}
           </Space>
         )
       },
     },
     {
       title: '最近状态',
+      dataIndex: 'lastStatus',
       render: (value: BackupTaskSummary['lastStatus']) => {
         const label = getBackupTaskStatusLabel(value)
         return label ? (
