@@ -111,6 +111,17 @@ func ValidateNewSQLitePath(original, destination string) error {
 		if destination == origin+suffix {
 			return fmt.Errorf("SQLite destination conflicts with the original database")
 		}
+		// 不占用其他数据库的日志文件名，包含通过不同目录别名指回原库的情况。
+		if suffix != "" && strings.HasSuffix(strings.ToLower(destination), suffix) {
+			base := destination[:len(destination)-len(suffix)]
+			if info, err := os.Stat(base); err == nil {
+				if info.Mode().IsRegular() {
+					return fmt.Errorf("SQLite destination is reserved for an existing database")
+				}
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
 	}
 	return checkVacantSQLitePath(destination)
 }

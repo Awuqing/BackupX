@@ -188,6 +188,17 @@ func TestValidateNewSQLitePathRejectsOrphanFilesBeforeRestore(t *testing.T) {
 	}
 }
 
+func TestSQLiteRestoreDoesNotClaimAnotherDatabaseJournal(t *testing.T) {
+	dir := t.TempDir()
+	other := filepath.Join(dir, "inventory.db")
+	execSQLite(t, sqliteFixture(t, other), "CREATE TABLE inventory(id INTEGER)")
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if err := ValidateNewSQLitePath(filepath.Join(dir, "ledger.db"), other+suffix); err == nil {
+			t.Fatalf("accepted companion filename %s", suffix)
+		}
+	}
+}
+
 func TestSQLiteRunnerMultiStepAndCleanup(t *testing.T) {
 	dir := t.TempDir()
 	task := TaskSpec{Name: "snapshot", Type: "sqlite", TempDir: dir, Database: DatabaseSpec{Path: filepath.Join(dir, "ledger")}}
