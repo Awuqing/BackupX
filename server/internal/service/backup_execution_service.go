@@ -1205,10 +1205,11 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 	var failedMessages []string
 	for _, r := range uploadResults {
 		if r.Status == "success" {
-			anySuccess = true
-			if selectedStorageTargetID == task.StorageTargetID {
+			// 主目标成功时始终优先使用它，否则使用第一个成功的备用目标。
+			if !anySuccess || r.StorageTargetID == task.StorageTargetID {
 				selectedStorageTargetID = r.StorageTargetID
 			}
+			anySuccess = true
 		} else if r.Error != "" {
 			failedMessages = append(failedMessages, fmt.Sprintf("%s: %s", r.StorageTargetName, r.Error))
 		}

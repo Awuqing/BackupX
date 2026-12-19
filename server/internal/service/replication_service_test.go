@@ -159,6 +159,31 @@ func TestReplicationService_RejectsSameTarget(t *testing.T) {
 	}
 }
 
+func TestMultiTargetBackupPrefersSuccessfulPrimary(t *testing.T) {
+	h := newReplicationTestHarness(t)
+	ctx := context.Background()
+	task, err := h.execution.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.StorageTargets = []model.StorageTarget{{ID: 1}, {ID: 2}}
+	if err := h.execution.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := h.execution.RunTaskByIDSync(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backup.StorageTargetID != task.StorageTargetID || len(backup.StorageUploadResults) != 2 {
+		t.Fatalf("expected both copies with primary %d, got %+v", task.StorageTargetID, backup)
+	}
+	for _, result := range backup.StorageUploadResults {
+		if result.Status != "success" {
+			t.Fatalf("upload failed: %+v", result)
+		}
+	}
+}
+
 func TestAutomaticReplicationReadsFinalizedSource(t *testing.T) {
 	h := newReplicationTestHarness(t)
 	ctx := context.Background()
