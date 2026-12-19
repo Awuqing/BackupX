@@ -517,23 +517,18 @@ export function BackupTaskFormDrawer({
     const paths = draft.sourcePaths?.length > 0 ? draft.sourcePaths : ['']
     return (
       <Space direction="vertical" size={18} className="bx-task-fields">
-        {hasPool && (
-          <Alert
-            type="info"
-            content="任务运行时才会选定服务器。请手动填写源配置，并确认池内各节点均可访问。"
-          />
-        )}
+        {hasPool && <Alert type="info" content={t('taskForm.poolManual')} />}
         {isFileBackupTask(draft.type) ? (
           <>
             <div>
-              <Typography.Text>源路径</Typography.Text>
+              <Typography.Text>{t('backup.sourcePath')}</Typography.Text>
               <Space direction="vertical" size="medium" style={{ width: '100%' }}>
                 {paths.map((p, index) => (
                   <Grid.Row key={index} gutter={8} align="center">
                     <Grid.Col flex="1" style={{ minWidth: 0 }}>
                       <DirectoryPicker
                         value={p}
-                        placeholder={`源路径 ${index + 1}，例如：/var/www/html`}
+                        placeholder={t('taskForm.pathExample', { index: index + 1 })}
                         mode="directory"
                         nodeId={browseNodeId}
                         onChange={(value) => updateSourcePath(index, value)}
@@ -542,7 +537,7 @@ export function BackupTaskFormDrawer({
                     <Grid.Col flex="none">
                       <Button
                         type="text"
-                        aria-label={`移除源路径 ${index + 1}`}
+                        aria-label={t('taskForm.removePath', { index: index + 1 })}
                         icon={<IconDelete />}
                         status="danger"
                         disabled={paths.length <= 1}
@@ -552,15 +547,16 @@ export function BackupTaskFormDrawer({
                   </Grid.Row>
                 ))}
                 <Button type="dashed" long icon={<IconPlus />} onClick={addSourcePath}>
-                  添加源路径
+                  {t('taskForm.addPath')}
                 </Button>
               </Space>
             </div>
             <div>
-              <Typography.Text>排除规则</Typography.Text>
+              <Typography.Text>{t('backup.excludePatterns')}</Typography.Text>
               <Input.TextArea
+                aria-label={t('backup.excludePatterns')}
                 value={excludePatternsText}
-                placeholder={'每行一条，例如\nnode_modules\n*.log'}
+                placeholder={t('taskForm.patternExample')}
                 autoSize={{ minRows: 4, maxRows: 8 }}
                 onChange={(value) => setExcludePatternsText(value)}
               />
@@ -570,10 +566,10 @@ export function BackupTaskFormDrawer({
 
         {isSQLiteBackupTask(draft.type) ? (
           <div>
-            <Typography.Text>SQLite 数据库文件</Typography.Text>
+            <Typography.Text>{t('taskForm.sqliteFile')}</Typography.Text>
             <DirectoryPicker
               value={draft.dbPath}
-              placeholder="例如：/data/app.db"
+              placeholder={t('taskForm.sqliteExample')}
               mode="file"
               nodeId={browseNodeId}
               onChange={(value) => updateDraft({ dbPath: value })}

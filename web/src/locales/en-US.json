@@ -1496,7 +1496,14 @@
     "poolOptional": "Pool label (optional)",
     "pool": "Pool label",
     "poolExample": "Match an online server by label",
-    "remoteHint": "The agent on {{name}} creates and uploads the backup."
+    "remoteHint": "The agent on {{name}} creates and uploads the backup.",
+    "poolManual": "The server is selected at runtime. Enter the source manually and make sure every server in the pool can access it.",
+    "addPath": "Add source path",
+    "sqliteFile": "SQLite database file",
+    "sqliteExample": "e.g. /data/app.db",
+    "pathExample": "Source {{index}}, e.g. /var/www/html",
+    "removePath": "Remove source {{index}}",
+    "patternExample": "One pattern per line, e.g.\nnode_modules\n*.log"
   },
   "databasePicker": {
     "placeholder": "Database names, separated by commas",
