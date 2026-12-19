@@ -1,9 +1,13 @@
+import { lazy } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
-import { AppLayout } from '../layouts/AppLayout'
 import { DeferredContent } from '../components/common/DeferredContent'
 import { LoginPage } from '../pages/login/LoginPage'
 import { ProtectedRoute } from './ProtectedRoute'
 import { appRoutes, type AppRouteDefinition } from './routes'
+
+const AppLayout = lazy(() =>
+  import('../layouts/AppLayout').then((module) => ({ default: module.AppLayout })),
+)
 
 function renderRoute(route: AppRouteDefinition) {
   return (
@@ -28,7 +32,9 @@ export function RouterView() {
         path="/"
         element={
           <ProtectedRoute>
-            <AppLayout />
+            <DeferredContent>
+              <AppLayout />
+            </DeferredContent>
           </ProtectedRoute>
         }
       >
