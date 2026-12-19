@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 
@@ -463,87 +464,69 @@ func (s *DashboardService) NodePerformance(ctx context.Context, days int) ([]Nod
 	if err != nil {
 		return nil, apperror.Internal("DASHBOARD_NODE_PERF_FAILED", "无法获取节点列表", err)
 	}
-	// records 里没有直接的 node_id（通过 BackupTask.NodeID 关联）；
-	// 先取近 N 天全部记录，按 record.NodeID 聚合（该字段已在第二轮加入）。
-	items, err := s.records.List(ctx, repository.BackupRecordListOptions{DateFrom: &since})
+	items, err := s.records.NodeRunsSince(ctx, since)
 	if err != nil {
-		return nil, apperror.Internal("DASHBOARD_NODE_PERF_FAILED", "无法获取备份记录", err)
+		return nil, apperror.Internal("DASHBOARD_NODE_PERF_FAILED", "无法统计节点执行情况", err)
 	}
-	bucket := map[uint]*nodeAgg{}
-	for i := range items {
-		r := items[i]
-		a, ok := bucket[r.NodeID]
-		if !ok {
-			a = &nodeAgg{}
-			bucket[r.NodeID] = a
+	var localID uint
+	for _, node := range nodes {
+		if node.IsLocal {
+			localID = node.ID
+			break
 		}
-		a.total++
-		switch r.Status {
-		case model.BackupRecordStatusSuccess:
-			a.success++
-			a.bytes += r.FileSize
-			a.durSecs += int64(r.DurationSeconds)
-		case model.BackupRecordStatusFailed:
-			a.failed++
+	}
+	// 兼容旧记录上代表本机的 0，与显式绑定到本机 ID 的记录合并。
+	totals := make(map[uint]repository.NodeRunTotals, len(items))
+	for _, item := range items {
+		id := item.NodeID
+		if id == 0 {
+			id = localID
 		}
+		total := totals[id]
+		total.Total += item.Total
+		total.Failed += item.Failed
+		total.Success += item.Success
+		total.TotalBytes += item.TotalBytes
+		total.DurationSeconds += item.DurationSeconds
+		totals[id] = total
 	}
 	out := make([]NodePerformance, 0, len(nodes)+1)
-	// 确保"本机 Master"(id=0) 也被纳入，即便无记录
-	seenLocal := false
-	for _, n := range nodes {
-		a := bucket[n.ID]
-		if a == nil {
-			a = &nodeAgg{}
-		}
-		perf := buildNodePerformance(n.ID, n.Name, n.IsLocal, a)
-		out = append(out, perf)
-		if n.ID == 0 || n.IsLocal {
-			seenLocal = true
-		}
+	for _, node := range nodes {
+		out = append(out, buildNodePerformance(node.ID, node.Name, node.IsLocal, totals[node.ID]))
+		delete(totals, node.ID)
 	}
-	// 若 bucket 里还有 id=0（未注册的 Master）或记录绑定的 node 已被删，追加"其他"
-	if a, ok := bucket[0]; ok && !seenLocal {
-		out = append(out, buildNodePerformance(0, "本机 Master", true, a))
-	}
-	// 按成功率降序，其次按 totalRuns 降序
-	for i := 0; i < len(out); i++ {
-		for j := i + 1; j < len(out); j++ {
-			if out[j].SuccessRate > out[i].SuccessRate ||
-				(out[j].SuccessRate == out[i].SuccessRate && out[j].TotalRuns > out[i].TotalRuns) {
-				out[i], out[j] = out[j], out[i]
-			}
+	// 执行节点已删除时仍需保留窗口内的运行量。
+	for id, total := range totals {
+		name := fmt.Sprintf("节点 #%d", id)
+		if id == 0 {
+			name = "本机 Master"
 		}
+		out = append(out, buildNodePerformance(id, name, id == 0, total))
 	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].SuccessRate != out[j].SuccessRate {
+			return out[i].SuccessRate > out[j].SuccessRate
+		}
+		if out[i].TotalRuns != out[j].TotalRuns {
+			return out[i].TotalRuns > out[j].TotalRuns
+		}
+		return out[i].NodeID < out[j].NodeID
+	})
 	return out, nil
 }
 
-// nodeAgg 按节点汇总的中间聚合结构（性能统计用）。
-type nodeAgg struct {
-	total, success, failed int
-	bytes                  int64
-	durSecs                int64
-}
-
-func buildNodePerformance(nodeID uint, nodeName string, isLocal bool, a *nodeAgg) NodePerformance {
-	rate := 0.0
-	if a.total > 0 {
-		rate = float64(a.success) / float64(a.total)
+func buildNodePerformance(nodeID uint, nodeName string, isLocal bool, a repository.NodeRunTotals) NodePerformance {
+	result := NodePerformance{
+		NodeID: nodeID, NodeName: nodeName, IsLocal: isLocal,
+		TotalRuns: a.Total, SuccessRuns: a.Success, FailedRuns: a.Failed, TotalBytes: a.TotalBytes,
 	}
-	avgDur := 0.0
-	if a.success > 0 {
-		avgDur = float64(a.durSecs) / float64(a.success)
+	if a.Total > 0 {
+		result.SuccessRate = float64(a.Success) / float64(a.Total)
 	}
-	return NodePerformance{
-		NodeID:          nodeID,
-		NodeName:        nodeName,
-		IsLocal:         isLocal,
-		TotalRuns:       a.total,
-		SuccessRuns:     a.success,
-		FailedRuns:      a.failed,
-		SuccessRate:     rate,
-		TotalBytes:      a.bytes,
-		AvgDurationSecs: avgDur,
+	if a.Success > 0 {
+		result.AvgDurationSecs = float64(a.DurationSeconds) / float64(a.Success)
 	}
+	return result
 }
 
 // resolveVersionStatus 判断单个节点的版本健康度标签。
