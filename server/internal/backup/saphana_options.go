@@ -1,0 +1,47 @@
+package backup
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+)
+
+type SAPHANAOptions struct {
+	InstanceNumber string `json:"instanceNumber"`
+	BackupType     string `json:"backupType"`
+	BackupLevel    string `json:"backupLevel"`
+	BackupChannels int    `json:"backupChannels"`
+	MaxAttempts    int    `json:"maxRetries"` // 兼容旧字段名，包含首次执行
+}
+
+// ValidateSAPHANAOptions 同时处理本地规格和 Agent 收到的扩展配置。
+func ValidateSAPHANAOptions(db DatabaseSpec) (SAPHANAOptions, error) {
+	opts := SAPHANAOptions{InstanceNumber: db.InstanceNumber, BackupType: db.BackupType, BackupLevel: db.BackupLevel, BackupChannels: db.BackupChannels, MaxAttempts: db.MaxRetries}
+	if opts.BackupChannels == 0 {
+		opts.BackupChannels = 1
+	}
+	if opts.MaxAttempts == 0 {
+		opts.MaxAttempts = 3
+	}
+	if raw := strings.TrimSpace(db.ExtraConfig); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &opts); err != nil {
+			return SAPHANAOptions{}, errors.New("SAP HANA 扩展配置格式错误")
+		}
+	}
+	opts.InstanceNumber = strings.TrimSpace(opts.InstanceNumber)
+	if opts.BackupChannels < 1 || opts.BackupChannels > 32 {
+		return SAPHANAOptions{}, errors.New("SAP HANA 并行通道数应在 1 到 32 之间")
+	}
+	if opts.MaxAttempts < 1 || opts.MaxAttempts > 10 {
+		return SAPHANAOptions{}, errors.New("SAP HANA 最大尝试次数应在 1 到 10 之间")
+	}
+	if raw := strings.ToLower(strings.TrimSpace(opts.BackupType)); raw != "" && raw != normalizeBackupType(raw) {
+		return SAPHANAOptions{}, errors.New("SAP HANA 备份内容应为 data 或 log")
+	}
+	if raw := strings.ToLower(strings.TrimSpace(opts.BackupLevel)); raw != "" && raw != normalizeBackupLevel(raw) {
+		return SAPHANAOptions{}, errors.New("SAP HANA 备份级别无效")
+	}
+	opts.BackupType = normalizeBackupType(opts.BackupType)
+	opts.BackupLevel = normalizeBackupLevel(opts.BackupLevel)
+	return opts, nil
+}

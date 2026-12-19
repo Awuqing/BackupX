@@ -1,0 +1,38 @@
+package backup
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestSAPHANAOptionsRemoteMatchLocal(t *testing.T) {
+	local, err := ValidateSAPHANAOptions(DatabaseSpec{InstanceNumber: "03", BackupType: "data", BackupLevel: "differential", BackupChannels: 3, MaxRetries: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote, err := ValidateSAPHANAOptions(DatabaseSpec{ExtraConfig: `{"instanceNumber":" 03 ","backupLevel":"Differential","backupType":"DATA","backupChannels":3,"maxRetries":1,"other":true}`})
+	if err != nil || remote != local || remote.MaxAttempts != 1 || remote.BackupChannels != 3 {
+		t.Fatalf("different options: %+v %v", remote, err)
+	}
+	defaults, err := ValidateSAPHANAOptions(DatabaseSpec{})
+	if err != nil || defaults.MaxAttempts != 3 || defaults.BackupChannels != 1 || defaults.BackupLevel != "full" || defaults.BackupType != "data" {
+		t.Fatalf("defaults: %+v %v", defaults, err)
+	}
+}
+
+func TestSAPHANAOptionsInvalidNeverReachClient(t *testing.T) {
+	executor := &fakeCommandExecutor{}
+	runner := NewSAPHANARunner(executor)
+	for _, extra := range []string{`{"backupChannels":0}`, `{"backupChannels":33}`, `{"maxRetries":11}`, `{"maxRetries":1.5}`, `{"backupLevel":"other"}`, `{"backupType":"other"}`, `{"maxRetries":`} {
+		task := TaskSpec{Type: "saphana", Database: DatabaseSpec{Names: []string{"DEMO"}, ExtraConfig: extra}, TempDir: t.TempDir()}
+		if _, err := runner.Run(t.Context(), task, NopLogWriter{}); err == nil || !strings.Contains(err.Error(), "SAP HANA") {
+			t.Fatalf("backup %s: %v", extra, err)
+		}
+		if err := runner.Restore(t.Context(), task, "unused", NopLogWriter{}); err == nil || !strings.Contains(err.Error(), "SAP HANA") {
+			t.Fatalf("restore %s: %v", extra, err)
+		}
+	}
+	if executor.lastName != "" {
+		t.Fatal("invalid config executed")
+	}
+}

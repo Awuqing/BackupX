@@ -1354,26 +1354,6 @@ func (s *BackupExecutionService) buildTaskSpec(task *model.BackupTask, startedAt
 	return buildBackupTaskSpec(s.cipher, task, startedAt, s.tempDir)
 }
 
-// applyHANAExtraConfig 从 ExtraConfig map 中提取 SAP HANA 字段填入 DatabaseSpec。
-// 不识别的键被忽略，保持向后兼容。
-func applyHANAExtraConfig(spec *backup.DatabaseSpec, extra map[string]any) {
-	if v, ok := extra["instanceNumber"].(string); ok {
-		spec.InstanceNumber = strings.TrimSpace(v)
-	}
-	if v, ok := extra["backupLevel"].(string); ok {
-		spec.BackupLevel = strings.ToLower(strings.TrimSpace(v))
-	}
-	if v, ok := extra["backupType"].(string); ok {
-		spec.BackupType = strings.ToLower(strings.TrimSpace(v))
-	}
-	if v, ok := extra["backupChannels"].(float64); ok {
-		spec.BackupChannels = int(v)
-	}
-	if v, ok := extra["maxRetries"].(float64); ok {
-		spec.MaxRetries = int(v)
-	}
-}
-
 func (s *BackupExecutionService) getRecordDetail(ctx context.Context, recordID uint) (*BackupRecordDetail, error) {
 	record, err := s.records.FindByID(ctx, recordID)
 	if err != nil {

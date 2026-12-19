@@ -46,6 +46,10 @@ func (r *SAPHANARunner) Run(ctx context.Context, task TaskSpec, writer LogWriter
 	if err != nil {
 		return nil, err
 	}
+	options, err := ValidateSAPHANAOptions(task.Database)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := r.executor.LookPath("hdbsql"); err != nil {
 		return nil, fmt.Errorf("未找到 hdbsql 命令 (请确保服务器已安装 SAP HANA Client)")
 	}
@@ -72,24 +76,16 @@ func (r *SAPHANARunner) Run(ctx context.Context, task TaskSpec, writer LogWriter
 		port = 30015
 	}
 
-	backupLevel := normalizeBackupLevel(task.Database.BackupLevel)
-	backupType := normalizeBackupType(task.Database.BackupType)
-	channels := task.Database.BackupChannels
-	if channels < 1 {
-		channels = 1
-	}
-	maxRetries := task.Database.MaxRetries
-	if maxRetries < 1 {
-		maxRetries = 3
-	}
-	instance := task.Database.InstanceNumber
+	backupLevel, backupType := options.BackupLevel, options.BackupType
+	channels := options.BackupChannels
+	instance := options.InstanceNumber
 	if strings.TrimSpace(instance) == "" {
 		instance = hanaInstanceNumber(port)
 	}
 
 	writer.WriteLine(fmt.Sprintf("连接到 SAP HANA: %s:%d (实例 %s)", task.Database.Host, port, instance))
 	writer.WriteLine(fmt.Sprintf("备份数据库: %s", tenantDB))
-	writer.WriteLine(fmt.Sprintf("备份配置: 类型=%s, 级别=%s, 通道数=%d, 最大重试=%d", backupType, backupLevel, channels, maxRetries))
+	writer.WriteLine(fmt.Sprintf("备份配置: 类型=%s, 级别=%s, 通道数=%d, 最大尝试次数=%d", backupType, backupLevel, channels, options.MaxAttempts))
 
 	// Build backup prefix — HANA will create files like <prefix>_databackup_<N>_1.
 	timestamp := startedAt.UTC().Format("20060102_150405")
@@ -107,7 +103,7 @@ func (r *SAPHANARunner) Run(ctx context.Context, task TaskSpec, writer LogWriter
 
 	writer.WriteLine("开始执行 SAP HANA 备份命令")
 
-	if err := r.runHdbsqlWithRetry(ctx, "hdbsql", args, maxRetries, writer); err != nil {
+	if err := r.runHdbsqlWithRetry(ctx, "hdbsql", args, options.MaxAttempts, writer); err != nil {
 		return nil, fmt.Errorf("run hdbsql backup: %w", err)
 	}
 
@@ -140,6 +136,10 @@ func (r *SAPHANARunner) Run(ctx context.Context, task TaskSpec, writer LogWriter
 // It extracts the tar archive to get the original backup files, then issues
 // the recovery SQL command via hdbsql.
 func (r *SAPHANARunner) Restore(ctx context.Context, task TaskSpec, artifactPath string, writer LogWriter) error {
+	options, err := ValidateSAPHANAOptions(task.Database)
+	if err != nil {
+		return err
+	}
 	if _, err := r.executor.LookPath("hdbsql"); err != nil {
 		return fmt.Errorf("未找到 hdbsql 命令 (请确保服务器已安装 SAP HANA Client)")
 	}
@@ -183,11 +183,7 @@ func (r *SAPHANARunner) Restore(ctx context.Context, task TaskSpec, artifactPath
 
 	args := buildHdbsqlArgs(task.Database.Host, port, task.Database.User, task.Database.Password, tenantDB, recoverSQL)
 
-	maxRetries := task.Database.MaxRetries
-	if maxRetries < 1 {
-		maxRetries = 3
-	}
-	if err := r.runHdbsqlWithRetry(ctx, "hdbsql", args, maxRetries, writer); err != nil {
+	if err := r.runHdbsqlWithRetry(ctx, "hdbsql", args, options.MaxAttempts, writer); err != nil {
 		return fmt.Errorf("run hdbsql RECOVER DATA: %w", err)
 	}
 

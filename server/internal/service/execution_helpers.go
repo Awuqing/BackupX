@@ -181,7 +181,7 @@ func validateCrossNodeLocalDisk(ctx context.Context, nodeRepo repository.NodeRep
 }
 
 // buildBackupTaskSpec 由备份任务构建执行规格：解析排除规则/源路径、解密 DB 密码、
-// 套用 ExtraConfig（SAP HANA 等类型特有字段）。被备份执行与恢复服务共享。
+// 保留 ExtraConfig 给相应执行器解析。被备份执行与恢复服务共享。
 func buildBackupTaskSpec(cipher *codec.ConfigCipher, task *model.BackupTask, startedAt time.Time, tempDir string) (backup.TaskSpec, error) {
 	excludePatterns := []string{}
 	if strings.TrimSpace(task.ExcludePatterns) != "" {
@@ -212,13 +212,8 @@ func buildBackupTaskSpec(cipher *codec.ConfigCipher, task *model.BackupTask, sta
 		Path:        task.DBPath,
 		ExtraConfig: task.ExtraConfig,
 	}
-	// 解析 ExtraConfig 填充类型特有字段（目前主要用于 SAP HANA）
-	if strings.TrimSpace(task.ExtraConfig) != "" {
-		extra := map[string]any{}
-		if err := json.Unmarshal([]byte(task.ExtraConfig), &extra); err != nil {
-			return backup.TaskSpec{}, apperror.Internal("BACKUP_TASK_DECODE_FAILED", "无法解析扩展配置", err)
-		}
-		applyHANAExtraConfig(&dbSpec, extra)
+	if raw := strings.TrimSpace(task.ExtraConfig); raw != "" && !json.Valid([]byte(raw)) {
+		return backup.TaskSpec{}, apperror.Internal("BACKUP_TASK_DECODE_FAILED", "无法解析扩展配置", nil)
 	}
 	return backup.TaskSpec{
 		ID:              task.ID,
