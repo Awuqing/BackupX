@@ -32,7 +32,8 @@ body {
   font-family: inherit;
 }
 
-:focus-visible {
+/* Arco 输入控件在外层绘制聚焦边框，内部输入框无需叠加第二圈。 */
+:focus-visible:not(:where(.arco-input, .arco-textarea, .arco-select-view-input)) {
   outline: 2px solid var(--color-primary-6);
   outline-offset: 2px;
 }
