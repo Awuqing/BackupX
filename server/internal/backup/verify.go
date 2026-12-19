@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -69,12 +70,12 @@ func VerifyTarArchive(artifactPath string, expectedChecksum string) (*VerifyRepo
 
 // VerifySQLiteFile 校验 SQLite 文件头魔数。
 // 官方格式：前 16 字节为 "SQLite format 3\000"。
-func VerifySQLiteFile(artifactPath string) (*VerifyReport, error) {
+func VerifySQLiteFile(artifactPath string) (report *VerifyReport, err error) {
 	file, err := os.Open(artifactPath)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite artifact: %w", err)
 	}
-	defer file.Close()
+	defer func() { err = errors.Join(err, file.Close()) }()
 	header := make([]byte, 16)
 	if _, err := io.ReadFull(file, header); err != nil {
 		return nil, fmt.Errorf("read sqlite header: %w", err)
@@ -83,11 +84,11 @@ func VerifySQLiteFile(artifactPath string) (*VerifyReport, error) {
 	if string(header) != magic {
 		return &VerifyReport{Detail: "非法的 SQLite 文件头"}, fmt.Errorf("invalid sqlite magic header")
 	}
-	info, _ := file.Stat()
-	var size int64
-	if info != nil {
-		size = info.Size()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat sqlite artifact: %w", err)
 	}
+	size := info.Size()
 	return &VerifyReport{
 		FileBytes: size,
 		Detail:    fmt.Sprintf("SQLite 文件头合法（总大小 %d 字节）", size),
