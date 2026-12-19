@@ -25,6 +25,16 @@ type TaskSLASnapshot struct {
 	LastSuccessAt *time.Time
 }
 
+// RPOStatus 返回距上次成功的小时数及是否超时。新任务的首次保护期限从创建时起算。
+func (s TaskSLASnapshot) RPOStatus(now time.Time) (hours float64, overdue bool) {
+	start := s.CreatedAt
+	if s.LastSuccessAt != nil {
+		start = *s.LastSuccessAt
+	}
+	hours = max(0, now.Sub(start).Hours())
+	return hours, s.SLAHoursRPO > 0 && hours > float64(s.SLAHoursRPO)
+}
+
 type BackupTaskRepository interface {
 	List(context.Context, BackupTaskListOptions) ([]model.BackupTask, error)
 	ListSLASnapshots(context.Context) ([]TaskSLASnapshot, error)

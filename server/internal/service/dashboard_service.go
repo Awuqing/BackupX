@@ -185,14 +185,8 @@ func (s *DashboardService) SLACompliance(ctx context.Context) (*SLAComplianceRep
 	report := &SLAComplianceReport{TotalTasksWithSLA: len(items), Violations: []SLAViolation{}}
 	for _, task := range items {
 		lastSuccessAt := task.LastSuccessAt
-		hoursSince := 0.0
 		neverSucceeded := lastSuccessAt == nil
-		if neverSucceeded {
-			hoursSince = now.Sub(task.CreatedAt).Hours()
-		} else {
-			hoursSince = now.Sub(*lastSuccessAt).Hours()
-		}
-		if hoursSince > float64(task.SLAHoursRPO) {
+		if hoursSince, overdue := task.RPOStatus(now); overdue {
 			report.Violated++
 			report.Violations = append(report.Violations, SLAViolation{
 				TaskID:                task.ID,
