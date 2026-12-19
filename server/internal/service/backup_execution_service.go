@@ -77,19 +77,27 @@ func (r *temporaryArtifactReader) Close() error {
 	return errors.Join(closeErr, removeErr)
 }
 
-// collectTargetIDs 获取任务关联的所有存储目标 ID
+// 关联表的返回顺序不固定。执行、Agent 规格、编辑回显与导出都以主存储列为准。
 func collectTargetIDs(task *model.BackupTask) []uint {
-	if len(task.StorageTargets) > 0 {
-		ids := make([]uint, len(task.StorageTargets))
-		for i, t := range task.StorageTargets {
-			ids[i] = t.ID
+	if len(task.StorageTargets) == 0 {
+		if task.StorageTargetID != 0 {
+			return []uint{task.StorageTargetID}
 		}
-		return ids
+		return nil
 	}
-	if task.StorageTargetID > 0 {
-		return []uint{task.StorageTargetID}
+	ids := make([]uint, 0, len(task.StorageTargets))
+	for _, target := range task.StorageTargets {
+		if target.ID == task.StorageTargetID {
+			ids = append(ids, target.ID)
+			break
+		}
 	}
-	return nil
+	for _, target := range task.StorageTargets {
+		if target.ID != task.StorageTargetID {
+			ids = append(ids, target.ID)
+		}
+	}
+	return ids
 }
 
 type BackupExecutionService struct {

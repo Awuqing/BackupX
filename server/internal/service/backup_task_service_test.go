@@ -168,6 +168,21 @@ func TestBackupTaskServiceValidatesReplicaDestinations(t *testing.T) {
 	}
 }
 
+func TestBackupTaskKeepsPrimaryTargetWhenAssociationsAreReordered(t *testing.T) {
+	task := &model.BackupTask{
+		StorageTargetID: 12,
+		StorageTargets:  []model.StorageTarget{{ID: 2, Name: "Secondary"}, {ID: 12, Name: "Primary"}},
+	}
+	summary := toBackupTaskSummary(task, TaskTriggers{})
+	if summary.StorageTargetID != 12 || summary.StorageTargetName != "Primary" ||
+		len(summary.StorageTargetIDs) != 2 || summary.StorageTargetIDs[1] != 2 || summary.StorageTargetNames[1] != "Secondary" {
+		t.Fatalf("unstable target order: %+v", summary)
+	}
+	if ids := collectTargetIDs(task); ids[0] != 12 || task.StorageTargets[0].ID != 2 {
+		t.Fatal("execution order should prefer the primary without mutating the caller")
+	}
+}
+
 func TestBackupTaskServiceCreateAndGet(t *testing.T) {
 	ctx := context.Background()
 	service, targets, _ := newBackupTaskServiceForTest(t)

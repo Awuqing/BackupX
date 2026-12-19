@@ -879,18 +879,15 @@ func (s *BackupTaskService) toDetail(item *model.BackupTask) (*BackupTaskDetail,
 }
 
 func toBackupTaskSummary(item *model.BackupTask, next TaskTriggers) BackupTaskSummary {
-	// 从多对多关联提取 IDs 和 Names
-	var targetIDs []uint
+	targetIDs := collectTargetIDs(item)
+	names := make(map[uint]string, len(item.StorageTargets)+1)
+	names[item.StorageTargetID] = item.StorageTarget.Name
+	for _, target := range item.StorageTargets {
+		names[target.ID] = target.Name
+	}
 	var targetNames []string
-	if len(item.StorageTargets) > 0 {
-		for _, t := range item.StorageTargets {
-			targetIDs = append(targetIDs, t.ID)
-			targetNames = append(targetNames, t.Name)
-		}
-	} else if item.StorageTargetID > 0 {
-		// 回退到旧字段
-		targetIDs = []uint{item.StorageTargetID}
-		targetNames = []string{item.StorageTarget.Name}
+	for _, id := range targetIDs {
+		targetNames = append(targetNames, names[id])
 	}
 	// 向后兼容：取第一个
 	primaryID := uint(0)
