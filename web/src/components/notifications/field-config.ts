@@ -37,7 +37,8 @@ const FIELD_CONFIG_MAP: Record<NotificationType, NotificationFieldConfig[]> = {
     {
       key: 'url',
       label: 'Webhook URL',
-      type: 'input',
+      type: 'password',
+      sensitive: true,
       required: true,
       placeholder: 'https://hooks.example.com/backupx',
     },

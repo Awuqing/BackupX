@@ -432,7 +432,10 @@
     "typeWebhook": "Webhook",
     "typeTelegram": "Telegram",
     "onSuccess": "Notify on Success",
-    "onFailure": "Notify on Failure"
+    "onFailure": "Notify on Failure",
+    "keep": "Saved. Leave blank to keep",
+    "optional": "Optional",
+    "clearSecret": "Clear saved {{label}}"
   },
   "settings": {
     "title": "Settings",
@@ -835,5 +838,17 @@
     "exported": "Audit CSV download started",
     "exportFailed": "Could not export audit logs",
     "invalidRange": "Check the UTC range. The end must be at or after the start."
+  },
+  "channelField": {
+    "host": "SMTP host",
+    "port": "SMTP port",
+    "username": "Username",
+    "password": "Password",
+    "from": "From",
+    "to": "Recipients",
+    "url": "Webhook URL",
+    "secret": "Shared secret",
+    "botToken": "Bot token",
+    "chatId": "Chat ID"
   }
 }
