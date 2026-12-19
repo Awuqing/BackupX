@@ -254,8 +254,8 @@ func hanaFileLiteral(path string) string {
 // 支持的语法：
 //
 //	全量数据备份:    BACKUP DATA [FOR <tenant>] USING FILE ('p1' [, 'p2', ...])
-//	增量数据备份:    BACKUP DATA [FOR <tenant>] INCREMENTAL USING FILE ('...')
-//	差异数据备份:    BACKUP DATA [FOR <tenant>] DIFFERENTIAL USING FILE ('...')
+//	增量数据备份:    BACKUP DATA INCREMENTAL [FOR <tenant>] USING FILE ('...')
+//	差异数据备份:    BACKUP DATA DIFFERENTIAL [FOR <tenant>] USING FILE ('...')
 //	日志备份:        BACKUP LOG [FOR <tenant>] USING FILE ('...')
 func buildBackupSQL(tenantDB string, prefixes []string, backupType, backupLevel string) string {
 	tenantClause := ""
@@ -282,7 +282,7 @@ func buildBackupSQL(tenantDB string, prefixes []string, backupType, backupLevel 
 	case "differential":
 		levelClause = " DIFFERENTIAL"
 	}
-	return fmt.Sprintf("BACKUP DATA%s%s USING FILE (%s)", tenantClause, levelClause, pathClause)
+	return fmt.Sprintf("BACKUP DATA%s%s USING FILE (%s)", levelClause, tenantClause, pathClause)
 }
 
 // runHdbsqlWithRetry 执行 hdbsql 命令并在失败时按指数退避重试。

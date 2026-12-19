@@ -283,7 +283,7 @@ func TestBuildBackupSQL_FullSystemDB(t *testing.T) {
 
 func TestBuildBackupSQL_IncrementalTenant(t *testing.T) {
 	sql := buildBackupSQL("HDB", []string{"/tmp/p1"}, "data", "incremental")
-	expected := "BACKUP DATA FOR HDB INCREMENTAL USING FILE ('/tmp/p1')"
+	expected := "BACKUP DATA INCREMENTAL FOR HDB USING FILE ('/tmp/p1')"
 	if sql != expected {
 		t.Fatalf("expected %q, got %q", expected, sql)
 	}
@@ -291,7 +291,7 @@ func TestBuildBackupSQL_IncrementalTenant(t *testing.T) {
 
 func TestBuildBackupSQL_DifferentialTenant(t *testing.T) {
 	sql := buildBackupSQL("HDB", []string{"/tmp/p1"}, "data", "differential")
-	expected := "BACKUP DATA FOR HDB DIFFERENTIAL USING FILE ('/tmp/p1')"
+	expected := "BACKUP DATA DIFFERENTIAL FOR HDB USING FILE ('/tmp/p1')"
 	if sql != expected {
 		t.Fatalf("expected %q, got %q", expected, sql)
 	}
@@ -377,8 +377,8 @@ func TestSAPHANARunnerRun_IncrementalBackup(t *testing.T) {
 	}
 	defer os.RemoveAll(result.TempDir)
 
-	if !strings.Contains(capturedSQL, "INCREMENTAL USING FILE") {
-		t.Fatalf("expected INCREMENTAL in SQL, got: %s", capturedSQL)
+	if !strings.Contains(capturedSQL, "INCREMENTAL FOR HDB USING FILE") {
+		t.Fatalf("expected INCREMENTAL before FOR in SQL, got: %s", capturedSQL)
 	}
 }
 
