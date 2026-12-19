@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"backupx/server/internal/model"
@@ -10,6 +11,29 @@ import (
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 )
+
+func TestReadResetPassword(t *testing.T) {
+	for _, tc := range []struct {
+		input, flag string
+		stdin       bool
+		want        string
+	}{
+		{"", "compatibility", false, "compatibility"},
+		{"  has spaces  \r\n", "", true, "  has spaces  "},
+		{strings.Repeat("字", 24) + "\r\n", "", true, strings.Repeat("字", 24)},
+		{"long-enough", "", true, "long-enough"},
+		{"long-enough\nsecond\n", "", true, ""},
+		{strings.Repeat("x", 80), "", true, ""},
+		{"long-enough", "other-password", true, ""},
+		{"", "", false, ""},
+		{"", "", true, ""},
+	} {
+		value, err := readResetPassword(strings.NewReader(tc.input), tc.flag, tc.stdin)
+		if value != tc.want || (err == nil) != (tc.want != "") {
+			t.Fatalf("stdin=%t, input bytes=%d, unexpected password handling: %v", tc.stdin, len(tc.input), err)
+		}
+	}
+}
 
 func TestCLIResetRevokesSessionsWithoutChangingPermissions(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "test.db")), &gorm.Config{})
