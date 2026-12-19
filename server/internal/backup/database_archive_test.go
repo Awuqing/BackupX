@@ -1,6 +1,8 @@
 package backup
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -45,5 +47,56 @@ func TestDatabaseArchiveRejectsIncompleteOutputs(t *testing.T) {
 	cancel()
 	if err := packageBackupFiles(ctx, dir, artifact, NopLogWriter{}); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func TestDatabaseArchiveExtractionRequiresCompletePrivateFiles(t *testing.T) {
+	for _, names := range [][]string{{"../data"}, {"data/../x"}, {"/absolute"}, {"a\\b"}, {"data", "data"}, {"bad-link"}} {
+		buf := new(bytes.Buffer)
+		w := tar.NewWriter(buf)
+		for _, name := range names {
+			h := &tar.Header{Name: name, Mode: 0644, Typeflag: tar.TypeReg, Size: 1}
+			if name == "bad-link" {
+				h.Typeflag = tar.TypeSymlink
+				h.Linkname = "data"
+				h.Size = 0
+			}
+			if err := w.WriteHeader(h); err != nil {
+				t.Fatal(err)
+			}
+			if h.Size > 0 {
+				if _, err := w.Write([]byte("x")); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		artifact := filepath.Join(t.TempDir(), "data.tar")
+		if err := os.WriteFile(artifact, buf.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := extractTarArchive(t.Context(), artifact, t.TempDir()); err == nil {
+			t.Errorf("accepted %q", names)
+		}
+	}
+	path := writeTestTar(t, map[string][]byte{"chan_0/data": []byte("abc")})
+	dest := t.TempDir()
+	if err := extractTarArchive(t.Context(), path, dest); err != nil {
+		t.Fatal(err)
+	}
+	if err := extractTarArchive(t.Context(), path, dest); err == nil {
+		t.Fatal("overwrote existing file")
+	}
+	stat, err := os.Stat(filepath.Join(dest, "chan_0", "data"))
+	if err != nil || stat.Size() != 3 || stat.Mode().Perm()&0077 != 0 {
+		t.Fatalf("stat %v %v", stat, err)
+	}
+	if err := os.Truncate(path, 1024); err != nil {
+		t.Fatal(err)
+	}
+	if err := extractTarArchive(t.Context(), path, t.TempDir()); err == nil {
+		t.Fatal("accepted an archive without end markers")
 	}
 }

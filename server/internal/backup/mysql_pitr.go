@@ -305,7 +305,7 @@ func (r *MySQLRunner) PrepareRestore(ctx context.Context, task TaskSpec, artifac
 	if err != nil {
 		return "", err
 	}
-	if err := extractTarArchive(artifact, dir); err != nil {
+	if err := extractTarArchive(ctx, artifact, dir); err != nil {
 		return "", err
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "checkpoint.json"))

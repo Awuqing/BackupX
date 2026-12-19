@@ -1,11 +1,9 @@
 package backup
 
 import (
-	"archive/tar"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -167,7 +165,7 @@ func (r *SAPHANARunner) Restore(ctx context.Context, task TaskSpec, artifactPath
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(restoreDir)) }()
 
-	if err := extractTarArchive(artifactPath, restoreDir); err != nil {
+	if err := extractTarArchive(ctx, artifactPath, restoreDir); err != nil {
 		return fmt.Errorf("extract HANA backup tar: %w", err)
 	}
 
@@ -328,53 +326,6 @@ func buildHdbsqlArgs(host string, port int, user, password, database, sql string
 		"-xC", // suppress column headers and separator
 		sql,
 	}
-}
-
-// extractTarArchive extracts a tar archive to the given directory.
-func extractTarArchive(tarPath, targetDir string) error {
-	f, err := os.Open(filepath.Clean(tarPath))
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
-	tr := tar.NewReader(f)
-	for {
-		header, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return fmt.Errorf("read tar entry: %w", err)
-		}
-
-		targetPath := filepath.Join(targetDir, filepath.FromSlash(filepath.Clean(header.Name)))
-		// Guard against path traversal.
-		if !strings.HasPrefix(targetPath, filepath.Clean(targetDir)+string(filepath.Separator)) {
-			continue
-		}
-
-		switch header.Typeflag {
-		case tar.TypeDir:
-			if err := os.MkdirAll(targetPath, 0o755); err != nil {
-				return err
-			}
-		case tar.TypeReg, tar.TypeRegA:
-			if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
-				return err
-			}
-			outFile, err := os.Create(targetPath)
-			if err != nil {
-				return err
-			}
-			if _, err := io.Copy(outFile, tr); err != nil {
-				outFile.Close()
-				return err
-			}
-			outFile.Close()
-		}
-	}
-	return nil
 }
 
 // findBackupPrefix locates the backup prefix by scanning for HANA backup data files.
