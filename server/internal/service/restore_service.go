@@ -404,25 +404,35 @@ func (s *RestoreService) restoreArtifact(ctx context.Context, record *model.Back
 	return runner.Restore(ctx, spec, preparedPath, logger)
 }
 
-// buildRestoreChain 返回恢复某记录所需、按应用顺序排列的记录链：
-// 全量 → [自身]；差异 → [基线全量, 自身]。基线缺失/不可用时报错，杜绝残缺恢复。
 func (s *RestoreService) buildRestoreChain(ctx context.Context, record *model.BackupRecord) ([]model.BackupRecord, error) {
+	return loadBackupChain(ctx, s.records, record)
+}
+
+// loadBackupChain 返回恢复某记录所需、按应用顺序排列的记录链：
+// 全量 → [自身]；差异 → [基线全量, 自身]。基线缺失/不可用时报错，杜绝残缺恢复。
+func loadBackupChain(ctx context.Context, records repository.BackupRecordRepository, record *model.BackupRecord) ([]model.BackupRecord, error) {
 	if record.BackupKind == model.BackupKindBinlog && record.BaseRecordID == 0 {
 		return nil, fmt.Errorf("MySQL 日志归档缺少全量基线")
 	}
-	if (record.BackupKind != model.BackupKindDifferential && record.BackupKind != model.BackupKindBinlog) || record.BaseRecordID == 0 {
+	if record.BackupKind != model.BackupKindDifferential && record.BackupKind != model.BackupKindBinlog {
 		return []model.BackupRecord{*record}, nil
 	}
-	base, err := s.records.FindByID(ctx, record.BaseRecordID)
-	if err != nil || base == nil {
-		return nil, fmt.Errorf("差异备份的基线全量 #%d 不存在，无法恢复", record.BaseRecordID)
+	if record.BaseRecordID == 0 {
+		return nil, fmt.Errorf("差异备份缺少全量基线")
 	}
-	if base.Status != model.BackupRecordStatusSuccess || strings.TrimSpace(base.StoragePath) == "" || base.TaskID != record.TaskID || base.BackupKind != model.BackupKindFull {
-		return nil, fmt.Errorf("差异备份的基线全量 #%d 不可用，无法恢复", record.BaseRecordID)
+	base, err := records.FindByID(ctx, record.BaseRecordID)
+	if err != nil {
+		return nil, fmt.Errorf("读取基线全量 #%d 失败: %w", record.BaseRecordID, err)
+	}
+	if base == nil {
+		return nil, fmt.Errorf("基线全量 #%d 不存在，无法恢复", record.BaseRecordID)
+	}
+	if base.Status != model.BackupRecordStatusSuccess || strings.TrimSpace(base.StoragePath) == "" || base.TaskID != record.TaskID || base.NodeID != record.NodeID || base.BackupKind != model.BackupKindFull {
+		return nil, fmt.Errorf("基线全量 #%d 不可用，无法恢复", record.BaseRecordID)
 	}
 	if record.BackupKind == model.BackupKindBinlog {
 		var full, logs backup.MySQLCheckpoint
-		if json.Unmarshal([]byte(base.MySQLCheckpoint), &full) != nil || json.Unmarshal([]byte(record.MySQLCheckpoint), &logs) != nil || full.Validate() != nil || logs.Validate() != nil || !full.Full || logs.Full || full.ServerUUID != logs.ServerUUID || full.Source != logs.Source || full.StartFile != logs.StartFile || full.StartPosition != logs.StartPosition || !full.BaselineAt.Equal(logs.BaselineAt) || base.NodeID != record.NodeID {
+		if json.Unmarshal([]byte(base.MySQLCheckpoint), &full) != nil || json.Unmarshal([]byte(record.MySQLCheckpoint), &logs) != nil || full.Validate() != nil || logs.Validate() != nil || !full.Full || logs.Full || full.ServerUUID != logs.ServerUUID || full.Source != logs.Source || full.StartFile != logs.StartFile || full.StartPosition != logs.StartPosition || !full.BaselineAt.Equal(logs.BaselineAt) {
 			return nil, fmt.Errorf("MySQL 全量基线与日志归档不匹配，无法恢复")
 		}
 	}

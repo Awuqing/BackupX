@@ -32,3 +32,34 @@ func TestBackupRecordDetailReportsActualNodeAndManifest(t *testing.T) {
 		}
 	}
 }
+
+func TestDifferentialContentsAndRestoreRequireUsableBase(t *testing.T) {
+	h := newRestoreTestHarness(t, false)
+	ctx := context.Background()
+	service := NewBackupRecordService(h.records, h.execution, nil)
+	base := &model.BackupRecord{TaskID: 1, StorageTargetID: 1, StoragePath: "full.tar", Status: "success", BackupKind: model.BackupKindFull, Manifest: `{"entries":[{"p":"content"}]}`}
+	if err := h.records.Create(ctx, base); err != nil {
+		t.Fatal(err)
+	}
+	diff := model.BackupRecord{TaskID: 1, StorageTargetID: 1, StoragePath: "diff.tar", Status: "success", BackupKind: model.BackupKindDifferential, BaseRecordID: base.ID}
+	if err := h.records.Create(ctx, &diff); err != nil {
+		t.Fatal(err)
+	}
+	got, err := service.ListContents(ctx, diff.ID)
+	if err != nil || got.BasedOnFull != base.ID || got.Total != 1 || got.Entries[0].Path != "content" {
+		t.Fatalf("legacy manifest: %+v %v", got, err)
+	}
+	for _, tc := range []struct{ base, task, node uint }{{0, 1, 0}, {999, 1, 0}, {base.ID, 2, 0}, {base.ID, 1, 2}, {diff.ID, 1, 0}} {
+		bad := diff
+		bad.ID, bad.BaseRecordID, bad.TaskID, bad.NodeID = 0, tc.base, tc.task, tc.node
+		if err := h.records.Create(ctx, &bad); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.ListContents(ctx, bad.ID); err == nil {
+			t.Fatalf("browsed invalid baseline: %+v", tc)
+		}
+		if _, err := h.service.buildRestoreChain(ctx, &bad); err == nil {
+			t.Fatalf("accepted invalid restore chain: %+v", tc)
+		}
+	}
+}

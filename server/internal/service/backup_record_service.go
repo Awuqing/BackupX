@@ -133,10 +133,14 @@ func (s *BackupRecordService) ListContents(ctx context.Context, id uint) (*Backu
 	}
 	manifestJSON := item.Manifest
 	basedOnFull := uint(0)
-	if strings.TrimSpace(manifestJSON) == "" && item.BaseRecordID != 0 {
-		if base, baseErr := s.records.FindByID(ctx, item.BaseRecordID); baseErr == nil && base != nil {
-			manifestJSON = base.Manifest
-			basedOnFull = base.ID
+	if item.BackupKind == model.BackupKindDifferential {
+		chain, chainErr := loadBackupChain(ctx, s.records, item)
+		if chainErr != nil {
+			return nil, apperror.New(422, "BACKUP_CONTENTS_CHAIN_INVALID", "无法读取差异备份的全量基线", chainErr)
+		}
+		if strings.TrimSpace(manifestJSON) == "" {
+			manifestJSON = chain[0].Manifest
+			basedOnFull = chain[0].ID
 		}
 	}
 	if strings.TrimSpace(manifestJSON) == "" {
