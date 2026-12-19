@@ -177,19 +177,6 @@
     text-align: left;
   }
 
-  .bx-data-table thead th.arco-table-checkbox:has(.arco-checkbox) {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-direction: row-reverse;
-    padding: 8px 12px 8px 16px;
-  }
-
-  .bx-data-table thead .arco-table-checkbox::after {
-    content: '选择本页';
-    font-size: 12px;
-  }
-
   .bx-data-table tbody tr:not(.arco-table-empty-row) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

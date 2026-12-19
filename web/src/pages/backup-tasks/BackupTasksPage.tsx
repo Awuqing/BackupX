@@ -1,5 +1,6 @@
 import {
   Button,
+  Checkbox,
   Alert,
   Dropdown,
   Menu,
@@ -749,6 +750,21 @@ export function BackupTasksPage() {
             writable
               ? {
                   type: 'checkbox',
+                  checkAll: false,
+                  columnTitle: (
+                    <div className="bx-task-page-check">
+                      <span className="bx-mobile-label">{t('taskList.selectPage')}</span>
+                      <Checkbox
+                        aria-label={t('taskList.selectPage')}
+                        disabled={!pageIds.length}
+                        checked={pageIds.length > 0 && selectedIds.length === pageIds.length}
+                        indeterminate={
+                          selectedIds.length > 0 && selectedIds.length < pageIds.length
+                        }
+                        onChange={(checked) => setSelectedIds(checked ? pageIds : [])}
+                      />
+                    </div>
+                  ),
                   checkboxProps: (task: BackupTaskSummary) => ({
                     'aria-label': t('taskList.selectTask', { name: task.name }),
                   }),

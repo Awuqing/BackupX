@@ -7,6 +7,15 @@
   display: contents;
 }
 
+@media (max-width: 1120px) {
+  .bx-task-page-check {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+  }
+}
+
 @media (max-width: 640px) {
   .bx-task-long {
     display: none;

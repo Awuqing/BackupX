@@ -1394,6 +1394,7 @@
     "exportFailed": "Could not export tasks",
     "listFailed": "Could not load backup tasks",
     "exported": "Tasks exported · {{count}}",
-    "selectTask": "Select task {{name}}"
+    "selectTask": "Select task {{name}}",
+    "selectPage": "Select this page"
   }
 }
