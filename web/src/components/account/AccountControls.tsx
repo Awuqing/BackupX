@@ -58,7 +58,7 @@ export function AccountControls({ user }: AccountControlsProps) {
 
   return (
     <>
-      <Dropdown droplist={droplist} position="br">
+      <Dropdown droplist={droplist} position="br" trigger="click">
         <Button
           type="text"
           aria-label={t('menu.account') + ' · ' + name}

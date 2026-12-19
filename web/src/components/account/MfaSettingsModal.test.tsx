@@ -161,7 +161,7 @@ it('unmounts visible codes when a different session signs in, even for the same 
   useAuthStore.setState({ token: 'first-session', user, status: 'authenticated' })
   vi.mocked(regenerateRecoveryCodes).mockResolvedValue({ user, recoveryCodes: ['example-only'] })
   render(<AccountControls user={user} />)
-  fireEvent.mouseEnter(screen.getByRole('button', { name: /Demo/ }))
+  click(/Demo/)
   fireEvent.click(await screen.findByText('多因素认证'))
   enter('当前密码', 'user password')
   enter('6 位动态码', '123456')
