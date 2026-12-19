@@ -15,13 +15,7 @@ import (
 
 type BackupRecordListInput repository.BackupRecordListOptions
 
-type BackupRecordPage struct {
-	Items    []BackupRecordSummary `json:"items"`
-	Counts   map[string]int64      `json:"counts"`
-	Total    int64                 `json:"total"`
-	Page     int                   `json:"page"`
-	PageSize int                   `json:"pageSize"`
-}
+type BackupRecordPage = RecordPage[BackupRecordSummary]
 
 type BackupRecordSummary struct {
 	ID                  uint       `json:"id"`
@@ -75,35 +69,16 @@ func (s *BackupRecordService) List(ctx context.Context, input BackupRecordListIn
 	return result, nil
 }
 
-// Page 各状态的计数共用任务、时间等筛选条件，当前状态只限制列表和分页总数。
-func (s *BackupRecordService) Page(ctx context.Context, input BackupRecordListInput, page, size int) (*BackupRecordPage, error) {
-	if page < 1 || size < 1 || size > 100 {
-		return nil, apperror.BadRequest("BACKUP_RECORD_FILTER_INVALID", "页码必须为正整数，每页 1 至 100 条", nil)
-	}
-	scope := repository.BackupRecordListOptions(input)
-	scope.Status = ""
-	counts, err := s.records.CountByStatus(ctx, scope)
-	if err != nil {
-		return nil, apperror.Internal("BACKUP_RECORD_LIST_FAILED", "无法统计备份记录", err)
-	}
-	var total int64
-	for status, count := range counts {
-		if input.Status == "" || input.Status == status {
-			total += count
-		}
-	}
-	// 删除或解除锁定可能使最后一页消失。
-	last := max(1, (total+int64(size)-1)/int64(size))
-	if int64(page) > last {
-		page = int(last)
-	}
-	input.Limit = size
-	input.Offset = (page - 1) * size
-	items, err := s.List(ctx, input)
-	if err != nil {
-		return nil, err
-	}
-	return &BackupRecordPage{Items: items, Counts: counts, Total: total, Page: page, PageSize: size}, nil
+func (s *BackupRecordService) Page(ctx context.Context, input BackupRecordListInput, page, size int) (*RecordPage[BackupRecordSummary], error) {
+	input.Status = strings.TrimSpace(input.Status)
+	return loadRecordPage(input.Status, page, size, func() (map[string]int64, error) {
+		scope := repository.BackupRecordListOptions(input)
+		scope.Status = ""
+		return s.records.CountByStatus(ctx, scope)
+	}, func(limit, offset int) ([]BackupRecordSummary, error) {
+		input.Limit, input.Offset = limit, offset
+		return s.List(ctx, input)
+	})
 }
 
 func (s *BackupRecordService) Get(ctx context.Context, id uint) (*BackupRecordDetail, error) {
