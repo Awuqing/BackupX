@@ -1165,5 +1165,31 @@
     "willEnable": "将启用",
     "willPause": "将停用",
     "verifyAt": "验证 {{cron}}"
+  },
+  "batchTasks": {
+    "selected": "已选 {{count}} 个任务",
+    "run": "批量执行",
+    "enable": "批量启用",
+    "disable": "批量停用",
+    "delete": "批量删除",
+    "runResult": "批量执行结果",
+    "enableResult": "批量启用结果",
+    "disableResult": "批量停用结果",
+    "accepted": "已受理",
+    "updated": "已更新",
+    "rejected": "未通过",
+    "unknown": "待核对",
+    "all": "全部",
+    "status": "按批量结果筛选",
+    "runHint": "已受理的任务可能仍在运行，请打开记录查看备份进度。",
+    "retryHint": "列表中只保留明确失败的选项，处理原因后可再次提交。",
+    "checkRun": "部分请求的结果无法确认。请先查看备份记录，避免重复执行。",
+    "checkToggle": "部分结果无法确认。请刷新任务列表并核对当前状态。",
+    "check": "查看记录",
+    "record": "查看记录 #{{id}}",
+    "task": "查看任务",
+    "close": "完成",
+    "done": "已更新 {{count}} 个任务",
+    "failed": "操作未完成，请检查任务状态。"
   }
 }

@@ -1165,5 +1165,31 @@
     "willEnable": "Will enable",
     "willPause": "Will pause",
     "verifyAt": "Verify {{cron}}"
+  },
+  "batchTasks": {
+    "selected": "{{count}} selected",
+    "run": "Run selected",
+    "enable": "Enable selected",
+    "disable": "Disable selected",
+    "delete": "Delete selected",
+    "runResult": "Run requests",
+    "enableResult": "Enable results",
+    "disableResult": "Disable results",
+    "accepted": "Accepted",
+    "updated": "Updated",
+    "rejected": "Rejected",
+    "unknown": "Unconfirmed",
+    "all": "All",
+    "status": "Filter bulk results",
+    "runHint": "Accepted tasks may still be running. Open a record to check backup progress.",
+    "retryHint": "Only rejected tasks remain selected. Address the errors before retrying.",
+    "checkRun": "Some runs could not be confirmed. Check the records before running tasks again.",
+    "checkToggle": "Some changes could not be confirmed. Refresh the task list to check the current state.",
+    "check": "View history",
+    "record": "Open record #{{id}}",
+    "task": "View task",
+    "close": "Done",
+    "done": "Updated {{count}} tasks",
+    "failed": "Could not complete this action. Check the task status."
   }
 }
