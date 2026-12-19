@@ -43,7 +43,7 @@ type AgentCommand struct {
 	NodeID       uint       `gorm:"column:node_id;not null;index:idx_agent_commands_node_status,priority:1" json:"nodeId"`
 	Type         string     `gorm:"size:32;index;not null" json:"type"`
 	Status       string     `gorm:"size:20;not null;default:'pending';index:idx_agent_commands_node_status,priority:2;index:idx_agent_commands_status_dispatched,priority:1;index:idx_agent_commands_status_created,priority:1" json:"status"`
-	Payload      string     `gorm:"type:text" json:"payload"` // JSON
+	Payload      string     `gorm:"type:text" json:"payload"` // 普通命令为 JSON，私密命令入队时加密
 	Result       string     `gorm:"type:text" json:"result"`  // JSON（成功结果）
 	ErrorMessage string     `gorm:"column:error_message;type:text" json:"errorMessage"`
 	DispatchedAt *time.Time `gorm:"column:dispatched_at;index:idx_agent_commands_status_dispatched,priority:2" json:"dispatchedAt,omitempty"`

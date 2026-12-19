@@ -130,10 +130,21 @@ func (s *AgentService) PollCommand(ctx context.Context, node *model.Node) (*Agen
 	if cmd == nil {
 		return nil, nil
 	}
+	payload, err := s.readCommand(cmd)
+	if err != nil {
+		now := time.Now().UTC()
+		cmd.Status = model.AgentCommandStatusFailed
+		cmd.ErrorMessage = "无法读取命令参数，请核对 Master 加密配置"
+		cmd.CompletedAt = &now
+		if _, saveErr := s.cmdRepo.CompleteDispatched(ctx, cmd); saveErr != nil {
+			return nil, errors.Join(err, saveErr)
+		}
+		return nil, err
+	}
 	return &AgentCommandPayload{
 		ID:      cmd.ID,
 		Type:    cmd.Type,
-		Payload: json.RawMessage(cmd.Payload),
+		Payload: payload,
 	}, nil
 }
 
@@ -726,10 +737,12 @@ func (s *AgentService) EnqueueCommand(ctx context.Context, nodeID uint, cmdType 
 		return 0, fmt.Errorf("marshal payload: %w", err)
 	}
 	cmd := &model.AgentCommand{
-		NodeID:  nodeID,
-		Type:    cmdType,
-		Status:  model.AgentCommandStatusPending,
-		Payload: string(payloadBytes),
+		NodeID: nodeID,
+		Type:   cmdType,
+		Status: model.AgentCommandStatusPending,
+	}
+	if err := s.protectCommand(cmd, payloadBytes); err != nil {
+		return 0, err
 	}
 	if err := s.cmdRepo.Create(ctx, cmd); err != nil {
 		return 0, err
