@@ -1,9 +1,11 @@
+import type { BackupTaskType } from './backup-tasks'
+
 export type ComplianceRisk = 'ok' | 'at_risk' | 'not_applicable'
 
 export interface ComplianceTaskRow {
   taskId: number
   taskName: string
-  type: string
+  type: BackupTaskType
   enabled: boolean
   nodeName: string
   nodeId?: number
