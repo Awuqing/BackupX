@@ -142,6 +142,32 @@ func TestBackupTaskServiceAcceptsEncryptedRemoteTasks(t *testing.T) {
 	}
 }
 
+func TestBackupTaskServiceValidatesReplicaDestinations(t *testing.T) {
+	ctx := context.Background()
+	service, targets, _ := newBackupTaskServiceForTest(t)
+	for _, name := range []string{"primary", "secondary", "offline", "replica"} {
+		if err := targets.Create(ctx, &model.StorageTarget{Name: name, Type: "local_disk", Enabled: name != "offline"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	input := BackupTaskUpsertInput{Name: "copy", Type: "file", SourcePath: "/srv/site", StorageTargetIDs: []uint{1, 2}}
+	for _, ids := range [][]uint{{0}, {1}, {2}, {3}, {4, 4}, {99}} {
+		input.ReplicationTargetIDs = ids
+		var problem *apperror.AppError
+		if err := service.validateInput(ctx, nil, input); !errors.As(err, &problem) || problem.Code != "BACKUP_REPLICA_TARGET_INVALID" {
+			t.Fatalf("invalid destinations %v: %v", ids, err)
+		}
+	}
+	input.ReplicationTargetIDs = []uint{4}
+	if err := service.validateInput(ctx, nil, input); err != nil {
+		t.Fatalf("valid replica rejected: %v", err)
+	}
+	input.StorageTargetIDs = []uint{1, 1}
+	if err := service.validateInput(ctx, nil, input); err == nil {
+		t.Fatal("accepted repeated primary storage")
+	}
+}
+
 func TestBackupTaskServiceCreateAndGet(t *testing.T) {
 	ctx := context.Background()
 	service, targets, _ := newBackupTaskServiceForTest(t)

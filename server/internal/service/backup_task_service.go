@@ -576,7 +576,12 @@ func (s *BackupTaskService) validateInput(ctx context.Context, existing *model.B
 	if len(targetIDs) == 0 {
 		return apperror.BadRequest("BACKUP_TASK_INVALID", "请选择至少一个存储目标", nil)
 	}
+	selected := make(map[uint]bool, len(targetIDs)+len(input.ReplicationTargetIDs))
 	for _, tid := range targetIDs {
+		if tid == 0 || selected[tid] {
+			return apperror.BadRequest("BACKUP_STORAGE_TARGET_INVALID", "存储目标无效或重复", nil)
+		}
+		selected[tid] = true
 		target, err := s.targets.FindByID(ctx, tid)
 		if err != nil {
 			return apperror.Internal("BACKUP_TASK_STORAGE_LOOKUP_FAILED", "无法检查存储目标", err)
@@ -640,6 +645,19 @@ func (s *BackupTaskService) validateInput(ctx context.Context, existing *model.B
 		}
 		if len(input.ReplicationTargetIDs) > 0 {
 			return apperror.BadRequest("BACKUP_TASK_REPOSITORY_REPLICATION_UNSUPPORTED", "CDC 仓库快照不能使用对象级复制；请直接为任务选择多个存储目标以生成完整仓库副本。", nil)
+		}
+	}
+	for _, tid := range input.ReplicationTargetIDs {
+		if tid == 0 || selected[tid] {
+			return apperror.BadRequest("BACKUP_REPLICA_TARGET_INVALID", "副本目标不能重复或与备份存储相同", nil)
+		}
+		selected[tid] = true
+		target, err := s.targets.FindByID(ctx, tid)
+		if err != nil {
+			return apperror.Internal("BACKUP_TASK_STORAGE_LOOKUP_FAILED", "无法检查副本目标", err)
+		}
+		if target == nil || !target.Enabled {
+			return apperror.BadRequest("BACKUP_REPLICA_TARGET_INVALID", fmt.Sprintf("副本目标 %d 不存在或已停用", tid), nil)
 		}
 	}
 	if input.RetentionDays < 0 {
