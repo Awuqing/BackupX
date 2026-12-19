@@ -530,6 +530,19 @@
     "task": "任务 #{{id}}",
     "trigger": "触发者",
     "logs": "查看日志",
-    "successfulBackups": "查看成功的备份"
+    "successfulBackups": "查看成功的备份",
+    "sourceTarget": "源存储",
+    "destTarget": "复制目标",
+    "storagePath": "对象路径",
+    "transferHash": "传输 SHA-256",
+    "hashHint": "摘要来自上传的数据流，未从目标存储回读验证。",
+    "completedAt": "完成时间",
+    "startedUtc": "开始时间（UTC）",
+    "completedUtc": "完成时间（UTC）",
+    "refreshHint": "执行中，页面可见时自动更新",
+    "transferSize": "复制大小",
+    "viewReplicas": "同一备份的复制记录",
+    "copyDetail": "复制详情 #{{id}}",
+    "auto": "自动复制"
   }
 }

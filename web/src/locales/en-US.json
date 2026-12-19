@@ -530,6 +530,19 @@
     "task": "Task #{{id}}",
     "trigger": "Triggered by",
     "logs": "View log",
-    "successfulBackups": "View successful backups"
+    "successfulBackups": "View successful backups",
+    "sourceTarget": "Source storage",
+    "destTarget": "Destination",
+    "storagePath": "Object path",
+    "transferHash": "Transfer SHA-256",
+    "hashHint": "This digest covers the upload stream. The destination was not read back.",
+    "completedAt": "Completed",
+    "startedUtc": "Started (UTC)",
+    "completedUtc": "Completed (UTC)",
+    "refreshHint": "Refreshing while this page is visible",
+    "transferSize": "Bytes copied",
+    "viewReplicas": "All copies of this backup",
+    "copyDetail": "Replication #{{id}}",
+    "auto": "Automatic replication"
   }
 }

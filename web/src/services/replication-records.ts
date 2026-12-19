@@ -44,9 +44,10 @@ export async function listReplicationRecords(filter: ReplicationListFilter = {})
   return unwrapApiEnvelope(response.data)
 }
 
-export async function getReplicationRecord(id: number) {
+export async function getReplicationRecord(id: number, signal?: AbortSignal) {
   const response = await http.get<ApiEnvelope<ReplicationRecordSummary>>(
     `/replication/records/${id}`,
+    { signal },
   )
   return unwrapApiEnvelope(response.data)
 }

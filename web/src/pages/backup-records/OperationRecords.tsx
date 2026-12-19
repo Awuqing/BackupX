@@ -82,7 +82,7 @@ function OperationResult({ item }: { item: OperationRecord }) {
 
 interface Props {
   kind: OperationKind
-  children: (id: number | undefined, close: () => void) => ReactNode
+  children: (id: number | undefined, close: () => void, refresh: () => void) => ReactNode
 }
 
 export function OperationRecords({ kind, children }: Props) {
@@ -228,7 +228,7 @@ export function OperationRecords({ kind, children }: Props) {
         )}
         <RecordPagination result={result} change={change} />
       </section>
-      {children(selected, () => change({ [detailKey]: undefined }))}
+      {children(selected, () => change({ [detailKey]: undefined }), refresh)}
     </div>
   )
 }

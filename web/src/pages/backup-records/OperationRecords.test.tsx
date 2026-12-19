@@ -9,12 +9,15 @@ import {
 } from '../../services/operation-records'
 import { listStorageTargets } from '../../services/storage-targets'
 import { listNodes } from '../../services/nodes'
+import { getReplicationRecord } from '../../services/replication-records'
+import { ReplicationRecordsPage } from '../replication-records/ReplicationRecordsPage'
 import { OperationRecords } from './OperationRecords'
 
 vi.mock('../../services/operation-records', () => ({ getOperationPage: vi.fn() }))
 vi.mock('../../services/backup-tasks', () => ({ listBackupTasks: async () => [] }))
 vi.mock('../../services/storage-targets', () => ({ listStorageTargets: vi.fn() }))
 vi.mock('../../services/nodes', () => ({ listNodes: vi.fn() }))
+vi.mock('../../services/replication-records', () => ({ getReplicationRecord: vi.fn() }))
 const base = {
   id: 8,
   taskId: 2,
@@ -48,6 +51,46 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.resetAllMocks()
+})
+
+it('opens a copy with its source, destination, path and transferred digest and preserves filters', async () => {
+  const replica = {
+    ...base,
+    status: 'success' as const,
+    errorMessage: '',
+    sourceTargetId: 1,
+    sourceTargetName: 'Primary',
+    destTargetId: 4,
+    destTargetName: 'Cold archive',
+    fileSize: 1024,
+    checksum: 'd'.repeat(64),
+    storagePath: 'archive/records/77/data.tar',
+  }
+  vi.mocked(getOperationPage).mockResolvedValue(page(replica))
+  vi.mocked(getReplicationRecord)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(replica)
+  render(
+    <MemoryRouter initialEntries={['/?destTargetId=4&page=2']}>
+      <ReplicationRecordsPage />
+      <CurrentRoute />
+    </MemoryRouter>,
+  )
+  expect(await screen.findByRole('link', { name: 'Cold archive' })).toHaveAttribute(
+    'href',
+    '/storage-targets?storageTargetId=4',
+  )
+  fireEvent.click(screen.getByRole('button', { name: '详情' }))
+  expect(screen.getByTestId('query')).toHaveTextContent('destTargetId=4&page=2&replicationId=8')
+  fireEvent.click(await screen.findByRole('button', { name: '重试' }))
+  expect(await screen.findByText(replica.checksum)).toBeInTheDocument()
+  expect(screen.getByText(replica.storagePath)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: '同一备份的复制记录' })).toHaveAttribute(
+    'href',
+    '/replication/records?backupRecordId=77',
+  )
+  expect(getOperationPage).toHaveBeenCalledTimes(1)
+  expect(listNodes).not.toHaveBeenCalled()
 })
 
 it('links the restore to its source, node and task and keeps the page when reading the log', async () => {
