@@ -8,7 +8,7 @@ import {
 } from '../../components/icons'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import { LanguageSwitcher } from '../../components/common/LanguageSwitcher'
 import { beginWebAuthnLogin, fetchSetupStatus, sendLoginOtp } from '../../services/auth'
@@ -28,9 +28,19 @@ interface LoginFormValues {
   rememberDevice?: boolean
 }
 
+function returnPath(state: unknown) {
+  const from = state && typeof state === 'object' && 'from' in state ? state.from : null
+  if (typeof from !== 'string') return '/dashboard'
+  // 仅接受站内控制台路径。保留查询和锚点，拒绝协议相对地址及登录页循环。
+  const path = from.split(/[?#]/, 1)[0]
+  if (!/^\/[\w-]+(?:\/[\w-]+)*\/?$/.test(path) || /^\/login\/?$/i.test(path)) return '/dashboard'
+  return from
+}
+
 export function LoginPage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
+  const destination = returnPath(useLocation().state)
   const authStatus = useAuthStore((state) => state.status)
   const doLogin = useAuthStore((state) => state.login)
   const doSetup = useAuthStore((state) => state.setup)
@@ -70,9 +80,9 @@ export function LoginPage() {
 
   useEffect(() => {
     if (authStatus === 'authenticated') {
-      navigate('/dashboard', { replace: true })
+      navigate(destination, { replace: true })
     }
-  }, [authStatus, navigate])
+  }, [authStatus, navigate, destination])
 
   const loadSetupStatus = useCallback(async () => {
     const requestID = ++setupStatusRequest.current
@@ -106,7 +116,6 @@ export function LoginPage() {
     try {
       await doSetup(values)
       Message.success(t('auth.setupSuccess'))
-      navigate('/dashboard', { replace: true })
     } catch (error) {
       Message.error(resolveErrorMessage(error))
     } finally {
@@ -123,7 +132,6 @@ export function LoginPage() {
       })
       setTwoFactorRequired(false)
       Message.success(t('auth.loginSuccess'))
-      navigate('/dashboard', { replace: true })
     } catch (error) {
       if (axios.isAxiosError(error)) {
         const code = error.response?.data?.code
@@ -187,7 +195,6 @@ export function LoginPage() {
       })
       setTwoFactorRequired(false)
       Message.success(t('auth.loginSuccess'))
-      navigate('/dashboard', { replace: true })
     } catch (error) {
       Message.error(resolveErrorMessage(error))
     } finally {
