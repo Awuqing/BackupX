@@ -68,6 +68,9 @@ func (r *fakeRecordRepository) Count(context.Context) (int64, error) { return 0,
 func (r *fakeRecordRepository) CountByStatus(context.Context, repository.BackupRecordListOptions) (map[string]int64, error) {
 	return nil, nil
 }
+func (r *fakeRecordRepository) NodeRunsSince(context.Context, time.Time) ([]repository.NodeRunTotals, error) {
+	return nil, nil
+}
 func (r *fakeRecordRepository) CountSince(context.Context, time.Time) (int64, error) { return 0, nil }
 func (r *fakeRecordRepository) CountSuccessSince(context.Context, time.Time) (int64, error) {
 	return 0, nil

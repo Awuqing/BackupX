@@ -38,6 +38,36 @@ func newBackupRecordTestRepository(t *testing.T) *GormBackupRecordRepository {
 	return NewBackupRecordRepository(db)
 }
 
+func TestNodeRunsSinceSeparatesStatusAndSuccessfulBytes(t *testing.T) {
+	repo := newBackupRecordTestRepository(t)
+	ctx := context.Background()
+	since := time.Now().UTC().Add(-time.Hour)
+	for _, record := range []model.BackupRecord{
+		{Status: "success", StartedAt: since.Add(-time.Minute), FileSize: 300, DurationSeconds: 60},
+		{Status: "success", StartedAt: since, FileSize: 200, DurationSeconds: 20},
+		{Status: "failed", StartedAt: since, FileSize: 100, DurationSeconds: 40},
+		{Status: "running", StartedAt: since, DurationSeconds: 10},
+		{NodeID: 7, Status: "failed", StartedAt: since, DurationSeconds: 40},
+	} {
+		record.TaskID = 1
+		record.StorageTargetID = 1
+		if err := repo.Create(ctx, &record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := repo.NodeRunsSince(ctx, since)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byNode := map[uint]NodeRunTotals{}
+	for _, row := range rows {
+		byNode[row.NodeID] = row
+	}
+	if len(rows) != 2 || byNode[0] != (NodeRunTotals{Total: 3, Success: 1, Failed: 1, TotalBytes: 200, DurationSeconds: 20}) || byNode[7] != (NodeRunTotals{NodeID: 7, Total: 1, Failed: 1}) {
+		t.Fatalf("unexpected node totals: %+v", rows)
+	}
+}
+
 func TestBackupRecordRepositoryQueries(t *testing.T) {
 	ctx := context.Background()
 	repo := newBackupRecordTestRepository(t)

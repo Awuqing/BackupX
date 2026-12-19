@@ -35,6 +35,15 @@ type BackupStorageUsageItem struct {
 	TotalSize       int64 `json:"totalSize"`
 }
 
+type NodeRunTotals struct {
+	NodeID          uint
+	Total           int
+	Success         int
+	Failed          int
+	TotalBytes      int64
+	DurationSeconds int64
+}
+
 type BackupRecordRepository interface {
 	List(context.Context, BackupRecordListOptions) ([]model.BackupRecord, error)
 	FindByID(context.Context, uint) (*model.BackupRecord, error)
@@ -53,6 +62,7 @@ type BackupRecordRepository interface {
 	SumFileSize(context.Context) (int64, error)
 	TimelineSince(context.Context, time.Time) ([]BackupTimelinePoint, error)
 	StorageUsage(context.Context) ([]BackupStorageUsageItem, error)
+	NodeRunsSince(context.Context, time.Time) ([]NodeRunTotals, error)
 }
 
 type GormBackupRecordRepository struct {
@@ -246,6 +256,24 @@ func (r *GormBackupRecordRepository) TimelineSince(ctx context.Context, since ti
 		GROUP BY strftime('%Y-%m-%d', started_at)
 		ORDER BY date ASC
 	`
+	if err := r.db.WithContext(ctx).Raw(query, since.UTC()).Scan(&items).Error; err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// NodeRunsSince 按实际执行节点统计，耗时与文件大小只计入成功的备份。
+func (r *GormBackupRecordRepository) NodeRunsSince(ctx context.Context, since time.Time) ([]NodeRunTotals, error) {
+	var items []NodeRunTotals
+	const query = `
+		SELECT COALESCE(node_id, 0) AS node_id, COUNT(*) AS total,
+		       SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) AS success,
+		       SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,
+		       SUM(CASE WHEN status = 'success' THEN file_size ELSE 0 END) AS total_bytes,
+		       SUM(CASE WHEN status = 'success' THEN duration_seconds ELSE 0 END) AS duration_seconds
+		FROM backup_records
+		WHERE started_at >= ?
+		GROUP BY COALESCE(node_id, 0)`
 	if err := r.db.WithContext(ctx).Raw(query, since.UTC()).Scan(&items).Error; err != nil {
 		return nil, err
 	}
