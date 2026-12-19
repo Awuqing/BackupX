@@ -15,6 +15,13 @@ import (
 var version = "dev"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "otp-channels" {
+		if err := runOTPChannels(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	// 子命令分发：reset-password
 	if len(os.Args) > 1 && os.Args[1] == "reset-password" {
 		runResetPassword(os.Args[2:])
