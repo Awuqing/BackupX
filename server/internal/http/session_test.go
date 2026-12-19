@@ -22,6 +22,28 @@ func TestProtectCurrentAdminEvenWithOtherAdmins(t *testing.T) {
 	doAccountRequest(t, router, admin.Token, "GET", "/users", "", 200)
 }
 
+func TestSelfManagementClearsTrustedCookie(t *testing.T) {
+	for _, tc := range []struct{ method, path, body string }{
+		{"POST", "/users/1/revoke-sessions", ""},
+		{"POST", "/users/1/2fa/reset", ""},
+		{"PUT", "/users/1", `{"username":"admin","password":"changed-password","displayName":"Admin","role":"admin"}`},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			router, auth := newTestHTTPRouter(t)
+			admin, err := auth.Setup(t.Context(), service.SetupInput{Username: "admin", Password: "password-123", DisplayName: "Admin"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := doAccountRequest(t, router, admin.Token, tc.method, tc.path, tc.body, 200)
+			cookie := findCookie(rec.Result().Cookies(), trustedDeviceCookieName)
+			if cookie == nil || cookie.MaxAge >= 0 || cookie.Value != "" {
+				t.Fatal("expected trusted cookie removal")
+			}
+			doAccountRequest(t, router, admin.Token, "GET", "/auth/profile", "", 401)
+		})
+	}
+}
+
 func TestAdminEndsSessionsAndChangesRoles(t *testing.T) {
 	router, auth := newTestHTTPRouter(t)
 	ctx := t.Context()

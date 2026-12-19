@@ -2,6 +2,7 @@ package http
 
 import (
 	"fmt"
+	"strings"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
@@ -65,6 +66,9 @@ func (h *UserHandler) Update(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
+	if c.GetString(contextUserSubjectKey) == fmt.Sprint(id) && strings.TrimSpace(input.Password) != "" {
+		clearTrustedDeviceCookie(c)
+	}
 	recordAudit(c, h.auditService, "user", "update", "user", fmt.Sprintf("%d", id), item.Username,
 		fmt.Sprintf("更新用户 %s (角色: %s, 停用: %v)", item.Username, item.Role, item.Disabled))
 	response.Success(c, item)
@@ -114,6 +118,9 @@ func (h *UserHandler) ResetTwoFactor(c *gin.Context) {
 	if err != nil {
 		response.Error(c, err)
 		return
+	}
+	if c.GetString(contextUserSubjectKey) == fmt.Sprint(id) {
+		clearTrustedDeviceCookie(c)
 	}
 	recordAudit(c, h.auditService, "user", "reset_two_factor", "user", fmt.Sprintf("%d", id), item.Username,
 		fmt.Sprintf("重置用户 %s 的 MFA", item.Username))
