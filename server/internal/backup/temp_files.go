@@ -28,8 +28,9 @@ func CreateTaskTempDir(taskName string, startedAt time.Time) (string, error) {
 	if name == "" {
 		name = "backup"
 	}
-	path := filepath.Join(root, fmt.Sprintf("%s_%s", name, startedAt.UTC().Format("20060102_150405")))
-	if err := os.MkdirAll(path, 0o755); err != nil {
+	prefix := fmt.Sprintf("%s_%s-", name, startedAt.UTC().Format("20060102_150405"))
+	path, err := os.MkdirTemp(root, prefix)
+	if err != nil {
 		return "", fmt.Errorf("create task temp dir: %w", err)
 	}
 	return path, nil
