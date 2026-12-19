@@ -7,7 +7,7 @@ import {
   fetchDashboardStats,
   fetchDashboardTimeline,
 } from '../../services/dashboard'
-import { useEventStore } from '../../stores/events'
+import { backupEvents, useEventRefresh } from '../../hooks/useEventRefresh'
 
 type Loader<T> = (signal: AbortSignal) => Promise<T>
 interface Resource<T> {
@@ -47,8 +47,7 @@ function useResource<T>(source: Loader<T>, revision: number) {
 }
 
 const dashboardEvents = new Set([
-  'backup_success',
-  'backup_failed',
+  ...backupEvents,
   'restore_success',
   'restore_failed',
   'verify_failed',
@@ -71,27 +70,7 @@ export function useDashboardData(days: number) {
   const sla = useResource(fetchDashboardSLA, revision)
   const cluster = useResource(fetchDashboardCluster, revision)
 
-  useEffect(() => {
-    const refreshVisible = () => {
-      if (!document.hidden) refresh()
-    }
-    // 事件中心统一维持 SSE 连接，短时间内的多条完成事件只触发一次刷新。
-    let timer: number | undefined
-    const unsubscribe = useEventStore.subscribe((state, previous) => {
-      const event = state.events[0]
-      if (!event || event.id === previous.events[0]?.id || !dashboardEvents.has(event.type)) return
-      window.clearTimeout(timer)
-      timer = window.setTimeout(refreshVisible, 500)
-    })
-    const interval = window.setInterval(refreshVisible, 60_000)
-    document.addEventListener('visibilitychange', refreshVisible)
-    return () => {
-      unsubscribe()
-      window.clearInterval(interval)
-      window.clearTimeout(timer)
-      document.removeEventListener('visibilitychange', refreshVisible)
-    }
-  }, [refresh])
+  useEventRefresh(dashboardEvents, refresh, 60_000)
 
   const resources = [stats, tasks, timeline, sla, cluster]
   return {
