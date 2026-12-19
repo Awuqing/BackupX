@@ -376,9 +376,9 @@ func TestDatabaseTaskScopeValidation(t *testing.T) {
 	input := BackupTaskUpsertInput{DBHost: "db", DBPort: 3306, DBUser: "fixture", DBPassword: "fixture"}
 	for _, kind := range []string{"mysql", "postgresql", "mongodb", "saphana"} {
 		input.Type = kind
-		for _, name := range []string{"app,logs", "app", strings.Repeat("名", 255), strings.Repeat("名", 256)} {
+		for _, name := range []string{"app,logs", "app", " , , ", strings.Repeat("名", 255), strings.Repeat("名", 256)} {
 			input.DBName = name
-			wantErr := len([]rune(name)) > 255 || (kind == "mongodb" || kind == "saphana") && name == "app,logs"
+			wantErr := name == " , , " || len([]rune(name)) > 255 || (kind == "mongodb" || kind == "saphana") && name == "app,logs"
 			if err := validateTaskTypeSpecificFields(input, true); (err != nil) != wantErr {
 				t.Errorf("scope %s: %v", kind, err)
 			}
