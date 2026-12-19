@@ -357,6 +357,8 @@ export function BackupTaskFormDrawer({
       if (!keepsPassword && !hasDatabasePassword(value.dbPassword)) {
         return t(storedPassword ? 'taskForm.replacePassword' : 'taskForm.password')
       }
+      if (value.type === 'saphana' && (value.extraConfig?.backupChannels ?? 1) !== 1)
+        return t('taskForm.hanaChannelsHint')
       if (!mysqlPitrEnabled) {
         const nameError = databaseNameError(value.type, value.dbName)
         if (nameError) return t(nameError)
@@ -795,21 +797,6 @@ export function BackupTaskFormDrawer({
             ) : null}
           </div>
           <div>
-            <Typography.Text>{t('taskForm.hanaChannels')}</Typography.Text>
-            <InputNumber
-              style={{ width: '100%' }}
-              aria-label={t('taskForm.hanaChannels')}
-              precision={0}
-              value={hana.backupChannels}
-              min={1}
-              max={32}
-              onChange={(value) => updateHanaExtraConfig({ backupChannels: Number(value ?? 1) })}
-            />
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t('taskForm.hanaChannelsHint')}
-            </Typography.Text>
-          </div>
-          <div>
             <Typography.Text>{t('taskForm.hanaAttempts')}</Typography.Text>
             <InputNumber
               style={{ width: '100%' }}
@@ -821,17 +808,34 @@ export function BackupTaskFormDrawer({
               onChange={(value) => updateHanaExtraConfig({ maxRetries: Number(value ?? 3) })}
             />
           </div>
+          <div>
+            <Typography.Text>{t('taskForm.hanaInstance')}</Typography.Text>
+            <Input
+              aria-label={t('taskForm.hanaInstance')}
+              value={hana.instanceNumber}
+              placeholder={t('taskForm.hanaInstanceHint')}
+              onChange={(value) => updateHanaExtraConfig({ instanceNumber: value })}
+            />
+            <div className="bx-muted">{t('taskForm.hanaEndpoint')}</div>
+          </div>
         </div>
-        <div>
-          <Typography.Text>{t('taskForm.hanaInstance')}</Typography.Text>
-          <Input
-            aria-label={t('taskForm.hanaInstance')}
-            value={hana.instanceNumber}
-            placeholder={t('taskForm.hanaInstanceHint')}
-            onChange={(value) => updateHanaExtraConfig({ instanceNumber: value })}
+        {hana.backupChannels !== 1 && (
+          <Alert
+            type="warning"
+            content={
+              <>
+                {t('taskForm.hanaChannelsHint')}
+                <Button
+                  type="text"
+                  size="small"
+                  onClick={() => updateHanaExtraConfig({ backupChannels: 1 })}
+                >
+                  {t('taskForm.hanaChannels')}
+                </Button>
+              </>
+            }
           />
-          <div className="bx-muted">{t('taskForm.hanaEndpoint')}</div>
-        </div>
+        )}
       </>
     )
   }

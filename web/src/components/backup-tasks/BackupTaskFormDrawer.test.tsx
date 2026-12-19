@@ -1,6 +1,7 @@
 import '../../i18n'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import type { BackupTaskDetail } from '../../types/backup-tasks'
 import type { StorageTargetDetail } from '../../types/storage-targets'
 import { BackupTaskFormDrawer } from './BackupTaskFormDrawer'
 
@@ -238,4 +239,64 @@ it('saves an independent deep file verification schedule', async () => {
     }),
     undefined,
   )
+})
+
+it('requires an explicit correction before saving an old multi-prefix HANA task', async () => {
+  const props = setup()
+  const value: BackupTaskDetail = {
+    id: 27,
+    dbPath: '',
+    sourcePath: '',
+    sourcePaths: [],
+    excludePatterns: [],
+    tags: '',
+    nodeId: 0,
+    storageTargetName: 'archive 1',
+    storageTargetIds: [1],
+    storageTargetNames: ['archive 1'],
+    backupMode: 'full',
+    diffFullIntervalDays: 7,
+    encrypt: false,
+    keepDaily: 0,
+    keepWeekly: 0,
+    keepMonthly: 0,
+    keepYearly: 0,
+    lastStatus: 'idle',
+    verifyMode: 'quick',
+    verifyEnabled: false,
+    verifyCronExpr: '',
+    replicationTargetIds: [],
+    dependsOnTaskIds: [],
+    slaHoursRpo: 0,
+    alertOnConsecutiveFails: 1,
+    maintenanceWindows: '',
+    createdAt: '2026-01-02T03:04:05Z',
+    updatedAt: '2026-02-02T03:04:05Z',
+    type: 'saphana',
+    name: 'Daily',
+    dbName: 'FIN',
+    dbHost: 'db.invalid',
+    dbPort: 30015,
+    dbUser: 'ops',
+    maskedFields: ['dbPassword'],
+    extraConfig: { backupChannels: 3, instanceNumber: '03' },
+    storageTargetId: 1,
+    cronExpr: '',
+    retentionDays: 3,
+    maxBackups: 0,
+    compression: 'none',
+    enabled: false,
+  }
+  render(<BackupTaskFormDrawer {...props} initialValue={value} />)
+  const next = () => fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  await screen.findByDisplayValue('Daily')
+  next()
+  const fix = screen.getByRole('button', { name: '改为单通道' })
+  next()
+  expect(screen.queryByLabelText('存储目标')).toBeNull()
+  fireEvent.click(fix)
+  next()
+  expect(screen.getByLabelText('存储目标')).toBeInTheDocument()
+  expect(value.extraConfig?.backupChannels).toBe(3)
+  expect(props.onSubmit).not.toHaveBeenCalled()
 })
