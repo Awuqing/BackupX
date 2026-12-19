@@ -39,7 +39,7 @@ Before an upgrade, host migration, or security-key change:
 
 - List MongoDB and SAP HANA tasks and templates. Split multi-database entries into one per database before resuming schedules. Older MongoDB archives may contain additional databases. Previous SAP HANA runs may have covered only the first name. Keep the old archives until each new task has a verified backup.
 - For MongoDB, check `mongodump --version` and `mongorestore --version` on every execution host. Password-based jobs require [Database Tools 100.3.0 or later](../features/backup-types#mongodb).
-- For [SAP HANA](../features/sap-hana), review existing file backups with `backupChannels` above 1. Change them to a single channel or use Backint. Before resuming the schedule, confirm the connection mode and run a backup on the updated host. A tenant restore needs a SYSTEMDB connection and explicit consent to clear the log area.
+- For [SAP HANA](../features/sap-hana), check `hdbsql -h2` on each execution host for `-stdin` and `-optionsfile` (HANA Client 2.5 or later). Review existing file backups with `backupChannels` above 1. Change them to a single channel or use Backint. Before resuming the schedule, confirm the connection mode and run a backup on the updated host. A tenant restore needs a SYSTEMDB connection and explicit consent to clear the log area.
 
 - Update the Master and Agents together. Before restoring a database, verify that the original node is still assigned to the task or its pool. Moving a task does not transfer access to its earlier records. Review the server, database name and account before confirming any in-place restore.
 

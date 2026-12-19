@@ -39,7 +39,7 @@ description: 备份控制面、安全升级、配套回滚并恢复故障 Master
 
 - 检查 MongoDB 和 SAP HANA 的任务及模板。恢复调度前，将多库配置拆成每个库一项任务。旧版 MongoDB 归档可能包含其他数据库，旧版 SAP HANA 任务可能只备份了第一个库。各库的新备份验证通过前，请保留旧归档。
 - 对于 MongoDB，在每台执行主机上检查 `mongodump --version` 和 `mongorestore --version`。使用密码时需要 [Database Tools 100.3.0 或更高版本](../features/backup-types#mongodb)。
-- 对于 [SAP HANA](../features/sap-hana)，检查 `backupChannels` 大于 1 的文件备份，修正为单通道或改用 Backint。恢复调度前请确认连接方式，在更新后的主机试跑备份。租户恢复需要系统库连接，并需明确同意清空日志区。
+- 对于 [SAP HANA](../features/sap-hana)，在各执行主机运行 `hdbsql -h2`，确认支持 `-stdin` 和 `-optionsfile`（HANA Client 2.5 或更高版本）。检查 `backupChannels` 大于 1 的文件备份，修正为单通道或改用 Backint。恢复调度前请确认连接方式，在更新后的主机试跑备份。租户恢复需要系统库连接，并需明确同意清空日志区。
 
 - 同步升级 Master 和 Agent。恢复数据库前，确认原节点仍是任务指定的执行节点或仍在当前节点池内。迁移任务不会转交历史记录的执行权。确认原位恢复前请核对主机、数据库名称和账号。
 

@@ -25,7 +25,7 @@ BackupX 提供两种 SAP HANA 备份模式，按实际运维流程选择。
 | 备份尝试次数 | `1 ~ 10` | 包含首次执行。重试前等待 `5s × 本次尝试序号²`。 |
 | 实例编号 | 可选 | 仅用作日志标识，留空时从端口推断。实际连接使用主机和 TCP 端口。 |
 
-直连模式使用任务中的数据库。切换连接方式或更改直连租户时需要重填密码，模板同样适用。当前执行器通过 `hdbsql -p` 传入密码，请限制执行主机的进程参数可见范围。
+直连模式使用任务中的数据库。切换连接方式或更改直连租户时需要重填密码，模板同样适用。每个执行主机需安装 [SAP HANA Client 2.5 或更高版本](https://help.sap.com/doc/d2e913b3fc5d4617bce67da49b2ae348/2.17/en-US/SAP_HANA_Client_Whats_New_Guide_en.pdf#page=29)。用 `hdbsql -h2` 查看[登录参数](https://help.sap.com/docs/r/f1b440ded6144a54ada97ff95dac7adf/2.10/en-US/c24d054bbb571014b253ac5d6943b5bd.html)。执行器通过 `-stdin` 传入密码，遇到空白、引号、反斜杠或开头的短横线时使用临时 `-optionsfile`，Linux 文件权限为 `0600`。密码不能含换行或 NUL。请保护工作目录，异常停机后检查残留。缺少任一参数时任务会在发出命令前停止。
 
 [BACKUP DATA](https://help.sap.com/docs/SAP_HANA_PLATFORM/4fe29514fd584807ac9f2a04f6754767/75a06c444e9a4b3287a46a6a40b4ee69.html) 接受一个完整前缀，也可以分别传入目录和前缀。旧任务的通道数大于 1 时，点击“改为单通道”后保存。确认 HANA 服务和 BackupX 能够通过相同的绝对路径访问备份目录。先用小型备份验证访问权限和可用空间。
 
