@@ -27,6 +27,25 @@ func TestUserServiceKeepsEnabledAdmin(t *testing.T) {
 	}
 }
 
+func TestUserServiceRevokesSessionsOnIdentityChanges(t *testing.T) {
+	ctx := t.Context()
+	user := &model.User{ID: 2, Username: "operator", Role: "operator"}
+	s := NewUserService(&fakeUserRepository{users: []*model.User{user}})
+	input := UserUpsertInput{Username: user.Username, DisplayName: "New label", Role: user.Role}
+	for version, change := range []func(){func() {}, func() { input.Role = "viewer" }, func() { input.Disabled = true }, func() { input.Disabled = false }, func() { input.Username = "reviewer" }} {
+		change()
+		if _, err := s.Update(ctx, 2, input); err != nil {
+			t.Fatal(err)
+		}
+		if user.SessionVersion != uint64(version) {
+			t.Fatalf("expected revision %d, got %d", version, user.SessionVersion)
+		}
+	}
+	if _, err := s.ResetTwoFactor(ctx, 2); err != nil || user.SessionVersion != 5 {
+		t.Fatalf("reset MFA: %d %v", user.SessionVersion, err)
+	}
+}
+
 func TestUserServiceUpdatePasswordClearsTrustedDeviceState(t *testing.T) {
 	hash, err := security.HashPassword("old-password")
 	if err != nil {
@@ -57,6 +76,9 @@ func TestUserServiceUpdatePasswordClearsTrustedDeviceState(t *testing.T) {
 	}
 
 	updated := repo.users[0]
+	if updated.SessionVersion != 1 {
+		t.Fatal("password change did not revoke previous sessions")
+	}
 	if security.ComparePassword(updated.PasswordHash, "new-password") != nil {
 		t.Fatalf("expected password hash to be updated")
 	}

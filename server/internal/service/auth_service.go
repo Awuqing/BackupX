@@ -333,6 +333,7 @@ func (s *AuthService) ChangePassword(ctx context.Context, subject string, input 
 		return apperror.Internal("AUTH_HASH_FAILED", "无法处理密码", err)
 	}
 	user.PasswordHash = hash
+	user.SessionVersion++
 	user.TrustedDevices = ""
 	user.OutOfBandOTPCiphertext = ""
 	user.WebAuthnChallengeCiphertext = ""

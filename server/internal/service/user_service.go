@@ -125,6 +125,10 @@ func (s *UserService) Update(ctx context.Context, id uint, input UserUpsertInput
 		}
 	}
 	passwordChanged := strings.TrimSpace(input.Password) != ""
+	identityChanged := strings.TrimSpace(input.Username) != existing.Username || input.Role != existing.Role || input.Disabled != existing.Disabled
+	if passwordChanged || identityChanged {
+		existing.SessionVersion++
+	}
 	disabledChanged := input.Disabled && !existing.Disabled
 	emailChanged := strings.TrimSpace(input.Email) != strings.TrimSpace(existing.Email)
 	phoneChanged := strings.TrimSpace(input.Phone) != strings.TrimSpace(existing.Phone)
@@ -217,6 +221,7 @@ func (s *UserService) ResetTwoFactor(ctx context.Context, id uint) (*UserSummary
 	if existing == nil {
 		return nil, apperror.New(404, "USER_NOT_FOUND", "用户不存在", nil)
 	}
+	existing.SessionVersion++
 	existing.TwoFactorEnabled = false
 	existing.TwoFactorSecretCiphertext = ""
 	existing.TwoFactorRecoveryCodeHashes = ""

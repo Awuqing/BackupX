@@ -42,9 +42,11 @@ type User struct {
 	SMSOTPEnabled               bool   `gorm:"column:sms_otp_enabled;not null;default:false" json:"smsOtpEnabled"`
 	OutOfBandOTPCiphertext      string `gorm:"column:out_of_band_otp_ciphertext;type:text" json:"-"`
 	// Disabled 禁用账号（不删除保留审计）。禁用后无法登录。
-	Disabled  bool      `gorm:"not null;default:false" json:"disabled"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	Disabled bool `gorm:"not null;default:false" json:"disabled"`
+	// 账号权限或认证凭据变更时递增，拒绝旧会话。既有账号从 0 开始。
+	SessionVersion uint64    `gorm:"column:session_version;not null;default:0" json:"-"`
+	CreatedAt      time.Time `json:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
 func (User) TableName() string {
