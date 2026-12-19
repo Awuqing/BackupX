@@ -206,3 +206,75 @@ func TestVerificationService_RejectsCorruptedBackup(t *testing.T) {
 		t.Fatalf("expected checksum failure message, got %q", final.ErrorMessage)
 	}
 }
+
+func TestDeepFileVerificationRestoresOnlyToSandbox(t *testing.T) {
+	for _, mode := range []string{model.BackupModeFull, model.BackupModeDifferential, model.BackupModeRepository} {
+		t.Run(mode, func(t *testing.T) {
+			h := newVerifyTestHarness(t)
+			ctx := context.Background()
+			h.verify.async = func(job func(context.Context)) bool { job(ctx); return true }
+			task, err := h.verify.tasks.FindByID(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task.BackupMode = mode
+			if err := h.verify.tasks.Update(ctx, task); err != nil {
+				t.Fatal(err)
+			}
+			create := func() *BackupRecordDetail {
+				result, err := h.execution.RunTaskByIDSync(ctx, 1)
+				if err != nil || result.Status != "success" {
+					t.Fatalf("backup: %+v %v", result, err)
+				}
+				return result
+			}
+			full := create()
+			selected := full
+			name := filepath.Join(task.SourcePath, "index.html")
+			if mode == model.BackupModeDifferential {
+				if err := os.WriteFile(name, []byte("revision 2"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				selected = create()
+				if selected.BaseRecordID != full.ID {
+					t.Fatal("no full baseline")
+				}
+			}
+			if err := os.WriteFile(name, []byte("active"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := h.verify.Start(ctx, selected.ID, "deep", "operator")
+			if err != nil || got.Status != "success" || !strings.Contains(got.Summary, "已核对") || !strings.Contains(got.LogContent, "deep") {
+				t.Fatalf("deep verification: %+v %v", got, err)
+			}
+			if content, err := os.ReadFile(name); err != nil || string(content) != "active" {
+				t.Fatalf("source changed: %q %v", content, err)
+			}
+			if dirs, err := filepath.Glob(filepath.Join(h.verify.tempDir, "verify-*")); err != nil || len(dirs) != 0 {
+				t.Fatalf("leaked sandbox: %v %v", dirs, err)
+			}
+			if mode == model.BackupModeDifferential {
+				if err := os.WriteFile(filepath.Join(h.storageDir, full.StoragePath), []byte("corrupt"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				got, err = h.verify.Start(ctx, selected.ID, "deep", "operator")
+				if err != nil || got.Status != "failed" || !strings.Contains(got.ErrorMessage, "完整性校验失败") {
+					t.Fatalf("did not reject corrupt baseline: %+v %v", got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestCompareRestoredFilesDetectsInconsistencies(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index"), []byte("hello"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	item := backup.ManifestEntry{Path: "index", Size: 5}
+	for _, entries := range [][]backup.ManifestEntry{nil, {{Path: "index", Size: 4}}, {{Path: "index", IsDir: true}}, {item, item}, {item, {Path: "missing"}}} {
+		if err := compareRestoredFiles(context.Background(), dir, backup.Manifest{Entries: entries}); err == nil {
+			t.Fatalf("accepted invalid manifest %+v", entries)
+		}
+	}
+}

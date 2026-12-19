@@ -22,7 +22,7 @@ import (
 //   - 下载备份对象到临时沙箱（local_disk 跨节点场景因 Master 取不到远程文件而失败；
 //     返回明确错误告知用户）
 //   - 解密 + 解压
-//   - 按任务类型调用 backup.Verify* 家族的 quick 校验
+//   - 快速模式按类型检查格式，深度模式在隔离目录恢复并核对文件
 //   - 不触碰任务源数据
 //
 // Agent 侧执行（远程节点直接验证本地备份）作为未来扩展点。
@@ -230,7 +230,7 @@ func (s *VerificationService) Start(ctx context.Context, backupRecordID uint, mo
 		return nil, apperror.Internal("VERIFY_RECORD_CREATE_FAILED", "无法创建验证记录", err)
 	}
 	run := func(runCtx context.Context) {
-		s.executeLocally(runCtx, verification.ID, task, record)
+		s.executeLocally(runCtx, verification.ID, task, record, mode)
 	}
 	if !s.async(run) {
 		message := "服务正在关闭，验证任务未启动"
@@ -250,7 +250,7 @@ func (s *VerificationService) validateClusterAccessible(ctx context.Context, rec
 }
 
 // executeLocally 异步执行验证：下载 → 解密 → 解压 → 按类型校验。
-func (s *VerificationService) executeLocally(ctx context.Context, verID uint, task *model.BackupTask, backupRecord *model.BackupRecord) {
+func (s *VerificationService) executeLocally(ctx context.Context, verID uint, task *model.BackupTask, backupRecord *model.BackupRecord, mode string) {
 	logger := backup.NewExecutionLogger(verID, s.logHub)
 	status := model.VerificationRecordStatusFailed
 	errMessage := ""
@@ -282,7 +282,7 @@ func (s *VerificationService) executeLocally(ctx context.Context, verID uint, ta
 	}
 	defer func() { <-s.semaphore }()
 
-	logger.Infof("开始验证备份记录 #%d（模式：%s）", backupRecord.ID, model.VerificationModeQuick)
+	logger.Infof("开始验证备份记录 #%d（模式：%s）", backupRecord.ID, mode)
 
 	if err := os.MkdirAll(s.tempDir, 0o755); err != nil {
 		errMessage = err.Error()
@@ -297,6 +297,18 @@ func (s *VerificationService) executeLocally(ctx context.Context, verID uint, ta
 	}
 	defer os.RemoveAll(sandbox)
 
+	if mode == model.VerificationModeDeep && task.Type == model.BackupTaskTypeFile {
+		summary, err = s.verifyFiles(ctx, backupRecord, sandbox, logger)
+		if err != nil {
+			errMessage = err.Error()
+			summary = "隔离恢复演练失败"
+			logger.Errorf("演练失败：%v", err)
+			return
+		}
+		status = model.VerificationRecordStatusSuccess
+		logger.Infof("%s", summary)
+		return
+	}
 	provider, err := resolveStorageProvider(ctx, s.targets, s.storageRegistry, s.cipher, backupRecord.StorageTargetID)
 	if err != nil {
 		errMessage = err.Error()
