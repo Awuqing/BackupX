@@ -7,6 +7,22 @@ import (
 
 // ValidateDatabaseScope 用于任务配置及执行前检查。单库执行器不能静默扩大范围或只取第一项。
 func ValidateDatabaseScope(kind, name string) error {
+	kind = normalizeTaskType(kind)
+	if kind == "mysql" || kind == "postgresql" {
+		if strings.ContainsAny(name, ";\r\n\x00") {
+			return errors.New("多库任务请仅使用英文逗号分隔库名")
+		}
+		for _, part := range strings.Split(name, ",") {
+			db := strings.TrimSpace(part)
+			if kind == "mysql" && strings.HasPrefix(db, "-") {
+				return errors.New("当前 MySQL 导出不支持以短横线开头的库名")
+			}
+			if kind == "postgresql" && (strings.Contains(db, "=") || strings.HasPrefix(strings.ToLower(db), "postgres://") || strings.HasPrefix(strings.ToLower(db), "postgresql://")) {
+				return errors.New("PostgreSQL 请仅填写库名，连接信息应填写在主机、端口和账号字段")
+			}
+		}
+		return nil
+	}
 	if kind != "mongodb" && kind != "saphana" {
 		return nil
 	}

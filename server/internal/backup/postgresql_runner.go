@@ -26,6 +26,9 @@ func (r *PostgreSQLRunner) Type() string {
 }
 
 func (r *PostgreSQLRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (result *RunResult, err error) {
+	if err := ValidateDatabaseScope(r.Type(), strings.Join(task.Database.Names, ",")); err != nil {
+		return nil, err
+	}
 	if _, err := r.executor.LookPath("pg_dump"); err != nil {
 		return nil, fmt.Errorf("未找到 pg_dump 命令 (请确保服务器已安装 postgresql-client)")
 	}

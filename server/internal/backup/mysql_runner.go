@@ -30,6 +30,9 @@ func (r *MySQLRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) 
 	if task.MySQLPITR {
 		return r.runPITR(ctx, task, writer)
 	}
+	if err := ValidateDatabaseScope(r.Type(), strings.Join(task.Database.Names, ",")); err != nil {
+		return nil, err
+	}
 	if _, err := r.executor.LookPath("mysqldump"); err != nil {
 		return nil, fmt.Errorf("未找到 mysqldump 命令 (请确保服务器已安装 mysql-client 或 mariadb-client)")
 	}

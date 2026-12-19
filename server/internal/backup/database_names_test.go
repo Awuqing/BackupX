@@ -5,6 +5,27 @@ import (
 	"testing"
 )
 
+func TestDatabaseNamesCannotChangeClientConnectionOptions(t *testing.T) {
+	executor := &fakeCommandExecutor{}
+	for _, runner := range []BackupRunner{NewPostgreSQLRunner(executor), NewMySQLRunner(executor)} {
+		if err := ValidateDatabaseScope(runner.Type(), "orders, sales records,财务"); err != nil {
+			t.Fatal(err)
+		}
+		names := []string{"orders;other", "orders\nother"}
+		if runner.Type() == "mysql" {
+			names = append(names, "-option")
+		} else {
+			names = append(names, "example=value", "postgres://fixture.invalid", "postgresql://fixture.invalid")
+		}
+		for _, name := range names {
+			task := TaskSpec{Type: runner.Type(), Database: DatabaseSpec{Names: []string{"app", name}}, TempDir: t.TempDir()}
+			if _, err := runner.Run(t.Context(), task, NopLogWriter{}); err == nil || executor.lastName != "" {
+				t.Errorf("unexpected %s input accepted", runner.Type())
+			}
+		}
+	}
+}
+
 func TestSingleDatabaseScopeRefusesAmbiguousTasks(t *testing.T) {
 	executor := &fakeCommandExecutor{}
 	for _, runner := range []BackupRunner{NewMongoDBRunner(executor), NewSAPHANARunner(executor)} {
