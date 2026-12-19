@@ -192,9 +192,13 @@ func (s *VerificationService) StartByTask(ctx context.Context, taskID uint, mode
 	return s.Start(ctx, recordID, mode, triggeredBy)
 }
 
+func verificationSupported(taskType string, pitr bool) bool {
+	return !pitr && taskType != "sqlserver" && taskType != model.BackupTaskTypeMongoDB
+}
+
 // validateVerificationMode 供定时策略和手动请求复用，避免将仅检查文件头的结果标为深度验证。
 func validateVerificationMode(taskType, mode string, pitr bool) error {
-	if pitr || taskType == "sqlserver" || taskType == model.BackupTaskTypeMongoDB {
+	if !verificationSupported(taskType, pitr) {
 		return apperror.BadRequest("VERIFY_TYPE_UNSUPPORTED", "该归档格式暂不支持内置验证，请在隔离实例演练恢复", nil)
 	}
 	if mode == model.VerificationModeDeep && taskType != model.BackupTaskTypeFile && taskType != model.BackupTaskTypeSQLite {

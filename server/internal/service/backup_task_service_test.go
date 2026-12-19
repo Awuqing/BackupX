@@ -419,6 +419,27 @@ func TestMySQLPITRTaskValidation(t *testing.T) {
 	}
 }
 
+func TestBackupTaskSummaryVerificationSupport(t *testing.T) {
+	for _, tc := range []struct {
+		kind, extra string
+		want        bool
+	}{
+		{"mysql", `{"mysqlPitr":true}`, false},
+		{"mysql", `{"mysqlPitr":false}`, true},
+		{"mongodb", "", false},
+		{"sqlserver", "", false},
+		{"pgsql", "", true},
+		{"file", "", true},
+		{"sqlite", "", true},
+	} {
+		task := &model.BackupTask{Type: tc.kind, ExtraConfig: tc.extra, Enabled: true, VerifyEnabled: true, VerifyCronExpr: "@daily"}
+		summary := toBackupTaskSummary(task, TaskTriggers{Verify: time.Now()})
+		if summary.VerificationSupported != tc.want || (summary.NextVerifyAt != nil) != tc.want {
+			t.Errorf("%s %s: support=%t next=%v", tc.kind, tc.extra, summary.VerificationSupported, summary.NextVerifyAt)
+		}
+	}
+}
+
 func TestBackupTaskListNextTriggersAndMaintenanceWindow(t *testing.T) {
 	ctx := context.Background()
 	svc, targets, tasks := newBackupTaskServiceForTest(t)

@@ -98,6 +98,7 @@ type BackupTaskSummary struct {
 	NextVerifyAt            *time.Time `json:"nextVerifyAt,omitempty"`
 	NextBackupOutsideWindow bool       `json:"nextBackupOutsideWindow,omitempty"`
 	// 验证与 SLA 元信息
+	VerificationSupported   bool   `json:"verificationSupported"`
 	VerifyEnabled           bool   `json:"verifyEnabled"`
 	VerifyCronExpr          string `json:"verifyCronExpr"`
 	VerifyMode              string `json:"verifyMode"`
@@ -903,10 +904,12 @@ func toBackupTaskSummary(item *model.BackupTask, next TaskTriggers) BackupTaskSu
 	if len(targetNames) > 0 {
 		primaryName = targetNames[0]
 	}
+	taskType := normalizeBackupTaskType(item.Type)
+	pitr := taskType == model.BackupTaskTypeMySQL && backup.MySQLPITREnabled(item.ExtraConfig)
 	summary := BackupTaskSummary{
 		ID:                      item.ID,
 		Name:                    item.Name,
-		Type:                    normalizeBackupTaskType(item.Type),
+		Type:                    taskType,
 		Enabled:                 item.Enabled,
 		CronExpr:                item.CronExpr,
 		StorageTargetID:         primaryID,
@@ -923,6 +926,7 @@ func toBackupTaskSummary(item *model.BackupTask, next TaskTriggers) BackupTaskSu
 		MaxBackups:              item.MaxBackups,
 		LastRunAt:               item.LastRunAt,
 		LastStatus:              item.LastStatus,
+		VerificationSupported:   verificationSupported(taskType, pitr),
 		VerifyEnabled:           item.VerifyEnabled,
 		VerifyCronExpr:          item.VerifyCronExpr,
 		VerifyMode:              item.VerifyMode,
@@ -943,7 +947,7 @@ func toBackupTaskSummary(item *model.BackupTask, next TaskTriggers) BackupTaskSu
 		summary.NextBackupAt = &next.Backup
 		summary.NextBackupOutsideWindow = !backup.IsWithinWindow(next.Backup.Local(), backup.ParseMaintenanceWindows(item.MaintenanceWindows))
 	}
-	if item.Enabled && item.VerifyEnabled && item.VerifyCronExpr != "" && !next.Verify.IsZero() {
+	if item.Enabled && summary.VerificationSupported && item.VerifyEnabled && item.VerifyCronExpr != "" && !next.Verify.IsZero() {
 		summary.NextVerifyAt = &next.Verify
 	}
 	return summary
