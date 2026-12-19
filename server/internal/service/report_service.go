@@ -68,7 +68,7 @@ func (s *ReportService) ComplianceReport(ctx context.Context, days int) (*Compli
 	}
 
 	report := &ComplianceReport{GeneratedAt: now, RangeDays: days, Tasks: make([]ComplianceTaskRow, 0, len(tasks))}
-	var totalRuns, totalSuccess int
+	var completed, totalSuccess int
 	for _, task := range tasks {
 		row := buildComplianceRow(task, now)
 		report.Tasks = append(report.Tasks, row)
@@ -87,21 +87,17 @@ func (s *ReportService) ComplianceReport(ctx context.Context, days int) (*Compli
 			report.Summary.AtRiskTasks++
 		}
 		report.Summary.TotalProtectedB += row.ProtectedBytes
-		totalRuns += row.TotalRuns
+		completed += row.Successes + row.Failures
 		totalSuccess += row.Successes
 	}
-	if totalRuns > 0 {
-		report.Summary.OverallSuccessRate = roundRate(float64(totalSuccess) / float64(totalRuns))
-	}
+	report.Summary.OverallSuccessRate = completedRate(totalSuccess, completed)
 	return report, nil
 }
 
 // 风险只取决于启用状态和最近一次成功备份的 RPO。验证状态、加密和时间窗口独立呈现。
 func buildComplianceRow(snapshot repository.ComplianceSnapshot, now time.Time) ComplianceTaskRow {
 	row := ComplianceTaskRow{ComplianceSnapshot: snapshot}
-	if row.TotalRuns > 0 {
-		row.SuccessRate = roundRate(float64(row.Successes) / float64(row.TotalRuns))
-	}
+	row.SuccessRate = completedRate(row.Successes, row.Successes+row.Failures)
 	switch {
 	case !row.Enabled:
 		row.Risk = "not_applicable"
@@ -115,6 +111,15 @@ func buildComplianceRow(snapshot repository.ComplianceSnapshot, now time.Time) C
 	return row
 }
 
-func roundRate(v float64) float64 {
-	return float64(int(v*10000+0.5)) / 10000
+// 与仪表盘一致，执行中的备份计入总次数，但不进入成功率分母。
+func completedRate(success, completed int) float64 {
+	if completed == 0 {
+		return 0
+	}
+	rate := float64(success) / float64(completed)
+	rounded := float64(int(rate*10000+0.5)) / 10000
+	if rounded == 0 || rounded == 1 {
+		return rate
+	}
+	return rounded
 }

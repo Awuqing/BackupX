@@ -150,9 +150,32 @@ func TestComplianceRiskAndEvidenceAreIndependent(t *testing.T) {
 		{false, nil, 1, "not_applicable", ""}, {true, nil, 0, "at_risk", "never_succeeded"},
 		{true, &exact, 24, "ok", ""}, {true, &late, 24, "at_risk", "rpo_exceeded"}, {true, &late, 0, "ok", ""},
 	} {
-		row := buildComplianceRow(repository.ComplianceSnapshot{Enabled: tc.enabled, LastSuccessAt: tc.at, SLAHoursRPO: tc.hours, TotalRuns: 3, Successes: 2, VerificationStatus: "failed"}, now)
+		row := buildComplianceRow(repository.ComplianceSnapshot{Enabled: tc.enabled, LastSuccessAt: tc.at, SLAHoursRPO: tc.hours, TotalRuns: 4, Successes: 2, Failures: 1, VerificationStatus: "failed"}, now)
 		if row.Risk != tc.risk || row.RiskReason != tc.reason || row.Compliant != (tc.risk == "ok") || row.SuccessRate != 0.6667 {
 			t.Fatalf("unexpected compliance: %+v", row)
 		}
+	}
+}
+
+type reportSnapshots []repository.ComplianceSnapshot
+
+func (rows reportSnapshots) ListComplianceSnapshots(context.Context, time.Time, time.Time) ([]repository.ComplianceSnapshot, error) {
+	return rows, nil
+}
+
+func TestComplianceRateExcludesInProgressBackups(t *testing.T) {
+	report, err := NewReportService(reportSnapshots{
+		{TotalRuns: 3, Successes: 2},
+		{TotalRuns: 1},
+		{TotalRuns: 2, Failures: 2},
+	}).ComplianceReport(context.Background(), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Summary.OverallSuccessRate != .5 || report.Tasks[0].SuccessRate != 1 || report.Tasks[1].SuccessRate != 0 {
+		t.Fatalf("unexpected completion rates: %+v", report)
+	}
+	if completedRate(1, 30000) == 0 || completedRate(29999, 30000) == 1 {
+		t.Fatal("rounded a partial success rate to an extreme")
 	}
 }
