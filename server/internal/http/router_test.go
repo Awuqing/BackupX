@@ -191,6 +191,8 @@ func newTestHTTPRouter(t *testing.T) (http.Handler, *service.AuthService) {
 	audit := service.NewAuditService(repository.NewAuditLogRepository(db))
 	audit.SetBackgroundRunner(syncAuditRunner{})
 	router := NewRouter(RouterDependencies{
+		ApiKeyService:        service.NewApiKeyService(repository.NewApiKeyRepository(db)),
+		UserService:          service.NewUserService(userRepo),
 		AuditService:         audit,
 		NotificationService:  service.NewNotificationService(repository.NewNotificationRepository(db), notify.NewRegistry(notify.NewWebhookNotifier()), cipher),
 		StorageTargetService: storageService,

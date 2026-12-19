@@ -71,23 +71,24 @@ func (h *ApiKeyHandler) Toggle(c *gin.Context) {
 		return
 	}
 	var input struct {
-		Disabled bool `json:"disabled"`
+		Disabled *bool `json:"disabled" binding:"required"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.Error(c, apperror.BadRequest("API_KEY_INVALID", "参数不合法", err))
 		return
 	}
-	if err := h.service.ToggleDisabled(c.Request.Context(), id, input.Disabled); err != nil {
+	disabled := *input.Disabled
+	if err := h.service.ToggleDisabled(c.Request.Context(), id, disabled); err != nil {
 		response.Error(c, err)
 		return
 	}
 	action := "enable"
 	label := "启用"
-	if input.Disabled {
+	if disabled {
 		action = "disable"
 		label = "停用"
 	}
 	recordAudit(c, h.auditService, "api_key", action, "api_key", fmt.Sprintf("%d", id), "",
 		fmt.Sprintf("%s API Key (ID: %d)", label, id))
-	response.Success(c, gin.H{"disabled": input.Disabled})
+	response.Success(c, gin.H{"disabled": disabled})
 }
