@@ -185,6 +185,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 			restoreRecords := api.Group("/restore/records")
 			restoreRecords.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
 			restoreRecords.GET("", restoreRecordHandler.List)
+			restoreRecords.GET("/page", restoreRecordHandler.Page)
 			restoreRecords.GET("/:id", restoreRecordHandler.Get)
 			restoreRecords.GET("/:id/logs/stream", restoreRecordHandler.StreamLogs)
 		}
@@ -194,6 +195,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 			replicationRecords := api.Group("/replication/records")
 			replicationRecords.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
 			replicationRecords.GET("", replicationHandler.List)
+			replicationRecords.GET("/page", replicationHandler.Page)
 			replicationRecords.GET("/:id", replicationHandler.Get)
 			backupRecords.POST("/:id/replicate", RequireNotViewer(), replicationHandler.TriggerByRecord)
 		}
@@ -215,6 +217,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 			verifyRecords := api.Group("/verify/records")
 			verifyRecords.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
 			verifyRecords.GET("", verificationHandler.List)
+			verifyRecords.GET("/page", verificationHandler.Page)
 			verifyRecords.GET("/:id", verificationHandler.Get)
 			verifyRecords.GET("/:id/logs/stream", verificationHandler.StreamLogs)
 			// 基于备份记录的验证入口：与 restore 对称
