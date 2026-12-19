@@ -861,7 +861,9 @@
     "otp_send": "OTP sent",
     "otp_used": "OTP used",
     "test": "Test sent",
-    "revoke_sessions": "Sign out all sessions"
+    "revoke_sessions": "Sign out all sessions",
+    "otp_assign": "Assigned sign-in delivery",
+    "otp_unassign": "Removed sign-in delivery"
   },
   "audit": {
     "when": "Time (UTC)",

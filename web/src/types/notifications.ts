@@ -3,6 +3,7 @@ export type NotificationFieldType = 'input' | 'password' | 'number' | 'textarea'
 
 export interface NotificationSummary {
   id: number
+  loginOtp?: boolean
   name: string
   type: NotificationType
   enabled: boolean
@@ -10,6 +11,13 @@ export interface NotificationSummary {
   onFailure: boolean
   eventTypes?: string[] | null
   updatedAt: string
+}
+
+export interface LoginDeliveryChange {
+  enabled: boolean
+  previousId: number
+  expectedUpdatedAt: string
+  endpoint?: string
 }
 
 export interface NotificationDetail extends NotificationSummary {

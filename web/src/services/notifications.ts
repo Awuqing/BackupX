@@ -1,5 +1,6 @@
 import { http, type ApiEnvelope, unwrapApiEnvelope } from './http'
 import type {
+  LoginDeliveryChange,
   NotificationDetail,
   NotificationPayload,
   NotificationSummary,
@@ -29,6 +30,14 @@ export async function updateNotification(id: number, payload: NotificationPayloa
 
 export async function deleteNotification(id: number) {
   const response = await http.delete<ApiEnvelope<{ deleted: boolean }>>(`/notifications/${id}`)
+  return unwrapApiEnvelope(response.data)
+}
+
+export async function setLoginDelivery(id: number, payload: LoginDeliveryChange) {
+  const response = await http.put<ApiEnvelope<{ id: number; loginOtp: boolean }>>(
+    `/notifications/${id}/login-otp`,
+    payload,
+  )
   return unwrapApiEnvelope(response.data)
 }
 

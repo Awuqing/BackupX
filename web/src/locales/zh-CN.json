@@ -861,7 +861,9 @@
     "otp_send": "发送 OTP",
     "otp_used": "使用 OTP",
     "test": "发送测试",
-    "revoke_sessions": "结束全部登录"
+    "revoke_sessions": "结束全部登录",
+    "otp_assign": "指定登录投递渠道",
+    "otp_unassign": "取消登录投递渠道"
   },
   "audit": {
     "when": "时间 (UTC)",
