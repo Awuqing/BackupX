@@ -1565,7 +1565,15 @@
     "daysFull": "Full backup interval in days",
     "fullInterval": "Full every (days)",
     "diffHint": "Save changes since the last full backup. Both archives are needed to restore.",
-    "cdcHint": "Snapshots share data blocks and an index. Runs on the Master only. Choose multiple targets to keep complete copies of the repository."
+    "cdcHint": "Snapshots share data blocks and an index. Runs on the Master only. Choose multiple targets to keep complete copies of the repository.",
+    "tagExample": "e.g. prod,mysql,critical",
+    "encrypt": "Encrypt backup",
+    "tags": "Task tags (comma-separated)",
+    "alerts": "Recovery objectives and alerts",
+    "rpo": "RPO (hours)",
+    "rpoHint": "The dashboard flags overdue backups. Set to 0 to disable monitoring.",
+    "failures": "Consecutive failures",
+    "failHint": "Set to 1 to notify on every failure."
   },
   "databasePicker": {
     "placeholder": "Database names, separated by commas",

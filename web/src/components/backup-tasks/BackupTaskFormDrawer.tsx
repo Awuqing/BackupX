@@ -982,48 +982,54 @@ export function BackupTaskFormDrawer({
           onChange={updateDraft}
         />
         <div>
-          <Typography.Text>标签（逗号分隔，用于分组与筛选）</Typography.Text>
+          <Typography.Text>{t('taskForm.tags')}</Typography.Text>
           <Input
+            aria-label={t('taskForm.tags')}
             maxLength={500}
             value={draft.tags}
-            placeholder="例如：prod,mysql,critical"
+            placeholder={t('taskForm.tagExample')}
             onChange={(value) => updateDraft({ tags: value })}
           />
         </div>
         <Space align="center" size="medium">
-          <Typography.Text>备份后加密</Typography.Text>
+          <Typography.Text>{t('taskForm.encrypt')}</Typography.Text>
           <Switch
+            aria-label={t('taskForm.encrypt')}
             checked={draft.encrypt}
             onChange={(checked) => updateDraft({ encrypt: checked })}
           />
         </Space>
 
         <Divider style={{ margin: '8px 0' }} orientation="left">
-          <Typography.Text type="secondary">SLA 与告警（企业合规）</Typography.Text>
+          <Typography.Text type="secondary">{t('taskForm.alerts')}</Typography.Text>
         </Divider>
         <div>
-          <Typography.Text>RPO 目标（小时，0=不监控）</Typography.Text>
+          <Typography.Text>{t('taskForm.rpo')}</Typography.Text>
           <InputNumber
             style={{ width: '100%' }}
+            aria-label={t('taskForm.rpo')}
+            precision={0}
             value={draft.slaHoursRpo}
             min={0}
             onChange={(value) => updateDraft({ slaHoursRpo: Number(value ?? 0) })}
           />
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            距最近一次成功备份超过此小时数视为 SLA 违约，Dashboard 会高亮。
+            {t('taskForm.rpoHint')}
           </Typography.Paragraph>
         </div>
         <div>
-          <Typography.Text>连续失败几次再告警</Typography.Text>
+          <Typography.Text>{t('taskForm.failures')}</Typography.Text>
           <InputNumber
             style={{ width: '100%' }}
+            aria-label={t('taskForm.failures')}
+            precision={0}
             value={draft.alertOnConsecutiveFails}
             min={1}
             max={20}
             onChange={(value) => updateDraft({ alertOnConsecutiveFails: Number(value ?? 1) })}
           />
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            避免偶发失败的告警噪音。设为 1 表示每次失败都告警。
+            {t('taskForm.failHint')}
           </Typography.Paragraph>
         </div>
 

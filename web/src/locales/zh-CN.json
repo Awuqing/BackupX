@@ -1565,7 +1565,15 @@
     "daysFull": "强制全量间隔（天）",
     "fullInterval": "全量间隔(天)",
     "diffHint": "仅备份相对上次全量的变更。恢复时需要对应的全量和差异归档。",
-    "cdcHint": "相同内容只存储一次，快照共享数据块和索引。仅支持 Master 本机执行，多选存储目标可创建完整仓库副本。"
+    "cdcHint": "相同内容只存储一次，快照共享数据块和索引。仅支持 Master 本机执行，多选存储目标可创建完整仓库副本。",
+    "tagExample": "例如：prod,mysql,critical",
+    "encrypt": "备份后加密",
+    "tags": "任务标签（用英文逗号分隔）",
+    "alerts": "备份时效与告警",
+    "rpo": "RPO 目标（小时）",
+    "rpoHint": "距离上次成功超过此时长时，仪表盘会提示。设为 0 关闭监控。",
+    "failures": "连续失败告警阈值",
+    "failHint": "设为 1 时每次失败都提醒。"
   },
   "databasePicker": {
     "placeholder": "数据库名称（多个以逗号分隔）",
