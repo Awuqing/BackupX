@@ -1,3 +1,8 @@
+export function formatUtcTime(value?: string) {
+  if (!value || !Number.isFinite(Date.parse(value))) return '—'
+  return new Date(value).toISOString().slice(0, 19).replace('T', ' ')
+}
+
 export function formatDateTime(value?: string | Date | null) {
   if (!value) {
     return '-'

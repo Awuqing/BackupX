@@ -12,6 +12,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BackupRecordLogDrawer } from '../../components/backup-records/BackupRecordLogDrawer'
+import { RecordTimes } from '../../components/backup-records/RecordTimes'
 import { RecordStatus } from '../../components/backup-records/RecordStatus'
 import { RecordStatusTabs, RecordPagination } from './RecordControls'
 import { PageHeading } from '../../components/common/PageHeading'
@@ -26,11 +27,6 @@ import { canWrite } from '../../utils/permissions'
 import { changeRecordFilter, positiveId, recordPageQuery } from './record-filters'
 import { useRecordPage } from './useRecordPage'
 import { RecordFilters } from './RecordFilters'
-
-function utcTime(value?: string) {
-  if (!value || !Number.isFinite(Date.parse(value))) return '—'
-  return new Date(value).toISOString().slice(0, 19).replace('T', ' ')
-}
 
 export function BackupRecordsPage() {
   const { t } = useTranslation()
@@ -114,18 +110,7 @@ export function BackupRecordsPage() {
     {
       title: t('records.time'),
       dataIndex: 'startedAt',
-      render: (_: unknown, record: BackupRecordSummary) => (
-        <div className="bx-stack">
-          <span className="bx-mobile-label">{t('records.time')}</span>
-          <time dateTime={record.startedAt}>{utcTime(record.startedAt)}</time>
-          <time className="bx-muted" dateTime={record.completedAt}>
-            {utcTime(record.completedAt)}
-          </time>
-          <span className="bx-muted">
-            {t('records.seconds', { count: record.durationSeconds })}
-          </span>
-        </div>
-      ),
+      render: (_: unknown, record: BackupRecordSummary) => <RecordTimes record={record} />,
     },
     {
       title: t('records.result'),
