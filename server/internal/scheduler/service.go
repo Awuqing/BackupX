@@ -14,6 +14,12 @@ import (
 	"go.uber.org/zap"
 )
 
+// TaskSource 提供调度器启动时需要加载的备份和验证计划。
+type TaskSource interface {
+	ListSchedulable(context.Context) ([]model.BackupTask, error)
+	ListVerifySchedulable(context.Context) ([]model.BackupTask, error)
+}
+
 type TaskRunner interface {
 	RunTaskByID(context.Context, uint) (*servicepkg.BackupRecordDetail, error)
 }
@@ -32,7 +38,7 @@ type AuditRecorder interface {
 type Service struct {
 	mu            sync.Mutex
 	cron          *cron.Cron
-	tasks         repository.BackupTaskRepository
+	tasks         TaskSource
 	nodes         repository.NodeRepository
 	runner        TaskRunner
 	verifyRunner  VerifyRunner
@@ -43,7 +49,7 @@ type Service struct {
 	verifyEntries map[uint]cron.EntryID // 验证 cron 条目
 }
 
-func NewService(tasks repository.BackupTaskRepository, runner TaskRunner, logger *zap.Logger) *Service {
+func NewService(tasks TaskSource, runner TaskRunner, logger *zap.Logger) *Service {
 	return &Service{
 		cron:          cron.New(cron.WithParser(backup.TaskCronParser{}), cron.WithLocation(time.Local)),
 		tasks:         tasks,

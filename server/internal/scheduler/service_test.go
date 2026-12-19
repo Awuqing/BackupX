@@ -1,61 +1,24 @@
 package scheduler
 
 import (
-	"backupx/server/internal/repository"
-	servicepkg "backupx/server/internal/service"
 	"context"
 	"testing"
 	"time"
 
 	"backupx/server/internal/model"
+	servicepkg "backupx/server/internal/service"
 )
 
 type fakeTaskRepository struct {
 	items []model.BackupTask
 }
 
-func (r *fakeTaskRepository) List(context.Context, repository.BackupTaskListOptions) ([]model.BackupTask, error) {
-	return nil, nil
-}
-func (r *fakeTaskRepository) FindByID(context.Context, uint) (*model.BackupTask, error) {
-	return nil, nil
-}
-func (r *fakeTaskRepository) FindByName(context.Context, string) (*model.BackupTask, error) {
-	return nil, nil
-}
 func (r *fakeTaskRepository) ListSchedulable(context.Context) ([]model.BackupTask, error) {
 	return r.items, nil
 }
 func (r *fakeTaskRepository) ListVerifySchedulable(context.Context) ([]model.BackupTask, error) {
 	return nil, nil
 }
-func (r *fakeTaskRepository) ListSLASnapshots(context.Context) ([]repository.TaskSLASnapshot, error) {
-	return nil, nil
-}
-func (r *fakeTaskRepository) DistinctTags(context.Context) ([]string, error) {
-	return nil, nil
-}
-func (r *fakeTaskRepository) SetEnabled(context.Context, uint, time.Time, bool) (bool, error) {
-	return true, nil
-}
-func (r *fakeTaskRepository) Count(context.Context) (int64, error)        { return 0, nil }
-func (r *fakeTaskRepository) CountEnabled(context.Context) (int64, error) { return 0, nil }
-func (r *fakeTaskRepository) CountByStorageTargetID(context.Context, uint) (int64, error) {
-	return 0, nil
-}
-func (r *fakeTaskRepository) CountByNodeID(context.Context, uint) (int64, error) {
-	return 0, nil
-}
-func (r *fakeTaskRepository) FixedNodeTaskCounts(context.Context) (map[uint]int64, error) {
-	return nil, nil
-}
-func (r *fakeTaskRepository) ListByNodeID(context.Context, uint) ([]model.BackupTask, error) {
-	return nil, nil
-}
-func (r *fakeTaskRepository) Create(context.Context, *model.BackupTask) error            { return nil }
-func (r *fakeTaskRepository) Update(context.Context, *model.BackupTask) error            { return nil }
-func (r *fakeTaskRepository) UpdateRunStatus(context.Context, *model.BackupRecord) error { return nil }
-func (r *fakeTaskRepository) Delete(context.Context, uint) error                         { return nil }
 
 type fakeRunner struct{ taskIDs []uint }
 
