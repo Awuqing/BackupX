@@ -71,13 +71,13 @@ export function ChannelTable({ items, loading, editing, write, edit, confirm }: 
       },
     },
     {
-      title: t('common.updatedAt'),
+      title: t('common.updatedAt') + ' (UTC)',
       dataIndex: 'updatedAt',
       width: 174,
       render: (_, item) => (
         <div className="bx-stack">
-          <span className="bx-mobile-label">{t('common.updatedAt')}</span>
-          <time dateTime={item.updatedAt}>{formatUtcTime(item.updatedAt)} UTC</time>
+          <span className="bx-mobile-label">{t('common.updatedAt')} (UTC)</span>
+          <time dateTime={item.updatedAt}>{formatUtcTime(item.updatedAt)}</time>
           <Link className="bx-link" to={'/audit?targetType=notification&targetId=' + item.id}>
             {t('notification.history')}
           </Link>
@@ -89,9 +89,10 @@ export function ChannelTable({ items, loading, editing, write, edit, confirm }: 
     columns.push({
       title: t('common.actions'),
       dataIndex: 'id',
-      width: 205,
+      width: 230,
+      className: 'bx-row-actions',
       render: (_, item) => (
-        <div className="bx-actions">
+        <div className="bx-channel-buttons">
           <Button
             type="text"
             size="small"

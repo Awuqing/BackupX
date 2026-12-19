@@ -62,7 +62,7 @@
   }
 }
 
-@media (max-width: 380px) {
+@media (max-width: 345px) {
   .bx-subscriptions .bx-channel-fields {
     grid-template-columns: minmax(0, 1fr);
   }

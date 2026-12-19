@@ -13,7 +13,9 @@
   .bx-notifications .bx-search-field {
     max-width: none;
   }
-  .bx-notifications .bx-data-table tbody td:last-child:has(button) {
-    grid-column: 1 / -1;
-  }
+}
+
+.bx-channel-buttons {
+  display: flex;
+  flex-wrap: wrap;
 }
