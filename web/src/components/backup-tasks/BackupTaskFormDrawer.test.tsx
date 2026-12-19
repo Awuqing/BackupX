@@ -140,6 +140,36 @@ it('uses the new database default port and keeps a scoped MySQL name across PITR
   expect(screen.getByDisplayValue('orders')).toBeInTheDocument()
 })
 
+it.each(['MongoDB', 'SAP HANA'])(
+  'keeps %s on one database and validates long names before saving',
+  async (kind) => {
+    const props = setup()
+    render(<BackupTaskFormDrawer {...props} />)
+    fireEvent.change(await screen.findByLabelText('任务名称'), {
+      target: { value: 'Scoped database' },
+    })
+    fireEvent.click(screen.getByText('文件目录'))
+    fireEvent.click(await screen.findByText(kind))
+    const next = () => fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+    next()
+    const enter = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    enter('数据库主机', 'db.invalid')
+    enter('数据库用户', 'operator')
+    enter('数据库密码', 'fixture')
+    enter('数据库名称', 'one,two')
+    next()
+    expect(screen.getByLabelText('数据库名称')).toHaveValue('one,two')
+    enter('数据库名称', '名'.repeat(256))
+    next()
+    expect(screen.getByText(/总长度不能超过 255/)).toBeInTheDocument()
+    enter('数据库名称', 'orders')
+    next()
+    expect(screen.getByLabelText('存储目标')).toBeInTheDocument()
+    expect(props.onSubmit).not.toHaveBeenCalled()
+  },
+)
+
 it('keeps a pool on the selected agents and prevents local-only backup modes', async () => {
   const props = setup()
   render(<BackupTaskFormDrawer {...props} localNodeId={1} />)

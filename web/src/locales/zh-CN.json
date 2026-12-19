@@ -1532,7 +1532,9 @@
     "hanaIncremental": "增量备份",
     "hanaDifferential": "差异备份",
     "hanaData": "数据备份",
-    "hanaLog": "日志备份"
+    "hanaLog": "日志备份",
+    "oneDatabase": "每项任务仅支持一个库名。需要备份多个库时，请分别创建任务。",
+    "databaseLength": "数据库名称总长度不能超过 255 个字符，请拆分任务。"
   },
   "databasePicker": {
     "placeholder": "数据库名称（多个以逗号分隔）",

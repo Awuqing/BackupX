@@ -359,6 +359,14 @@ export function BackupTaskFormDrawer({
       if (!mysqlPitrEnabled && !value.dbName.trim()) {
         return t('taskForm.databaseRequired')
       }
+      if (!mysqlPitrEnabled && Array.from(value.dbName).length > 255)
+        return t('taskForm.databaseLength')
+      if (
+        (value.type === 'mongodb' || value.type === 'saphana') &&
+        /[,;\r\n\0*]/.test(value.dbName)
+      ) {
+        return t('taskForm.oneDatabase')
+      }
     }
     if (value.type === 'sqlserver') {
       if (value.dbName.includes(',') || /[\r\n]/.test(value.dbName)) return t('taskForm.singleDb')
@@ -695,6 +703,9 @@ export function BackupTaskFormDrawer({
                 />
               )}
             </div>
+            {(draft.type === 'mongodb' || draft.type === 'saphana') && (
+              <div className="bx-muted">{t('taskForm.oneDatabase')}</div>
+            )}
             {draft.type === 'sqlserver' ? (
               <>
                 <Alert type="info" content={t('taskForm.sqlInfo')} />

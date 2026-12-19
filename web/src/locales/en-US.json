@@ -1532,7 +1532,9 @@
     "hanaIncremental": "Incremental",
     "hanaDifferential": "Differential",
     "hanaData": "Data",
-    "hanaLog": "Log"
+    "hanaLog": "Log",
+    "oneDatabase": "Use one database per task. Create separate tasks for additional databases.",
+    "databaseLength": "The database name list is limited to 255 characters. Split it into separate tasks."
   },
   "databasePicker": {
     "placeholder": "Database names, separated by commas",
