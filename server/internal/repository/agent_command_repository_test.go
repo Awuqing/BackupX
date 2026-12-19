@@ -28,6 +28,38 @@ func newTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+func TestPrivateAgentPayloadSurvivesOnlyUntilClaimOrTimeout(t *testing.T) {
+	repo := NewAgentCommandRepository(newTestDB(t))
+	ctx := t.Context()
+	for _, kind := range []string{model.AgentCommandTypeDiscoverDB, model.AgentCommandTypeDeleteStorageObject, model.AgentCommandTypeRunTask, model.AgentCommandTypeRestoreRecord} {
+		for _, timeout := range []bool{false, true} {
+			cmd := &model.AgentCommand{NodeID: 2, Type: kind, Payload: "fixture"}
+			if err := repo.Create(ctx, cmd); err != nil {
+				t.Fatal(err)
+			}
+			if timeout {
+				ok, err := repo.TimeoutActive(ctx, cmd)
+				if err != nil || !ok {
+					t.Fatalf("timeout: %v", err)
+				}
+			} else {
+				claimed, err := repo.ClaimPending(ctx, cmd.NodeID)
+				if err != nil || claimed == nil || claimed.Payload != "fixture" {
+					t.Fatalf("claim: %v", err)
+				}
+			}
+			row, err := repo.FindByID(ctx, cmd.ID)
+			if err != nil || row == nil {
+				t.Fatalf("readback: %v", err)
+			}
+			private := kind == model.AgentCommandTypeDiscoverDB || kind == model.AgentCommandTypeDeleteStorageObject
+			if private && row.Payload != "" || !private && row.Payload != "fixture" {
+				t.Errorf("payload retention for %s, timeout=%t", kind, timeout)
+			}
+		}
+	}
+}
+
 func TestAgentCommandQueueIndexes(t *testing.T) {
 	db := newTestDB(t)
 	for _, name := range []string{

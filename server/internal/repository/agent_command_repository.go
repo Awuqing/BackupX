@@ -84,7 +84,7 @@ func (r *GormAgentCommandRepository) FindByID(ctx context.Context, id uint) (*mo
 	return &item, nil
 }
 
-// ClaimPending 使用 UPDATE...WHERE id=(SELECT...) 的两步方式实现原子领取。
+// ClaimPending 在事务中领取一条命令。私密参数只随本次结果返回，领取后立即清空。
 // SQLite 不支持 SELECT FOR UPDATE，这里用事务 + 乐观锁。
 func (r *GormAgentCommandRepository) ClaimPending(ctx context.Context, nodeID uint) (*model.AgentCommand, error) {
 	var claimed *model.AgentCommand
@@ -99,12 +99,16 @@ func (r *GormAgentCommandRepository) ClaimPending(ctx context.Context, nodeID ui
 			return err
 		}
 		now := time.Now().UTC()
+		changes := map[string]any{
+			"status":        model.AgentCommandStatusDispatched,
+			"dispatched_at": &now,
+		}
+		if item.HasPrivatePayload() {
+			changes["payload"] = ""
+		}
 		result := tx.Model(&model.AgentCommand{}).
 			Where("id = ? AND status = ?", item.ID, model.AgentCommandStatusPending).
-			Updates(map[string]any{
-				"status":        model.AgentCommandStatusDispatched,
-				"dispatched_at": &now,
-			})
+			Updates(changes)
 		if result.Error != nil {
 			return result.Error
 		}
@@ -156,13 +160,17 @@ func (r *GormAgentCommandRepository) MarkStaleTimeout(ctx context.Context, thres
 }
 
 func (r *GormAgentCommandRepository) TimeoutActive(ctx context.Context, cmd *model.AgentCommand) (bool, error) {
+	changes := map[string]any{
+		"status":        model.AgentCommandStatusTimeout,
+		"error_message": cmd.ErrorMessage,
+		"completed_at":  cmd.CompletedAt,
+	}
+	if cmd.HasPrivatePayload() {
+		changes["payload"] = ""
+	}
 	result := r.db.WithContext(ctx).Model(&model.AgentCommand{}).
 		Where("id = ? AND status IN ?", cmd.ID, []string{model.AgentCommandStatusPending, model.AgentCommandStatusDispatched}).
-		Updates(map[string]any{
-			"status":        model.AgentCommandStatusTimeout,
-			"error_message": cmd.ErrorMessage,
-			"completed_at":  cmd.CompletedAt,
-		})
+		Updates(changes)
 	if result.Error != nil {
 		return false, result.Error
 	}

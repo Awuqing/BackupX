@@ -55,3 +55,8 @@ type AgentCommand struct {
 func (AgentCommand) TableName() string {
 	return "agent_commands"
 }
+
+// HasPrivatePayload 这两类命令可能包含数据库密码或存储配置，只有待领取阶段需要保留参数。
+func (c AgentCommand) HasPrivatePayload() bool {
+	return c.Type == AgentCommandTypeDiscoverDB || c.Type == AgentCommandTypeDeleteStorageObject
+}
