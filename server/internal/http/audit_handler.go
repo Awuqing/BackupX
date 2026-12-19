@@ -3,12 +3,13 @@ package http
 import (
 	"encoding/csv"
 	"fmt"
-	stdhttp "net/http"
+	"io"
 	"strconv"
 	"strings"
 	"time"
 
 	"backupx/server/internal/apperror"
+	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 	"backupx/server/internal/service"
 	"backupx/server/pkg/response"
@@ -60,27 +61,31 @@ func (h *AuditHandler) Export(c *gin.Context) {
 	filename := fmt.Sprintf("backupx-audit-%s.csv", time.Now().UTC().Format("20060102-150405"))
 	c.Header("Content-Type", "text/csv; charset=utf-8")
 	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
-	// UTF-8 BOM 让 Excel 正确识别中文
-	_, _ = c.Writer.Write([]byte{0xEF, 0xBB, 0xBF})
-	writer := csv.NewWriter(c.Writer)
-	_ = writer.Write([]string{"时间", "用户", "类别", "动作", "目标类型", "目标 ID", "目标名", "详情", "客户端 IP"})
+	if err := writeAuditCSV(c.Writer, items); err != nil {
+		c.Error(err)
+	}
+}
+
+func writeAuditCSV(dst io.Writer, items []model.AuditLog) error {
+	if _, err := io.WriteString(dst, "\ufeff"); err != nil {
+		return err
+	}
+	writer := csv.NewWriter(dst)
+	if err := writer.Write([]string{"时间", "用户", "类别", "动作", "目标类型", "目标 ID", "目标名", "详情", "客户端 IP", "审计 ID"}); err != nil {
+		return err
+	}
 	for _, item := range items {
-		_ = writer.Write([]string{
+		if err := writer.Write([]string{
 			item.CreatedAt.UTC().Format(time.RFC3339),
-			item.Username,
-			item.Category,
-			item.Action,
-			item.TargetType,
-			item.TargetID,
-			item.TargetName,
-			item.Detail,
-			item.ClientIP,
-		})
+			csvText(item.Username), csvText(item.Category), csvText(item.Action),
+			csvText(item.TargetType), csvText(item.TargetID), csvText(item.TargetName),
+			csvText(item.Detail), csvText(item.ClientIP), strconv.FormatUint(uint64(item.ID), 10),
+		}); err != nil {
+			return err
+		}
 	}
 	writer.Flush()
-	if err := writer.Error(); err != nil {
-		c.Writer.WriteHeader(stdhttp.StatusInternalServerError)
-	}
+	return writer.Error()
 }
 
 // parseAuditFilter 解析查询参数为 repository 选项。

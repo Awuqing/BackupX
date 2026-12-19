@@ -109,14 +109,6 @@ func (f reportFilter) matches(row *service.ComplianceTaskRow) bool {
 	return false
 }
 
-// 防止电子表格软件将用户命名的任务或节点当作公式。
-func csvText(value string) string {
-	if first := strings.TrimSpace(value); first != "" && strings.ContainsAny(first[:1], "=+-@") {
-		return "'" + value
-	}
-	return value
-}
-
 func csvSuccessRate(row *service.ComplianceTaskRow) string {
 	switch {
 	case row.Successes+row.Failures == 0:

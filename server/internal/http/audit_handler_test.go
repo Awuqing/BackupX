@@ -1,9 +1,14 @@
 package http
 
 import (
+	"bytes"
+	"encoding/csv"
+	"errors"
+	"io"
 	"net/http/httptest"
 	"testing"
 
+	"backupx/server/internal/model"
 	"github.com/gin-gonic/gin"
 )
 
@@ -21,5 +26,31 @@ func TestAuditFilterMatchesPageAndExport(t *testing.T) {
 		if _, err := parseAuditFilter(request(q)); err == nil {
 			t.Fatalf("accepted invalid filter %q", q)
 		}
+	}
+}
+
+func TestAuditCSVPreservesTextAndReportsWriteFailures(t *testing.T) {
+	items := []model.AuditLog{{ID: 17, Username: "  =1+2", TargetID: "-7", TargetName: "\ufeff+1", Detail: "@example, 换行\n第二行", ClientIP: "2001:db8::1"}}
+	var out bytes.Buffer
+	if err := writeAuditCSV(&out, items); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := csv.NewReader(&out).ReadAll()
+	if err != nil || len(rows) != 2 || len(rows[1]) != 10 {
+		t.Fatalf("unexpected output: %v, %v", rows, err)
+	}
+	row := rows[1]
+	if row[1] != "'  =1+2" || row[5] != "'-7" || row[6] != "'\ufeff+1" || row[7] != "'@example, 换行\n第二行" || row[8] != "2001:db8::1" || row[9] != "17" {
+		t.Fatalf("unexpected CSV row: %q", row)
+	}
+	reader, writer := io.Pipe()
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAuditCSV(writer, items); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("lost write error: %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
