@@ -160,6 +160,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		backupTasks.PUT("/:id/toggle", RequireNotViewer(), backupTaskHandler.Toggle)
 		backupTasks.POST("/:id/run", RequireNotViewer(), backupRunHandler.Run)
 		backupTasks.POST("/batch/toggle", RequireNotViewer(), backupTaskHandler.BatchToggle)
+		backupTasks.POST("/batch/delete-preview", RequireNotViewer(), backupTaskHandler.PreviewRemoval)
 		backupTasks.POST("/batch/delete", RequireNotViewer(), backupTaskHandler.BatchDelete)
 		backupTasks.POST("/batch/run", RequireNotViewer(), backupRunHandler.BatchRun)
 		// 任务配置导入/导出（集群迁移 & 灾备）

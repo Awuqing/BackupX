@@ -120,7 +120,11 @@ func (h *BackupTaskHandler) Delete(c *gin.Context) {
 	if !ok {
 		return
 	}
-	result, err := h.service.Delete(c.Request.Context(), id)
+	var expected *string
+	if value, ok := c.GetQuery("expectedRevision"); ok {
+		expected = &value
+	}
+	result, err := h.service.DeleteIfUnchanged(c.Request.Context(), id, expected)
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -159,15 +163,40 @@ func (h *BackupTaskHandler) BatchToggle(c *gin.Context) {
 	response.Success(c, results)
 }
 
-func (h *BackupTaskHandler) BatchDelete(c *gin.Context) {
+func (h *BackupTaskHandler) PreviewRemoval(c *gin.Context) {
 	var input struct {
 		IDs []uint `json:"ids" binding:"required,min=1"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.Error(c, apperror.BadRequest("BACKUP_TASK_BATCH_INVALID", "请选择要预览的任务", err))
+		return
+	}
+	items, err := h.service.PreviewRemoval(c.Request.Context(), input.IDs)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, items)
+}
+
+func (h *BackupTaskHandler) BatchDelete(c *gin.Context) {
+	var input struct {
+		IDs               []uint          `json:"ids" binding:"required,min=1"`
+		ExpectedRevisions map[uint]string `json:"expectedRevisions"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.Error(c, apperror.BadRequest("BACKUP_TASK_BATCH_INVALID", "批量删除参数不合法", err))
 		return
 	}
-	results := h.service.BatchDeleteTasks(c.Request.Context(), input.IDs)
+	seen := make(map[uint]bool, len(input.IDs))
+	for _, id := range input.IDs {
+		if id == 0 || seen[id] || (input.ExpectedRevisions != nil && input.ExpectedRevisions[id] == "") {
+			response.Error(c, apperror.BadRequest("BACKUP_TASK_BATCH_INVALID", "任务编号重复、无效或缺少预览版本", nil))
+			return
+		}
+		seen[id] = true
+	}
+	results := h.service.BatchDeleteIfUnchanged(c.Request.Context(), input.IDs, input.ExpectedRevisions)
 	succ := 0
 	for _, r := range results {
 		if r.Success {
