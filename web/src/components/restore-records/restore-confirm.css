@@ -1,9 +1,20 @@
+.bx-restore-review {
+  display: flex;
+  flex-direction: column;
+  max-height: min(68dvh, calc(100dvh - 196px), 700px);
+  gap: 14px;
+}
+.bx-restore-notice {
+  flex: none;
+  max-height: 33dvh;
+  overflow: auto;
+}
 .bx-restore-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   overflow-wrap: anywhere;
-  max-height: min(62vh, 650px);
+  min-height: 0;
   overflow: auto;
   font-variant-numeric: tabular-nums;
 }
@@ -83,8 +94,11 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 540px) {
-  .bx-restore-body {
+  .bx-restore-review {
     gap: 10px;
     max-height: calc(100dvh - 196px);
+  }
+  .bx-restore-body {
+    gap: 10px;
   }
 }

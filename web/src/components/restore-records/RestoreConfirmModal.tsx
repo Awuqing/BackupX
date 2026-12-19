@@ -123,139 +123,143 @@ export function RestoreConfirmModal({
       }}
     >
       {ready ? (
-        <div className="bx-restore-body">
-          <div className="bx-restore-source">
-            <div className="bx-actions">
-              <Tag color="arcoblue" size="small">
-                {task.type.toUpperCase()}
-              </Tag>
-              <span>{task.name}</span>
-            </div>
-            <div>{record.fileName || record.storagePath}</div>
-            {record.startedAt && (
-              <div className="bx-muted">{formatUtcTime(record.startedAt)} UTC</div>
-            )}
-          </div>
-          <dl className="bx-restore-summary">
-            <dt>{t('restoreSource.label')}</dt>
-            <dd>
-              {sourceTarget === undefined
-                ? record.baseRecordId
-                  ? t('restoreSource.default')
-                  : record.storageTargetName || t('restoreSource.original')
-                : t('restoreSource.selected') + (sourceTarget ? ' #' + sourceTarget : '')}
-            </dd>
-            <dt>{t('backup.node')}</dt>
-            <dd>
-              {local
-                ? t('backup.local')
-                : t('restoreDialog.remote', { id: nodeId, name: nodeName || '' })}
-            </dd>
-            {record.baseRecordId ? (
-              <>
-                <dt>{t('records.base')}</dt>
-                <dd>#{record.baseRecordId}</dd>
-              </>
-            ) : null}
-            <dt>{t('restoreDialog.scope')}</dt>
-            <dd>
-              {selectedPaths
-                ? t('restoreDialog.selection', { count: selectedPaths.length })
-                : t('restoreDialog.all')}
-            </dd>
-          </dl>
-          {allowCopies && (
-            <RestoreSourcePicker
-              recordId={record.id}
-              value={sourceTarget}
-              onChange={setSourceTarget}
-              disabled={loading}
-            />
-          )}
-          {selectedPaths && (
-            <ul className="bx-restore-selection">
-              {selectedPaths.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          )}
-          {allowAlt && (
-            <div className="bx-stack">
-              <Radio.Group
-                className="bx-restore-options"
-                aria-label={t('restoreDialog.location')}
-                value={useAlt ? 'custom' : 'default'}
-                onChange={(value) => setAlternate(value === 'custom')}
-              >
-                <Radio value="default">
-                  {t(sqlite ? 'restoreDialog.originalDb' : 'restoreDialog.default')}
-                </Radio>
-                <Radio value="custom">
-                  {t(sqlite ? 'restoreDialog.newDb' : 'restoreDialog.alternate')}
-                </Radio>
-              </Radio.Group>
-              {useAlt && (
-                <Input
-                  value={targetPath}
-                  placeholder={sqlite ? '/srv/restore/copy.db' : '/srv/restore'}
-                  aria-label={t(sqlite ? 'restoreDialog.fileName' : 'restoreDialog.directory')}
-                  error={!!invalidPath && !!targetPath}
-                  allowClear
-                  onChange={setTargetPath}
-                />
+        <div className="bx-restore-review">
+          <div className="bx-restore-body">
+            <div className="bx-restore-source">
+              <div className="bx-actions">
+                <Tag color="arcoblue" size="small">
+                  {task.type.toUpperCase()}
+                </Tag>
+                <span>{task.name}</span>
+              </div>
+              <div>{record.fileName || record.storagePath}</div>
+              {record.startedAt && (
+                <div className="bx-muted">{formatUtcTime(record.startedAt)} UTC</div>
               )}
             </div>
-          )}
-          <div className="bx-restore-target">
-            <span className="bx-muted">
-              {task.type === 'file' ? t('restoreDialog.root') : t('restoreDialog.database')}
-            </span>
-            {invalidPath || !target ? (
-              <span className="bx-restore-invalid">
-                {useAlt
-                  ? t(sqlite ? 'restoreDialog.newPath' : 'restoreDialog.absolute')
-                  : t('restoreDialog.missing')}
-              </span>
-            ) : (
-              <code>{target}</code>
+            <dl className="bx-restore-summary">
+              <dt>{t('restoreSource.label')}</dt>
+              <dd>
+                {sourceTarget === undefined
+                  ? record.baseRecordId
+                    ? t('restoreSource.default')
+                    : record.storageTargetName || t('restoreSource.original')
+                  : t('restoreSource.selected') + (sourceTarget ? ' #' + sourceTarget : '')}
+              </dd>
+              <dt>{t('backup.node')}</dt>
+              <dd>
+                {local
+                  ? t('backup.local')
+                  : t('restoreDialog.remote', { id: nodeId, name: nodeName || '' })}
+              </dd>
+              {record.baseRecordId ? (
+                <>
+                  <dt>{t('records.base')}</dt>
+                  <dd>#{record.baseRecordId}</dd>
+                </>
+              ) : null}
+              <dt>{t('restoreDialog.scope')}</dt>
+              <dd>
+                {selectedPaths
+                  ? t('restoreDialog.selection', { count: selectedPaths.length })
+                  : t('restoreDialog.all')}
+              </dd>
+            </dl>
+            {allowCopies && (
+              <RestoreSourcePicker
+                recordId={record.id}
+                value={sourceTarget}
+                onChange={setSourceTarget}
+                disabled={loading}
+              />
             )}
-            {task.type === 'file' && (
-              <span className="bx-muted">{t('restoreDialog.rootHint')}</span>
+            {selectedPaths && (
+              <ul className="bx-restore-selection">
+                {selectedPaths.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            )}
+            {allowAlt && (
+              <div className="bx-stack">
+                <Radio.Group
+                  className="bx-restore-options"
+                  aria-label={t('restoreDialog.location')}
+                  value={useAlt ? 'custom' : 'default'}
+                  onChange={(value) => setAlternate(value === 'custom')}
+                >
+                  <Radio value="default">
+                    {t(sqlite ? 'restoreDialog.originalDb' : 'restoreDialog.default')}
+                  </Radio>
+                  <Radio value="custom">
+                    {t(sqlite ? 'restoreDialog.newDb' : 'restoreDialog.alternate')}
+                  </Radio>
+                </Radio.Group>
+                {useAlt && (
+                  <Input
+                    value={targetPath}
+                    placeholder={sqlite ? '/srv/restore/copy.db' : '/srv/restore'}
+                    aria-label={t(sqlite ? 'restoreDialog.fileName' : 'restoreDialog.directory')}
+                    error={!!invalidPath && !!targetPath}
+                    allowClear
+                    onChange={setTargetPath}
+                  />
+                )}
+              </div>
+            )}
+            <div className="bx-restore-target">
+              <span className="bx-muted">
+                {task.type === 'file' ? t('restoreDialog.root') : t('restoreDialog.database')}
+              </span>
+              {invalidPath || !target ? (
+                <span className="bx-restore-invalid">
+                  {useAlt
+                    ? t(sqlite ? 'restoreDialog.newPath' : 'restoreDialog.absolute')
+                    : t('restoreDialog.missing')}
+                </span>
+              ) : (
+                <code>{target}</code>
+              )}
+              {task.type === 'file' && (
+                <span className="bx-muted">{t('restoreDialog.rootHint')}</span>
+              )}
+            </div>
+            {checkpoint && (
+              <div className="bx-stack">
+                <span>{t('restoreDialog.time')}</span>
+                <Input
+                  value={restoreTime}
+                  placeholder="2026-11-14T12:30:00+08:00"
+                  onChange={setRestoreTime}
+                  error={invalidTime}
+                  allowClear
+                  aria-label={t('restoreDialog.timeLabel')}
+                />
+                <div className={invalidTime ? 'bx-restore-invalid' : 'bx-muted'}>
+                  {t('restoreDialog.range', {
+                    start: formatUtcTime(checkpoint.baselineAt),
+                    end: formatUtcTime(checkpoint.capturedAt),
+                  })}
+                </div>
+              </div>
             )}
           </div>
-          {checkpoint && (
-            <div className="bx-stack">
-              <span>{t('restoreDialog.time')}</span>
-              <Input
-                value={restoreTime}
-                placeholder="2026-11-14T12:30:00+08:00"
-                onChange={setRestoreTime}
-                error={invalidTime}
-                allowClear
-                aria-label={t('restoreDialog.timeLabel')}
-              />
-              <div className={invalidTime ? 'bx-restore-invalid' : 'bx-muted'}>
-                {t('restoreDialog.range', {
-                  start: formatUtcTime(checkpoint.baselineAt),
-                  end: formatUtcTime(checkpoint.capturedAt),
-                })}
-              </div>
-            </div>
-          )}
-          <Alert
-            type={newDatabase ? 'info' : 'warning'}
-            content={t(
-              newDatabase
-                ? 'restoreDialog.safeCopy'
-                : sqlite
-                  ? 'restoreDialog.originalWarning'
-                  : checkpoint
-                    ? 'restoreDialog.pitrWarning'
-                    : record.backupKind === 'differential'
-                      ? 'restoreDialog.diffWarning'
-                      : 'restoreDialog.warning',
-            )}
-          />
+          <div className="bx-restore-notice">
+            <Alert
+              type={newDatabase ? 'info' : 'warning'}
+              content={t(
+                newDatabase
+                  ? 'restoreDialog.safeCopy'
+                  : sqlite
+                    ? 'restoreDialog.originalWarning'
+                    : checkpoint
+                      ? 'restoreDialog.pitrWarning'
+                      : record.backupKind === 'differential'
+                        ? 'restoreDialog.diffWarning'
+                        : 'restoreDialog.warning',
+              )}
+            />
+          </div>
         </div>
       ) : (
         <Alert
