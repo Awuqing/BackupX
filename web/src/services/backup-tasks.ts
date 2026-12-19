@@ -154,11 +154,13 @@ export async function batchRunTasks(ids: number[]) {
 
 // 导入/导出 JSON
 export interface TaskImportResult {
+  position: number
   name: string
   taskId?: number
   success: boolean
   error?: string
   skipped?: boolean
+  needsPassword?: boolean
 }
 
 /** 导出任务配置为 JSON 文件。ids 为空则导出全部。 */
@@ -168,6 +170,15 @@ export async function exportBackupTasks(ids?: number[]): Promise<void> {
     { ids: ids?.length ? ids.join(',') : undefined },
     `backupx-tasks-${new Date().toISOString().slice(0, 10)}.json`,
   )
+}
+
+export async function previewTaskImport(payload: unknown, signal: AbortSignal) {
+  const response = await http.post<ApiEnvelope<TaskImportResult[]>>(
+    '/backup/tasks/import-preview',
+    payload,
+    { signal },
+  )
+  return unwrapApiEnvelope(response.data) ?? []
 }
 
 export async function importBackupTasks(payload: unknown) {
