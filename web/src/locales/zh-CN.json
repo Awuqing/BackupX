@@ -1248,7 +1248,9 @@
     "changed": "账户安全设置已更新。",
     "failed": "无法更新账户安全设置，请重试。",
     "proceed": "确认操作",
-    "totpOnly": "请使用验证器的动态码，恢复码仅用于登录。"
+    "totpOnly": "请使用验证器的动态码，恢复码仅用于登录。",
+    "unassigned": "管理员尚未指定{{method}}的投递渠道。",
+    "deliveryFailed": "无法检查登录投递渠道。"
   },
   "loginDelivery": {
     "title": "登录投递",

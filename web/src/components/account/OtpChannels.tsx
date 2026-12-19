@@ -1,16 +1,25 @@
 import { Button, Input, Tag } from '@arco-design/web-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLiveQuery } from '../../hooks/useLiveQuery'
+import { listNotifications } from '../../services/notifications'
 import type { OTPChannel, UserInfo } from '../../services/auth'
 import type { SecurityControls } from './securityActions'
 
+const noEvents = new Set<string>()
+const loadDelivery = async (_: null, signal: AbortSignal) => {
+  const items = await listNotifications(signal)
+  return items.filter((item) => item.enabled && item.loginOtp).map((item) => item.type)
+}
+
 interface ChannelProps extends SecurityControls {
+  assigned?: boolean
   channel: OTPChannel
   value: string
   enabled: boolean
 }
 
-function Channel({ channel, value, enabled, disabled, request }: ChannelProps) {
+function Channel({ channel, value, enabled, disabled, request, assigned }: ChannelProps) {
   const { t } = useTranslation()
   const [draft, setDraft] = useState(value)
   const email = channel === 'email'
@@ -25,6 +34,11 @@ function Channel({ channel, value, enabled, disabled, request }: ChannelProps) {
           {t(enabled ? 'common.enabled' : 'securityCenter.off')}
         </Tag>
       </div>
+      {assigned === false && (
+        <div role="status" className="bx-muted">
+          {t('securityCenter.unassigned', { method })}
+        </div>
+      )}
       <label className="bx-security-field">
         <span>{label}</span>
         <Input
@@ -41,7 +55,7 @@ function Channel({ channel, value, enabled, disabled, request }: ChannelProps) {
         {(!enabled || value !== contact) && (
           <Button
             type="primary"
-            disabled={disabled || !contact}
+            disabled={disabled || !contact || !assigned}
             onClick={() =>
               request(
                 { type: 'otp', channel, enabled: true, contact },
@@ -73,12 +87,28 @@ function Channel({ channel, value, enabled, disabled, request }: ChannelProps) {
 
 export function OtpChannels({ user, ...controls }: SecurityControls & { user: UserInfo }) {
   const { t } = useTranslation()
+  const { result, loading, error, refresh } = useLiveQuery(
+    null,
+    loadDelivery,
+    noEvents,
+    t('securityCenter.deliveryFailed'),
+  )
   return (
     <section className="bx-security-section">
       <div className="bx-muted">{t('securityCenter.otpHint')}</div>
+      {loading && !result && <span role="status">{t('common.loading')}</span>}
+      {error && (
+        <div role="alert" className="bx-security-line">
+          <span>{error}</span>
+          <Button onClick={refresh} disabled={controls.disabled}>
+            {t('common.retry')}
+          </Button>
+        </div>
+      )}
       <Channel
         key={'email' + user.email + user.emailOtpEnabled}
         channel="email"
+        assigned={result?.includes('email')}
         value={user.email ?? ''}
         enabled={!!user.emailOtpEnabled}
         {...controls}
@@ -86,6 +116,7 @@ export function OtpChannels({ user, ...controls }: SecurityControls & { user: Us
       <Channel
         key={'sms' + user.phone + user.smsOtpEnabled}
         channel="sms"
+        assigned={result?.includes('webhook')}
         value={user.phone ?? ''}
         enabled={!!user.smsOtpEnabled}
         {...controls}

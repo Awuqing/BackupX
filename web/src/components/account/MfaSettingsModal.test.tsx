@@ -13,9 +13,11 @@ import {
   type UserInfo,
 } from '../../services/auth'
 import { useAuthStore } from '../../stores/auth'
+import { listNotifications } from '../../services/notifications'
 import { MfaSettingsModal } from './MfaSettingsModal'
 import { AccountControls } from './AccountControls'
 
+vi.mock('../../services/notifications', () => ({ listNotifications: vi.fn() }))
 vi.mock('../../services/auth', () => ({
   configureOtp: vi.fn(),
   enableTwoFactor: vi.fn(),
@@ -173,6 +175,18 @@ it('unmounts visible codes when a different session signs in, even for the same 
 })
 
 it('keeps the other channel draft while updating the email address', async () => {
+  vi.mocked(listNotifications).mockResolvedValue([
+    {
+      id: 1,
+      name: 'mail',
+      enabled: true,
+      type: 'email',
+      loginOtp: true,
+      onSuccess: false,
+      onFailure: false,
+      updatedAt: '',
+    },
+  ])
   open({ emailOtpEnabled: true, email: 'old@example.org' })
   vi.mocked(configureOtp).mockResolvedValue({
     ...account,
@@ -183,6 +197,8 @@ it('keeps the other channel draft while updating the email address', async () =>
   enter('当前密码', 'user password')
   enter('邮箱', 'new@example.org')
   enter('手机号', '5550100')
+  await screen.findByText(/尚未指定短信验证码/)
+  expect(screen.getByRole('button', { name: '启用' })).toBeDisabled()
   click('更新接收地址')
   expect(configureOtp).not.toHaveBeenCalled()
   click('确认操作')
@@ -192,6 +208,25 @@ it('keeps the other channel draft while updating the email address', async () =>
     enabled: true,
     currentPassword: 'user password',
     email: 'new@example.org',
+  })
+  expect(screen.getByLabelText('手机号')).toHaveValue('5550100')
+})
+
+it('allows disabling an unavailable sign-in method without changing its recipient', async () => {
+  vi.mocked(listNotifications).mockRejectedValue(new Error('offline'))
+  open({ smsOtpEnabled: true, phone: '5550100' })
+  vi.mocked(configureOtp).mockResolvedValue({ ...account, smsOtpEnabled: false, phone: '5550100' })
+  click('邮件与短信')
+  await screen.findByText('offline')
+  enter('当前密码', 'user password')
+  enter('手机号', '5550101')
+  click('停用')
+  click('确认操作')
+  await waitFor(() => expect(screen.queryByRole('button', { name: '停用' })).toBeNull())
+  expect(configureOtp).toHaveBeenCalledWith({
+    currentPassword: 'user password',
+    enabled: false,
+    channel: 'sms',
   })
   expect(screen.getByLabelText('手机号')).toHaveValue('5550100')
 })
