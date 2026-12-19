@@ -196,7 +196,7 @@ func TestNodeServiceListIncludesQueueHealthSummary(t *testing.T) {
 		t.Fatalf("expected one node, got %#v", items)
 	}
 	got := items[0]
-	if got.Queue.Pending != 1 || got.Queue.Depth != 1 || got.Queue.Timeouts != 1 {
+	if got.Queue.Pending != 1 || got.Queue.Depth != 1 || got.Queue.Timeouts != 1 || got.Queue.RecentFailures != 1 {
 		t.Fatalf("unexpected queue summary: %#v", got.Queue)
 	}
 	if got.Health != "degraded" || got.LastError != "agent timeout" {
@@ -232,5 +232,34 @@ func TestNodeListReportsQueueFailureSeparatelyFromConnectionAndVersion(t *testin
 	}
 	if items[0].VersionStatus != "current" || items[1].VersionStatus != "outdated" || items[2].VersionStatus != "unknown" {
 		t.Fatalf("invalid version status: %+v", items)
+	}
+}
+
+func TestNodeHealthRecoversFromOldErrorsWithoutLosingHistory(t *testing.T) {
+	ctx := context.Background()
+	db := openNodeServiceDB(t)
+	nodes := repository.NewNodeRepository(db)
+	cmds := repository.NewAgentCommandRepository(db)
+	svc := NewNodeService(nodes, "v2.6.0")
+	svc.SetAgentCommandRepository(cmds)
+	now := time.Now().UTC()
+	node := &model.Node{Name: "worker", Token: "fixture", Status: "online", LastSeen: now}
+	if err := nodes.Create(ctx, node); err != nil {
+		t.Fatal(err)
+	}
+	old := now.Add(-25 * time.Hour)
+	if err := cmds.Create(ctx, &model.AgentCommand{NodeID: node.ID, Type: "run_task", Status: "timeout", CompletedAt: &old, ErrorMessage: "previous outage"}); err != nil {
+		t.Fatal(err)
+	}
+	item, err := svc.Get(ctx, node.ID)
+	if err != nil || item.Health != "healthy" || item.Queue.RecentFailures != 0 || item.Queue.Timeouts != 1 || item.LastError != "previous outage" {
+		t.Fatalf("old failure still degrades online node or history missing: %+v, %v", item, err)
+	}
+	if err := cmds.Create(ctx, &model.AgentCommand{NodeID: node.ID, Type: "run_task", Status: "failed", CompletedAt: &now}); err != nil {
+		t.Fatal(err)
+	}
+	item, err = svc.Get(ctx, node.ID)
+	if err != nil || item.Health != "degraded" || item.Queue.RecentFailures != 1 || item.Queue.Timeouts != 1 {
+		t.Fatalf("recent failure without message missing: %+v, %v", item, err)
 	}
 }

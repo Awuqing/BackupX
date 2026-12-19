@@ -45,13 +45,15 @@ type AgentCommandQueueSummary struct {
 	Running        int        `json:"running"`
 	Depth          int        `json:"depth"`
 	Timeouts       int        `json:"timeouts"`
+	RecentFailures int        `json:"recentFailures"`
 	LastError      string     `json:"lastError,omitempty"`
 	OldestActiveAt *time.Time `json:"oldestActiveAt,omitempty"`
 }
 
-type agentCommandTimeoutCount struct {
-	NodeID uint
-	Count  int
+type agentCommandTerminalCounts struct {
+	NodeID         uint
+	Timeouts       int
+	RecentFailures int
 }
 
 type agentCommandLastError struct {
@@ -223,6 +225,7 @@ func (r *GormAgentCommandRepository) NodeQueueSummaries(ctx context.Context) (ma
 func (r *GormAgentCommandRepository) activeQueueSummaries(ctx context.Context) (map[uint]AgentCommandQueueSummary, error) {
 	var items []model.AgentCommand
 	if err := r.db.WithContext(ctx).
+		Select("node_id", "type", "status", "created_at", "dispatched_at").
 		Where("status IN ?", []string{
 			model.AgentCommandStatusPending,
 			model.AgentCommandStatusDispatched,
@@ -255,26 +258,32 @@ func (r *GormAgentCommandRepository) activeQueueSummaries(ctx context.Context) (
 }
 
 func (r *GormAgentCommandRepository) applyTerminalQueueStats(ctx context.Context, summaries map[uint]AgentCommandQueueSummary) error {
-	var timeoutCounts []agentCommandTimeoutCount
-	if err := r.db.WithContext(ctx).
-		Model(&model.AgentCommand{}).
-		Select("node_id, COUNT(*) AS count").
-		Where("status = ?", model.AgentCommandStatusTimeout).
-		Group("node_id").
-		Scan(&timeoutCounts).Error; err != nil {
-		return err
-	}
-	for _, item := range timeoutCounts {
-		summary := summaries[item.NodeID]
-		summary.NodeID = item.NodeID
-		summary.Timeouts = item.Count
-		summaries[item.NodeID] = summary
-	}
-
+	// 保留监控使用的累计超时数，节点健康只依据近 24 小时内的失败或超时。
+	var counts []agentCommandTerminalCounts
 	terminalStatuses := []string{
 		model.AgentCommandStatusFailed,
 		model.AgentCommandStatusTimeout,
 	}
+	since := time.Now().UTC().Add(-24 * time.Hour)
+	if err := r.db.WithContext(ctx).
+		Model(&model.AgentCommand{}).
+		Select(`node_id,
+			SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS timeouts,
+			SUM(CASE WHEN julianday(COALESCE(completed_at, updated_at, created_at)) >= julianday(?) THEN 1 ELSE 0 END) AS recent_failures`,
+			model.AgentCommandStatusTimeout, since).
+		Where("status IN ?", terminalStatuses).
+		Group("node_id").
+		Scan(&counts).Error; err != nil {
+		return err
+	}
+	for _, item := range counts {
+		summary := summaries[item.NodeID]
+		summary.NodeID = item.NodeID
+		summary.Timeouts = item.Timeouts
+		summary.RecentFailures = item.RecentFailures
+		summaries[item.NodeID] = summary
+	}
+
 	latestByNode := r.db.WithContext(ctx).
 		Model(&model.AgentCommand{}).
 		Select("node_id, MAX(COALESCE(completed_at, updated_at, created_at)) AS last_error_at").

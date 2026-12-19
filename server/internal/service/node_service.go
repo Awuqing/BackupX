@@ -49,6 +49,7 @@ type NodeQueue struct {
 	Dispatched       int        `json:"dispatched"`
 	Depth            int        `json:"depth"`
 	Timeouts         int        `json:"timeouts"`
+	RecentFailures   int        `json:"recentFailures"`
 	OldestActiveAt   *time.Time `json:"oldestActiveAt,omitempty"`
 	OldestActiveAgeS int        `json:"oldestActiveAgeSeconds"`
 }
@@ -204,6 +205,7 @@ func (s *NodeService) toNodeSummary(node *model.Node, queue repository.AgentComm
 			Dispatched:     queue.Dispatched,
 			Depth:          queue.Depth,
 			Timeouts:       queue.Timeouts,
+			RecentFailures: queue.RecentFailures,
 			OldestActiveAt: queue.OldestActiveAt,
 		},
 		RunningTasks: queue.Running,
@@ -223,7 +225,7 @@ func nodeHealth(status string, queue repository.AgentCommandQueueSummary) string
 	if status != model.NodeStatusOnline {
 		return "offline"
 	}
-	if queue.Timeouts > 0 || strings.TrimSpace(queue.LastError) != "" {
+	if queue.RecentFailures > 0 {
 		return "degraded"
 	}
 	return "healthy"
