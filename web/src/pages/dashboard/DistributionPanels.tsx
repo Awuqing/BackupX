@@ -78,10 +78,12 @@ function Distribution({
 export function DistributionPanels({
   tasks,
   usage,
+  localNodeId = 0,
   tasksFailed,
   statsFailed,
 }: {
   tasks?: BackupTaskSummary[]
+  localNodeId?: number
   usage?: DashboardStorageUsageItem[]
   tasksFailed: boolean
   statsFailed: boolean
@@ -101,11 +103,20 @@ export function DistributionPanels({
       '/backup/tasks?type=' + encodeURIComponent(task.type),
       task.type === 'file' ? t('dashboard.file') : getBackupTaskTypeLabel(task.type),
     )
-    count(
-      nodes,
-      '/backup/tasks?nodeId=' + task.nodeId,
-      task.nodeName || (task.nodeId ? '#' + task.nodeId : t('dashboard.master')),
-    )
+    if (task.nodePoolTag) {
+      count(
+        nodes,
+        '/backup/tasks?nodePool=' + encodeURIComponent(task.nodePoolTag),
+        t('dashboard.pool') + ' · ' + task.nodePoolTag,
+      )
+    } else {
+      const id = task.nodeId || localNodeId
+      count(
+        nodes,
+        '/backup/tasks?nodeId=' + id,
+        id === localNodeId ? t('dashboard.master') : task.nodeName || '#' + id,
+      )
+    }
   }
   return (
     <div className="bx-distributions">

@@ -200,6 +200,7 @@ export function DashboardPage() {
       </section>
       <DistributionPanels
         tasks={tasks.data}
+        localNodeId={cluster.data?.nodes.find((node) => node.isLocal)?.id}
         usage={stats.data?.storageUsage}
         tasksFailed={tasks.failed}
         statsFailed={stats.failed}

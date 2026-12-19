@@ -96,7 +96,10 @@ export function BackupTasksPage() {
 
   const availableTags = useMemo(() => Array.from(new Set(tasks.flatMap(taskTags))).sort(), [tasks])
   const view = taskViews.find((item) => item.value === filters.get('view'))?.value ?? ''
-  const scopedTasks = useMemo(() => filterTaskScope(tasks, filters), [tasks, filters])
+  const scopedTasks = useMemo(
+    () => filterTaskScope(tasks, filters, localNodeId),
+    [tasks, filters, localNodeId],
+  )
   const filteredTasks = useMemo(
     () => scopedTasks.filter((task) => matchesTaskView(task, view)),
     [scopedTasks, view],
@@ -137,9 +140,7 @@ export function BackupTasksPage() {
       setStorageTargets(targetList)
       setNodes(nodeList)
       const localNode = nodeList.find((n) => n.isLocal)
-      if (localNode) {
-        setLocalNodeId(localNode.id)
-      }
+      setLocalNodeId(localNode?.id)
       setError('')
     } catch (loadError) {
       setError(resolveErrorMessage(loadError, '加载备份任务失败'))
@@ -602,13 +603,14 @@ export function BackupTasksPage() {
             [
               ['taskId', '任务'],
               ['nodeId', '节点'],
+              ['nodePool', '节点池'],
               ['storageTargetId', '存储'],
             ] as const
           ).map(
             ([key, label]) =>
               filters.has(key) && (
                 <Tag key={key} closable onClose={() => changeFilter(key)}>
-                  {label} #{filters.get(key)}
+                  {label} {key === 'nodePool' ? filters.get(key) : '#' + filters.get(key)}
                 </Tag>
               ),
           )}

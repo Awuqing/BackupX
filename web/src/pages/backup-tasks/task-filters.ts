@@ -49,19 +49,25 @@ export function matchesProtection(task: BackupTaskSummary, filter: string) {
   }
 }
 
-export function filterTaskScope(tasks: BackupTaskSummary[], params: URLSearchParams) {
+export function filterTaskScope(
+  tasks: BackupTaskSummary[],
+  params: URLSearchParams,
+  localNodeId = 0,
+) {
   const query = params.get('q')?.trim().toLowerCase()
   const tags = params.getAll('tag')
   const type = params.get('type')
   const taskId = params.get('taskId')
   const targetId = params.get('storageTargetId')
   const nodeId = params.get('nodeId')
+  const pool = params.get('nodePool')
   const protection = params.get('protection') || ''
 
   return tasks.filter((task) => {
     if (taskId && String(task.id) !== taskId) return false
     if (type && task.type !== type) return false
-    if (nodeId && String(task.nodeId) !== nodeId) return false
+    if (pool && task.nodePoolTag !== pool) return false
+    if (nodeId && (task.nodePoolTag || String(task.nodeId || localNodeId) !== nodeId)) return false
     if (
       targetId &&
       String(task.storageTargetId) !== targetId &&
