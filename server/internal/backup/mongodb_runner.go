@@ -29,7 +29,7 @@ func (r *MongoDBRunner) Type() string {
 	return "mongodb"
 }
 
-func (r *MongoDBRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (*RunResult, error) {
+func (r *MongoDBRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (result *RunResult, err error) {
 	if _, err := r.executor.LookPath("mongodump"); err != nil {
 		return nil, fmt.Errorf("未找到 mongodump 命令 (请确保服务器已安装 mongodb-database-tools)")
 	}
@@ -37,17 +37,17 @@ func (r *MongoDBRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter
 	if startedAt.IsZero() {
 		startedAt = time.Now().UTC()
 	}
-	tempDir, err := CreateTaskTempDir(task.Name, startedAt)
+	tempDir, err := createDumpDir(task, startedAt)
 	if err != nil {
 		return nil, err
 	}
 	fileName := BuildArtifactName(task.Name, startedAt, "archive")
 	artifactPath := filepath.Join(tempDir, fileName)
 	file, err := os.Create(artifactPath)
+	defer finishDump(file, tempDir, &result, &err)
 	if err != nil {
 		return nil, fmt.Errorf("create mongodump archive file: %w", err)
 	}
-	defer file.Close()
 
 	args := mongoConnArgs(task.Database)
 	dbNames := normalizeDatabaseNames(task.Database.Names)

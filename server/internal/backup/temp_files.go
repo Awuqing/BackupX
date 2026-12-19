@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -34,6 +35,29 @@ func CreateTaskTempDir(taskName string, startedAt time.Time) (string, error) {
 		return "", fmt.Errorf("create task temp dir: %w", err)
 	}
 	return path, nil
+}
+
+func createDumpDir(task TaskSpec, startedAt time.Time) (string, error) {
+	if task.TempDir == "" {
+		return CreateTaskTempDir(task.Name, startedAt)
+	}
+	if err := os.MkdirAll(task.TempDir, 0o700); err != nil {
+		return "", fmt.Errorf("create dump root: %w", err)
+	}
+	return os.MkdirTemp(task.TempDir, "backupx-dump-*")
+}
+
+// 导出失败时调用方拿不到 RunResult，需在 runner 中回收本次私有目录。
+func finishDump(file *os.File, dir string, result **RunResult, err *error) {
+	if file != nil {
+		if closeErr := file.Close(); closeErr != nil {
+			*err = errors.Join(*err, closeErr)
+		}
+	}
+	if *err != nil {
+		*result = nil
+		*err = errors.Join(*err, os.RemoveAll(dir))
+	}
 }
 
 func BuildArtifactName(taskName string, startedAt time.Time, extension string) string {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -32,6 +33,37 @@ func (f *fakeCommandExecutor) Run(_ context.Context, name string, args []string,
 		return f.runFunc(name, args, options)
 	}
 	return nil
+}
+
+func TestFailedDatabaseDumpsRemovePartialFiles(t *testing.T) {
+	executor := &fakeCommandExecutor{}
+	for _, runner := range []BackupRunner{NewMySQLRunner(executor), NewMongoDBRunner(executor)} {
+		t.Run(runner.Type(), func(t *testing.T) {
+			dir := t.TempDir()
+			task := TaskSpec{TempDir: dir, Name: "site", Database: DatabaseSpec{Names: []string{"app"}}}
+			for _, partial := range []bool{true, false} {
+				executor.runFunc = func(_ string, _ []string, options CommandOptions) error {
+					file := options.Stdout.(*os.File)
+					if filepath.Dir(filepath.Dir(file.Name())) != dir {
+						t.Fatalf("dump ignored configured directory: %s", file.Name())
+					}
+					if partial {
+						if _, err := file.WriteString("incomplete dump"); err != nil {
+							return err
+						}
+						return errors.New("connection lost")
+					}
+					return nil
+				}
+				if result, err := runner.Run(context.Background(), task, NopLogWriter{}); err == nil || result != nil {
+					t.Fatal("unexpected successful empty or partial dump")
+				}
+				if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+					t.Fatalf("failed dump leaked temporary files: %v, %v", entries, err)
+				}
+			}
+		})
+	}
 }
 
 func TestMySQLRunnerUsesExpectedCommands(t *testing.T) {

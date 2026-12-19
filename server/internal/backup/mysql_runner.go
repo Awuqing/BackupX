@@ -26,7 +26,7 @@ func (r *MySQLRunner) Type() string {
 	return "mysql"
 }
 
-func (r *MySQLRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (*RunResult, error) {
+func (r *MySQLRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (result *RunResult, err error) {
 	if task.MySQLPITR {
 		return r.runPITR(ctx, task, writer)
 	}
@@ -37,17 +37,17 @@ func (r *MySQLRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) 
 	if startedAt.IsZero() {
 		startedAt = time.Now().UTC()
 	}
-	tempDir, err := CreateTaskTempDir(task.Name, startedAt)
+	tempDir, err := createDumpDir(task, startedAt)
 	if err != nil {
 		return nil, err
 	}
 	fileName := BuildArtifactName(task.Name, startedAt, "sql")
 	artifactPath := filepath.Join(tempDir, fileName)
 	file, err := os.Create(artifactPath)
+	defer finishDump(file, tempDir, &result, &err)
 	if err != nil {
 		return nil, fmt.Errorf("create mysql dump file: %w", err)
 	}
-	defer file.Close()
 	dbNames := normalizeDatabaseNames(task.Database.Names)
 	if len(dbNames) == 0 {
 		return nil, fmt.Errorf("mysql database names are required")
@@ -80,6 +80,9 @@ func (r *MySQLRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) 
 	info, err := file.Stat()
 	if err != nil {
 		return nil, fmt.Errorf("stat mysql dump file: %w", err)
+	}
+	if info.Size() == 0 {
+		return nil, fmt.Errorf("mysqldump 产物为空，请检查数据库连接与权限")
 	}
 	writer.WriteLine(fmt.Sprintf("MySQL 导出完成（文件大小: %s）", formatFileSize(info.Size())))
 	return &RunResult{ArtifactPath: artifactPath, FileName: fileName, TempDir: tempDir, Size: info.Size(), StorageKey: BuildStorageKey("mysql", startedAt, fileName)}, nil
