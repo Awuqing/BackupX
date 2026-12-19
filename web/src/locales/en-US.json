@@ -1191,5 +1191,29 @@
     "close": "Done",
     "done": "Updated {{count}} tasks",
     "failed": "Could not complete this action. Check the task status."
+  },
+  "securityCenter": {
+    "authenticator": "Authenticator",
+    "totp": "Authenticator app · TOTP",
+    "off": "Off",
+    "description": "Enter the six-digit code from your authenticator app at sign-in.",
+    "prepare": "Generate QR code",
+    "scan": "Scan the QR code or enter the key in your app. Then enter the code it generates.",
+    "qr": "Authenticator setup QR code",
+    "secret": "Manual setup key",
+    "code": "Six-digit code",
+    "invalidCode": "Enter the six digits shown by your authenticator.",
+    "enable": "Enable authenticator",
+    "remaining": "Unused recovery codes · {{count}}",
+    "exhausted": "You have no recovery codes left. Generate a new set before changing phones.",
+    "regenerate": "Replace recovery codes",
+    "replaceHint": "Replacing recovery codes immediately invalidates all previous codes.",
+    "disable": "Turn off authenticator",
+    "disableHint": "Your authenticator and recovery codes will no longer work for sign-in.",
+    "recovery": "Single-use recovery codes",
+    "saveHint": "These codes are shown only once. Each works once. Keep a copy in a safe offline location.",
+    "copy": "Copy codes",
+    "manualCopy": "Clipboard access is unavailable. Select and copy the codes above.",
+    "acknowledge": "I saved my codes"
   }
 }

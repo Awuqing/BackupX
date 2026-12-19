@@ -1191,5 +1191,29 @@
     "close": "完成",
     "done": "已更新 {{count}} 个任务",
     "failed": "操作未完成，请检查任务状态。"
+  },
+  "securityCenter": {
+    "authenticator": "验证器",
+    "totp": "身份验证器 · TOTP",
+    "off": "未启用",
+    "description": "登录时，输入验证器应用生成的 6 位动态码。",
+    "prepare": "生成绑定二维码",
+    "scan": "用验证器扫描二维码，或输入下方密钥。输入应用显示的动态码完成绑定。",
+    "qr": "验证器绑定二维码",
+    "secret": "手动输入密钥",
+    "code": "6 位动态码",
+    "invalidCode": "请输入验证器显示的 6 位数字。",
+    "enable": "启用验证器",
+    "remaining": "剩余恢复码 {{count}} 个",
+    "exhausted": "恢复码已用完。建议在更换手机前重新生成。",
+    "regenerate": "重新生成恢复码",
+    "replaceHint": "重新生成后，所有旧恢复码立即失效。",
+    "disable": "关闭验证器",
+    "disableHint": "关闭后，验证器和恢复码将无法用于登录。",
+    "recovery": "一次性恢复码",
+    "saveHint": "这些恢复码只显示一次，每个仅可用一次。请将它们保存在安全的离线位置。",
+    "copy": "复制恢复码",
+    "manualCopy": "无法写入剪贴板，请选中上方恢复码手动复制。",
+    "acknowledge": "我已保存恢复码"
   }
 }
