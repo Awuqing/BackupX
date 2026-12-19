@@ -81,6 +81,8 @@ import { canWrite } from '../../utils/permissions'
 import { formatDateTime } from '../../utils/format'
 import './task-list.css'
 
+const pageSize = 10
+
 const TaskDependencyGraph = lazy(() =>
   import('../../components/backup-tasks/TaskDependencyGraph').then((module) => ({
     default: module.TaskDependencyGraph,
@@ -111,6 +113,7 @@ export function BackupTasksPage() {
     filters.get('protection'),
     ...filters.getAll('tag'),
   ].filter(Boolean).length
+  const [page, setPage] = useState(1)
   const [selection, setSelectedIds] = useState<number[]>([])
   const [showGraph, setShowGraph] = useState(false)
   const [batchResult, setBatchResult] = useState<TaskBatch>()
@@ -134,10 +137,12 @@ export function BackupTasksPage() {
     () => scopedTasks.filter((task) => matchesTaskView(task, view)),
     [scopedTasks, view],
   )
-  const selectedIds = useMemo(() => {
-    const visible = new Set(filteredTasks.map((task) => task.id))
-    return selection.filter((id) => visible.has(id))
-  }, [filteredTasks, selection])
+  const current = Math.min(page, Math.max(1, Math.ceil(filteredTasks.length / pageSize)))
+  const pageIds = useMemo(
+    () => filteredTasks.slice((current - 1) * pageSize, current * pageSize).map((task) => task.id),
+    [current, filteredTasks],
+  )
+  const selectedIds = selection.filter((id) => pageIds.includes(id))
   const hasFilters = !!filters.toString()
   const exportLabel = selectedIds.length
     ? t('taskList.exportSome')
@@ -152,8 +157,17 @@ export function BackupTasksPage() {
       : undefined
 
   useEffect(() => {
+    setPage(1)
     setSelectedIds([])
   }, [filters])
+
+  // 刷新可能改变分页边界。已离开本页的任务不能在下次刷新时自动恢复勾选。
+  useEffect(() => {
+    setPage(current)
+    setSelectedIds((ids) =>
+      ids.every((id) => pageIds.includes(id)) ? ids : ids.filter((id) => pageIds.includes(id)),
+    )
+  }, [current, pageIds])
 
   function changeFilter(key: string, value?: string | string[]) {
     const next = new URLSearchParams(filters)
@@ -721,7 +735,13 @@ export function BackupTasksPage() {
           loading={loading}
           columns={columns}
           data={filteredTasks}
-          pagination={{ pageSize: 10, hideOnSinglePage: true, size: 'small' }}
+          pagination={{
+            current,
+            pageSize,
+            hideOnSinglePage: true,
+            size: 'small',
+            onChange: setPage,
+          }}
           noDataElement={
             <Empty description={hasFilters ? t('taskList.noResults') : t('taskList.empty')} />
           }

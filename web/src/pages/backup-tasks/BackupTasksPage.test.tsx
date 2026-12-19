@@ -187,6 +187,40 @@ it('combines tag intersection, secondary storage and protection filters for expo
   expect(screen.queryByText('立即执行')).toBeNull()
 })
 
+it('selects only the current page and never restores hidden selections after a refresh', async () => {
+  useAuthStore.setState({ user: { id: 1, username: 'ops', displayName: 'Ops', role: 'operator' } })
+  const [fixture] = await listBackupTasks()
+  const tasks = Array.from({ length: 12 }, (_, index) => ({
+    ...fixture,
+    id: index + 1,
+    name: '站点 ' + (index + 1),
+  }))
+  vi.mocked(listBackupTasks).mockResolvedValueOnce(tasks)
+  render(
+    <MemoryRouter>
+      <BackupTasksPage />
+    </MemoryRouter>,
+  )
+  await screen.findByText('站点 1')
+  fireEvent.click(screen.getAllByRole('checkbox')[0])
+  expect(screen.getByText('已选 10 个任务')).toBeVisible()
+  fireEvent.click(screen.getByText('2'))
+  await screen.findByText('站点 11')
+  expect(screen.queryByText('批量执行')).toBeNull()
+  fireEvent.click(screen.getAllByRole('checkbox')[0])
+  expect(screen.getByText('已选 2 个任务')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '导出选中 JSON' }))
+  expect(exportBackupTasks).toHaveBeenLastCalledWith([11, 12])
+  vi.mocked(listBackupTasks).mockResolvedValueOnce([...tasks.slice(10), ...tasks.slice(0, 10)])
+  fireEvent.click(screen.getByRole('button', { name: '刷新任务' }))
+  await screen.findByText('站点 9')
+  expect(screen.queryByText('批量执行')).toBeNull()
+  vi.mocked(listBackupTasks).mockResolvedValueOnce(tasks)
+  fireEvent.click(screen.getByRole('button', { name: '刷新任务' }))
+  await screen.findByText('站点 11')
+  expect(screen.queryByText('批量执行')).toBeNull()
+})
+
 it('drops batch selection when narrowing the list and prevents an empty export', async () => {
   useAuthStore.setState({ user: { id: 1, username: 'ops', displayName: 'Ops', role: 'operator' } })
   render(
