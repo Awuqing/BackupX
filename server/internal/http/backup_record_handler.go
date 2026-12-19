@@ -152,7 +152,7 @@ func (h *BackupRecordHandler) Download(c *gin.Context) {
 }
 
 // Restore 启动一次异步恢复并返回 restoreRecordId；实际执行路由由 RestoreService
-// 根据 task.NodeID 决定（本地 Master or 远程 Agent）。
+// 根据备份记录的 NodeID 决定（本地 Master or 远程 Agent）。
 func (h *BackupRecordHandler) Restore(c *gin.Context) {
 	id, ok := parseUintParam(c, "id")
 	if !ok {
@@ -166,18 +166,12 @@ func (h *BackupRecordHandler) Restore(c *gin.Context) {
 	if subject, exists := c.Get(contextUserSubjectKey); exists {
 		triggeredBy = strings.TrimSpace(fmt.Sprintf("%v", subject))
 	}
-	// 可选请求体：selectedPaths 按需（选择性）恢复；targetPath 恢复到指定目录（仅文件类型本机恢复）。
-	// 无 body 时为整体恢复到原始路径。
-	var body struct {
-		SelectedPaths []string `json:"selectedPaths"`
-		TargetPath    string   `json:"targetPath"`
-		RestoreTime   string   `json:"restoreTime"`
-	}
-	if err := c.ShouldBindJSON(&body); err != nil && err != io.EOF {
+	body, err := decodeRestoreInput(c.Request.Body)
+	if err != nil {
 		response.Error(c, apperror.BadRequest("INVALID_INPUT", "恢复请求格式不合法", err))
 		return
 	}
-	detail, err := h.restoreService.StartSelective(c.Request.Context(), id, body.SelectedPaths, strings.TrimSpace(body.TargetPath), triggeredBy, body.RestoreTime)
+	detail, err := h.restoreService.StartSelective(c.Request.Context(), id, body.SelectedPaths, body.TargetPath, triggeredBy, body.RestoreTime)
 	if err != nil {
 		response.Error(c, err)
 		return
