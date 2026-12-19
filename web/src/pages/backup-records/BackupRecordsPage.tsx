@@ -1,306 +1,304 @@
 import {
+  Alert,
   Button,
-  Card,
   Empty,
   Message,
+  Pagination,
+  Popconfirm,
   Select,
-  Space,
   Table,
   Tag,
   Typography,
 } from '@arco-design/web-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useSearchParams } from 'react-router-dom'
 import { BackupRecordLogDrawer } from '../../components/backup-records/BackupRecordLogDrawer'
-import { listBackupRecords, setBackupRecordLock } from '../../services/backup-records'
-import { listBackupTasks } from '../../services/backup-tasks'
-import type { BackupRecordStatus, BackupRecordSummary } from '../../types/backup-records'
-import type { BackupTaskSummary } from '../../types/backup-tasks'
+import { RecordStatus } from '../../components/backup-records/RecordStatus'
+import { FilterTabs } from '../../components/common/FilterTabs'
+import { PageHeading } from '../../components/common/PageHeading'
+import { IconRefresh } from '../../components/icons'
+import { getBackupRecordPage, setBackupRecordLock } from '../../services/backup-records'
+import { useAuthStore } from '../../stores/auth'
+import type { BackupRecordPage, BackupRecordSummary } from '../../types/backup-records'
 import { resolveErrorMessage } from '../../utils/error'
-import { formatBytes, formatDateTime, formatDuration } from '../../utils/format'
+import { formatBytes } from '../../utils/format'
+import { canWrite } from '../../utils/permissions'
+import { changeRecordFilter, positiveId, recordPageQuery, recordPageSizes } from './record-filters'
+import { RecordFilters } from './RecordFilters'
 
-const statusOptions = [
-  { label: '全部状态', value: '' },
-  { label: '执行中', value: 'running' },
-  { label: '成功', value: 'success' },
-  { label: '失败', value: 'failed' },
-]
-
-function getRecordStatusColor(status: BackupRecordStatus) {
-  switch (status) {
-    case 'success':
-      return 'green'
-    case 'failed':
-      return 'red'
-    default:
-      return 'arcoblue'
-  }
+function utcTime(value?: string) {
+  if (!value || !Number.isFinite(Date.parse(value))) return '—'
+  return new Date(value).toISOString().slice(0, 19).replace('T', ' ')
 }
 
 export function BackupRecordsPage() {
-  const [searchParams, setSearchParams] = useSearchParams()
-  const [records, setRecords] = useState<BackupRecordSummary[]>([])
-  const [tasks, setTasks] = useState<BackupTaskSummary[]>([])
+  const { t } = useTranslation()
+  const writable = useAuthStore((state) => canWrite(state.user))
+  const [params, setParams] = useSearchParams()
+  const [result, setResult] = useState<BackupRecordPage | null>(null)
+  const [reload, setReload] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [lockBusyId, setLockBusyId] = useState<number | null>(null)
-
-  const selectedTaskId = Number(searchParams.get('taskId') ?? 0) || undefined
-  const selectedRecordId = Number(searchParams.get('recordId') ?? 0) || undefined
-  const selectedStatus = (searchParams.get('status') ?? '') as BackupRecordStatus | ''
-
-  const taskOptions = useMemo(
-    () => [
-      { label: '全部任务', value: 0 },
-      ...tasks.map((item) => ({ label: item.name, value: item.id })),
-    ],
-    [tasks],
-  )
-
-  const loadData = useCallback(async () => {
-    setLoading(true)
-    try {
-      const [recordList, taskList] = await Promise.all([
-        listBackupRecords({ taskId: selectedTaskId, status: selectedStatus }),
-        listBackupTasks(),
-      ])
-      setRecords(recordList)
-      setTasks(taskList)
-      setError('')
-    } catch (loadError) {
-      setError(resolveErrorMessage(loadError, '加载备份记录失败'))
-    } finally {
-      setLoading(false)
-    }
-  }, [selectedStatus, selectedTaskId])
+  const selectedId = positiveId(params.get('recordId'))
+  const listParams = new URLSearchParams(params)
+  listParams.delete('recordId')
+  const key = listParams.toString()
+  const query = useMemo(() => recordPageQuery(new URLSearchParams(key)), [key])
 
   useEffect(() => {
-    void loadData()
-  }, [loadData])
+    const controller = new AbortController()
+    setLoading(true)
+    setError('')
+    setResult(null)
+    void getBackupRecordPage(query, controller.signal)
+      .then((page) => {
+        if (!controller.signal.aborted) setResult(page)
+      })
+      .catch((reason) => {
+        if (!controller.signal.aborted)
+          setError(resolveErrorMessage(reason, t('records.loadFailed')))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [query, reload, t])
 
-  async function handleToggleLock(record: BackupRecordSummary) {
+  function refresh() {
+    setReload((version) => version + 1)
+  }
+
+  function change(values: Record<string, string | number | undefined>) {
+    setParams(changeRecordFilter(params, values), { replace: true })
+  }
+
+  async function toggleLock(record: BackupRecordSummary) {
     setLockBusyId(record.id)
     try {
       await setBackupRecordLock(record.id, !record.locked)
-      Message.success(record.locked ? '已解除保留锁定' : '已锁定：该备份将豁免保留清理与删除')
-      await loadData()
-    } catch (e) {
-      Message.error(resolveErrorMessage(e, '操作失败'))
+      Message.success(t(record.locked ? 'records.unlockDone' : 'records.lockDone'))
+      refresh()
+    } catch (reason) {
+      Message.error(resolveErrorMessage(reason))
     } finally {
       setLockBusyId(null)
     }
   }
 
-  function updateSearchParam(key: 'taskId' | 'status' | 'recordId', value?: string) {
-    const nextParams = new URLSearchParams(searchParams)
-    if (!value || value === '0') {
-      nextParams.delete(key)
-    } else {
-      nextParams.set(key, value)
-    }
-    setSearchParams(nextParams, { replace: true })
-  }
-
+  const counts = result?.counts
   const columns = [
     {
-      title: '任务 / 状态',
+      title: t('records.taskStatus'),
       dataIndex: 'taskName',
-      render: (_: unknown, record: BackupRecordSummary) => {
-        const statusLabel =
-          record.status === 'success'
-            ? '成功'
-            : record.status === 'failed'
-              ? '失败'
-              : record.status === 'running'
-                ? '执行中'
-                : record.status
-        return (
-          <Space direction="vertical" size={2}>
-            <Typography.Text bold>{record.taskName}</Typography.Text>
-            <Space>
-              {statusLabel ? (
-                <Tag color={getRecordStatusColor(record.status)} bordered>
-                  {statusLabel}
-                </Tag>
-              ) : (
-                <span style={{ color: 'var(--color-text-3)' }}>-</span>
-              )}
-              {record.storageTargetName ? (
-                <Tag color="arcoblue" bordered>
-                  {record.storageTargetName}
-                </Tag>
-              ) : (
-                <span style={{ color: 'var(--color-text-3)' }}>-</span>
-              )}
-            </Space>
-          </Space>
-        )
-      },
+      className: 'bx-row-main',
+      render: (_: unknown, record: BackupRecordSummary) => (
+        <div className="bx-stack">
+          <Link className="bx-link" to={`/backup/tasks?taskId=${record.taskId}`}>
+            {record.taskName || '#' + record.taskId}
+          </Link>
+          <div className="bx-actions">
+            <RecordStatus status={record.status} />
+            {record.locked && (
+              <Tag color="orange" size="small">
+                {t('records.locked')}
+              </Tag>
+            )}
+            <span className="bx-muted">#{record.id}</span>
+          </div>
+        </div>
+      ),
     },
     {
-      title: '文件',
+      title: t('records.artifact'),
       dataIndex: 'fileName',
       render: (_: unknown, record: BackupRecordSummary) => (
-        <Space direction="vertical" size={2}>
-          <Space size={4}>
-            <Typography.Text>{record.fileName || '-'}</Typography.Text>
-            {record.locked && (
-              <Tag color="orange" size="small" bordered>
-                已锁定
-              </Tag>
-            )}
-            {record.backupKind === 'differential' && (
-              <Tag color="purple" size="small" bordered>
-                差异
-              </Tag>
-            )}
-            {record.backupKind === 'binlog' && (
-              <Tag color="cyan" size="small" bordered>
-                MySQL binlog
-              </Tag>
-            )}
-            {record.backupKind === 'repository' && (
-              <Tag color="blue" size="small" bordered>
-                CDC
-              </Tag>
-            )}
-          </Space>
-          <Typography.Text type="secondary">{formatBytes(record.fileSize)}</Typography.Text>
+        <div className="bx-stack">
+          <span className="bx-mobile-label">{t('records.artifact')}</span>
+          <span>{record.fileName || '—'}</span>
+          <span className="bx-muted">
+            {t('records.' + (record.backupKind || 'full'))} · {formatBytes(record.fileSize)}
+          </span>
           {record.checksum && (
-            <Typography.Text type="secondary" copyable style={{ fontSize: 11 }}>
-              SHA-256: {record.checksum.substring(0, 16)}...
+            <Typography.Text
+              className="bx-muted"
+              copyable={{ text: record.checksum }}
+              title={record.checksum}
+            >
+              SHA-256 {record.checksum.slice(0, 12)}…
             </Typography.Text>
           )}
-        </Space>
+        </div>
       ),
     },
     {
-      title: '开始 / 完成',
+      title: t('records.time'),
       dataIndex: 'startedAt',
       render: (_: unknown, record: BackupRecordSummary) => (
-        <Space direction="vertical" size={2}>
-          <Typography.Text>{formatDateTime(record.startedAt)}</Typography.Text>
-          <Typography.Text type="secondary">{formatDateTime(record.completedAt)}</Typography.Text>
-        </Space>
+        <div className="bx-stack">
+          <span className="bx-mobile-label">{t('records.time')}</span>
+          <time dateTime={record.startedAt}>{utcTime(record.startedAt)}</time>
+          <time className="bx-muted" dateTime={record.completedAt}>
+            {utcTime(record.completedAt)}
+          </time>
+          <span className="bx-muted">
+            {t('records.seconds', { count: record.durationSeconds })}
+          </span>
+        </div>
       ),
     },
     {
-      title: '耗时',
-      dataIndex: 'durationSeconds',
-      render: (value: number) => formatDuration(value),
-    },
-    {
-      title: '错误信息',
-      dataIndex: 'errorMessage',
-      render: (value: string) => value || '-',
-    },
-    {
-      title: '操作',
-      dataIndex: 'actions',
-      width: 180,
+      title: t('records.result'),
+      dataIndex: 'storageTargetName',
       render: (_: unknown, record: BackupRecordSummary) => (
-        <Space size={4}>
-          <Button
-            size="small"
-            type="text"
-            onClick={() => updateSearchParam('recordId', String(record.id))}
-          >
-            查看日志
-          </Button>
-          {record.status === 'success' && (
-            <Button
-              size="small"
-              type="text"
-              status={record.locked ? 'warning' : 'default'}
-              loading={lockBusyId === record.id}
-              onClick={() => void handleToggleLock(record)}
-            >
-              {record.locked ? '解锁' : '锁定'}
-            </Button>
+        <div className="bx-stack">
+          <span className="bx-mobile-label">{t('records.result')}</span>
+          {record.storageTargetName || '—'}
+          {record.errorMessage && (
+            <span className="bx-record-error" title={record.errorMessage}>
+              {record.errorMessage}
+            </span>
           )}
-        </Space>
+        </div>
+      ),
+    },
+    {
+      title: t('common.actions'),
+      dataIndex: 'actions',
+      className: 'bx-row-actions',
+      width: writable ? 155 : 94,
+      render: (_: unknown, record: BackupRecordSummary) => (
+        <div className="bx-actions">
+          <Button size="small" type="text" onClick={() => change({ recordId: record.id })}>
+            {t('records.detail')}
+          </Button>
+          {writable &&
+            record.status === 'success' &&
+            (record.locked ? (
+              <Popconfirm title={t('records.unlockConfirm')} onOk={() => toggleLock(record)}>
+                <Button
+                  size="small"
+                  type="text"
+                  status="warning"
+                  disabled={lockBusyId !== null}
+                  loading={lockBusyId === record.id}
+                >
+                  {t('records.unlock')}
+                </Button>
+              </Popconfirm>
+            ) : (
+              <Button
+                size="small"
+                type="text"
+                disabled={lockBusyId !== null}
+                loading={lockBusyId === record.id}
+                onClick={() => void toggleLock(record)}
+              >
+                {t('records.lock')}
+              </Button>
+            ))}
+        </div>
       ),
     },
   ]
 
   return (
-    <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <div>
-        <Typography.Title heading={4}>备份记录</Typography.Title>
-        <Typography.Paragraph type="secondary">
-          查看任务执行结果、筛选历史记录，并在详情中跟踪实时日志、下载或恢复产物。
-        </Typography.Paragraph>
-      </div>
-
-      <Card>
-        <Space wrap>
-          <div>
-            <Typography.Text>任务筛选</Typography.Text>
-            <Select
-              style={{ width: 240 }}
-              value={selectedTaskId ?? 0}
-              options={taskOptions}
-              onChange={(value) =>
-                updateSearchParam('taskId', Number(value) > 0 ? String(value) : undefined)
-              }
-            />
-          </div>
-          <div>
-            <Typography.Text>状态筛选</Typography.Text>
-            <Select
-              style={{ width: 180 }}
-              value={selectedStatus}
-              options={statusOptions}
-              onChange={(value) => updateSearchParam('status', value ? String(value) : undefined)}
-            />
-          </div>
-          <Button
-            type="outline"
-            onClick={() => {
-              const next = new URLSearchParams(searchParams)
-              next.delete('taskId')
-              next.delete('status')
-              setSearchParams(next, { replace: true })
-            }}
-          >
-            重置筛选
-          </Button>
-        </Space>
-      </Card>
-
-      {error ? (
-        <Card>
-          <Typography.Text type="error">{error}</Typography.Text>
-        </Card>
-      ) : null}
-
-      <Card>
-        {records.length === 0 && !loading ? (
-          <Empty description="暂无备份记录" />
+    <div className="bx-page">
+      <PageHeading title={t('records.title')} description={t('records.intro')}>
+        <Button icon={<IconRefresh />} loading={loading} onClick={refresh}>
+          {t('common.refresh')}
+        </Button>
+      </PageHeading>
+      <section className="bx-panel">
+        <FilterTabs
+          label={t('records.status')}
+          value={query.status ?? ''}
+          onChange={(status) => change({ status })}
+          options={[
+            {
+              value: '',
+              label: t('records.all'),
+              count: counts && Object.values(counts).reduce((sum, n) => sum + n, 0),
+            },
+            {
+              value: 'running',
+              label: t('records.statusRunning'),
+              count: counts && (counts.running ?? 0),
+            },
+            {
+              value: 'success',
+              label: t('records.statusSuccess'),
+              count: counts && (counts.success ?? 0),
+            },
+            {
+              value: 'failed',
+              label: t('records.statusFailed'),
+              count: counts && (counts.failed ?? 0),
+            },
+          ]}
+        />
+        <RecordFilters
+          query={query}
+          onChange={change}
+          onReset={() => setParams({}, { replace: true })}
+        />
+        {error ? (
+          <Alert
+            type="error"
+            content={error}
+            action={<Button onClick={refresh}>{t('common.retry')}</Button>}
+          />
         ) : (
           <Table
+            className="bx-data-table"
+            border={false}
             rowKey="id"
             loading={loading}
             columns={columns}
-            data={records}
-            pagination={{ pageSize: 10 }}
-            stripe
-            noDataElement={<Empty description="暂无符合条件的备份记录" />}
+            data={result?.items ?? []}
+            pagination={false}
+            noDataElement={
+              <Empty
+                description={
+                  loading ? t('common.loading') : key ? t('records.none') : t('records.empty')
+                }
+              />
+            }
           />
         )}
-      </Card>
-
+        {result && result.total > 0 && (
+          <div className="bx-record-pages">
+            <span className="bx-muted" aria-live="polite">
+              {t('records.total', { count: result.total })}
+            </span>
+            <Select
+              aria-label={t('records.perPage', { count: result.pageSize })}
+              style={{ width: 132 }}
+              value={result.pageSize}
+              options={recordPageSizes.map((value) => ({
+                value,
+                label: t('records.perPage', { count: value }),
+              }))}
+              onChange={(pageSize) => change({ pageSize })}
+            />
+            <Pagination
+              current={result.page}
+              total={result.total}
+              pageSize={result.pageSize}
+              size="small"
+              onChange={(page) => change({ page })}
+            />
+          </div>
+        )}
+      </section>
       <BackupRecordLogDrawer
-        visible={Boolean(selectedRecordId)}
-        recordId={selectedRecordId}
-        onCancel={() => updateSearchParam('recordId', undefined)}
-        onChanged={async () => {
-          await loadData()
-          if (selectedRecordId) {
-            Message.success('备份记录已更新')
-          }
-        }}
+        key={selectedId}
+        visible={!!selectedId}
+        recordId={selectedId}
+        onCancel={() => change({ recordId: undefined })}
+        onChanged={refresh}
       />
-    </Space>
+    </div>
   )
 }

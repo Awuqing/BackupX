@@ -1,0 +1,118 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import '../../i18n'
+import { useAuthStore } from '../../stores/auth'
+import { BackupRecordsPage } from './BackupRecordsPage'
+import { getBackupRecordPage, setBackupRecordLock } from '../../services/backup-records'
+import { listBackupTasks } from '../../services/backup-tasks'
+import type { BackupRecordPage } from '../../types/backup-records'
+
+vi.mock('../../services/backup-records', () => ({
+  getBackupRecordPage: vi.fn(),
+  setBackupRecordLock: vi.fn(),
+}))
+vi.mock('../../services/backup-tasks', () => ({ listBackupTasks: vi.fn() }))
+vi.mock('../../services/storage-targets', () => ({ listStorageTargets: async () => [] }))
+vi.mock('../../components/backup-records/BackupRecordLogDrawer', () => ({
+  BackupRecordLogDrawer: ({ recordId, onCancel }: { recordId?: number; onCancel: () => void }) =>
+    recordId ? <button onClick={onCancel}>关闭记录 {recordId}</button> : null,
+}))
+
+function fixture(name = 'site', locked = false): BackupRecordPage {
+  return {
+    counts: { success: 24, failed: 2 },
+    total: 24,
+    page: 2,
+    pageSize: 20,
+    items: [
+      {
+        taskId: 1,
+        id: 5,
+        status: 'success',
+        taskName: name,
+        storageTargetId: 2,
+        storageTargetName: 'archive',
+        checksum: 'a'.repeat(64),
+        fileName: 'site.tar',
+        fileSize: 4096,
+        storagePath: 'archive/site.tar',
+        durationSeconds: 18,
+        errorMessage: '',
+        startedAt: '2026-12-19T00:01:00Z',
+        locked,
+        backupKind: 'full',
+      },
+    ],
+  }
+}
+
+function openPage() {
+  render(
+    <MemoryRouter initialEntries={['/backup/records?status=success&page=2&locked=false']}>
+      <BackupRecordsPage />
+    </MemoryRouter>,
+  )
+}
+
+beforeEach(() => {
+  vi.mocked(getBackupRecordPage).mockResolvedValue(fixture())
+  vi.mocked(listBackupTasks).mockResolvedValue([])
+  useAuthStore.setState({
+    user: { id: 1, role: 'viewer', username: 'viewer', displayName: 'Viewer' },
+  })
+})
+afterEach(() => {
+  cleanup()
+  useAuthStore.setState({ user: null })
+  vi.resetAllMocks()
+})
+
+it('keeps the same result when viewing a log and limits actions for viewers', async () => {
+  openPage()
+  expect(await screen.findByText('site')).toHaveAttribute('href', '/backup/tasks?taskId=1')
+  expect(getBackupRecordPage).toHaveBeenCalledWith(
+    expect.objectContaining({ page: 2, status: 'success', locked: false }),
+    expect.any(AbortSignal),
+  )
+  expect(screen.queryByRole('button', { name: '锁定' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '详情' }))
+  fireEvent.click(screen.getByText('关闭记录 5'))
+  expect(getBackupRecordPage).toHaveBeenCalledTimes(1)
+  const tabs = within(screen.getByRole('group', { name: '状态' }))
+  expect(tabs.getByRole('button', { name: /全部记录/ })).toHaveTextContent('26')
+  fireEvent.click(tabs.getByRole('button', { name: /失败/ }))
+  await waitFor(() =>
+    expect(getBackupRecordPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1, status: 'failed' }),
+      expect.any(AbortSignal),
+    ),
+  )
+  expect(listBackupTasks).toHaveBeenCalledTimes(1)
+})
+
+it('ignores late responses and keeps records visible when filter metadata fails', async () => {
+  let finish!: (data: BackupRecordPage) => void
+  vi.mocked(getBackupRecordPage).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve
+    }),
+  )
+  vi.mocked(listBackupTasks).mockRejectedValueOnce(new Error('unavailable'))
+  openPage()
+  expect(await screen.findByText(/部分筛选选项加载失败/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /全部记录/ }))
+  await screen.findByText('site')
+  expect(vi.mocked(getBackupRecordPage).mock.calls[0][1]?.aborted).toBe(true)
+  await act(async () => finish(fixture('stale')))
+  expect(screen.queryByText('stale')).toBeNull()
+})
+
+it('asks for confirmation before unlocking a protected backup', async () => {
+  useAuthStore.setState({ user: { id: 1, role: 'operator', username: 'ops', displayName: 'Ops' } })
+  vi.mocked(getBackupRecordPage).mockResolvedValue(fixture('site', true))
+  openPage()
+  fireEvent.click(await screen.findByRole('button', { name: '解锁' }))
+  expect(await screen.findByText(/可能被自动清理/)).toBeInTheDocument()
+  expect(setBackupRecordLock).not.toHaveBeenCalled()
+})

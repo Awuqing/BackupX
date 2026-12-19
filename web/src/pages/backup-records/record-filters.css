@@ -1,0 +1,63 @@
+.bx-record-filters .bx-search-field {
+  flex: 1 1 210px;
+  min-width: 0;
+  max-width: 340px;
+  display: flex;
+  gap: 2px;
+}
+
+.bx-record-dates {
+  padding-top: 0;
+}
+
+.bx-record-dates input {
+  appearance: none;
+  min-width: 0;
+  width: 154px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  background: var(--color-fill-2);
+  color: var(--color-text-2);
+  border-radius: 2px;
+  font: inherit;
+}
+
+.bx-record-dates input:focus {
+  border-color: var(--color-primary-6);
+}
+
+.bx-record-pages {
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.bx-record-pages .bx-muted {
+  margin-right: auto;
+}
+
+.bx-record-error {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  color: #b52c39;
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .bx-record-filters .bx-search-field {
+    max-width: none;
+  }
+  .bx-record-dates input {
+    width: 100%;
+  }
+  .bx-record-pages .arco-pagination {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+}
