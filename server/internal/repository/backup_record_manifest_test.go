@@ -39,6 +39,30 @@ func TestListSuccessfulByTaskOmitsManifest(t *testing.T) {
 	}
 }
 
+func TestLatestFullLoadsOnlyMatchingBaseline(t *testing.T) {
+	ctx := context.Background()
+	repo := newBackupRecordTestRepository(t)
+	for i, item := range []model.BackupRecord{
+		{Status: "success", BackupKind: "full"},
+		{Status: "success", BackupKind: "full", Manifest: "current", MySQLCheckpoint: "point", LogContent: "large"},
+		{Status: "success", BackupKind: "full", NodeID: 2},
+		{Status: "failed", BackupKind: "full"},
+		{Status: "success", BackupKind: "differential"},
+	} {
+		item.TaskID, item.StorageTargetID = 1, 1
+		item.StartedAt = time.Now().UTC().Add(time.Minute * time.Duration(i))
+		if err := repo.Create(ctx, &item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if row, err := repo.LatestFull(ctx, 1, 0); err != nil || row == nil || row.Manifest != "current" || row.MySQLCheckpoint != "point" || row.LogContent != "" {
+		t.Fatalf("loaded wrong baseline: %+v %v", row, err)
+	}
+	if row, err := repo.LatestFull(ctx, 1, 3); err != nil || row != nil {
+		t.Fatalf("unexpected baseline: %+v %v", row, err)
+	}
+}
+
 // 仅统计「成功且依赖给定全量」的差异备份：失败的或依赖其他全量的不计入。
 func TestCountDependentDifferentials(t *testing.T) {
 	ctx := context.Background()

@@ -58,6 +58,7 @@ type BackupRecordRepository interface {
 	ListByTask(context.Context, uint) ([]model.BackupRecord, error)
 	ListSuccessfulByTask(context.Context, uint) ([]model.BackupRecord, error)
 	LatestSuccessID(context.Context, uint, time.Time) (uint, error)
+	LatestFull(context.Context, uint, uint) (*model.BackupRecord, error)
 	CountDependentDifferentials(context.Context, uint) (int64, error)
 	CanRemove(context.Context, uint) (bool, error)
 	Count(context.Context) (int64, error)
@@ -238,9 +239,24 @@ func (r *GormBackupRecordRepository) LatestSuccessID(ctx context.Context, taskID
 	return item.ID, err
 }
 
+// LatestFull 只取同一执行节点最近的全量及其基线信息，避免为每次差异或日志备份读取全部历史。
+func (r *GormBackupRecordRepository) LatestFull(ctx context.Context, taskID, nodeID uint) (*model.BackupRecord, error) {
+	var item model.BackupRecord
+	err := r.db.WithContext(ctx).Select("id", "started_at", "storage_path", "manifest", "mysql_checkpoint").
+		Where("task_id = ? AND node_id = ? AND backup_kind = ? AND status = ?", taskID, nodeID, model.BackupKindFull, model.BackupRecordStatusSuccess).
+		Order("COALESCE(completed_at, started_at) DESC, id DESC").Take(&item).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
 func (r *GormBackupRecordRepository) ListSuccessfulByTask(ctx context.Context, taskID uint) ([]model.BackupRecord, error) {
 	var items []model.BackupRecord
-	if err := r.db.WithContext(ctx).Omit("Manifest").Where("task_id = ? AND status = ?", taskID, "success").Order("completed_at desc, id desc").Find(&items).Error; err != nil {
+	if err := r.db.WithContext(ctx).Omit("Manifest", "LogContent").Where("task_id = ? AND status = ?", taskID, "success").Order("completed_at desc, id desc").Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return items, nil
