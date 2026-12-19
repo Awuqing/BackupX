@@ -450,10 +450,8 @@ func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async b
 	}
 	runTask := *task
 	runTask.NodeID = resolvedNodeID
-	task.LastRunAt = &startedAt
-	task.LastStatus = "running"
-	if err := s.tasks.Update(ctx, task); err != nil {
-		finalizeErr := s.finalizeRecord(ctx, &runTask, record.ID, startedAt, model.BackupRecord{
+	if err := s.tasks.UpdateRunStatus(ctx, record); err != nil {
+		finalizeErr := s.finalizeRecord(ctx, record.ID, startedAt, model.BackupRecord{
 			Status: model.BackupRecordStatusFailed, ErrorMessage: "无法更新任务状态: " + err.Error(), StorageTargetID: primaryTargetID,
 		})
 		if finalizeErr != nil {
@@ -467,7 +465,7 @@ func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async b
 		// 节点离线 → 立即把刚创建的 running 记录标记 failed，返回明确错误
 		if remoteNode.Status != model.NodeStatusOnline {
 			offlineMsg := fmt.Sprintf("节点 %s 当前离线，无法执行备份任务", remoteNode.Name)
-			if finalizeErr := s.finalizeRecord(ctx, &runTask, record.ID, startedAt, model.BackupRecord{
+			if finalizeErr := s.finalizeRecord(ctx, record.ID, startedAt, model.BackupRecord{
 				Status: model.BackupRecordStatusFailed, ErrorMessage: offlineMsg, StorageTargetID: primaryTargetID,
 			}); finalizeErr != nil {
 				return nil, apperror.Internal("BACKUP_RECORD_FINALIZE_FAILED", "无法写回备份失败状态", finalizeErr)
@@ -479,7 +477,7 @@ func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async b
 			"recordId": record.ID,
 		}); enqueueErr != nil {
 			// 入队失败 → 在记录中标记失败，继续返回详情
-			if finalizeErr := s.finalizeRecord(ctx, &runTask, record.ID, startedAt, model.BackupRecord{
+			if finalizeErr := s.finalizeRecord(ctx, record.ID, startedAt, model.BackupRecord{
 				Status: model.BackupRecordStatusFailed, ErrorMessage: "无法下发任务到远程节点: " + enqueueErr.Error(), StorageTargetID: primaryTargetID,
 			}); finalizeErr != nil {
 				enqueueErr = errors.Join(enqueueErr, finalizeErr)
@@ -494,7 +492,7 @@ func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async b
 	if async {
 		if !s.async(run) {
 			message := "服务正在关闭，备份任务未启动"
-			if finalizeErr := s.finalizeRecord(ctx, &runTask, record.ID, startedAt, model.BackupRecord{
+			if finalizeErr := s.finalizeRecord(ctx, record.ID, startedAt, model.BackupRecord{
 				Status: model.BackupRecordStatusFailed, ErrorMessage: message, StorageTargetID: primaryTargetID,
 			}); finalizeErr != nil {
 				return nil, apperror.Internal("BACKUP_RECORD_FINALIZE_FAILED", "无法写回备份失败状态", finalizeErr)
@@ -882,7 +880,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			result.MySQLCheckpoint = mysqlCheckpoint
 		}
 		result.LogContent = logger.String()
-		if finalizeErr := s.finalizeRecord(persistCtx, task, recordID, startedAt, result); finalizeErr != nil {
+		if finalizeErr := s.finalizeRecord(persistCtx, recordID, startedAt, result); finalizeErr != nil {
 			logger.Errorf("写回备份记录失败：%v", finalizeErr)
 			readyForRepositoryRetention = false
 		}
@@ -1261,7 +1259,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 	}
 }
 
-func (s *BackupExecutionService) finalizeRecord(ctx context.Context, task *model.BackupTask, recordID uint, startedAt time.Time, result model.BackupRecord) error {
+func (s *BackupExecutionService) finalizeRecord(ctx context.Context, recordID uint, startedAt time.Time, result model.BackupRecord) error {
 	record, err := s.records.FindByID(ctx, recordID)
 	if err != nil {
 		return err
@@ -1293,9 +1291,7 @@ func (s *BackupExecutionService) finalizeRecord(ctx context.Context, task *model
 	if err := s.records.Update(ctx, record); err != nil {
 		return err
 	}
-	task.LastRunAt = &startedAt
-	task.LastStatus = result.Status
-	return s.tasks.Update(ctx, task)
+	return s.tasks.UpdateRunStatus(ctx, record)
 }
 
 func (s *BackupExecutionService) storageUsageSnapshot(ctx context.Context) (map[uint]int64, error) {

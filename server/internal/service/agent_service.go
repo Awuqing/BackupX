@@ -647,9 +647,7 @@ func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recor
 	}
 	// 同步更新任务的 last_status
 	if update.Status == model.BackupRecordStatusSuccess || update.Status == model.BackupRecordStatusFailed {
-		task.LastStatus = update.Status
-		task.LastRunAt = &record.StartedAt
-		if err := s.taskRepo.Update(ctx, task); err != nil {
+		if err := s.taskRepo.UpdateRunStatus(ctx, record); err != nil {
 			return fmt.Errorf("update backup task summary: %w", err)
 		}
 	}

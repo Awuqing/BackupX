@@ -40,6 +40,7 @@ type BackupTaskRepository interface {
 	DistinctTags(context.Context) ([]string, error)
 	Create(context.Context, *model.BackupTask) error
 	Update(context.Context, *model.BackupTask) error
+	UpdateRunStatus(context.Context, *model.BackupRecord) error
 	Delete(context.Context, uint) error
 }
 
@@ -288,6 +289,22 @@ func (r *GormBackupTaskRepository) Create(ctx context.Context, item *model.Backu
 		}
 		return NewBackupTaskRepository(tx).syncStorageTargets(ctx, item)
 	})
+}
+
+// UpdateRunStatus 只更新运行摘要。节点池选出的临时节点与旧任务配置不能写回任务。
+// 同一任务已有后续运行时，迟到的回执仅更新对应记录。
+func (r *GormBackupTaskRepository) UpdateRunStatus(ctx context.Context, record *model.BackupRecord) error {
+	result := r.db.WithContext(ctx).Model(&model.BackupTask{}).
+		Where("id = ?", record.TaskID).
+		Where("NOT EXISTS (SELECT 1 FROM backup_records WHERE task_id = ? AND id > ?)", record.TaskID, record.ID).
+		UpdateColumns(map[string]any{"last_run_at": record.StartedAt, "last_status": record.Status})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 && record.Status == model.BackupRecordStatusRunning {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 func (r *GormBackupTaskRepository) Update(ctx context.Context, item *model.BackupTask) error {

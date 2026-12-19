@@ -884,7 +884,7 @@ type failingUpdateTaskRepo struct {
 	err error
 }
 
-func (r *failingUpdateTaskRepo) Update(context.Context, *model.BackupTask) error {
+func (r *failingUpdateTaskRepo) UpdateRunStatus(context.Context, *model.BackupRecord) error {
 	return r.err
 }
 

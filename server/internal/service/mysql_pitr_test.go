@@ -39,7 +39,7 @@ func TestMySQLPITRMetadataPersistenceAndChain(t *testing.T) {
 	if err := records.Create(ctx, full); err != nil {
 		t.Fatal(err)
 	}
-	if err := execution.finalizeRecord(ctx, task, full.ID, now, model.BackupRecord{Status: model.BackupRecordStatusSuccess, BackupKind: model.BackupKindFull, StoragePath: "full.pitr.tar", MySQLCheckpoint: string(raw)}); err != nil {
+	if err := execution.finalizeRecord(ctx, full.ID, now, model.BackupRecord{Status: model.BackupRecordStatusSuccess, BackupKind: model.BackupKindFull, StoragePath: "full.pitr.tar", MySQLCheckpoint: string(raw)}); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := records.FindByID(ctx, full.ID)

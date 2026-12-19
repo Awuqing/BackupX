@@ -709,3 +709,68 @@ func (r *storageUsageFailingRecordRepo) StorageUsage(context.Context) ([]reposit
 }
 
 var errStorageUsageFailed = errors.New("storage usage failed")
+
+func TestFinalizeRecordPreservesNewerTaskConfigAndPool(t *testing.T) {
+	ctx := context.Background()
+	execution, _, tasks, _, records, _, _ := newExecutionTestServices(t)
+	snapshot, err := tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 本次运行选中 10 号节点，在运行期间管理员修改配置并暂停任务。
+	snapshot.NodeID = 10
+	start := time.Now().UTC()
+	record := &model.BackupRecord{TaskID: 1, StorageTargetID: 1, NodeID: 10, Status: "running", StartedAt: start}
+	if err := records.Create(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	edited := *snapshot
+	edited.NodeID, edited.NodePoolTag = 0, "east"
+	edited.Enabled, edited.Name, edited.CronExpr = false, "paused", "0 5 * * *"
+	if err := tasks.Update(ctx, &edited); err != nil {
+		t.Fatal(err)
+	}
+	if err := execution.finalizeRecord(ctx, record.ID, start, model.BackupRecord{Status: model.BackupRecordStatusFailed}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.NodeID != 0 || task.NodePoolTag != "east" || task.Enabled || task.Name != edited.Name || task.CronExpr != edited.CronExpr {
+		t.Fatalf("execution overwrote edited task: node=%d pool=%q enabled=%v name=%q cron=%q", task.NodeID, task.NodePoolTag, task.Enabled, task.Name, task.CronExpr)
+	}
+	if task.LastStatus != model.BackupRecordStatusFailed || task.LastRunAt == nil || !task.LastRunAt.Equal(start) {
+		t.Fatalf("run summary not saved: %s at %v", task.LastStatus, task.LastRunAt)
+	}
+}
+
+func TestLateFinalizationKeepsNewerExecutionSummary(t *testing.T) {
+	ctx := context.Background()
+	svc, _, tasks, _, records, _, _ := newExecutionTestServices(t)
+	oldTime := time.Now().UTC().Add(-time.Hour)
+	old := &model.BackupRecord{TaskID: 1, StorageTargetID: 1, Status: "running", StartedAt: oldTime}
+	latest := &model.BackupRecord{TaskID: 1, StorageTargetID: 1, Status: "success", StartedAt: oldTime.Add(time.Minute)}
+	for _, record := range []*model.BackupRecord{old, latest} {
+		if err := records.Create(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tasks.UpdateRunStatus(ctx, latest); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.finalizeRecord(ctx, old.ID, oldTime, model.BackupRecord{Status: "failed"}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.LastRunAt == nil || !task.LastRunAt.Equal(latest.StartedAt) || task.LastStatus != "success" {
+		t.Fatalf("stale execution replaced latest status: %s at %v", task.LastStatus, task.LastRunAt)
+	}
+	finalized, err := records.FindByID(ctx, old.ID)
+	if err != nil || finalized.Status != "failed" {
+		t.Fatalf("old execution lost terminal status: %v", err)
+	}
+}

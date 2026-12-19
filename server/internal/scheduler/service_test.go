@@ -49,9 +49,10 @@ func (r *fakeTaskRepository) FixedNodeTaskCounts(context.Context) (map[uint]int6
 func (r *fakeTaskRepository) ListByNodeID(context.Context, uint) ([]model.BackupTask, error) {
 	return nil, nil
 }
-func (r *fakeTaskRepository) Create(context.Context, *model.BackupTask) error { return nil }
-func (r *fakeTaskRepository) Update(context.Context, *model.BackupTask) error { return nil }
-func (r *fakeTaskRepository) Delete(context.Context, uint) error              { return nil }
+func (r *fakeTaskRepository) Create(context.Context, *model.BackupTask) error            { return nil }
+func (r *fakeTaskRepository) Update(context.Context, *model.BackupTask) error            { return nil }
+func (r *fakeTaskRepository) UpdateRunStatus(context.Context, *model.BackupRecord) error { return nil }
+func (r *fakeTaskRepository) Delete(context.Context, uint) error                         { return nil }
 
 type fakeRunner struct{ taskIDs []uint }
 
