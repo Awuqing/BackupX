@@ -1,5 +1,5 @@
 import { Avatar, Button, Dropdown, Menu } from '@arco-design/web-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { IconDown, IconLock, IconPoweroff, IconSafe } from '../icons'
 import type { UserInfo } from '../../services/auth'
 import { useAuthStore } from '../../stores/auth'
@@ -18,6 +18,16 @@ export function AccountControls({ user }: AccountControlsProps) {
   const [passwordVisible, setPasswordVisible] = useState(false)
   const [securityVisible, setSecurityVisible] = useState(false)
   const logout = useAuthStore((state) => state.logout)
+  useEffect(
+    () =>
+      useAuthStore.subscribe((state, previous) => {
+        if (state.token !== previous.token || state.user?.id !== previous.user?.id) {
+          setPasswordVisible(false)
+          setSecurityVisible(false)
+        }
+      }),
+    [],
+  )
 
   const droplist = (
     <Menu

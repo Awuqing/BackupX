@@ -1,5 +1,5 @@
 import '../../i18n'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import {
   configureOtp,
@@ -14,6 +14,7 @@ import {
 } from '../../services/auth'
 import { useAuthStore } from '../../stores/auth'
 import { MfaSettingsModal } from './MfaSettingsModal'
+import { AccountControls } from './AccountControls'
 
 vi.mock('../../services/auth', () => ({
   configureOtp: vi.fn(),
@@ -153,6 +154,22 @@ it('cancels a previous tab request, retries only a failed list, and revokes just
   expect(revokeTrustedDevice).toHaveBeenCalledWith('laptop', { currentPassword: 'user password' })
   expect(useAuthStore.getState().user?.trustedDeviceCount).toBe(0)
   expect(screen.getByLabelText('当前密码')).toHaveValue('')
+})
+
+it('unmounts visible codes when a different session signs in, even for the same user', async () => {
+  const user = { ...account, twoFactorEnabled: true }
+  useAuthStore.setState({ token: 'first-session', user, status: 'authenticated' })
+  vi.mocked(regenerateRecoveryCodes).mockResolvedValue({ user, recoveryCodes: ['example-only'] })
+  render(<AccountControls user={user} />)
+  fireEvent.mouseEnter(screen.getByRole('button', { name: /Demo/ }))
+  fireEvent.click(await screen.findByText('多因素认证'))
+  enter('当前密码', 'user password')
+  enter('6 位动态码', '123456')
+  click('重新生成恢复码')
+  click('确认操作')
+  await screen.findByLabelText('一次性恢复码')
+  act(() => useAuthStore.setState({ token: 'next-session' }))
+  expect(screen.queryByLabelText('一次性恢复码')).toBeNull()
 })
 
 it('keeps the other channel draft while updating the email address', async () => {
