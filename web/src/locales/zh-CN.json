@@ -803,6 +803,11 @@
     "pending": "筛选尚未应用，查询后可导出结果。",
     "limit": "结果超过上限，仅导出最新 10,000 条。",
     "total": "匹配 {{count}} 条记录",
-    "export": "导出 CSV"
+    "export": "导出 CSV",
+    "intro": "按时间追溯操作，点击用户、IP 或对象编号可继续筛选。",
+    "loadFailed": "加载审计日志失败",
+    "exported": "审计 CSV 已开始下载",
+    "exportFailed": "导出审计日志失败",
+    "invalidRange": "请检查 UTC 时间范围，结束时间不能早于开始时间。"
   }
 }

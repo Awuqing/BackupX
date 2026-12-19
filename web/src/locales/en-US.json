@@ -803,6 +803,11 @@
     "pending": "Apply filters to export the new results.",
     "limit": "Only the latest 10,000 matches will be exported.",
     "total": "{{count}} matching events",
-    "export": "Export CSV"
+    "export": "Export CSV",
+    "intro": "Trace changes over time. Select an actor, IP or target ID to narrow the list.",
+    "loadFailed": "Could not load audit logs",
+    "exported": "Audit CSV download started",
+    "exportFailed": "Could not export audit logs",
+    "invalidRange": "Check the UTC range. The end must be at or after the start."
   }
 }
