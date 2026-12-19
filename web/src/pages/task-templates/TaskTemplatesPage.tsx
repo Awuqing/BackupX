@@ -1,345 +1,230 @@
+import { Alert, Button, Input, Message, Modal, Select } from '@arco-design/web-react'
+import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useSearchParams } from 'react-router-dom'
+import { backupTaskTypeOptions } from '../../components/backup-tasks/field-config'
+import { PageHeading } from '../../components/common/PageHeading'
+import { IconPlus, IconRefresh, IconSearch } from '../../components/icons'
+import { useLiveQuery } from '../../hooks/useLiveQuery'
+import { listBackupTasks } from '../../services/backup-tasks'
+import { listNodes } from '../../services/nodes'
+import { listStorageTargets } from '../../services/storage-targets'
 import {
-  Alert,
-  Button,
-  Card,
-  Empty,
-  Form,
-  Input,
-  InputNumber,
-  Message,
-  Modal,
-  Select,
-  Space,
-  Table,
-  Tag,
-  Typography,
-} from '@arco-design/web-react'
-import { useCallback, useEffect, useState } from 'react'
-import {
-  applyTaskTemplate,
   deleteTaskTemplate,
   getTaskTemplate,
   listTaskTemplates,
-  type TaskTemplateApplyResult,
+  type TaskTemplateDetail,
   type TaskTemplateSummary,
-  type TaskTemplateVariables,
 } from '../../services/task-templates'
 import { useAuthStore } from '../../stores/auth'
+import type { NodeSummary } from '../../types/nodes'
+import type { StorageTargetSummary } from '../../types/storage-targets'
 import { resolveErrorMessage } from '../../utils/error'
 import { canWrite } from '../../utils/permissions'
-import { formatDateTime } from '../../utils/format'
+import { RecordPagination } from '../backup-records/RecordControls'
+import { changeRecordFilter, positiveId, recordPageSizes } from '../backup-records/record-filters'
+import { TemplateApplyDrawer } from './TemplateApplyDrawer'
+import { TemplateEditor } from './TemplateEditor'
+import { TemplateTable } from './TemplateTable'
 
-interface VariableRow extends TaskTemplateVariables {
-  key: string
-}
+type Mode = 'edit' | 'apply'
+type Overlay = { nodes: NodeSummary[]; targets: StorageTargetSummary[] } & (
+  | { mode: 'apply'; detail: TaskTemplateDetail }
+  | { mode: 'edit'; detail: TaskTemplateDetail | null; tasks: { id: number; name: string }[] }
+)
+const events = new Set<string>()
+const load = (_: null, signal: AbortSignal) => listTaskTemplates(signal)
 
-function newRow(defaults?: Partial<TaskTemplateVariables>): VariableRow {
-  return {
-    key: Math.random().toString(36).slice(2),
-    name: '',
-    sourcePath: defaults?.sourcePath ?? '',
-    dbHost: defaults?.dbHost ?? '',
-    dbName: defaults?.dbName ?? '',
-    tags: defaults?.tags ?? '',
-  }
-}
-
-// TaskTemplatesPage 任务模板管理 + 批量创建。
-// 仅 operator/admin 角色看到全部操作，viewer 仅查看列表。
 export function TaskTemplatesPage() {
-  const user = useAuthStore((s) => s.user)
-  const writable = canWrite(user)
-  const [items, setItems] = useState<TaskTemplateSummary[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [applyVisible, setApplyVisible] = useState(false)
-  const [applyTemplateId, setApplyTemplateId] = useState<number | null>(null)
-  const [applyTemplateName, setApplyTemplateName] = useState('')
-  const [rows, setRows] = useState<VariableRow[]>([newRow()])
-  const [applyResult, setApplyResult] = useState<TaskTemplateApplyResult[] | null>(null)
-  const [applying, setApplying] = useState(false)
+  const { t } = useTranslation()
+  const write = canWrite(useAuthStore((state) => state.user))
+  const [params, setParams] = useSearchParams()
+  const { result, refresh, error, loading } = useLiveQuery(
+    null,
+    load,
+    events,
+    t('template.loadFailed'),
+  )
+  const [overlay, setOverlay] = useState<Overlay>()
+  const [busy, setBusy] = useState<{ mode: Mode; id?: number }>()
+  const [noTarget, setNoTarget] = useState(false)
+  const [deleting, setDeleting] = useState<TaskTemplateSummary>()
+  const [working, setWorking] = useState(false)
+  const request = useRef<AbortController>()
+  useEffect(() => () => request.current?.abort(), [])
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  const keyword = params.get('q') ?? ''
+  const id = positiveId(params.get('templateId'))
+  const type = backupTaskTypeOptions.find((item) => item.value === params.get('type'))?.value
+  const needle = keyword.trim().toLowerCase()
+  const items = (result ?? []).filter(
+    (item) =>
+      (!id || id === item.id) &&
+      (!type || type === (item.taskType === 'pgsql' ? 'postgresql' : item.taskType)) &&
+      [item.name, item.description, item.createdBy, item.taskType, '#' + item.id].some((value) =>
+        value.toLowerCase().includes(needle),
+      ),
+  )
+  const size = Number(params.get('pageSize'))
+  const pageSize = recordPageSizes.includes(size) ? size : 20
+  const page = Math.min(
+    positiveId(params.get('page')) ?? 1,
+    Math.max(1, Math.ceil(items.length / pageSize)),
+  )
+  function change(values: Record<string, string | number | undefined>) {
+    setParams(changeRecordFilter(params, values), { replace: true })
+  }
+  async function open(mode: Mode, id?: number) {
+    if (!write || busy) return
+    request.current?.abort()
+    const controller = new AbortController()
+    const { signal } = controller
+    request.current = controller
+    setBusy({ mode, id })
+    setNoTarget(false)
     try {
-      setItems(await listTaskTemplates())
-      setError('')
-    } catch (e) {
-      setError(resolveErrorMessage(e, '加载任务模板失败'))
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    void load()
-  }, [load])
-
-  async function openApply(item: TaskTemplateSummary) {
-    try {
-      const detail = await getTaskTemplate(item.id)
-      setApplyTemplateId(item.id)
-      setApplyTemplateName(item.name)
-      setRows([
-        newRow({
-          sourcePath: detail.payload.sourcePath,
-          dbHost: detail.payload.dbHost,
-          dbName: detail.payload.dbName,
-          tags: detail.payload.tags,
-        }),
+      const [detail, nodes, targets, tasks] = await Promise.all([
+        id ? getTaskTemplate(id, signal) : null,
+        listNodes(signal),
+        listStorageTargets(signal),
+        mode === 'edit' ? listBackupTasks(signal) : [],
       ])
-      setApplyResult(null)
-      setApplyVisible(true)
-    } catch (e) {
-      Message.error(resolveErrorMessage(e, '加载模板失败'))
-    }
-  }
-
-  async function handleApply() {
-    if (!applyTemplateId) return
-    const variables: TaskTemplateVariables[] = rows
-      .filter((r) => r.name.trim())
-      .map((r) => ({
-        name: r.name.trim(),
-        sourcePath: r.sourcePath?.trim() || undefined,
-        dbHost: r.dbHost?.trim() || undefined,
-        dbName: r.dbName?.trim() || undefined,
-        tags: r.tags?.trim() || undefined,
-        nodeId: r.nodeId,
-      }))
-    if (variables.length === 0) {
-      Message.error('至少填写一条任务名称')
-      return
-    }
-    setApplying(true)
-    try {
-      const result = await applyTaskTemplate(applyTemplateId, variables)
-      setApplyResult(result)
-      const succ = result.filter((r) => r.success).length
-      Message.success(`已创建 ${succ}/${result.length} 个任务`)
-    } catch (e) {
-      Message.error(resolveErrorMessage(e, '应用模板失败'))
+      if (signal.aborted) return
+      if (!id && !targets.some((target) => target.enabled)) {
+        setNoTarget(true)
+      } else if (mode === 'apply' && detail) {
+        setOverlay({ mode, detail, nodes, targets })
+      } else {
+        setOverlay({ mode: 'edit', detail, nodes, targets, tasks })
+      }
+    } catch (reason) {
+      if (!signal.aborted) Message.error(resolveErrorMessage(reason, t('template.loadFailed')))
     } finally {
-      setApplying(false)
+      if (!signal.aborted) setBusy(undefined)
     }
   }
-
-  async function handleDelete(item: TaskTemplateSummary) {
-    if (!window.confirm(`确定删除模板「${item.name}」？`)) return
+  async function remove() {
+    if (!deleting || working || !write) return
+    setWorking(true)
     try {
-      await deleteTaskTemplate(item.id)
-      Message.success('已删除')
-      await load()
-    } catch (e) {
-      Message.error(resolveErrorMessage(e, '删除失败'))
+      await deleteTaskTemplate(deleting.id)
+      setDeleting(undefined)
+      refresh()
+      Message.success(t('template.removed'))
+    } catch (reason) {
+      Message.error(resolveErrorMessage(reason, t('template.removeFailed')))
+    } finally {
+      setWorking(false)
     }
   }
-
+  function close() {
+    setOverlay(undefined)
+  }
   return (
-    <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <div>
-        <Typography.Title heading={4}>任务模板</Typography.Title>
-        <Typography.Paragraph type="secondary">
-          保存常用任务参数预设，一次性批量创建任务。适合大规模场景（100+
-          主机）。在任务表单点击"保存为模板"可创建模板。
-        </Typography.Paragraph>
-      </div>
-
-      {error ? <Alert type="error" content={error} /> : null}
-
-      <Card>
-        {items.length === 0 && !loading ? (
-          <Empty description="暂无模板。在创建任务时勾选'保存为模板'或通过 API 创建。" />
-        ) : (
-          <Table
-            rowKey="id"
-            loading={loading}
-            data={items}
-            stripe
-            pagination={false}
-            columns={[
-              {
-                title: '名称',
-                render: (_: unknown, r: TaskTemplateSummary) => (
-                  <Space direction="vertical" size={2}>
-                    <Typography.Text bold>{r.name}</Typography.Text>
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      {r.description || '-'}
-                    </Typography.Text>
-                  </Space>
-                ),
-              },
-              {
-                title: '类型',
-                dataIndex: 'taskType',
-                render: (v: string) => (
-                  <Tag color="arcoblue" bordered>
-                    {v.toUpperCase()}
-                  </Tag>
-                ),
-              },
-              { title: '创建者', dataIndex: 'createdBy', render: (v: string) => v || '-' },
-              {
-                title: '创建时间',
-                dataIndex: 'createdAt',
-                render: (v: string) => formatDateTime(v),
-              },
-              {
-                title: '操作',
-                width: 240,
-                render: (_: unknown, r: TaskTemplateSummary) => (
-                  <Space>
-                    {writable && (
-                      <Button size="small" type="primary" onClick={() => void openApply(r)}>
-                        应用
-                      </Button>
-                    )}
-                    {writable && (
-                      <Button
-                        size="small"
-                        type="text"
-                        status="danger"
-                        onClick={() => void handleDelete(r)}
-                      >
-                        删除
-                      </Button>
-                    )}
-                  </Space>
-                ),
-              },
-            ]}
-          />
+    <div className="bx-page">
+      <PageHeading title={t('menu.templates')} description={t('template.intro')}>
+        <Button icon={<IconRefresh />} loading={loading} onClick={refresh}>
+          {t('common.refresh')}
+        </Button>
+        {write && (
+          <Button
+            type="primary"
+            disabled={!!busy}
+            loading={busy?.mode === 'edit' && !busy.id}
+            icon={<IconPlus />}
+            onClick={() => open('edit')}
+          >
+            {t('template.create')}
+          </Button>
         )}
-      </Card>
-
-      <Modal
-        visible={applyVisible}
-        title={`应用模板：${applyTemplateName}`}
-        onCancel={() => setApplyVisible(false)}
-        onOk={applyResult ? () => setApplyVisible(false) : handleApply}
-        okText={applyResult ? '完成' : '批量创建'}
-        confirmLoading={applying}
-        style={{ width: 780 }}
-        unmountOnExit
-      >
-        {applyResult ? (
-          <Table
-            rowKey="name"
-            pagination={false}
-            data={applyResult}
-            columns={[
-              { title: '任务名', dataIndex: 'name' },
-              {
-                title: '结果',
-                dataIndex: 'success',
-                render: (v: boolean) =>
-                  v ? (
-                    <Tag color="green" bordered>
-                      成功
-                    </Tag>
-                  ) : (
-                    <Tag color="red" bordered>
-                      失败
-                    </Tag>
-                  ),
-              },
-              {
-                title: '任务 ID',
-                dataIndex: 'taskId',
-                render: (v?: number) => (v ? `#${v}` : '-'),
-              },
-              { title: '错误', dataIndex: 'error', render: (v?: string) => v || '-' },
-            ]}
-          />
-        ) : (
-          <Space direction="vertical" size="medium" style={{ width: '100%' }}>
-            <Alert type="info" content="每行一个任务。仅 name 必填；其他字段非空时覆盖模板。" />
-            <Table
-              rowKey="key"
-              pagination={false}
-              data={rows}
-              size="small"
-              columns={[
-                {
-                  title: '任务名 *',
-                  width: 160,
-                  render: (_: unknown, r: VariableRow, idx: number) => (
-                    <Input
-                      value={r.name}
-                      onChange={(v) =>
-                        setRows((list) => list.map((x, i) => (i === idx ? { ...x, name: v } : x)))
-                      }
-                      placeholder="如：prod-web-1"
-                    />
-                  ),
-                },
-                {
-                  title: '源路径',
-                  width: 200,
-                  render: (_: unknown, r: VariableRow, idx: number) => (
-                    <Input
-                      value={r.sourcePath}
-                      onChange={(v) =>
-                        setRows((list) =>
-                          list.map((x, i) => (i === idx ? { ...x, sourcePath: v } : x)),
-                        )
-                      }
-                      placeholder="/var/www"
-                    />
-                  ),
-                },
-                {
-                  title: '数据库主机',
-                  width: 140,
-                  render: (_: unknown, r: VariableRow, idx: number) => (
-                    <Input
-                      value={r.dbHost}
-                      onChange={(v) =>
-                        setRows((list) => list.map((x, i) => (i === idx ? { ...x, dbHost: v } : x)))
-                      }
-                      placeholder="host-1"
-                    />
-                  ),
-                },
-                {
-                  title: '数据库名',
-                  width: 140,
-                  render: (_: unknown, r: VariableRow, idx: number) => (
-                    <Input
-                      value={r.dbName}
-                      onChange={(v) =>
-                        setRows((list) => list.map((x, i) => (i === idx ? { ...x, dbName: v } : x)))
-                      }
-                    />
-                  ),
-                },
-                {
-                  title: '',
-                  width: 60,
-                  render: (_: unknown, _r: VariableRow, idx: number) => (
-                    <Button
-                      size="mini"
-                      type="text"
-                      status="danger"
-                      onClick={() => setRows((list) => list.filter((_, i) => i !== idx))}
-                    >
-                      删除
-                    </Button>
-                  ),
-                },
-              ]}
+      </PageHeading>
+      {noTarget && write && (
+        <Alert
+          type="info"
+          content={t('template.needStorage')}
+          action={
+            <Link className="bx-link" to="/storage-targets">
+              {t('menu.storageTargets')}
+            </Link>
+          }
+        />
+      )}
+      <section className="bx-panel">
+        <div className="bx-tools">
+          <div className="bx-search-field">
+            <Input
+              allowClear
+              aria-label={t('template.search')}
+              placeholder={t('template.search')}
+              prefix={<IconSearch />}
+              value={keyword}
+              onChange={(q) => change({ q })}
             />
-            <Button type="outline" long onClick={() => setRows((list) => [...list, newRow()])}>
-              + 新增一行
-            </Button>
-          </Space>
+          </div>
+          <Select
+            aria-label={t('backup.taskType')}
+            placeholder={t('template.types')}
+            style={{ width: 180 }}
+            allowClear
+            value={type}
+            options={backupTaskTypeOptions.map((option) =>
+              option.value === 'file' ? { ...option, label: t('backup.typeFile') } : option,
+            )}
+            onChange={(type) => change({ type })}
+          />
+          {id && <span className="bx-muted">#{id}</span>}
+          {(id || type || keyword) && (
+            <Button onClick={() => setParams({}, { replace: true })}>{t('common.reset')}</Button>
+          )}
+        </div>
+        {error ? (
+          <Alert
+            type="error"
+            content={error}
+            action={<Button onClick={refresh}>{t('common.retry')}</Button>}
+          />
+        ) : (
+          <TemplateTable
+            items={items.slice((page - 1) * pageSize, page * pageSize)}
+            loading={loading && !result}
+            busy={busy}
+            write={write}
+            open={open}
+            remove={setDeleting}
+          />
         )}
-      </Modal>
-    </Space>
+        <RecordPagination result={{ page, pageSize, total: items.length }} change={change} />
+      </section>
+      {write && overlay?.mode === 'edit' && (
+        <TemplateEditor
+          {...overlay}
+          close={close}
+          saved={() => {
+            close()
+            refresh()
+          }}
+        />
+      )}
+      {write && overlay?.mode === 'apply' && <TemplateApplyDrawer {...overlay} close={close} />}
+      {write && deleting && (
+        <Modal
+          visible
+          title={t('template.remove')}
+          style={{ width: 'min(430px, calc(100vw - 24px))', overflowWrap: 'anywhere' }}
+          confirmLoading={working}
+          escToExit={!working}
+          maskClosable={false}
+          closable={!working}
+          onCancel={() => setDeleting(undefined)}
+          onOk={remove}
+          okButtonProps={{ status: 'danger' }}
+          cancelButtonProps={{ disabled: working }}
+          okText={t('common.delete')}
+          cancelText={t('common.cancel')}
+        >
+          {t('template.removeConfirm', { name: deleting.name })}
+        </Modal>
+      )}
+    </div>
   )
 }
-
-// 避免未使用变量警告
-void Form
-void InputNumber
-void Select
