@@ -222,16 +222,15 @@ func (s *StorageTargetService) Delete(ctx context.Context, id uint) error {
 }
 
 func (s *StorageTargetService) ToggleStar(ctx context.Context, id uint) (*StorageTargetSummary, error) {
+	if err := s.targets.ToggleStar(ctx, id); err != nil {
+		return nil, apperror.Internal("STORAGE_TARGET_UPDATE_FAILED", "无法更新存储目标收藏状态", err)
+	}
 	item, err := s.targets.FindByID(ctx, id)
 	if err != nil {
 		return nil, apperror.Internal("STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
 	}
 	if item == nil {
 		return nil, apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", fmt.Errorf("storage target %d not found", id))
-	}
-	item.Starred = !item.Starred
-	if err := s.targets.Update(ctx, item); err != nil {
-		return nil, apperror.Internal("STORAGE_TARGET_UPDATE_FAILED", "无法更新存储目标收藏状态", err)
 	}
 	summary := toStorageTargetSummary(item)
 	return &summary, nil
@@ -250,8 +249,8 @@ func (s *StorageTargetService) TestConnection(ctx context.Context, input Storage
 	if err != nil {
 		return apperror.BadRequest("STORAGE_TARGET_INVALID_CONFIG", sanitizeMessage(err.Error()), err)
 	}
-	testErr := provider.TestConnection(ctx)
 	now := time.Now().UTC()
+	testErr := provider.TestConnection(ctx)
 	item.LastTestedAt = &now
 	if testErr != nil {
 		item.LastTestStatus = "failed"
@@ -261,11 +260,15 @@ func (s *StorageTargetService) TestConnection(ctx context.Context, input Storage
 		item.LastTestMessage = "连接成功"
 	}
 	if item.ID != 0 {
-		if updateErr := s.targets.Update(ctx, item); updateErr != nil {
+		saved, updateErr := s.targets.SaveTestResult(ctx, item)
+		if updateErr != nil {
 			if testErr != nil {
 				return apperror.BadRequest("STORAGE_TARGET_TEST_FAILED", sanitizeMessage(testErr.Error()), errors.Join(testErr, fmt.Errorf("save connection test result: %w", updateErr)))
 			}
 			return apperror.Internal("STORAGE_TARGET_TEST_RESULT_SAVE_FAILED", "连接成功，但无法保存测试结果", updateErr)
+		}
+		if !saved {
+			return apperror.Conflict("STORAGE_TARGET_TEST_STALE", "目标或测试状态已更新，请刷新后重试", nil)
 		}
 	}
 	if testErr != nil {
@@ -396,17 +399,21 @@ func (s *StorageTargetService) runHealthCheckOnce(ctx context.Context, dispatche
 		provider, err := s.registry.Create(ctx, storage.ParseProviderType(target.Type), configMap)
 		now := time.Now().UTC()
 		if err != nil {
-			s.applyHealthResult(ctx, &target, now, false, err.Error())
-			s.notifyUnhealthyTransition(ctx, dispatcher, mu, notified, &target, err.Error())
+			if s.applyHealthResult(ctx, &target, now, false, err.Error()) {
+				s.notifyUnhealthyTransition(ctx, dispatcher, mu, notified, &target, target.LastTestMessage)
+			}
 			continue
 		}
 		testErr := provider.TestConnection(ctx)
 		if testErr != nil {
-			s.applyHealthResult(ctx, &target, now, false, testErr.Error())
-			s.notifyUnhealthyTransition(ctx, dispatcher, mu, notified, &target, testErr.Error())
+			if s.applyHealthResult(ctx, &target, now, false, testErr.Error()) {
+				s.notifyUnhealthyTransition(ctx, dispatcher, mu, notified, &target, target.LastTestMessage)
+			}
 			continue
 		}
-		s.applyHealthResult(ctx, &target, now, true, "连接成功")
+		if !s.applyHealthResult(ctx, &target, now, true, "连接成功") {
+			continue
+		}
 		// 恢复健康：清除告警记忆
 		mu.Lock()
 		delete(notified, target.ID)
@@ -414,7 +421,7 @@ func (s *StorageTargetService) runHealthCheckOnce(ctx context.Context, dispatche
 	}
 }
 
-func (s *StorageTargetService) applyHealthResult(ctx context.Context, target *model.StorageTarget, at time.Time, healthy bool, message string) {
+func (s *StorageTargetService) applyHealthResult(ctx context.Context, target *model.StorageTarget, at time.Time, healthy bool, message string) bool {
 	target.LastTestedAt = &at
 	if healthy {
 		target.LastTestStatus = "success"
@@ -422,7 +429,8 @@ func (s *StorageTargetService) applyHealthResult(ctx context.Context, target *mo
 		target.LastTestStatus = "failed"
 	}
 	target.LastTestMessage = sanitizeMessage(message)
-	_ = s.targets.Update(ctx, target)
+	saved, err := s.targets.SaveTestResult(ctx, target)
+	return err == nil && saved
 }
 
 func (s *StorageTargetService) notifyUnhealthyTransition(ctx context.Context, dispatcher EventDispatcher, mu *sync.Mutex, notified map[uint]bool, target *model.StorageTarget, message string) {
@@ -569,15 +577,8 @@ func (s *StorageTargetService) buildStorageTargetForTest(ctx context.Context, in
 	if strings.TrimSpace(input.Payload.Type) == "" && strings.TrimSpace(input.Payload.Name) == "" && len(input.Payload.Config) == 0 {
 		return existing, nil
 	}
-	item, err := s.buildStorageTarget(ctx, existing, input.Payload)
-	if err != nil {
-		return nil, err
-	}
-	item.ID = existing.ID
-	item.LastTestedAt = existing.LastTestedAt
-	item.LastTestStatus = existing.LastTestStatus
-	item.LastTestMessage = existing.LastTestMessage
-	return item, nil
+	// 草稿测试只复用原有的掩码配置，不保存测试状态。
+	return s.buildStorageTarget(ctx, existing, input.Payload)
 }
 
 func (s *StorageTargetService) buildStorageTarget(ctx context.Context, existing *model.StorageTarget, input StorageTargetUpsertInput) (*model.StorageTarget, error) {

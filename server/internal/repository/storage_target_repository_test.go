@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"backupx/server/internal/config"
 	"backupx/server/internal/database"
@@ -47,6 +48,52 @@ func TestCreatePreservesDisabledStorageTarget(t *testing.T) {
 	}
 	if stored == nil || stored.Enabled || target.Enabled {
 		t.Fatal("disabled storage target was activated on creation")
+	}
+}
+
+func TestStorageTestResultCannotOverwriteSettingsOrRecreateTarget(t *testing.T) {
+	ctx := context.Background()
+	repo := newStorageTestRepository(t)
+	item := &model.StorageTarget{Name: "local", Type: "local_disk", Enabled: true, ConfigCiphertext: "old"}
+	if err := repo.Create(ctx, item); err != nil {
+		t.Fatal(err)
+	}
+	old := *item
+	if err := repo.ToggleStar(ctx, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	item.ConfigCiphertext = "current"
+	item.QuotaBytes = 1024
+	if err := repo.Update(ctx, item); err != nil {
+		t.Fatal(err)
+	}
+	save := func(snapshot model.StorageTarget, at time.Time, want bool) {
+		t.Helper()
+		snapshot.LastTestedAt = &at
+		snapshot.LastTestStatus = "success"
+		saved, err := repo.SaveTestResult(ctx, &snapshot)
+		if err != nil || saved != want {
+			t.Fatalf("saved=%v want=%v err=%v", saved, want, err)
+		}
+	}
+	now := time.Now().UTC()
+	save(old, now, false)
+	save(*item, now, true)
+	save(*item, now.Add(-time.Minute), false)
+	save(old, now.Add(time.Minute), false)
+	stored, err := repo.FindByID(ctx, item.ID)
+	if err != nil || stored == nil || !stored.Starred || stored.QuotaBytes != 1024 || stored.ConfigCiphertext != "current" || stored.LastTestedAt == nil || !stored.LastTestedAt.Equal(now) {
+		t.Fatalf("target configuration or test result changed, err=%v", err)
+	}
+	if err := repo.Delete(ctx, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	save(*item, now.Add(time.Minute), false)
+	if err := repo.Update(ctx, item); err == nil {
+		t.Fatal("stale edit succeeded")
+	}
+	if stored, err := repo.FindByID(ctx, item.ID); err != nil || stored != nil {
+		t.Fatal("a late response recreated the target")
 	}
 }
 

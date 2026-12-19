@@ -14,6 +14,8 @@ type StorageTargetRepository interface {
 	FindByName(context.Context, string) (*model.StorageTarget, error)
 	Create(context.Context, *model.StorageTarget) error
 	Update(context.Context, *model.StorageTarget) error
+	SaveTestResult(context.Context, *model.StorageTarget) (bool, error)
+	ToggleStar(context.Context, uint) error
 	Delete(context.Context, uint) error
 }
 
@@ -73,7 +75,27 @@ func (r *GormStorageTargetRepository) Create(ctx context.Context, item *model.St
 }
 
 func (r *GormStorageTargetRepository) Update(ctx context.Context, item *model.StorageTarget) error {
-	return r.db.WithContext(ctx).Save(item).Error
+	result := r.db.WithContext(ctx).Model(item).Select("*").Omit("ID", "CreatedAt", "Starred").Updates(item)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+// SaveTestResult 仅更新本次测试的字段。连接配置已变、目标已删除或结果已过期时丢弃。
+func (r *GormStorageTargetRepository) SaveTestResult(ctx context.Context, item *model.StorageTarget) (bool, error) {
+	result := r.db.WithContext(ctx).Model(&model.StorageTarget{}).
+		Where("id = ? AND config_ciphertext = ?", item.ID, item.ConfigCiphertext).
+		Where("last_tested_at IS NULL OR last_tested_at <= ?", item.LastTestedAt).
+		UpdateColumns(map[string]any{"last_tested_at": item.LastTestedAt, "last_test_status": item.LastTestStatus, "last_test_message": item.LastTestMessage})
+	return result.RowsAffected > 0, result.Error
+}
+
+func (r *GormStorageTargetRepository) ToggleStar(ctx context.Context, id uint) error {
+	return r.db.WithContext(ctx).Model(&model.StorageTarget{}).Where("id = ?", id).Update("starred", gorm.Expr("NOT starred")).Error
 }
 
 func (r *GormStorageTargetRepository) Delete(ctx context.Context, id uint) error {
