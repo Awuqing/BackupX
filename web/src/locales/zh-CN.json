@@ -189,7 +189,14 @@
     "perfHint": "最近 30 天，平均耗时与备份量只统计成功记录。",
     "runs": "运行次数",
     "averageDuration": "平均耗时",
-    "size": "备份量"
+    "size": "备份量",
+    "byTarget": "按目标统计备份量",
+    "byType": "任务类型",
+    "byNode": "任务所属节点",
+    "file": "文件目录",
+    "targetFallback": "存储目标 #{{id}}",
+    "pool": "节点池",
+    "storageNote": "按记录中的文件大小汇总，实际占用以存储端为准。"
   },
   "backup": {
     "tasks": "备份任务",
