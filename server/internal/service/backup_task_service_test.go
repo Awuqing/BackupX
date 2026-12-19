@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -368,6 +369,20 @@ func TestDatabasePasswordPlaceholderRequiresMatchingTask(t *testing.T) {
 	switched, err := svc.Update(ctx, task.ID, input)
 	if err != nil || len(switched.MaskedFields) != 0 {
 		t.Fatalf("file task must not keep credentials: %v", err)
+	}
+}
+
+func TestDatabaseTaskScopeValidation(t *testing.T) {
+	input := BackupTaskUpsertInput{DBHost: "db", DBPort: 3306, DBUser: "fixture", DBPassword: "fixture"}
+	for _, kind := range []string{"mysql", "postgresql", "mongodb", "saphana"} {
+		input.Type = kind
+		for _, name := range []string{"app,logs", "app", strings.Repeat("名", 255), strings.Repeat("名", 256)} {
+			input.DBName = name
+			wantErr := len([]rune(name)) > 255 || (kind == "mongodb" || kind == "saphana") && name == "app,logs"
+			if err := validateTaskTypeSpecificFields(input, true); (err != nil) != wantErr {
+				t.Errorf("scope %s: %v", kind, err)
+			}
+		}
 	}
 }
 

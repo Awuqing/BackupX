@@ -192,6 +192,9 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 	if task == nil {
 		return nil, apperror.New(404, "BACKUP_TASK_NOT_FOUND", "关联的备份任务不存在", fmt.Errorf("backup task %d not found", record.TaskID))
 	}
+	if err := validateDatabaseScope(task.Type, task.DBName); err != nil {
+		return nil, err
+	}
 	// 0 也有明确含义（Master）。任务迁移或改用节点池后，历史备份仍归原执行节点。
 	restoreNodeID := record.NodeID
 	remoteNode, err := resolveRemoteExecutionNode(ctx, s.nodeRepo, restoreNodeID)
@@ -758,6 +761,9 @@ func (s *RestoreService) GetAgentRestoreSpec(ctx context.Context, node *model.No
 	}
 	if task == nil {
 		return nil, apperror.New(404, "BACKUP_TASK_NOT_FOUND", "备份任务不存在", nil)
+	}
+	if err := validateDatabaseScope(task.Type, task.DBName); err != nil {
+		return nil, err
 	}
 	// 解密数据库密码
 	dbPassword := ""

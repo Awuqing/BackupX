@@ -114,6 +114,18 @@ func TestAgentServiceFailLinkedRecordPropagatesTerminalUpdateError(t *testing.T)
 	}
 }
 
+func TestAgentServiceRejectsAmbiguousDatabaseScopeBeforeDispatch(t *testing.T) {
+	svc, db, _, _, owner, _ := newAgentServicePoolTestHarness(t)
+	for _, kind := range []string{"mongodb", "saphana"} {
+		if err := db.Model(&model.BackupTask{}).Where("id = ?", 1).Updates(map[string]any{"type": kind, "db_name": "one,two"}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if spec, err := svc.GetTaskSpec(t.Context(), owner, 1, 1); err == nil || spec != nil {
+			t.Errorf("invalid %s spec delivered", kind)
+		}
+	}
+}
+
 func TestAgentServicePooledTaskUsesRecordNodeForSpecAndRecordUpdates(t *testing.T) {
 	svc, _, records, _, owner, other := newAgentServicePoolTestHarness(t)
 	ctx := context.Background()

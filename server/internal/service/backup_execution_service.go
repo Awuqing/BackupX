@@ -403,6 +403,9 @@ func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async b
 	if task == nil {
 		return nil, apperror.New(404, "BACKUP_TASK_NOT_FOUND", "备份任务不存在", fmt.Errorf("backup task %d not found", id))
 	}
+	if err := validateDatabaseScope(task.Type, task.DBName); err != nil {
+		return nil, err
+	}
 	unlock := s.acquireTaskStartLock(task.ID)
 	defer unlock()
 	if err := s.ensureTaskNotRunning(ctx, task); err != nil {

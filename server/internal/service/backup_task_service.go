@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/backup"
@@ -638,6 +639,13 @@ func (s *BackupTaskService) validateConfiguration(ctx context.Context, existing 
 	return validateTaskTypeSpecificFields(input, passwordRequired)
 }
 
+func validateDatabaseScope(kind, name string) error {
+	if err := backup.ValidateDatabaseScope(normalizeBackupTaskType(kind), name); err != nil {
+		return apperror.BadRequest("BACKUP_DATABASE_SCOPE_INVALID", err.Error(), nil)
+	}
+	return nil
+}
+
 func validateTaskTypeSpecificFields(input BackupTaskUpsertInput, passwordRequired bool) error {
 	if input.VerifyEnabled {
 		pitr, _ := input.ExtraConfig["mysqlPitr"].(bool)
@@ -666,6 +674,12 @@ func validateTaskTypeSpecificFields(input BackupTaskUpsertInput, passwordRequire
 		}
 		if strings.TrimSpace(input.DBName) == "" {
 			return apperror.BadRequest("BACKUP_TASK_INVALID", "数据库名称不能为空", nil)
+		}
+		if utf8.RuneCountInString(input.DBName) > 255 {
+			return apperror.BadRequest("BACKUP_TASK_INVALID", "数据库名称总长度不能超过 255 个字符", nil)
+		}
+		if err := validateDatabaseScope(input.Type, input.DBName); err != nil {
+			return err
 		}
 		if normalizeBackupTaskType(input.Type) == "sqlserver" {
 			extra, err := json.Marshal(input.ExtraConfig)

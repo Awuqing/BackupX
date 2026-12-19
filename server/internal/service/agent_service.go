@@ -262,6 +262,9 @@ func (s *AgentService) GetTaskSpec(ctx context.Context, node *model.Node, taskID
 	if err := s.ensureTaskSpecAccess(ctx, node, task); err != nil {
 		return nil, err
 	}
+	if err := validateDatabaseScope(task.Type, task.DBName); err != nil {
+		return nil, err
+	}
 	var record *model.BackupRecord
 	var recordStartedAt *time.Time
 	if len(recordIDs) == 1 && recordIDs[0] != 0 {
