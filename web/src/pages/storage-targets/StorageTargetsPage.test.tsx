@@ -1,3 +1,6 @@
+import { MemoryRouter } from 'react-router-dom'
+import { useAuthStore } from '../../stores/auth'
+import '../../i18n'
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { StorageTargetsPage } from './StorageTargetsPage'
@@ -19,7 +22,10 @@ vi.mock('../../components/storage-targets/StorageTargetFormDrawer', () => ({
   StorageTargetFormDrawer: () => null,
 }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  useAuthStore.setState({ user: null })
+})
 
 function mockTarget(quotaBytes = 0) {
   vi.mocked(listStorageTargets).mockResolvedValue([
@@ -38,6 +44,50 @@ function mockTarget(quotaBytes = 0) {
 }
 
 describe('storage usage', () => {
+  it('lets viewers inspect linked tasks and records without exposing mutations', async () => {
+    useAuthStore.setState({
+      user: { id: 4, username: 'reader', displayName: 'Reader', role: 'viewer' },
+    })
+    mockTarget()
+    vi.mocked(getStorageTargetUsage).mockResolvedValue({
+      targetId: 1,
+      targetName: 'MinIO',
+      recordCount: 5,
+      totalSize: 100,
+    })
+    render(
+      <MemoryRouter initialEntries={['/storage-targets?storageTargetId=1']}>
+        <StorageTargetsPage />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByRole('link', { name: '主存储记录 (5)' })).toHaveAttribute(
+      'href',
+      '/backup/records?storageTargetId=1',
+    )
+    expect(screen.getByRole('link', { name: '关联任务' })).toHaveAttribute(
+      'href',
+      '/backup/tasks?storageTargetId=1',
+    )
+    expect(
+      screen.queryByRole('button', { name: /新建存储目标|测试连接|编辑|更多操作|收藏 MinIO/ }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps failed capacity requests in the attention view and offers a retry', async () => {
+    useAuthStore.setState({
+      user: { id: 3, username: 'ops', displayName: 'Ops', role: 'operator' },
+    })
+    mockTarget()
+    vi.mocked(getStorageTargetUsage).mockRejectedValueOnce(new Error('offline'))
+    render(
+      <MemoryRouter initialEntries={['/storage-targets?view=attention']}>
+        <StorageTargetsPage />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByRole('button', { name: '重试容量查询' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '测试连接' })).toBeVisible()
+  })
+
   it('shows zero tracked bytes and explains missing physical capacity', async () => {
     mockTarget()
     vi.mocked(getStorageTargetUsage).mockResolvedValue({
@@ -46,7 +96,11 @@ describe('storage usage', () => {
       recordCount: 0,
       totalSize: 0,
     })
-    render(<StorageTargetsPage />)
+    render(
+      <MemoryRouter>
+        <StorageTargetsPage />
+      </MemoryRouter>,
+    )
     expect(await screen.findByText('备份记录大小：0 B')).toBeInTheDocument()
     expect(screen.getByText(/未获取到存储总容量/)).toBeInTheDocument()
     expect(screen.queryByText(/使用率.*%/)).not.toBeInTheDocument()
@@ -60,7 +114,11 @@ describe('storage usage', () => {
       recordCount: 0,
       totalSize: 512,
     })
-    render(<StorageTargetsPage />)
+    render(
+      <MemoryRouter>
+        <StorageTargetsPage />
+      </MemoryRouter>,
+    )
     expect(await screen.findByText('备份配额使用率 50%')).toBeInTheDocument()
     expect(screen.getByText(/不代表存储物理容量/)).toBeInTheDocument()
     expect(screen.queryByText(/0 个记录/)).not.toBeInTheDocument()
@@ -75,7 +133,11 @@ describe('storage usage', () => {
       totalSize: 512,
       diskUsage: { total: 4096, used: 1024, scope: 'minio_cluster' },
     })
-    render(<StorageTargetsPage />)
+    render(
+      <MemoryRouter>
+        <StorageTargetsPage />
+      </MemoryRouter>,
+    )
     expect(await screen.findByText('MinIO 集群物理容量使用率 25%')).toBeInTheDocument()
     expect(screen.queryByText(/备份配额使用率/)).not.toBeInTheDocument()
   })
@@ -88,7 +150,11 @@ describe('storage usage', () => {
       totalSize: 0,
       capacityError: 'MinIO 容量查询失败，请检查监控 Token、访问权限和网络连接。',
     })
-    render(<StorageTargetsPage />)
+    render(
+      <MemoryRouter>
+        <StorageTargetsPage />
+      </MemoryRouter>,
+    )
     expect(await screen.findByText(/MinIO 容量查询失败/)).toBeInTheDocument()
     expect(screen.queryByText(/使用率.*%/)).not.toBeInTheDocument()
   })

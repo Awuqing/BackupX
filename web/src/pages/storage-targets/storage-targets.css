@@ -1,0 +1,57 @@
+.bx-target-title {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.bx-target-title button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  padding: 0;
+  margin-left: -5px;
+  background: none;
+  border: none;
+  color: #677991;
+  cursor: pointer;
+  font-size: 17px;
+}
+.bx-target-title button:hover {
+  background: #f3f5fa;
+}
+.bx-target-title .arco-icon-star-fill {
+  color: #bd7300;
+}
+.bx-target-title button:disabled {
+  cursor: wait;
+}
+.bx-capacity .arco-progress {
+  width: 100%;
+}
+.bx-target-warning {
+  color: #a2550d;
+  font-size: 13px;
+}
+.bx-target-hint {
+  padding: 0 16px 14px;
+}
+.bx-targets .bx-row-actions .bx-actions {
+  gap: 6px 12px;
+  font-size: 13px;
+}
+.bx-targets .bx-row-actions .arco-btn-text {
+  padding-inline: 0;
+}
+@media (max-width: 700px) {
+  .bx-targets .bx-data-table tbody tr:not(.arco-table-empty-row) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bx-targets .bx-target-title button {
+    width: 36px;
+    height: 36px;
+  }
+  .bx-targets .bx-row-actions .bx-stack {
+    gap: 10px;
+  }
+}

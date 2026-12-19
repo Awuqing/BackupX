@@ -30,6 +30,7 @@ export {
   IconSave,
   IconSearch,
   IconSettings,
+  IconStar,
   IconStarFill,
   IconStorage,
   IconUser,
