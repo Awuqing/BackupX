@@ -77,10 +77,12 @@ export interface BackupRecordPageQuery extends BackupRecordListFilter {
   q?: string
 }
 
-export interface BackupRecordPage {
-  items: BackupRecordSummary[]
+export interface RecordPage<T> {
+  items: T[]
   counts: Partial<Record<BackupRecordStatus, number>>
   total: number
   page: number
   pageSize: number
 }
+
+export type BackupRecordPage = RecordPage<BackupRecordSummary>

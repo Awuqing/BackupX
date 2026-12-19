@@ -10,7 +10,7 @@ import {
   Tag,
   Typography,
 } from '@arco-design/web-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BackupRecordLogDrawer } from '../../components/backup-records/BackupRecordLogDrawer'
@@ -18,14 +18,15 @@ import { RecordStatus } from '../../components/backup-records/RecordStatus'
 import { FilterTabs } from '../../components/common/FilterTabs'
 import { PageHeading } from '../../components/common/PageHeading'
 import { IconRefresh } from '../../components/icons'
-import { backupEvents, useEventRefresh } from '../../hooks/useEventRefresh'
+import { backupEvents } from '../../hooks/useEventRefresh'
 import { getBackupRecordPage, setBackupRecordLock } from '../../services/backup-records'
 import { useAuthStore } from '../../stores/auth'
-import type { BackupRecordPage, BackupRecordSummary } from '../../types/backup-records'
+import type { BackupRecordSummary } from '../../types/backup-records'
 import { resolveErrorMessage } from '../../utils/error'
 import { formatBytes } from '../../utils/format'
 import { canWrite } from '../../utils/permissions'
 import { changeRecordFilter, positiveId, recordPageQuery, recordPageSizes } from './record-filters'
+import { useRecordPage } from './useRecordPage'
 import { RecordFilters } from './RecordFilters'
 
 function utcTime(value?: string) {
@@ -37,41 +38,18 @@ export function BackupRecordsPage() {
   const { t } = useTranslation()
   const writable = useAuthStore((state) => canWrite(state.user))
   const [params, setParams] = useSearchParams()
-  const [response, setResponse] = useState<{ key: string; page: BackupRecordPage }>()
-  const [reload, setReload] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
   const [lockBusyId, setLockBusyId] = useState<number | null>(null)
   const selectedId = positiveId(params.get('recordId'))
   const listParams = new URLSearchParams(params)
   listParams.delete('recordId')
   const key = listParams.toString()
   const query = useMemo(() => recordPageQuery(new URLSearchParams(key)), [key])
-  const result = response?.key === key ? response.page : undefined
-  useEventRefresh(backupEvents, refresh, result?.counts.running ? 15_000 : undefined)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    setLoading(true)
-    setError('')
-    void getBackupRecordPage(query, controller.signal)
-      .then((page) => {
-        if (!controller.signal.aborted) setResponse({ key, page })
-      })
-      .catch((reason) => {
-        if (controller.signal.aborted) return
-        setResponse(undefined)
-        setError(resolveErrorMessage(reason, t('records.loadFailed')))
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
-      })
-    return () => controller.abort()
-  }, [key, query, reload, t])
-
-  function refresh() {
-    setReload((version) => version + 1)
-  }
+  const { result, loading, error, refresh } = useRecordPage(
+    query,
+    getBackupRecordPage,
+    backupEvents,
+    t('records.loadFailed'),
+  )
 
   function change(values: Record<string, string | number | undefined>) {
     setParams(changeRecordFilter(params, values), { replace: true })
