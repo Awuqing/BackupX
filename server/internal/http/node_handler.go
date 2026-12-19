@@ -115,6 +115,7 @@ func (h *NodeHandler) Delete(c *gin.Context) {
 }
 
 func (h *NodeHandler) ListDirectory(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
 	if err != nil {
 		response.Error(c, err)

@@ -316,7 +316,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 			databaseHandler := NewDatabaseHandler(deps.DatabaseDiscoveryService)
 			database := api.Group("/database")
 			database.Use(requireAuth)
-			database.POST("/discover", databaseHandler.Discover)
+			database.POST("/discover", RequireNotViewer(), databaseHandler.Discover)
 		}
 
 		nodeHandler := NewNodeHandler(deps.NodeService, deps.AuditService, deps.InstallTokenService, deps.UserRepository, deps.MasterExternalURL)

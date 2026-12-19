@@ -75,6 +75,7 @@ func (h *AgentHandler) Heartbeat(c *gin.Context) {
 // Poll Agent 获取下一条待执行命令；Agent 按配置间隔主动轮询。
 // 无命令时返回 {command: null}。
 func (h *AgentHandler) Poll(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	node, err := h.agentService.AuthenticatedNode(c.Request.Context(), extractToken(c))
 	if err != nil {
 		response.Error(c, err)
