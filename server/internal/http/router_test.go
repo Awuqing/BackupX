@@ -67,6 +67,44 @@ func TestSetupLoginAndProfileFlow(t *testing.T) {
 	}
 }
 
+func TestConcurrentSetupIssuesOneAdministratorSession(t *testing.T) {
+	router, _ := newTestHTTPRouter(t)
+	start := make(chan struct{})
+	results := make(chan *httptest.ResponseRecorder, 2)
+	for _, name := range []string{"first", "second"} {
+		go func() {
+			body := bytes.NewBufferString(`{"username":"` + name + `","password":"example-setup-password","displayName":"Admin"}`)
+			req := httptest.NewRequest(http.MethodPost, "/api/auth/setup", body)
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			<-start
+			router.ServeHTTP(rec, req)
+			results <- rec
+		}()
+	}
+	close(start)
+	first, second := <-results, <-results
+	if second.Code == http.StatusOK {
+		first, second = second, first
+	}
+	if first.Code != http.StatusOK || second.Code != http.StatusConflict {
+		t.Fatalf("setup statuses: %d, %d", first.Code, second.Code)
+	}
+	var session struct{ Data service.AuthPayload }
+	if err := json.Unmarshal(first.Body.Bytes(), &session); err != nil || session.Data.Token == "" {
+		t.Fatalf("missing admin token: %v", err)
+	}
+	if bytes.Contains(second.Body.Bytes(), []byte(`"token"`)) {
+		t.Fatal("rejected initialization returned a token")
+	}
+	users := doAccountRequest(t, router, session.Data.Token, "GET", "/users", "", http.StatusOK)
+	var accounts struct{ Data []service.UserSummary }
+	if err := json.Unmarshal(users.Body.Bytes(), &accounts); err != nil || len(accounts.Data) != 1 ||
+		session.Data.User == nil || accounts.Data[0].Username != session.Data.User.Username {
+		t.Fatalf("administrator list does not match the issued session: %v", err)
+	}
+}
+
 func TestTrustedDeviceCookieSkipsMFA(t *testing.T) {
 	router, authService := newTestHTTPRouter(t)
 	if _, err := authService.Setup(context.Background(), service.SetupInput{
