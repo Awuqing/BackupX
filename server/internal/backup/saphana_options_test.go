@@ -5,6 +5,20 @@ import (
 	"testing"
 )
 
+func TestSAPHANATenantAndBackupPaths(t *testing.T) {
+	for _, name := range []string{"sales team", "srv/db", "sales.2025", "O'Brien"} {
+		if err := ValidateDatabaseScope("saphana", name); err == nil {
+			t.Errorf("not a plain tenant identifier: %s", name)
+		}
+	}
+	if err := ValidateDatabaseScope("saphana", "DATA_02"); err != nil {
+		t.Fatal(err)
+	}
+	if got := buildBackupSQL("DATA_02", []string{"/srv/O'Brien/prefix"}, "data", "full"); got != "BACKUP DATA FOR DATA_02 USING FILE ('/srv/O''Brien/prefix')" {
+		t.Error(got)
+	}
+}
+
 func TestSAPHANAOptionsRemoteMatchLocal(t *testing.T) {
 	local, err := ValidateSAPHANAOptions(DatabaseSpec{InstanceNumber: "03", BackupType: "data", BackupLevel: "differential", BackupChannels: 3, MaxRetries: 1})
 	if err != nil {

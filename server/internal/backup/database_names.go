@@ -3,6 +3,7 @@ package backup
 import (
 	"errors"
 	"strings"
+	"unicode"
 )
 
 // ValidateDatabaseScope 用于任务配置及执行前检查。单库执行器不能静默扩大范围或只取第一项。
@@ -32,6 +33,14 @@ func ValidateDatabaseScope(kind, name string) error {
 	}
 	if kind == "mongodb" && strings.ContainsAny(name, ".\\/$ \"") {
 		return errors.New("MongoDB 数据库名称不能包含集合名、路径或空格")
+	}
+	if kind == "saphana" {
+		// hdbsql 的 FOR 子句使用普通标识符，同一名称还会用于生成归档文件名。
+		for _, char := range name {
+			if !unicode.IsLetter(char) && !unicode.IsDigit(char) && char != '_' {
+				return errors.New("当前 SAP HANA 执行器的库名只支持字母、数字和下划线")
+			}
+		}
 	}
 	return nil
 }

@@ -176,9 +176,10 @@ func (r *SAPHANARunner) Restore(ctx context.Context, task TaskSpec, artifactPath
 	writer.WriteLine(fmt.Sprintf("找到备份前缀: %s", filepath.Base(prefix)))
 
 	// Build RECOVER DATA SQL.
-	recoverSQL := fmt.Sprintf(`RECOVER DATA USING FILE ('%s') CLEAR LOG`, prefix)
+	quoted := hanaFileLiteral(prefix)
+	recoverSQL := fmt.Sprintf(`RECOVER DATA USING FILE (%s) CLEAR LOG`, quoted)
 	if strings.ToUpper(tenantDB) != "SYSTEMDB" {
-		recoverSQL = fmt.Sprintf(`RECOVER DATA FOR %s USING FILE ('%s') CLEAR LOG`, tenantDB, prefix)
+		recoverSQL = fmt.Sprintf(`RECOVER DATA FOR %s USING FILE (%s) CLEAR LOG`, tenantDB, quoted)
 	}
 
 	args := buildHdbsqlArgs(task.Database.Host, port, task.Database.User, task.Database.Password, tenantDB, recoverSQL)
@@ -242,6 +243,10 @@ func buildBackupPrefixes(backupDir, tenantDB, timestamp string, channels int) ([
 	return prefixes, nil
 }
 
+func hanaFileLiteral(path string) string {
+	return "'" + strings.ReplaceAll(path, "'", "''") + "'"
+}
+
 // buildBackupSQL 根据备份类型和级别构建 SAP HANA BACKUP SQL 语句。
 //
 // 支持的语法：
@@ -259,7 +264,7 @@ func buildBackupSQL(tenantDB string, prefixes []string, backupType, backupLevel 
 	// 多路径以 'p1', 'p2', ... 拼接（HANA 多通道并行语法）
 	quoted := make([]string, len(prefixes))
 	for i, p := range prefixes {
-		quoted[i] = fmt.Sprintf("'%s'", p)
+		quoted[i] = hanaFileLiteral(p)
 	}
 	pathClause := strings.Join(quoted, ", ")
 
