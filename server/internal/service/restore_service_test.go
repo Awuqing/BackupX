@@ -380,6 +380,9 @@ func TestRestoreServiceStart_RestoresToAlternatePath(t *testing.T) {
 	if final.Status != model.RestoreRecordStatusSuccess {
 		t.Fatalf("expected success, got %s (err=%s)", final.Status, final.ErrorMessage)
 	}
+	if detail.TargetPath != altDir || final.TargetPath != altDir {
+		t.Fatalf("restore target missing from initial or completed detail: %q / %q", detail.TargetPath, final.TargetPath)
+	}
 	// 源目录 basename 为 "source"，归档解压到 altDir/source/index.html。
 	got, err := os.ReadFile(filepath.Join(altDir, "source", "index.html"))
 	if err != nil {

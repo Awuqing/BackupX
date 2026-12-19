@@ -124,6 +124,7 @@ type RestoreRecordSummary struct {
 // RestoreRecordDetail 详情（含日志）。
 type RestoreRecordDetail struct {
 	RestoreRecordSummary
+	TargetPath string            `json:"targetPath,omitempty"`
 	LogContent string            `json:"logContent"`
 	LogEvents  []backup.LogEvent `json:"logEvents,omitempty"`
 }
@@ -876,6 +877,7 @@ func (s *RestoreService) getDetail(ctx context.Context, restoreID uint) (*Restor
 	}
 	detail := &RestoreRecordDetail{
 		RestoreRecordSummary: toRestoreRecordSummary(record, nodeName),
+		TargetPath:           record.TargetPath,
 		LogContent:           record.LogContent,
 	}
 	if record.Status == model.RestoreRecordStatusRunning && s.logHub != nil {
