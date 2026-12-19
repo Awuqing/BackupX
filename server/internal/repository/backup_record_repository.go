@@ -57,6 +57,7 @@ type BackupRecordRepository interface {
 	ListRecent(context.Context, int) ([]model.BackupRecord, error)
 	ListByTask(context.Context, uint) ([]model.BackupRecord, error)
 	ListSuccessfulByTask(context.Context, uint) ([]model.BackupRecord, error)
+	LatestSuccessID(context.Context, uint, time.Time) (uint, error)
 	CountDependentDifferentials(context.Context, uint) (int64, error)
 	CanRemove(context.Context, uint) (bool, error)
 	Count(context.Context) (int64, error)
@@ -225,6 +226,16 @@ func (r *GormBackupRecordRepository) ListByTask(ctx context.Context, taskID uint
 		return nil, err
 	}
 	return items, nil
+}
+
+// LatestSuccessID 与合规报表取同一份备份。按任务验证无需读取所有历史日志和清单。
+func (r *GormBackupRecordRepository) LatestSuccessID(ctx context.Context, taskID uint, now time.Time) (uint, error) {
+	var item model.BackupRecord
+	err := r.db.WithContext(ctx).Select("id").
+		Where("task_id = ? AND status = ?", taskID, model.BackupRecordStatusSuccess).
+		Where("started_at <= ? AND (completed_at IS NULL OR completed_at <= ?)", now.UTC(), now.UTC()).
+		Order("COALESCE(completed_at, started_at) DESC, id DESC").Limit(1).Find(&item).Error
+	return item.ID, err
 }
 
 func (r *GormBackupRecordRepository) ListSuccessfulByTask(ctx context.Context, taskID uint) ([]model.BackupRecord, error) {

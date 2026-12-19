@@ -182,14 +182,14 @@ type VerificationRecordListInput repository.VerificationRecordListOptions
 // StartByTask 从指定任务的"最新成功备份"触发一次验证。
 // 常用于调度器或手动 UI 按钮。
 func (s *VerificationService) StartByTask(ctx context.Context, taskID uint, mode, triggeredBy string) (*VerificationRecordDetail, error) {
-	records, err := s.records.ListSuccessfulByTask(ctx, taskID)
+	recordID, err := s.records.LatestSuccessID(ctx, taskID, s.now())
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_RECORD_LIST_FAILED", "无法获取备份记录", err)
 	}
-	if len(records) == 0 {
+	if recordID == 0 {
 		return nil, apperror.BadRequest("VERIFY_NO_SOURCE", "该任务尚无成功的备份记录可验证", nil)
 	}
-	return s.Start(ctx, records[0].ID, mode, triggeredBy)
+	return s.Start(ctx, recordID, mode, triggeredBy)
 }
 
 // validateVerificationMode 供定时策略和手动请求复用，避免将仅检查文件头的结果标为深度验证。

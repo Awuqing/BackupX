@@ -25,6 +25,7 @@ func TestComplianceSnapshotScopesCountsAndLatestEvidence(t *testing.T) {
 		}
 		return record.ID
 	}
+	records := NewBackupRecordRepository(r.db)
 	read := func() ComplianceSnapshot {
 		t.Helper()
 		rows, err := r.ListComplianceSnapshots(ctx, since, now)
@@ -33,6 +34,10 @@ func TestComplianceSnapshotScopesCountsAndLatestEvidence(t *testing.T) {
 		}
 		for _, row := range rows {
 			if row.TaskID == task.ID {
+				id, err := records.LatestSuccessID(ctx, task.ID, now)
+				if err != nil || id != row.LastSuccessID {
+					t.Fatalf("verification would pick #%d, report shows #%d: %v", id, row.LastSuccessID, err)
+				}
 				return row
 			}
 		}
@@ -68,5 +73,9 @@ func TestComplianceSnapshotScopesCountsAndLatestEvidence(t *testing.T) {
 		if row := read(); row.VerificationID != check.ID || row.VerificationMode != "deep" || row.VerificationStatus != status {
 			t.Fatalf("latest check: %+v", row)
 		}
+	}
+	latest := add("success", since, &finish, 24)
+	if row := read(); row.LastSuccessID != latest || row.VerificationID != 0 {
+		t.Fatalf("tie should prefer newest ID without carrying over verification: %+v", row)
 	}
 }
