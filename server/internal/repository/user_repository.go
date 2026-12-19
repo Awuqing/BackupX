@@ -17,6 +17,7 @@ type UserRepository interface {
 	List(context.Context) ([]model.User, error)
 	FindByUsername(context.Context, string) (*model.User, error)
 	FindByID(context.Context, uint) (*model.User, error)
+	SessionActive(context.Context, uint, string, string, uint64) (bool, error)
 }
 
 type GormUserRepository struct {
@@ -33,6 +34,15 @@ func (r *GormUserRepository) Count(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	return count, nil
+}
+
+// SessionActive 只匹配会话所需字段，不把密码和 MFA 数据带入请求鉴权。
+func (r *GormUserRepository) SessionActive(ctx context.Context, id uint, username, role string, version uint64) (bool, error) {
+	var count int64
+	err := r.db.WithContext(ctx).Model(&model.User{}).
+		Where("id = ? AND disabled = ? AND username = ? AND role = ? AND session_version = ?", id, false, username, role, version).
+		Count(&count).Error
+	return count == 1, err
 }
 
 // CountByRole 按角色统计启用（非 disabled）用户数。用于防止删除最后一个 admin。

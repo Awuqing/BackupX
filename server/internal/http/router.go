@@ -87,6 +87,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 	if deps.ApiKeyService != nil {
 		apiKeyAuth = deps.ApiKeyService
 	}
+	requireAuth := AuthMiddleware(deps.JWTManager, apiKeyAuth, deps.UserRepository)
 	notificationHandler := NewNotificationHandler(deps.NotificationService, deps.AuditService)
 	dashboardHandler := NewDashboardHandler(deps.DashboardService)
 	settingsHandler := NewSettingsHandler(deps.SettingsService, deps.AuditService)
@@ -101,29 +102,29 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 			auth.POST("/login", authHandler.Login)
 			auth.POST("/otp/send", authHandler.SendLoginOTP)
 			auth.POST("/webauthn/login/options", authHandler.BeginWebAuthnLogin)
-			auth.POST("/logout", AuthMiddleware(deps.JWTManager, apiKeyAuth), authHandler.Logout)
-			auth.GET("/profile", AuthMiddleware(deps.JWTManager, apiKeyAuth), authHandler.Profile)
-			auth.PUT("/password", AuthMiddleware(deps.JWTManager, apiKeyAuth), authHandler.ChangePassword)
-			auth.POST("/2fa/setup", AuthMiddleware(deps.JWTManager, apiKeyAuth), authHandler.PrepareTwoFactor)
-			auth.POST("/2fa/enable", AuthMiddleware(deps.JWTManager, apiKeyAuth), authHandler.EnableTwoFactor)
-			auth.POST("/2fa/recovery-codes", AuthMiddleware(deps.JWTManager, apiKeyAuth), authHandler.RegenerateRecoveryCodes)
-			auth.DELETE("/2fa", AuthMiddleware(deps.JWTManager, apiKeyAuth), authHandler.DisableTwoFactor)
-			auth.PUT("/otp/config", AuthMiddleware(deps.JWTManager, apiKeyAuth), authHandler.ConfigureOTP)
-			auth.POST("/webauthn/register/options", AuthMiddleware(deps.JWTManager, apiKeyAuth), authHandler.BeginWebAuthnRegistration)
-			auth.POST("/webauthn/register/finish", AuthMiddleware(deps.JWTManager, apiKeyAuth), authHandler.FinishWebAuthnRegistration)
-			auth.GET("/webauthn/credentials", AuthMiddleware(deps.JWTManager, apiKeyAuth), authHandler.ListWebAuthnCredentials)
-			auth.DELETE("/webauthn/credentials/:id", AuthMiddleware(deps.JWTManager, apiKeyAuth), authHandler.DeleteWebAuthnCredential)
-			auth.GET("/trusted-devices", AuthMiddleware(deps.JWTManager, apiKeyAuth), authHandler.ListTrustedDevices)
-			auth.DELETE("/trusted-devices/:id", AuthMiddleware(deps.JWTManager, apiKeyAuth), authHandler.RevokeTrustedDevice)
+			auth.POST("/logout", requireAuth, authHandler.Logout)
+			auth.GET("/profile", requireAuth, authHandler.Profile)
+			auth.PUT("/password", requireAuth, authHandler.ChangePassword)
+			auth.POST("/2fa/setup", requireAuth, authHandler.PrepareTwoFactor)
+			auth.POST("/2fa/enable", requireAuth, authHandler.EnableTwoFactor)
+			auth.POST("/2fa/recovery-codes", requireAuth, authHandler.RegenerateRecoveryCodes)
+			auth.DELETE("/2fa", requireAuth, authHandler.DisableTwoFactor)
+			auth.PUT("/otp/config", requireAuth, authHandler.ConfigureOTP)
+			auth.POST("/webauthn/register/options", requireAuth, authHandler.BeginWebAuthnRegistration)
+			auth.POST("/webauthn/register/finish", requireAuth, authHandler.FinishWebAuthnRegistration)
+			auth.GET("/webauthn/credentials", requireAuth, authHandler.ListWebAuthnCredentials)
+			auth.DELETE("/webauthn/credentials/:id", requireAuth, authHandler.DeleteWebAuthnCredential)
+			auth.GET("/trusted-devices", requireAuth, authHandler.ListTrustedDevices)
+			auth.DELETE("/trusted-devices/:id", requireAuth, authHandler.RevokeTrustedDevice)
 		}
 
 		system := api.Group("/system")
-		system.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
+		system.Use(requireAuth)
 		system.GET("/info", systemHandler.Info)
 		system.GET("/update-check", systemHandler.CheckUpdate)
 
 		storageTargets := api.Group("/storage-targets")
-		storageTargets.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
+		storageTargets.Use(requireAuth)
 		// 静态路由必须在参数路由 /:id 之前注册，避免 Gin 路由冲突
 		storageTargets.GET("", storageTargetHandler.List)
 		storageTargets.POST("", RequireNotViewer(), storageTargetHandler.Create)
@@ -143,7 +144,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		storageTargets.GET("/:id/google-drive/profile", storageTargetHandler.GoogleDriveProfile)
 
 		backupTasks := api.Group("/backup/tasks")
-		backupTasks.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
+		backupTasks.Use(requireAuth)
 		backupTasks.GET("", backupTaskHandler.List)
 		backupTasks.GET("/tags", backupTaskHandler.ListTags)
 		backupTasks.GET("/:id", backupTaskHandler.Get)
@@ -167,7 +168,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		}
 
 		backupRecords := api.Group("/backup/records")
-		backupRecords.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
+		backupRecords.Use(requireAuth)
 		backupRecords.GET("", backupRecordHandler.List)
 		backupRecords.GET("/page", backupRecordHandler.Page)
 		backupRecords.GET("/:id", backupRecordHandler.Get)
@@ -183,7 +184,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		// 创建恢复仍然走 POST /backup/records/:id/restore（以源备份记录为触发点）。
 		if deps.RestoreService != nil {
 			restoreRecords := api.Group("/restore/records")
-			restoreRecords.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
+			restoreRecords.Use(requireAuth)
 			restoreRecords.GET("", restoreRecordHandler.List)
 			restoreRecords.GET("/page", restoreRecordHandler.Page)
 			restoreRecords.GET("/:id", restoreRecordHandler.Get)
@@ -193,7 +194,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		// 备份复制记录（3-2-1 规则）
 		if deps.ReplicationService != nil {
 			replicationRecords := api.Group("/replication/records")
-			replicationRecords.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
+			replicationRecords.Use(requireAuth)
 			replicationRecords.GET("", replicationHandler.List)
 			replicationRecords.GET("/page", replicationHandler.Page)
 			replicationRecords.GET("/:id", replicationHandler.Get)
@@ -203,7 +204,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		// 任务模板（批量创建）
 		if deps.TaskTemplateService != nil {
 			templates := api.Group("/task-templates")
-			templates.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
+			templates.Use(requireAuth)
 			templates.GET("", taskTemplateHandler.List)
 			templates.GET("/:id", taskTemplateHandler.Get)
 			templates.POST("", RequireNotViewer(), taskTemplateHandler.Create)
@@ -215,7 +216,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		// 备份验证/演练记录
 		if deps.VerificationService != nil {
 			verifyRecords := api.Group("/verify/records")
-			verifyRecords.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
+			verifyRecords.Use(requireAuth)
 			verifyRecords.GET("", verificationHandler.List)
 			verifyRecords.GET("/page", verificationHandler.Page)
 			verifyRecords.GET("/:id", verificationHandler.Get)
@@ -227,13 +228,13 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		if deps.ReportService != nil {
 			reportHandler := NewReportHandler(deps.ReportService)
 			reports := api.Group("/reports")
-			reports.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
+			reports.Use(requireAuth)
 			reports.GET("/compliance", reportHandler.Compliance)
 			reports.GET("/compliance/export", reportHandler.ComplianceCSV)
 		}
 
 		dashboard := api.Group("/dashboard")
-		dashboard.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
+		dashboard.Use(requireAuth)
 		dashboard.GET("/stats", dashboardHandler.Stats)
 		dashboard.GET("/timeline", dashboardHandler.Timeline)
 		dashboard.GET("/sla", dashboardHandler.SLA)
@@ -242,7 +243,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		dashboard.GET("/node-performance", dashboardHandler.NodePerformance)
 
 		notifications := api.Group("/notifications")
-		notifications.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
+		notifications.Use(requireAuth)
 		notifications.GET("", notificationHandler.List)
 		notifications.GET("/:id", notificationHandler.Get)
 		notifications.POST("", RequireNotViewer(), notificationHandler.Create)
@@ -252,14 +253,14 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		notifications.POST("/:id/test", RequireNotViewer(), notificationHandler.TestSaved)
 
 		settings := api.Group("/settings")
-		settings.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
+		settings.Use(requireAuth)
 		settings.GET("", settingsHandler.Get)
 		settings.PUT("", RequireRole("admin"), settingsHandler.Update)
 
 		// 用户管理（admin 专属）
 		if deps.UserService != nil {
 			users := api.Group("/users")
-			users.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth), RequireRole("admin"))
+			users.Use(requireAuth, RequireRole("admin"))
 			users.GET("", userHandler.List)
 			users.POST("", userHandler.Create)
 			users.PUT("/:id", userHandler.Update)
@@ -270,7 +271,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		// API Key 管理（admin 专属）
 		if deps.ApiKeyService != nil {
 			apiKeys := api.Group("/api-keys")
-			apiKeys.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth), RequireRole("admin"))
+			apiKeys.Use(requireAuth, RequireRole("admin"))
 			apiKeys.GET("", apiKeyHandler.List)
 			apiKeys.POST("", apiKeyHandler.Create)
 			apiKeys.PUT("/:id/toggle", apiKeyHandler.Toggle)
@@ -278,7 +279,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		}
 
 		auditLogs := api.Group("/audit-logs")
-		auditLogs.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
+		auditLogs.Use(requireAuth)
 		auditLogs.GET("", auditHandler.List)
 		auditLogs.GET("/export", auditHandler.Export)
 
@@ -286,7 +287,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		if deps.EventBroadcaster != nil {
 			eventsHandler := NewEventsHandler(deps.EventBroadcaster)
 			events := api.Group("/events")
-			events.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
+			events.Use(requireAuth)
 			events.GET("/stream", eventsHandler.Stream)
 		}
 
@@ -294,20 +295,20 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		if deps.SearchService != nil {
 			searchHandler := NewSearchHandler(deps.SearchService)
 			searchGroup := api.Group("/search")
-			searchGroup.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
+			searchGroup.Use(requireAuth)
 			searchGroup.GET("", searchHandler.Search)
 		}
 
 		if deps.DatabaseDiscoveryService != nil {
 			databaseHandler := NewDatabaseHandler(deps.DatabaseDiscoveryService)
 			database := api.Group("/database")
-			database.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
+			database.Use(requireAuth)
 			database.POST("/discover", databaseHandler.Discover)
 		}
 
 		nodeHandler := NewNodeHandler(deps.NodeService, deps.AuditService, deps.InstallTokenService, deps.UserRepository, deps.MasterExternalURL)
 		nodes := api.Group("/nodes")
-		nodes.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
+		nodes.Use(requireAuth)
 		nodes.GET("", nodeHandler.List)
 		nodes.GET("/:id", nodeHandler.Get)
 		nodes.POST("", RequireRole("admin"), nodeHandler.Create)

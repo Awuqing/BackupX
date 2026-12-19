@@ -4,9 +4,11 @@ import (
 	"context"
 	stdhttp "net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 
 	"backupx/server/internal/apperror"
+	"backupx/server/internal/repository"
 	"backupx/server/internal/security"
 	"backupx/server/pkg/response"
 	"github.com/gin-gonic/gin"
@@ -80,7 +82,7 @@ type ApiKeyAuthenticator interface {
 //
 // JWT 会在 context 中写入 userSubject / userRole / username；
 // API Key 会写入 authSubject=api_key:<id> / userRole=<key role>。
-func AuthMiddleware(jwtManager *security.JWTManager, apiKeyAuth ApiKeyAuthenticator) gin.HandlerFunc {
+func AuthMiddleware(jwtManager *security.JWTManager, apiKeyAuth ApiKeyAuthenticator, users repository.UserRepository) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		rawToken := extractAuthToken(c)
 		if rawToken == "" {
@@ -105,6 +107,23 @@ func AuthMiddleware(jwtManager *security.JWTManager, apiKeyAuth ApiKeyAuthentica
 		claims, err := jwtManager.Parse(rawToken)
 		if err != nil {
 			response.Error(c, apperror.Unauthorized("AUTH_INVALID_TOKEN", "登录状态已失效，请重新登录", err))
+			c.Abort()
+			return
+		}
+		id, err := strconv.ParseUint(claims.Subject, 10, strconv.IntSize)
+		if err != nil || id == 0 || users == nil {
+			response.Error(c, apperror.Unauthorized("AUTH_INVALID_SUBJECT", "登录状态已失效，请重新登录", nil))
+			c.Abort()
+			return
+		}
+		active, err := users.SessionActive(c.Request.Context(), uint(id), claims.Username, claims.Role, claims.SessionVersion)
+		if err != nil {
+			response.Error(c, apperror.Internal("AUTH_LOOKUP_FAILED", "无法检查当前账号", err))
+			c.Abort()
+			return
+		}
+		if !active {
+			response.Error(c, apperror.Unauthorized("AUTH_SESSION_REVOKED", "账号状态已变更，请重新登录", nil))
 			c.Abort()
 			return
 		}

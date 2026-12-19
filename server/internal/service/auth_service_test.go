@@ -44,6 +44,11 @@ func (r *fakeUserRepository) FindByID(_ context.Context, id uint) (*model.User, 
 	return nil, nil
 }
 
+func (r *fakeUserRepository) SessionActive(ctx context.Context, id uint, username, role string, version uint64) (bool, error) {
+	user, err := r.FindByID(ctx, id)
+	return user != nil && !user.Disabled && user.Username == username && user.Role == role && user.SessionVersion == version, err
+}
+
 func (r *fakeUserRepository) Update(_ context.Context, user *model.User) error {
 	for i, u := range r.users {
 		if u.ID == user.ID {
