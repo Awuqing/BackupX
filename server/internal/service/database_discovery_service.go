@@ -105,7 +105,7 @@ func (s *DatabaseDiscoveryService) discoverViaAgent(ctx context.Context, node *m
 	if err != nil {
 		return nil, apperror.Internal("AGENT_COMMAND_ENQUEUE_FAILED", "无法下发数据库发现命令", err)
 	}
-	cmd, err := s.agentRPC.WaitForCommandResult(ctx, cmdID, 15*time.Second)
+	cmd, err := s.agentRPC.WaitForCommandResult(ctx, cmdID, agentReadTimeout)
 	if err != nil {
 		return nil, err
 	}

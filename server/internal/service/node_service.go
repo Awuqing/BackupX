@@ -441,7 +441,7 @@ func (s *NodeService) remoteListDirectory(ctx context.Context, node *model.Node,
 	if err != nil {
 		return nil, apperror.Internal("AGENT_COMMAND_ENQUEUE_FAILED", "下发目录浏览命令失败", err)
 	}
-	cmd, err := s.agentRPC.WaitForCommandResult(ctx, cmdID, 15*time.Second)
+	cmd, err := s.agentRPC.WaitForCommandResult(ctx, cmdID, agentReadTimeout)
 	if err != nil {
 		return nil, err
 	}

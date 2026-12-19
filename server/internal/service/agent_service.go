@@ -121,6 +121,8 @@ type AgentCommandPayload struct {
 	Payload json.RawMessage `json:"payload,omitempty"`
 }
 
+const agentReadTimeout = 15 * time.Second
+
 // PollCommand 为指定节点拉取一条 pending 命令；无命令时返回 (nil, nil)。
 func (s *AgentService) PollCommand(ctx context.Context, node *model.Node) (*AgentCommandPayload, error) {
 	cmd, err := s.cmdRepo.ClaimPending(ctx, node.ID)
@@ -129,6 +131,11 @@ func (s *AgentService) PollCommand(ctx context.Context, node *model.Node) (*Agen
 	}
 	if cmd == nil {
 		return nil, nil
+	}
+	// 即使 Master 在等待期间重启，也不能再把已过期的连接信息发给节点。
+	if (cmd.Type == model.AgentCommandTypeDiscoverDB || cmd.Type == model.AgentCommandTypeListDir) &&
+		time.Since(cmd.CreatedAt) >= agentReadTimeout {
+		return nil, s.cmdRepo.EndRead(ctx, cmd.ID, true)
 	}
 	payload, err := s.readCommand(cmd)
 	if err != nil {
@@ -752,8 +759,20 @@ func (s *AgentService) EnqueueCommand(ctx context.Context, nodeID uint, cmdType 
 
 // WaitForCommandResult 同步等待指定命令完成（用于 list_dir 这类 RPC 式调用）。
 // timeout 为 0 表示不限，建议传 10~30s。
-func (s *AgentService) WaitForCommandResult(ctx context.Context, cmdID uint, timeout time.Duration) (*model.AgentCommand, error) {
+func (s *AgentService) WaitForCommandResult(ctx context.Context, cmdID uint, timeout time.Duration) (_ *model.AgentCommand, err error) {
 	deadline := time.Now().Add(timeout)
+	expired := false
+	// 请求退出时清理尚未完成的查询。仓库只更新活动的读取命令，保留并发写入的终态。
+	defer func() {
+		if err == nil {
+			return
+		}
+		cleanupCtx, cancel := finalizationContext(ctx)
+		defer cancel()
+		if endErr := s.cmdRepo.EndRead(cleanupCtx, cmdID, expired || errors.Is(ctx.Err(), context.DeadlineExceeded)); endErr != nil {
+			err = errors.Join(err, endErr)
+		}
+	}()
 	for {
 		cmd, err := s.cmdRepo.FindByID(ctx, cmdID)
 		if err != nil {
@@ -763,16 +782,21 @@ func (s *AgentService) WaitForCommandResult(ctx context.Context, cmdID uint, tim
 			return nil, apperror.New(404, "AGENT_COMMAND_NOT_FOUND", "命令不存在", nil)
 		}
 		switch cmd.Status {
-		case model.AgentCommandStatusSucceeded, model.AgentCommandStatusFailed, model.AgentCommandStatusTimeout:
+		case model.AgentCommandStatusSucceeded, model.AgentCommandStatusFailed, model.AgentCommandStatusTimeout, model.AgentCommandStatusCanceled:
 			return cmd, nil
 		}
-		if timeout > 0 && time.Now().After(deadline) {
-			return nil, apperror.New(504, "AGENT_COMMAND_TIMEOUT", "等待 Agent 响应超时", nil)
+		wait := 300 * time.Millisecond
+		if timeout > 0 {
+			wait = min(wait, time.Until(deadline))
+			if wait <= 0 {
+				expired = true
+				return nil, apperror.New(504, "AGENT_COMMAND_TIMEOUT", "等待 Agent 响应超时", nil)
+			}
 		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(300 * time.Millisecond):
+		case <-time.After(wait):
 		}
 	}
 }
