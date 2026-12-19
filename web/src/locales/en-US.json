@@ -925,6 +925,12 @@
     "invalidName": "Row {{row}} needs a name of 1–100 characters.",
     "duplicate": "Row {{row}} repeats an earlier task name.",
     "pasteHint": "Paste one task per line, with tab-separated columns. Use just the first column to inherit all defaults.",
-    "append": "Add {{count}} rows"
+    "append": "Add {{count}} rows",
+    "active": "Enabled on creation",
+    "paused": "Paused on creation",
+    "defaults": "Only the task name is required. Blank fields keep the defaults. File paths replace the entire list.",
+    "instance": "Entire instance",
+    "credentials": "New tasks use the database password saved in this template.",
+    "unavailable": "Review disabled or missing targets before applying. {{names}}"
   }
 }
