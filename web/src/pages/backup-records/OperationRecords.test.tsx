@@ -78,3 +78,25 @@ it('links the restore to its source, node and task and keeps the page when readi
     ),
   )
 })
+
+it('shows the verification mode and retries a failed query without loading extra metadata', async () => {
+  vi.mocked(getOperationPage)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(
+      page({
+        ...base,
+        taskName: '归档',
+        mode: 'deep',
+        nodeId: 0,
+        summary: '完整性校验失败',
+      }),
+    )
+  open('verify')
+  fireEvent.click(await screen.findByRole('button', { name: '重试' }))
+  expect(await screen.findByText('深度验证')).toBeInTheDocument()
+  expect(screen.getByText('完整性校验失败')).toBeInTheDocument()
+  expect(listStorageTargets).not.toHaveBeenCalled()
+  expect(listNodes).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '查看日志' }))
+  expect(screen.getByTestId('query')).toHaveTextContent('verifyId=8')
+})
