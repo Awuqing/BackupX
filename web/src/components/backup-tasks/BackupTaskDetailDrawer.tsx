@@ -8,7 +8,7 @@ import { RecordStatus } from '../backup-records/RecordStatus'
 import { IconHistory } from '../icons'
 import { getBackupTaskTypeLabel, getCompressionLabel, isDatabaseBackupTask } from './field-config'
 import { retentionLabel } from './retention-label'
-import './task-detail.css'
+import '../common/detail-drawer.css'
 
 interface BackupTaskDetailDrawerProps {
   visible: boolean
@@ -52,7 +52,7 @@ export function BackupTaskDetailDrawer({
       title={t('backup.details')}
       visible={visible}
       onCancel={onCancel}
-      className="bx-task-detail"
+      className="bx-detail-drawer"
       unmountOnExit
       footer={
         <Link to={'/backup/records?taskId=' + task.id} className="bx-link">

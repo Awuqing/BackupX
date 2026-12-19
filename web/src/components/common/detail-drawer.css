@@ -1,47 +1,47 @@
-.bx-task-detail .arco-drawer-content {
+.bx-detail-drawer .arco-drawer-content {
   padding: 20px;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.bx-task-detail h2,
-.bx-task-detail h3 {
+.bx-detail-drawer h2,
+.bx-detail-drawer h3 {
   font-weight: 500;
   margin: 0 0 8px;
   color: var(--bx-navy);
   font-size: 18px;
   line-height: 26px;
 }
-.bx-task-detail h3 {
+.bx-detail-drawer h3 {
   margin-top: 20px;
   padding-top: 16px;
   border-top: 1px solid var(--bx-line);
   font-size: 15px;
 }
-.bx-task-detail dl {
+.bx-detail-drawer dl {
   display: grid;
   grid-template-columns: minmax(96px, 28%) minmax(0, 1fr);
   gap: 10px 12px;
   margin: 12px 0;
   line-height: 21px;
 }
-.bx-task-detail dt,
-.bx-task-detail code {
+.bx-detail-drawer dt,
+.bx-detail-drawer code {
   color: var(--bx-muted);
   font-size: 13px;
 }
-.bx-task-detail dd {
+.bx-detail-drawer dd {
   margin: 0;
   white-space: pre-line;
 }
-.bx-task-detail .arco-drawer-footer {
+.bx-detail-drawer .arco-drawer-footer {
   height: auto;
   padding-bottom: max(12px, env(safe-area-inset-bottom));
 }
-.bx-task-detail .arco-drawer-footer .bx-link {
+.bx-detail-drawer .arco-drawer-footer .bx-link {
   min-height: 32px;
 }
 @media (max-width: 540px) {
-  .bx-task-detail .arco-drawer-content {
+  .bx-detail-drawer .arco-drawer-content {
     padding: 14px;
   }
 }
