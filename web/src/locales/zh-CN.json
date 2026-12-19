@@ -912,7 +912,8 @@
     "loadFailed": "加载审计日志失败",
     "exported": "审计 CSV 已开始下载",
     "exportFailed": "导出审计日志失败",
-    "invalidRange": "请检查 UTC 时间范围，结束时间不能早于开始时间。"
+    "invalidRange": "请检查 UTC 时间范围，结束时间不能早于开始时间。",
+    "resetShort": "重置"
   },
   "channelField": {
     "host": "SMTP 主机",

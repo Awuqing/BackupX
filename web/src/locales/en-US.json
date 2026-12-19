@@ -912,7 +912,8 @@
     "loadFailed": "Could not load audit logs",
     "exported": "Audit CSV download started",
     "exportFailed": "Could not export audit logs",
-    "invalidRange": "Check the UTC range. The end must be at or after the start."
+    "invalidRange": "Check the UTC range. The end must be at or after the start.",
+    "resetShort": "Reset"
   },
   "channelField": {
     "host": "SMTP host",

@@ -9,6 +9,9 @@
   .bx-audit-short {
     display: inline;
   }
+  .bx-audit-after-icon {
+    margin-inline-start: 6px;
+  }
 }
 
 .bx-audit-events button.bx-link {

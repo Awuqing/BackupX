@@ -20,7 +20,7 @@ export function AuditRetention() {
         onClick={() => setOpen(true)}
       >
         <span className="bx-audit-wide">{t('retention.title')}</span>
-        <span className="bx-audit-short">{t('retention.action')}</span>
+        <span className="bx-audit-short bx-audit-after-icon">{t('retention.action')}</span>
       </Button>
       {open && <PolicyDialog close={() => setOpen(false)} />}
     </>

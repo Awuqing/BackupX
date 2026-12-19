@@ -115,8 +115,9 @@ export function AuditFiltersForm({ filters, apply, total, exporting, download }:
         <Button type="primary" htmlType="submit">
           {t('audit.apply')}
         </Button>
-        <Button htmlType="button" onClick={reset}>
-          {t('common.reset')}
+        <Button htmlType="button" aria-label={t('common.reset')} onClick={reset}>
+          <span className="bx-audit-wide">{t('common.reset')}</span>
+          <span className="bx-audit-short">{t('audit.resetShort')}</span>
         </Button>
         <span className="bx-muted" role="status">
           {dirty
@@ -128,11 +129,13 @@ export function AuditFiltersForm({ filters, apply, total, exporting, download }:
         <Button
           htmlType="button"
           icon={<IconDownload />}
+          aria-label={t('audit.export')}
           loading={exporting}
           disabled={!total || dirty || exporting}
           onClick={download}
         >
-          {t('audit.export')}
+          <span className="bx-audit-wide">{t('audit.export')}</span>
+          <span className="bx-audit-short bx-audit-after-icon">CSV</span>
         </Button>
       </div>
     </form>

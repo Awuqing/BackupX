@@ -40,7 +40,7 @@ export function AuditDelivery() {
         onClick={() => setSession(token)}
       >
         <span className="bx-audit-wide">{t('auditDelivery.title')}</span>
-        <span className="bx-audit-short">{t('auditDelivery.action')}</span>
+        <span className="bx-audit-short bx-audit-after-icon">{t('auditDelivery.action')}</span>
       </Button>
       {session === token && (
         <DeliveryDrawer session={session} close={() => setSession(undefined)} />
