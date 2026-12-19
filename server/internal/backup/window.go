@@ -20,15 +20,8 @@ type MaintenanceWindow struct {
 	EndMinutes   int
 }
 
-// ParseMaintenanceWindows 解析用户配置（CSV 每项形如 "days=mon,tue|time=22:00-06:00"）。
-// 简化语法：多个窗口以 ';' 分隔，每个窗口按 "[days=xxx;]time=HH:MM-HH:MM" 格式。
-// Days 缺省 = 全周；若不合法，跳过该段而非抛错（让调用方尽力工作）。
-// 示例：
-//
-//	"time=01:00-05:00"                        每天 1 点到 5 点
-//	"days=sat,sun;time=00:00-23:59"           仅周末全天
-//	"time=22:00-06:00"                        每天跨夜
-//	"days=mon,tue,wed,thu,fri;time=22:00-06:00" 工作日跨夜
+// ParseMaintenanceWindows 解析已保存的窗口，例如 days=mon|tue,time=22:00-06:00。
+// 多段用分号隔开，星期按实际触发日判断。兼容历史输入，新配置先用 ValidateMaintenanceWindows 校验。
 func ParseMaintenanceWindows(value string) []MaintenanceWindow {
 	v := strings.TrimSpace(value)
 	if v == "" {
@@ -41,7 +34,7 @@ func ParseMaintenanceWindows(value string) []MaintenanceWindow {
 		if segment == "" {
 			continue
 		}
-		window, ok := parseSingleWindow(segment)
+		window, ok := parseSingleWindow(segment, false)
 		if !ok {
 			continue
 		}
@@ -50,29 +43,42 @@ func ParseMaintenanceWindows(value string) []MaintenanceWindow {
 	return windows
 }
 
-func parseSingleWindow(segment string) (MaintenanceWindow, bool) {
+func parseSingleWindow(segment string, strict bool) (MaintenanceWindow, bool) {
 	// "days=xxx,time=HH:MM-HH:MM" 或 "time=..."
 	fields := strings.Split(segment, ",")
 	days := map[int]bool{}
 	var timeExpr string
+	var hasTime, hasDays bool
 	for _, field := range fields {
 		field = strings.TrimSpace(field)
 		if field == "" {
 			continue
 		}
 		if strings.HasPrefix(field, "days=") {
+			if strict && hasDays {
+				return MaintenanceWindow{}, false
+			}
+			hasDays = true
 			daysPart := strings.TrimPrefix(field, "days=")
 			for _, day := range strings.Split(daysPart, "|") {
 				if idx := parseDayToken(strings.TrimSpace(day)); idx >= 0 {
 					days[idx] = true
+				} else if strict {
+					return MaintenanceWindow{}, false
 				}
 			}
 		} else if strings.HasPrefix(field, "time=") {
+			if strict && hasTime {
+				return MaintenanceWindow{}, false
+			}
+			hasTime = true
 			timeExpr = strings.TrimPrefix(field, "time=")
+		} else if strict {
+			return MaintenanceWindow{}, false
 		}
 	}
 	start, end, ok := parseTimeRange(strings.TrimSpace(timeExpr))
-	if !ok {
+	if !ok || (strict && start == end) {
 		return MaintenanceWindow{}, false
 	}
 	return MaintenanceWindow{Days: days, StartMinutes: start, EndMinutes: end}, true
@@ -168,14 +174,19 @@ func ValidateMaintenanceWindows(value string) error {
 		return nil
 	}
 	segments := strings.Split(v, ";")
+	validWindows := 0
 	for _, segment := range segments {
 		segment = strings.TrimSpace(segment)
 		if segment == "" {
 			continue
 		}
-		if _, ok := parseSingleWindow(segment); !ok {
-			return fmt.Errorf("无效的维护窗口配置: %q（期望格式如 time=22:00-06:00 或 days=sat,sun,time=00:00-23:59）", segment)
+		if _, ok := parseSingleWindow(segment, true); !ok {
+			return fmt.Errorf("维护窗口 %q 无效，请使用 time=22:00-06:00 或 days=sat|sun,time=01:00-05:00，起止时间不能相同", segment)
 		}
+		validWindows++
+	}
+	if validWindows == 0 {
+		return fmt.Errorf("请至少填写一个维护窗口，或留空表示不限制")
 	}
 	return nil
 }

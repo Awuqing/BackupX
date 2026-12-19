@@ -89,6 +89,18 @@ func TestParseAndCheck_Multiple(t *testing.T) {
 }
 
 func TestValidateMaintenanceWindows(t *testing.T) {
+	for _, v := range []string{"days=bad,time=01:00-03:00", "days=sat,sun,time=11:00-12:00", "days=mon|xyz,time=22:00-02:00", "days=mon,days=wed,time=01:00-02:00", "time=01:00-02:00,time=02:00-03:00", "time=00:00-00:00", "; ;"} {
+		if err := ValidateMaintenanceWindows(v); err == nil {
+			t.Errorf("unexpected acceptance of %q", v)
+		}
+	}
+	if err := ValidateMaintenanceWindows("days=sat|sun,time=10:00-13:00;time=23:00-01:00"); err != nil {
+		t.Fatal(err)
+	}
+	// 旧数据仍按原有规则读取，不改变已经部署的调度时段。
+	if windows := ParseMaintenanceWindows("days=sat,sun,time=11:00-12:00"); len(windows) != 1 || !windows[0].Days[6] || windows[0].Days[0] {
+		t.Fatal("legacy window changed")
+	}
 	if err := ValidateMaintenanceWindows(""); err != nil {
 		t.Fatalf("empty should be valid, got %v", err)
 	}
