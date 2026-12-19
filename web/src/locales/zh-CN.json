@@ -564,7 +564,12 @@
     "viewReplicas": "同一备份的复制记录",
     "copyDetail": "复制详情 #{{id}}",
     "auto": "自动复制",
-    "related": "关联记录"
+    "related": "关联记录",
+    "restoreDetail": "恢复记录 #{{id}}",
+    "verifyDetail": "验证记录 #{{id}}",
+    "sourceNode": "备份源节点",
+    "restoreDirectory": "指定目录",
+    "verifySummary": "验证摘要"
   },
   "copies": {
     "action": "复制到存储",

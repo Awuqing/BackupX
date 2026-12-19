@@ -20,6 +20,7 @@ export interface RestoreRecordSummary {
 }
 
 export interface RestoreRecordDetail extends RestoreRecordSummary {
+  targetPath?: string
   logContent: string
   logEvents?: BackupLogEvent[]
 }

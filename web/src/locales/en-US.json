@@ -564,7 +564,12 @@
     "viewReplicas": "All copies of this backup",
     "copyDetail": "Replication #{{id}}",
     "auto": "Automatic replication",
-    "related": "Related records"
+    "related": "Related records",
+    "restoreDetail": "Restore #{{id}}",
+    "verifyDetail": "Verification #{{id}}",
+    "sourceNode": "Backup node",
+    "restoreDirectory": "Destination directory",
+    "verifySummary": "Verification summary"
   },
   "copies": {
     "action": "Copy to storage",
