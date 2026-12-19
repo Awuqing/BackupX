@@ -40,12 +40,13 @@ func (h *EventsHandler) Stream(c *gin.Context) {
 		response.Error(c, apperror.Internal("EVENTS_STREAM_UNSUPPORTED", "当前连接不支持 SSE", nil))
 		return
 	}
-	// 首先发送一次 hello 让客户端确认连通
-	_, _ = fmt.Fprintf(c.Writer, ": connected %d\n\n", time.Now().Unix())
-	flusher.Flush()
-
+	// 先注册订阅，再确认连通，避免首条事件落在两者之间。
 	ch, cancel := h.broadcaster.Subscribe(32)
 	defer cancel()
+	if _, err := fmt.Fprintf(c.Writer, ": connected %d\n\n", time.Now().Unix()); err != nil {
+		return
+	}
+	flusher.Flush()
 
 	heartbeat := time.NewTicker(25 * time.Second)
 	defer heartbeat.Stop()
