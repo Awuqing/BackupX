@@ -203,6 +203,48 @@ func TestBackupExecutionServiceRunTaskByIDSync(t *testing.T) {
 	}
 }
 
+type baselineProbe struct {
+	backup.BackupRunner
+	check func()
+}
+
+func (p baselineProbe) Run(ctx context.Context, spec backup.TaskSpec, writer backup.LogWriter) (*backup.RunResult, error) {
+	p.check()
+	return p.BackupRunner.Run(ctx, spec, writer)
+}
+
+func TestDifferentialProtectsBaselineBeforePackaging(t *testing.T) {
+	service, _, tasks, _, records, _, _ := newExecutionTestServices(t)
+	ctx := context.Background()
+	task, err := tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.BackupMode = model.BackupModeDifferential
+	if err := tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	full, err := service.RunTaskByIDSync(ctx, 1)
+	if err != nil || full.Status != "success" {
+		t.Fatalf("full: %+v, %v", full, err)
+	}
+	checked := false
+	service.runnerRegistry.Register(baselineProbe{backup.NewFileRunner(), func() {
+		checked = true
+		n, err := records.CountDependentDifferentials(ctx, full.ID)
+		if err != nil || n != 1 {
+			t.Fatalf("missing dependency at runner start: %d, %v", n, err)
+		}
+		if err := service.DeleteRecord(ctx, full.ID); err == nil {
+			t.Fatal("deleted active baseline")
+		}
+	}})
+	diff, err := service.RunTaskByIDSync(ctx, 1)
+	if err != nil || !checked || diff.Status != "success" || diff.BaseRecordID != full.ID || diff.BackupKind != "differential" {
+		t.Fatalf("diff: %+v, %v", diff, err)
+	}
+}
+
 type dependentProbe func(context.Context, uint) ([]uint, error)
 
 func (probe dependentProbe) TriggerDependents(ctx context.Context, id uint) ([]uint, error) {

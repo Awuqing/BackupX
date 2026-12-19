@@ -1030,17 +1030,22 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			return
 		}
 		spec.MySQLBase, baseRecordID = base, baseID
-		if baseID > 0 {
-			record, err := s.records.FindByID(ctx, recordID)
-			if err != nil || record == nil {
-				errMessage = "无法为 MySQL 日志归档保留基线"
-				return
-			}
-			record.BackupKind, record.BaseRecordID = model.BackupKindBinlog, baseID
-			if err := s.records.Update(ctx, record); err != nil {
-				errMessage = err.Error()
-				return
-			}
+	}
+	if baseRecordID > 0 {
+		kind := model.BackupKindDifferential
+		if spec.MySQLPITR {
+			kind = model.BackupKindBinlog
+		}
+		reserved, err := s.records.ReserveBase(ctx, recordID, baseRecordID, kind)
+		if err != nil {
+			errMessage = err.Error()
+			logger.Errorf("登记全量基线 #%d 失败：%v", baseRecordID, err)
+			return
+		}
+		if !reserved {
+			errMessage = fmt.Sprintf("全量基线 #%d 已不可用或执行已结束，请重新备份", baseRecordID)
+			logger.Errorf("%s", errMessage)
+			return
 		}
 	}
 	runner, err := s.runnerRegistry.Runner(spec.Type)
@@ -1089,6 +1094,9 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		if !result.MySQLCheckpoint.Full {
 			backupKind = model.BackupKindBinlog
 		}
+	}
+	if backupKind == model.BackupKindFull {
+		baseRecordID = 0
 	}
 	finalPath := result.ArtifactPath
 	if strings.EqualFold(task.Compression, "gzip") && !strings.HasSuffix(strings.ToLower(finalPath), ".gz") {
