@@ -21,9 +21,7 @@ type NotificationUpsertInput struct {
 	Enabled   bool   `json:"enabled"`
 	OnSuccess bool   `json:"onSuccess"`
 	OnFailure bool   `json:"onFailure"`
-	// EventTypes 订阅的扩展事件列表。与 OnSuccess/OnFailure 并存：
-	//   - 两者均空时，订阅"备份成功/失败"对应原有语义（兼容）。
-	//   - EventTypes 显式指定时优先按清单匹配。
+	// 更新时省略 EventTypes 保留既有订阅，显式传 [] 切回 OnSuccess/OnFailure。
 	EventTypes []string       `json:"eventTypes"`
 	Config     map[string]any `json:"config" binding:"required"`
 }
@@ -347,6 +345,34 @@ func channelConfig(kind string, raw map[string]any) map[string]any {
 }
 
 func (s *NotificationService) buildNotification(existing *model.Notification, input NotificationUpsertInput) (*model.Notification, error) {
+	var previous []string
+	if existing != nil {
+		previous = decodeEventTypes(existing.EventTypes)
+		if input.EventTypes == nil {
+			input.EventTypes = previous
+		}
+	}
+	for _, value := range input.EventTypes {
+		event := strings.TrimSpace(value)
+		switch event {
+		case model.NotificationEventBackupSuccess, model.NotificationEventBackupFailed,
+			model.NotificationEventRestoreSuccess, model.NotificationEventRestoreFailed,
+			model.NotificationEventVerifyFailed, model.NotificationEventSLAViolation,
+			model.NotificationEventStorageUnhealthy, model.NotificationEventStorageCapacity,
+			model.NotificationEventReplicationFailed, model.NotificationEventAgentOutdated:
+		default:
+			// 降级后允许保留已有的新版事件，但不接受拼写错误的新订阅。
+			if !containsString(previous, event) {
+				return nil, apperror.BadRequest("NOTIFICATION_EVENT_INVALID", "订阅包含未知通知事件", nil)
+			}
+		}
+	}
+	events := encodeEventTypes(input.EventTypes)
+	if events != "" {
+		active := decodeEventTypes(events)
+		input.OnSuccess = containsString(active, model.NotificationEventBackupSuccess)
+		input.OnFailure = containsString(active, model.NotificationEventBackupFailed)
+	}
 	kind := strings.TrimSpace(input.Type)
 	configMap := channelConfig(kind, input.Config)
 	sensitive := s.registry.SensitiveFields(kind)
@@ -376,7 +402,7 @@ func (s *NotificationService) buildNotification(existing *model.Notification, in
 		Enabled:          input.Enabled,
 		OnSuccess:        input.OnSuccess,
 		OnFailure:        input.OnFailure,
-		EventTypes:       encodeEventTypes(input.EventTypes),
+		EventTypes:       events,
 	}
 	return item, nil
 }

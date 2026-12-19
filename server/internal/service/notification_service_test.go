@@ -1,7 +1,10 @@
 package service
 
 import (
+	"slices"
 	"testing"
+
+	"backupx/server/internal/model"
 
 	"backupx/server/internal/notify"
 	"backupx/server/internal/storage/codec"
@@ -74,5 +77,60 @@ func TestNotificationMasksEndpointAndKeepsOnlyCurrentProvider(t *testing.T) {
 	}
 	if len(raw) != 2 || raw["botToken"] != "fixture" {
 		t.Fatal("provider change must drop stale properties")
+	}
+}
+
+func TestNotificationSubscriptionUpdateAndDelivery(t *testing.T) {
+	_, svc, fake, _, _, _ := newDashboardNotificationTestDeps(t)
+	ctx := t.Context()
+	input := NotificationUpsertInput{
+		Name: "events", Type: "webhook", Enabled: true, OnFailure: true,
+		EventTypes: []string{" verify_failed ", "storage_capacity_warning", "verify_failed"},
+		Config:     map[string]any{"url": "https://example.invalid"},
+	}
+	created, err := svc.Create(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.OnFailure || !slices.Equal(created.EventTypes, []string{"verify_failed", "storage_capacity_warning"}) {
+		t.Fatal("event whitelist must take precedence over legacy flags")
+	}
+	input.EventTypes = nil
+	input.Name = "renamed"
+	renamed, err := svc.Update(ctx, created.ID, input)
+	if err != nil || !slices.Equal(renamed.EventTypes, created.EventTypes) {
+		t.Fatalf("old client lost subscriptions: %v", err)
+	}
+	send := func(event string) {
+		t.Helper()
+		if err := svc.DispatchEvent(ctx, event, "test", "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(model.NotificationEventBackupFailed)
+	send(model.NotificationEventVerifyFailed)
+	if len(fake.messages) != 1 || fake.messages[0].Fields["eventType"] != "verify_failed" {
+		t.Fatal("unexpected explicit delivery")
+	}
+	input.EventTypes = []string{"backup_failed,verify_failed"}
+	if _, err := svc.Update(ctx, created.ID, input); err == nil {
+		t.Fatal("invalid event accepted")
+	}
+	input.EventTypes = []string{}
+	if _, err := svc.Update(ctx, created.ID, input); err != nil {
+		t.Fatal(err)
+	}
+	send(model.NotificationEventVerifyFailed)
+	send(model.NotificationEventBackupFailed)
+	if len(fake.messages) != 2 || fake.messages[1].Fields["eventType"] != "backup_failed" {
+		t.Fatal("failed to restore legacy delivery")
+	}
+	input.Enabled = false
+	if _, err := svc.Update(ctx, created.ID, input); err != nil {
+		t.Fatal(err)
+	}
+	send(model.NotificationEventBackupFailed)
+	if len(fake.messages) != 2 {
+		t.Fatal("disabled channel received an event")
 	}
 }
