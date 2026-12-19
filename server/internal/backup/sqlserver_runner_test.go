@@ -139,6 +139,7 @@ func TestSQLServerValidationAndRestoreSQL(t *testing.T) {
 		func(d *DatabaseSpec) { d.Names = []string{"one,two"} },
 		func(d *DatabaseSpec) { d.Names = []string{"one", "two"} },
 		func(d *DatabaseSpec) { d.Names = []string{"tempdb"} },
+		func(d *DatabaseSpec) { d.Names = []string{" TeMpDb "} },
 		func(d *DatabaseSpec) { d.Port = 65536 },
 		func(d *DatabaseSpec) { d.ExtraConfig = `{"trustServerCertificate":"true"}` },
 	} {
