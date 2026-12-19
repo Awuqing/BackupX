@@ -206,3 +206,31 @@ func TestNodeServiceListIncludesQueueHealthSummary(t *testing.T) {
 		t.Fatalf("expected oldest active metadata, got %#v", got.Queue)
 	}
 }
+
+type unavailableNodeQueue struct {
+	repository.AgentCommandRepository
+}
+
+func (unavailableNodeQueue) NodeQueueSummaries(context.Context) (map[uint]repository.AgentCommandQueueSummary, error) {
+	return nil, context.DeadlineExceeded
+}
+
+func TestNodeListReportsQueueFailureSeparatelyFromConnectionAndVersion(t *testing.T) {
+	online := time.Now().UTC()
+	svc := NewNodeService(&nodeRepoStub{nodes: []model.Node{
+		{ID: 1, Status: "online", AgentVer: "v2.6.0", LastSeen: online},
+		{ID: 2, Status: "online", AgentVer: "v2.5.9", LastSeen: online.Add(-time.Hour)},
+		{ID: 3, Status: "online", AgentVer: "", LastSeen: online},
+	}}, "v2.6.3")
+	svc.SetAgentCommandRepository(unavailableNodeQueue{})
+	items, err := svc.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 3 || !items[0].QueueUnavailable || items[0].Health != "unknown" || items[0].Status != "online" || items[1].Health != "offline" {
+		t.Fatalf("invalid queue fallback: %+v", items)
+	}
+	if items[0].VersionStatus != "current" || items[1].VersionStatus != "outdated" || items[2].VersionStatus != "unknown" {
+		t.Fatalf("invalid version status: %+v", items)
+	}
+}

@@ -22,24 +22,26 @@ import (
 
 // NodeSummary is the API response for node listings.
 type NodeSummary struct {
-	ID             uint      `json:"id"`
-	Name           string    `json:"name"`
-	Hostname       string    `json:"hostname"`
-	IPAddress      string    `json:"ipAddress"`
-	Status         string    `json:"status"`
-	IsLocal        bool      `json:"isLocal"`
-	OS             string    `json:"os"`
-	Arch           string    `json:"arch"`
-	AgentVersion   string    `json:"agentVersion"`
-	LastSeen       time.Time `json:"lastSeen"`
-	MaxConcurrent  int       `json:"maxConcurrent"`
-	BandwidthLimit string    `json:"bandwidthLimit"`
-	Labels         string    `json:"labels"`
-	CreatedAt      time.Time `json:"createdAt"`
-	Queue          NodeQueue `json:"queue"`
-	RunningTasks   int       `json:"runningTasks"`
-	LastError      string    `json:"lastError,omitempty"`
-	Health         string    `json:"health"`
+	ID               uint      `json:"id"`
+	Name             string    `json:"name"`
+	Hostname         string    `json:"hostname"`
+	IPAddress        string    `json:"ipAddress"`
+	Status           string    `json:"status"`
+	IsLocal          bool      `json:"isLocal"`
+	OS               string    `json:"os"`
+	Arch             string    `json:"arch"`
+	AgentVersion     string    `json:"agentVersion"`
+	VersionStatus    string    `json:"versionStatus"`
+	QueueUnavailable bool      `json:"queueUnavailable,omitempty"`
+	LastSeen         time.Time `json:"lastSeen"`
+	MaxConcurrent    int       `json:"maxConcurrent"`
+	BandwidthLimit   string    `json:"bandwidthLimit"`
+	Labels           string    `json:"labels"`
+	CreatedAt        time.Time `json:"createdAt"`
+	Queue            NodeQueue `json:"queue"`
+	RunningTasks     int       `json:"runningTasks"`
+	LastError        string    `json:"lastError,omitempty"`
+	Health           string    `json:"health"`
 }
 
 type NodeQueue struct {
@@ -148,10 +150,10 @@ func (s *NodeService) List(ctx context.Context) ([]NodeSummary, error) {
 	if err != nil {
 		return nil, err
 	}
-	queueByNode := s.loadQueueSummaries(ctx)
+	queueByNode, unavailable := s.loadQueueSummaries(ctx)
 	result := make([]NodeSummary, len(nodes))
 	for i, n := range nodes {
-		result[i] = s.toNodeSummary(&n, queueByNode[n.ID])
+		result[i] = s.toNodeSummary(&n, queueByNode[n.ID], unavailable)
 	}
 	return result, nil
 }
@@ -164,40 +166,39 @@ func (s *NodeService) Get(ctx context.Context, id uint) (*NodeSummary, error) {
 	if node == nil {
 		return nil, apperror.New(http.StatusNotFound, "NODE_NOT_FOUND", "节点不存在", nil)
 	}
-	queueByNode := s.loadQueueSummaries(ctx)
-	summary := s.toNodeSummary(node, queueByNode[node.ID])
+	queueByNode, unavailable := s.loadQueueSummaries(ctx)
+	summary := s.toNodeSummary(node, queueByNode[node.ID], unavailable)
 	return &summary, nil
 }
 
-func (s *NodeService) loadQueueSummaries(ctx context.Context) map[uint]repository.AgentCommandQueueSummary {
+func (s *NodeService) loadQueueSummaries(ctx context.Context) (map[uint]repository.AgentCommandQueueSummary, bool) {
 	if s.cmdRepo == nil {
-		return nil
+		return nil, false
 	}
 	summaries, err := s.cmdRepo.NodeQueueSummaries(ctx)
-	if err != nil {
-		return nil
-	}
-	return summaries
+	return summaries, err != nil
 }
 
-func (s *NodeService) toNodeSummary(node *model.Node, queue repository.AgentCommandQueueSummary) NodeSummary {
+func (s *NodeService) toNodeSummary(node *model.Node, queue repository.AgentCommandQueueSummary, unavailable bool) NodeSummary {
 	// 以 LastSeen 实时推导状态，避免读到后台监控尚未刷新的过期 "online"。
 	effStatus := node.EffectiveStatus(time.Now().UTC())
 	summary := NodeSummary{
-		ID:             node.ID,
-		Name:           node.Name,
-		Hostname:       node.Hostname,
-		IPAddress:      node.IPAddress,
-		Status:         effStatus,
-		IsLocal:        node.IsLocal,
-		OS:             node.OS,
-		Arch:           node.Arch,
-		AgentVersion:   node.AgentVer,
-		LastSeen:       node.LastSeen,
-		MaxConcurrent:  node.MaxConcurrent,
-		BandwidthLimit: node.BandwidthLimit,
-		Labels:         node.Labels,
-		CreatedAt:      node.CreatedAt,
+		ID:               node.ID,
+		Name:             node.Name,
+		Hostname:         node.Hostname,
+		IPAddress:        node.IPAddress,
+		Status:           effStatus,
+		IsLocal:          node.IsLocal,
+		OS:               node.OS,
+		Arch:             node.Arch,
+		AgentVersion:     node.AgentVer,
+		VersionStatus:    resolveVersionStatus(*node, s.version),
+		QueueUnavailable: unavailable,
+		LastSeen:         node.LastSeen,
+		MaxConcurrent:    node.MaxConcurrent,
+		BandwidthLimit:   node.BandwidthLimit,
+		Labels:           node.Labels,
+		CreatedAt:        node.CreatedAt,
 		Queue: NodeQueue{
 			Pending:        queue.Pending,
 			Dispatched:     queue.Dispatched,
@@ -208,6 +209,9 @@ func (s *NodeService) toNodeSummary(node *model.Node, queue repository.AgentComm
 		RunningTasks: queue.Running,
 		LastError:    queue.LastError,
 		Health:       nodeHealth(effStatus, queue),
+	}
+	if unavailable && effStatus == model.NodeStatusOnline {
+		summary.Health = "unknown"
 	}
 	if queue.OldestActiveAt != nil {
 		summary.Queue.OldestActiveAgeS = int(time.Since(*queue.OldestActiveAt).Seconds())
