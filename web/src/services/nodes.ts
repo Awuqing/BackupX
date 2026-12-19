@@ -7,8 +7,8 @@ import type {
   InstallTokenResult,
 } from '../types/nodes'
 
-export async function listNodes() {
-  const response = await http.get<ApiEnvelope<NodeSummary[]>>('/nodes')
+export async function listNodes(signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<NodeSummary[]>>('/nodes', { signal })
   return unwrapApiEnvelope(response.data)
 }
 

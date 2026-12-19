@@ -129,7 +129,9 @@ export function ClusterPanel({ data, failed }: { data?: ClusterOverview; failed:
             t('dashboard.node'),
             (item) => (
               <>
-                <span>{item.name}</span>
+                <Link className="bx-link" to={'/nodes?nodeId=' + item.id}>
+                  {item.name}
+                </Link>
                 <span className="bx-muted">{item.hostname}</span>
               </>
             ),

@@ -1,0 +1,26 @@
+.bx-node-version {
+  margin-inline-start: auto;
+  overflow-wrap: anywhere;
+}
+.bx-node-error {
+  width: 100%;
+  white-space: pre-wrap;
+  font-size: 13px;
+  color: var(--bx-muted);
+}
+.bx-node-error summary {
+  cursor: pointer;
+  color: #1856cd;
+}
+.bx-node-error[open] {
+  max-height: 145px;
+  overflow-y: auto;
+}
+.bx-node-error summary:focus-visible {
+  outline-offset: -2px;
+}
+@media (max-width: 640px) {
+  .bx-node-version {
+    margin: 0;
+  }
+}
