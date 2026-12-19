@@ -150,7 +150,7 @@ export function BackupTaskFormDrawer({
   const draftId = useRef<number>()
   const stepHeader = useRef<HTMLDivElement>(null)
   const { t } = useTranslation()
-  const nameLabel = template ? t('template.name') : '任务名称'
+  const nameLabel = template ? t('template.name') : t('backup.taskName')
   const hasPool = Boolean(draft.nodePoolTag?.trim())
   const usesAgent = (draft.nodeId > 0 && draft.nodeId !== localNodeId) || hasPool
   const browseNodeId = hasPool ? undefined : draft.nodeId || localNodeId
@@ -308,60 +308,60 @@ export function BackupTaskFormDrawer({
 
   function validateStep(step: number, value: BackupTaskPayload) {
     if (step === 0) {
-      if (!value.name.trim()) return template ? t('template.nameRequired') : '请输入任务名称'
+      if (!value.name.trim())
+        return template ? t('template.nameRequired') : t('taskForm.nameRequired')
       if (hasPool && (value.type === 'sqlserver' || mysqlPitrEnabled))
-        return '请为当前备份方式选择固定源服务器'
+        return t('taskForm.fixedRequired')
       return ''
     }
     if (step === 2) {
       if (!value.storageTargetIds || value.storageTargetIds.length === 0) {
-        return '请选择至少一个存储目标'
+        return t('taskForm.targetRequired')
       }
       if (value.verifyEnabled && !canVerify) return t('records.verifyUnsupported')
-      if (value.verifyEnabled && !value.verifyCronExpr.trim()) return '请填写验证 Cron 表达式'
+      if (value.verifyEnabled && !value.verifyCronExpr.trim()) return t('taskForm.verifyRequired')
       if (value.retentionDays < 0) {
-        return '保留天数不能小于 0'
+        return t('taskForm.daysInvalid')
       }
       if (value.maxBackups < 0) {
-        return '最大保留份数不能小于 0'
+        return t('taskForm.copiesInvalid')
       }
       if (value.backupMode !== 'full' && usesAgent) {
-        return '差异备份和 CDC 仓库模式仅支持 Master 本机执行'
+        return t('taskForm.localRequired')
       }
       if (value.backupMode === 'repository' && value.replicationTargetIds.length > 0) {
-        return 'CDC 仓库模式请直接多选存储目标，不能使用对象级副本复制'
+        return t('taskForm.cdcInvalid')
       }
       return ''
     }
     if (isFileBackupTask(value.type)) {
       const validPaths = (value.sourcePaths ?? []).filter((p) => p.trim())
       if (validPaths.length === 0 && !value.sourcePath.trim()) {
-        return '请输入至少一个源路径'
+        return t('taskForm.pathRequired')
       }
     }
     if (isSQLiteBackupTask(value.type) && !value.dbPath.trim()) {
-      return '请输入 SQLite 数据库路径'
+      return t('taskForm.sqliteRequired')
     }
     if (isDatabaseBackupTask(value.type)) {
       if (!value.dbHost.trim()) {
-        return '请输入数据库主机'
+        return t('taskForm.hostRequired')
       }
       if (!Number.isInteger(value.dbPort) || value.dbPort <= 0 || value.dbPort > 65535) {
-        return '请输入正确的数据库端口'
+        return t('taskForm.portInvalid')
       }
       if (!value.dbUser.trim()) {
-        return '请输入数据库用户名'
+        return t('taskForm.userRequired')
       }
       if (!keepsPassword && !hasDatabasePassword(value.dbPassword)) {
         return t(storedPassword ? 'taskForm.replacePassword' : 'taskForm.password')
       }
       if (!mysqlPitrEnabled && !value.dbName.trim()) {
-        return '请输入数据库名称'
+        return t('taskForm.databaseRequired')
       }
     }
     if (value.type === 'sqlserver') {
-      if (value.dbName.includes(',') || /[\r\n]/.test(value.dbName))
-        return 'SQL Server 每个任务只能填写一个数据库'
+      if (value.dbName.includes(',') || /[\r\n]/.test(value.dbName)) return t('taskForm.singleDb')
     }
     return ''
   }
@@ -397,7 +397,9 @@ export function BackupTaskFormDrawer({
     try {
       await onSubmit(nextValue, initialValue?.id)
     } catch (cause) {
-      setError(resolveErrorMessage(cause, template ? t('template.saveFailed') : '保存备份任务失败'))
+      setError(
+        resolveErrorMessage(cause, template ? t('template.saveFailed') : t('taskForm.saveFailed')),
+      )
     }
   }
 
@@ -411,14 +413,14 @@ export function BackupTaskFormDrawer({
               aria-label={nameLabel}
               maxLength={template ? 128 : 100}
               value={draft.name}
-              placeholder={template ? t('template.nameHint') : '例如：生产站点每日备份'}
+              placeholder={template ? t('template.nameHint') : t('taskForm.nameHint')}
               onChange={(value) => updateDraft({ name: value })}
             />
           </div>
           <div>
-            <Typography.Text>备份类型</Typography.Text>
+            <Typography.Text>{t('backup.taskType')}</Typography.Text>
             <Select
-              aria-label="备份类型"
+              aria-label={t('backup.taskType')}
               value={draft.type}
               options={backupTaskTypeOptions(t)}
               onChange={(value) => updateTaskType(value as BackupTaskType)}
@@ -466,7 +468,7 @@ export function BackupTaskFormDrawer({
           }
         />
         <div>
-          <Typography.Text>执行计划</Typography.Text>
+          <Typography.Text>{t('taskForm.schedule')}</Typography.Text>
           <CronInput
             value={draft.cronExpr}
             onChange={(value) => updateDraft({ cronExpr: value })}
@@ -474,9 +476,11 @@ export function BackupTaskFormDrawer({
           {visible && <SchedulePreview expr={draft.cronExpr} windows={draft.maintenanceWindows} />}
         </div>
         <Space align="center" size="medium">
-          <Typography.Text>{template ? t('template.enableOnApply') : '启用任务'}</Typography.Text>
+          <Typography.Text>
+            {template ? t('template.enableOnApply') : t('taskForm.enable')}
+          </Typography.Text>
           <Switch
-            aria-label={template ? t('template.enableOnApply') : '启用任务'}
+            aria-label={template ? t('template.enableOnApply') : t('taskForm.enable')}
             checked={draft.enabled}
             onChange={(checked) => updateDraft({ enabled: checked })}
           />
@@ -731,7 +735,7 @@ export function BackupTaskFormDrawer({
           <Typography.Text type="secondary">SAP HANA 扩展配置</Typography.Text>
         </Divider>
         <div>
-          <Typography.Text>备份类型</Typography.Text>
+          <Typography.Text>{t('backup.taskType')}</Typography.Text>
           <Select
             style={{ width: '100%' }}
             value={hana.backupType}
@@ -1093,8 +1097,8 @@ export function BackupTaskFormDrawer({
         template
           ? t(initialValue ? 'template.edit' : 'template.create')
           : initialValue
-            ? '编辑备份任务'
-            : '新建备份任务'
+            ? t('taskForm.edit')
+            : t('taskForm.create')
       }
       visible={visible}
       onCancel={() => {
@@ -1111,20 +1115,20 @@ export function BackupTaskFormDrawer({
           )}
           <div className="bx-edit-actions">
             <Button disabled={loading} onClick={onCancel}>
-              取消
+              {t('common.cancel')}
             </Button>
             {currentStep > 0 && (
               <Button disabled={loading} onClick={() => changeStep(currentStep - 1)}>
-                上一步
+                {t('taskForm.previous')}
               </Button>
             )}
             {currentStep < 2 ? (
               <Button type="primary" onClick={() => changeStep(currentStep + 1)}>
-                下一步
+                {t('taskForm.next')}
               </Button>
             ) : (
               <Button type="primary" loading={loading} onClick={handleSubmit}>
-                {template ? t('template.save') : '保存任务'}
+                {template ? t('template.save') : t('taskForm.save')}
               </Button>
             )}
           </div>
@@ -1133,9 +1137,9 @@ export function BackupTaskFormDrawer({
     >
       <div ref={stepHeader} className="bx-task-steps">
         <Steps current={currentStep + 1} size="small">
-          <Steps.Step title="基础信息" />
-          <Steps.Step title="源配置" />
-          <Steps.Step title="存储与策略" />
+          <Steps.Step title={t('taskForm.basics')} />
+          <Steps.Step title={t('taskForm.source')} />
+          <Steps.Step title={t('taskForm.policy')} />
         </Steps>
       </div>
       {currentStep === 0 ? renderBasicStep() : null}
