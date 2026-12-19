@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,6 +32,48 @@ func templateHarness(t *testing.T) *TaskTemplateService {
 	}
 	tasks := NewBackupTaskService(repository.NewBackupTaskRepository(db), targets, codec.NewConfigCipher("template-fixture"))
 	return NewTaskTemplateService(repository.NewTaskTemplateRepository(db), tasks)
+}
+
+func TestTaskTemplateApplyOverride(t *testing.T) {
+	ctx := t.Context()
+	s := templateHarness(t)
+	tpl, err := s.Create(ctx, "admin", TaskTemplateUpsertInput{Name: "sites", Payload: BackupTaskUpsertInput{
+		Type: "file", Name: "site", SourcePath: "/a", SourcePaths: []string{"/a", "/b"}, NodePoolTag: "sites", StorageTargetID: 1,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := uint(0)
+	rows := []TaskTemplateVariables{
+		{Name: "single", SourcePath: " /c ", NodeID: &local},
+		{Name: "multiple", SourcePath: "/ignored", SourcePaths: []string{"/d", " /e "}},
+		{Name: "empty", SourcePaths: []string{" "}},
+		{Name: "inherited"},
+	}
+	results, err := s.Apply(ctx, tpl.ID, TaskTemplateApplyInput{Variables: rows})
+	if err != nil || len(results) != len(rows) {
+		t.Fatalf("apply: %v %+v", err, results)
+	}
+	for i, paths := range [][]string{{"/c"}, {"/d", "/e"}, nil, {"/a", "/b"}} {
+		r := results[i]
+		if r.Name != rows[i].Name || r.Success != (paths != nil) {
+			t.Fatalf("row %d: %+v", i, r)
+		}
+		if paths == nil {
+			continue
+		}
+		task, err := s.tasks.Get(ctx, r.TaskID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if task.Enabled || task.SourcePath != paths[0] || !slices.Equal(task.SourcePaths, paths) || (i == 0) != (task.NodePoolTag == "") {
+			t.Fatalf("row %d: paths=%v pool=%q enabled=%v", i, task.SourcePaths, task.NodePoolTag, task.Enabled)
+		}
+	}
+	sqlite := mergeVariables(BackupTaskUpsertInput{DBPath: "/default.db"}, TaskTemplateVariables{DBPath: " /other.db "})
+	if sqlite.DBPath != "/other.db" {
+		t.Fatal(sqlite.DBPath)
+	}
 }
 
 func TestTaskTemplateCredentials(t *testing.T) {

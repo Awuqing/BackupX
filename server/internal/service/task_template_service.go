@@ -47,7 +47,7 @@ type TaskTemplateUpsertInput struct {
 // TaskTemplateApplyInput 应用模板批量创建任务。
 // 每个 Variables 条目会用 Variables 中的字段覆盖模板 Payload 生成一个新任务：
 //   - name 必填（覆盖模板 Name，任务命名）
-//   - sourcePath / sourcePaths / dbHost / dbName 若提供则覆盖
+//   - sourcePath / sourcePaths / dbHost / dbName / dbPath 若提供则覆盖
 type TaskTemplateApplyInput struct {
 	Variables []TaskTemplateVariables `json:"variables" binding:"required,min=1,max=100"`
 }
@@ -58,6 +58,7 @@ type TaskTemplateVariables struct {
 	SourcePaths []string `json:"sourcePaths"`
 	DBHost      string   `json:"dbHost"`
 	DBName      string   `json:"dbName"`
+	DBPath      string   `json:"dbPath"`
 	Tags        string   `json:"tags"`
 	NodeID      *uint    `json:"nodeId"`
 }
@@ -233,7 +234,7 @@ func (s *TaskTemplateService) Delete(ctx context.Context, id uint) error {
 }
 
 // Apply 从模板批量创建任务。best-effort：单个失败不影响其他。
-// 每个 Variables 条目按 name 覆盖任务名；其他字段（sourcePath/dbHost/dbName/tags/nodeId）非空则覆盖模板对应字段。
+// 每行按 name 覆盖任务名，其他字段非空则覆盖。显式 nodeId=0 表示本机。
 func (s *TaskTemplateService) Apply(ctx context.Context, id uint, input TaskTemplateApplyInput) ([]TaskTemplateApplyResult, error) {
 	template, err := s.loadTemplate(ctx, id)
 	if err != nil {
@@ -267,11 +268,12 @@ func (s *TaskTemplateService) Apply(ctx context.Context, id uint, input TaskTemp
 func mergeVariables(base BackupTaskUpsertInput, v TaskTemplateVariables) BackupTaskUpsertInput {
 	out := base
 	out.Name = strings.TrimSpace(v.Name)
-	if strings.TrimSpace(v.SourcePath) != "" {
+	if len(v.SourcePaths) > 0 || strings.TrimSpace(v.SourcePath) != "" {
 		out.SourcePath = strings.TrimSpace(v.SourcePath)
-	}
-	if len(v.SourcePaths) > 0 {
-		out.SourcePaths = v.SourcePaths
+		out.SourcePaths = resolveSourcePaths(BackupTaskUpsertInput{SourcePath: v.SourcePath, SourcePaths: v.SourcePaths})
+		if len(out.SourcePaths) > 0 {
+			out.SourcePath = out.SourcePaths[0]
+		}
 	}
 	if strings.TrimSpace(v.DBHost) != "" {
 		out.DBHost = strings.TrimSpace(v.DBHost)
@@ -279,11 +281,15 @@ func mergeVariables(base BackupTaskUpsertInput, v TaskTemplateVariables) BackupT
 	if strings.TrimSpace(v.DBName) != "" {
 		out.DBName = strings.TrimSpace(v.DBName)
 	}
+	if strings.TrimSpace(v.DBPath) != "" {
+		out.DBPath = strings.TrimSpace(v.DBPath)
+	}
 	if strings.TrimSpace(v.Tags) != "" {
 		out.Tags = strings.TrimSpace(v.Tags)
 	}
 	if v.NodeID != nil {
 		out.NodeID = *v.NodeID
+		out.NodePoolTag = ""
 	}
 	return out
 }
