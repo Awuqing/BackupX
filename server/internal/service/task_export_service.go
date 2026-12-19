@@ -57,12 +57,19 @@ type ExportedTask struct {
 	StorageTargetNames      []string `json:"storageTargetNames"`
 	ReplicationTargetNames  []string `json:"replicationTargetNames,omitempty"`
 	NodeName                string   `json:"nodeName,omitempty"`
+	NodePoolTag             string   `json:"nodePoolTag,omitempty"`
 	DependsOnTaskNames      []string `json:"dependsOnTaskNames,omitempty"`
 	Tags                    string   `json:"tags,omitempty"`
 	Compression             string   `json:"compression,omitempty"`
 	Encrypt                 bool     `json:"encrypt,omitempty"`
 	RetentionDays           *int     `json:"retentionDays,omitempty"`
 	MaxBackups              *int     `json:"maxBackups,omitempty"`
+	KeepDaily               int      `json:"keepDaily,omitempty"`
+	KeepWeekly              int      `json:"keepWeekly,omitempty"`
+	KeepMonthly             int      `json:"keepMonthly,omitempty"`
+	KeepYearly              int      `json:"keepYearly,omitempty"`
+	BackupMode              string   `json:"backupMode,omitempty"`
+	DiffFullIntervalDays    int      `json:"diffFullIntervalDays,omitempty"`
 	VerifyEnabled           bool     `json:"verifyEnabled,omitempty"`
 	VerifyCronExpr          string   `json:"verifyCronExpr,omitempty"`
 	VerifyMode              string   `json:"verifyMode,omitempty"`
@@ -126,7 +133,7 @@ func (s *TaskExportService) Export(ctx context.Context, taskIDs []uint) (*Export
 		exported = append(exported, et)
 	}
 	return &ExportPayload{
-		Version:    "v1",
+		Version:    "v2",
 		ExportedAt: time.Now().UTC(),
 		TaskCount:  len(exported),
 		Tasks:      exported,
@@ -248,12 +255,19 @@ func (s *TaskExportService) toExported(item *model.BackupTask, targetNames, node
 		StorageTargetNames:      storageNames,
 		ReplicationTargetNames:  replicationNames,
 		NodeName:                nodeName,
+		NodePoolTag:             item.NodePoolTag,
 		DependsOnTaskNames:      dependsOnNames,
 		Tags:                    item.Tags,
 		Compression:             item.Compression,
 		Encrypt:                 item.Encrypt,
 		RetentionDays:           &item.RetentionDays,
 		MaxBackups:              &item.MaxBackups,
+		KeepDaily:               item.KeepDaily,
+		KeepWeekly:              item.KeepWeekly,
+		KeepMonthly:             item.KeepMonthly,
+		KeepYearly:              item.KeepYearly,
+		BackupMode:              item.BackupMode,
+		DiffFullIntervalDays:    item.DiffFullIntervalDays,
 		VerifyEnabled:           item.VerifyEnabled,
 		VerifyCronExpr:          item.VerifyCronExpr,
 		VerifyMode:              item.VerifyMode,
@@ -288,11 +302,18 @@ func (s *TaskExportService) toUpsertInput(t ExportedTask, targetsByName, nodesBy
 		StorageTargetIDs:        idsFromNames(t.StorageTargetNames, targetsByName),
 		ReplicationTargetIDs:    idsFromNames(t.ReplicationTargetNames, targetsByName),
 		NodeID:                  nodesByName[t.NodeName],
+		NodePoolTag:             t.NodePoolTag,
 		Tags:                    t.Tags,
 		Compression:             t.Compression,
 		Encrypt:                 t.Encrypt,
 		RetentionDays:           policy.RetentionDays,
 		MaxBackups:              policy.MaxBackups,
+		KeepDaily:               t.KeepDaily,
+		KeepWeekly:              t.KeepWeekly,
+		KeepMonthly:             t.KeepMonthly,
+		KeepYearly:              t.KeepYearly,
+		BackupMode:              t.BackupMode,
+		DiffFullIntervalDays:    t.DiffFullIntervalDays,
 		VerifyEnabled:           t.VerifyEnabled,
 		VerifyCronExpr:          t.VerifyCronExpr,
 		VerifyMode:              t.VerifyMode,
