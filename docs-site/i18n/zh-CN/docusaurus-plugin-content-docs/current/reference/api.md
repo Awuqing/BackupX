@@ -132,6 +132,10 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 2. 将 `version` 和 `tasks` 提交到 `import-preview`。支持 v1、v2 和未标版本的旧文件。预检和确认请求各限 1 MiB。结果按输入顺序返回，包含从 1 开始的 `position`、`name`、`success`，以及可选的 `taskId`、`skipped`、`error`、`needsPassword`。请逐行核对，同名任务会跳过。
 3. 将确认过的任务提交到 `import`，只在这一步附上以任务名为键的 `databasePasswords`。设置 `pauseOnImport: true` 可停用新任务，控制台默认这样处理。API 省略此项时沿用文件中的启用状态。服务端先创建上游任务，各行可能部分成功，重试前请重新预检。
 
+### 批量操作
+
+`ids` 传入互不重复的正整数任务 ID。调用 `batch/toggle` 时须显式提供布尔值 `enabled`。调用 `batch/run` 后逐条检查结果，`success: true` 只表示任务已受理，使用返回的 `recordId` 追踪实际执行状态。若某行标记 `unconfirmed: true` 或请求中断，先核对备份记录再重试，避免重复触发。
+
 ### 删除任务
 
 将 `{"ids":[7,9]}` 提交到 `batch/delete-preview`，核对每项的 `recordCount`、`totalSize`、`runningCount`、`lockedCount` 和 `blockedBy`。保留各 ID 对应的 `revision` 原值。单项删除时传入 `?expectedRevision=…`，批量时在 `ids` 之外附上以 ID 为键的 `expectedRevisions`。遇到冲突请刷新并重新核对范围。批量操作逐项返回结果。清理范围详见[保留策略与删除](/docs/features/backup-types)。

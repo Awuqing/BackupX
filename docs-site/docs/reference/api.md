@@ -132,6 +132,10 @@ Retention preview accepts the same nonnegative limits as task creation. Omitted 
 2. POST the `version` and `tasks` to `import-preview`. The server accepts v1, v2 and older unversioned files. Both requests are limited to 1 MiB. Results follow the input order and include a one-based `position`, `name`, `success` and optional `taskId`, `skipped`, `error` or `needsPassword`. Check each row. Existing names are skipped.
 3. Submit the reviewed tasks to `import`. Add `databasePasswords` keyed by task name only in this request. Send `pauseOnImport: true` to disable new tasks, as the console does by default. Omitting the flag preserves the imported enabled state. The server creates dependencies first. Individual rows can fail. Recheck before retrying.
 
+### Batch actions
+
+Submit distinct positive task IDs in `ids`. For `batch/toggle`, include an explicit boolean `enabled`. For `batch/run`, inspect every row in the response. A successful row means the run was accepted. Use its `recordId` to follow execution. If a row has `unconfirmed: true` or the request was interrupted, check backup history before retrying to avoid starting a duplicate.
+
 ### Task deletion
 
 Send `{"ids":[7,9]}` to `batch/delete-preview` and inspect each task's `recordCount`, `totalSize`, `runningCount`, `lockedCount` and `blockedBy`. Keep the opaque `revision` for each ID. Supply it as `?expectedRevision=…` on single deletion or send `expectedRevisions` keyed by ID alongside `ids` for a batch. On conflict, refresh and review the selection. A batch reports results per task. See [retention and deletion](/docs/features/backup-types) for cleanup scope.
