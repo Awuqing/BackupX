@@ -50,12 +50,14 @@ func TestRestoreRecordRepositoryCRUD(t *testing.T) {
 
 	startedAt := time.Now().UTC()
 	restore := &model.RestoreRecord{
-		BackupRecordID: backupRecordID,
-		TaskID:         1,
-		NodeID:         0,
-		Status:         model.RestoreRecordStatusRunning,
-		StartedAt:      startedAt,
-		TriggeredBy:    "admin",
+		BackupRecordID:   backupRecordID,
+		TaskID:           1,
+		NodeID:           0,
+		Status:           model.RestoreRecordStatusRunning,
+		StartedAt:        startedAt,
+		TriggeredBy:      "admin",
+		SourceTargetID:   42,
+		SourceTargetName: "archive",
 	}
 	if err := repo.Create(ctx, restore); err != nil {
 		t.Fatalf("Create returned error: %v", err)
@@ -73,6 +75,9 @@ func TestRestoreRecordRepositoryCRUD(t *testing.T) {
 	}
 	if found.BackupRecord.ID != backupRecordID {
 		t.Fatalf("expected BackupRecord preload, got %#v", found.BackupRecord)
+	}
+	if found.SourceTargetID != 42 || found.SourceTargetName != "archive" {
+		t.Fatal("restore source snapshot missing")
 	}
 
 	completedAt := startedAt.Add(30 * time.Second)

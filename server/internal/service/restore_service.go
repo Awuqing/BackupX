@@ -106,20 +106,22 @@ func (s *RestoreService) SetEventDispatcher(dispatcher EventDispatcher) {
 
 // RestoreRecordSummary 列表项。
 type RestoreRecordSummary struct {
-	RestoreTime     *time.Time `json:"restoreTime,omitempty"`
-	ID              uint       `json:"id"`
-	BackupRecordID  uint       `json:"backupRecordId"`
-	TaskID          uint       `json:"taskId"`
-	TaskName        string     `json:"taskName"`
-	NodeID          uint       `json:"nodeId"`
-	NodeName        string     `json:"nodeName,omitempty"`
-	Status          string     `json:"status"`
-	ErrorMessage    string     `json:"errorMessage"`
-	DurationSeconds int        `json:"durationSeconds"`
-	StartedAt       time.Time  `json:"startedAt"`
-	CompletedAt     *time.Time `json:"completedAt,omitempty"`
-	TriggeredBy     string     `json:"triggeredBy"`
-	BackupFileName  string     `json:"backupFileName,omitempty"`
+	SourceTargetID   uint       `json:"sourceTargetId,omitempty"`
+	SourceTargetName string     `json:"sourceTargetName,omitempty"`
+	RestoreTime      *time.Time `json:"restoreTime,omitempty"`
+	ID               uint       `json:"id"`
+	BackupRecordID   uint       `json:"backupRecordId"`
+	TaskID           uint       `json:"taskId"`
+	TaskName         string     `json:"taskName"`
+	NodeID           uint       `json:"nodeId"`
+	NodeName         string     `json:"nodeName,omitempty"`
+	Status           string     `json:"status"`
+	ErrorMessage     string     `json:"errorMessage"`
+	DurationSeconds  int        `json:"durationSeconds"`
+	StartedAt        time.Time  `json:"startedAt"`
+	CompletedAt      *time.Time `json:"completedAt,omitempty"`
+	TriggeredBy      string     `json:"triggeredBy"`
+	BackupFileName   string     `json:"backupFileName,omitempty"`
 }
 
 // RestoreRecordDetail 详情（含日志）。
@@ -942,19 +944,21 @@ func (s *RestoreService) getDetail(ctx context.Context, restoreID uint) (*Restor
 
 func toRestoreRecordSummary(item *model.RestoreRecord, nodeName string) RestoreRecordSummary {
 	summary := RestoreRecordSummary{
-		RestoreTime:     item.RestoreTime,
-		ID:              item.ID,
-		BackupRecordID:  item.BackupRecordID,
-		TaskID:          item.TaskID,
-		TaskName:        item.Task.Name,
-		NodeID:          item.NodeID,
-		NodeName:        nodeName,
-		Status:          item.Status,
-		ErrorMessage:    item.ErrorMessage,
-		DurationSeconds: item.DurationSeconds,
-		StartedAt:       item.StartedAt,
-		CompletedAt:     item.CompletedAt,
-		TriggeredBy:     item.TriggeredBy,
+		SourceTargetID:   item.SourceTargetID,
+		SourceTargetName: item.SourceTargetName,
+		RestoreTime:      item.RestoreTime,
+		ID:               item.ID,
+		BackupRecordID:   item.BackupRecordID,
+		TaskID:           item.TaskID,
+		TaskName:         item.Task.Name,
+		NodeID:           item.NodeID,
+		NodeName:         nodeName,
+		Status:           item.Status,
+		ErrorMessage:     item.ErrorMessage,
+		DurationSeconds:  item.DurationSeconds,
+		StartedAt:        item.StartedAt,
+		CompletedAt:      item.CompletedAt,
+		TriggeredBy:      item.TriggeredBy,
 	}
 	if strings.TrimSpace(item.BackupRecord.FileName) != "" {
 		summary.BackupFileName = item.BackupRecord.FileName

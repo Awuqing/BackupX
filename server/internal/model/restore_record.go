@@ -18,6 +18,9 @@ type RestoreRecord struct {
 	TaskID         uint         `gorm:"column:task_id;index;not null" json:"taskId"`
 	Task           BackupTask   `json:"task,omitempty"`
 	NodeID         uint         `gorm:"column:node_id;index;default:0" json:"nodeId"`
+	// 手动指定副本时记录实际来源。零值表示沿用链上每个归档的原始目标。
+	SourceTargetID   uint   `gorm:"column:source_target_id;not null;default:0" json:"sourceTargetId,omitempty"`
+	SourceTargetName string `gorm:"column:source_target_name;size:128;not null;default:''" json:"sourceTargetName,omitempty"`
 	// TargetPath 为本机文件恢复目录或 SQLite 新文件路径；空 = 恢复到原始位置。
 	TargetPath      string     `gorm:"column:target_path;size:500" json:"targetPath"`
 	Status          string     `gorm:"size:20;index;not null" json:"status"`
