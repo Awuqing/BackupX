@@ -96,7 +96,7 @@ function SourceRows({ recordId, value, onChange, disabled }: Props) {
       >
         {rows.map((row) => (
           <Radio key={row.targetId} value={row.targetId} disabled={disabled || !row.selectable}>
-            <span className="bx-restore-copy-label">
+            <span className="bx-restore-copy-label" data-disabled={!row.selectable || undefined}>
               <span>
                 {row.name} · #{row.targetId}
               </span>

@@ -45,6 +45,16 @@
   border: 1px solid var(--bx-line);
   border-radius: 3px;
 }
+.bx-restore-copy-label {
+  display: inline-grid;
+  width: calc(100% - 26px);
+  padding-block: 6px;
+  vertical-align: top;
+  gap: 1px;
+}
+.bx-restore-copy-label[data-disabled] {
+  color: var(--bx-muted);
+}
 .bx-restore-copies > .bx-actions {
   justify-content: space-between;
 }
