@@ -105,17 +105,18 @@ Before replacing a release, snapshot `/etc/backupx`, `/opt/backupx/data`, the in
 
 ## Password reset
 
-If the admin password is lost:
+Use a protected, single-line password file on the Master host. See the [reset command](../reference/cli) for the effect on active sessions.
 
 ```bash
 /opt/backupx/bin/backupx reset-password \
   --username admin \
-  --password 'newpass123' \
-  --config /etc/backupx/config.yaml
+  --password-stdin \
+  --config /etc/backupx/config.yaml < /run/secrets/backupx-new-password
 ```
 
-Docker equivalent:
+For Docker, pipe the same host file through the container's standard input.
 
 ```bash
-docker exec -it backupx /app/bin/backupx reset-password --username admin --password 'newpass123'
+docker exec -i --user backupx backupx /app/bin/backupx reset-password \
+  --username admin --password-stdin < /run/secrets/backupx-new-password
 ```

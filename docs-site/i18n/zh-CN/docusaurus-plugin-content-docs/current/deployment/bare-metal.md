@@ -105,17 +105,18 @@ curl -fsS http://127.0.0.1:8340/api/auth/setup/status
 
 ## 密码重置
 
-忘记管理员密码时：
+请使用 Master 主机上的受保护单行密码文件。对现有会话的影响见[密码重置命令](../reference/cli)。
 
 ```bash
 /opt/backupx/bin/backupx reset-password \
   --username admin \
-  --password 'newpass123' \
-  --config /etc/backupx/config.yaml
+  --password-stdin \
+  --config /etc/backupx/config.yaml < /run/secrets/backupx-new-password
 ```
 
-Docker 等效命令：
+Docker 部署时，可通过标准输入将宿主机上的同一文件传入容器。
 
 ```bash
-docker exec -it backupx /app/bin/backupx reset-password --username admin --password 'newpass123'
+docker exec -i --user backupx backupx /app/bin/backupx reset-password \
+  --username admin --password-stdin < /run/secrets/backupx-new-password
 ```

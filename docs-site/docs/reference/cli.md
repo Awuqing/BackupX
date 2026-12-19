@@ -65,16 +65,18 @@ The `-p` file must define `STORAGE_TYPE` and either `STORAGE_CONFIG_JSON` or `ST
 
 ## `backupx reset-password`
 
-Reset an admin password directly in the SQLite database. No server restart needed.
+Use the matching Master binary and configuration to reset a local account. The example reads a single line from a protected file provisioned by your secret manager. Replace the path with your own. The command opens an existing database without starting the server or running migrations.
 
 ```bash
-backupx reset-password --username admin --password 'newpass123' [--config /path/to/config.yaml]
+backupx reset-password --username admin --password-stdin \
+  --config /etc/backupx/config.yaml < /run/secrets/backupx-new-password
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--username` | Target username (default: `admin`) |
-| `--password` | New password (min 8 chars, required) |
+| `--password-stdin` | Read one password from standard input. A final LF or CRLF is removed. |
+| `--password` | Legacy argument. Process listings or shell history may expose its value. |
 | `--config` | Config path (used to locate the database file) |
 
-Run this command on the Master host with access to the configured SQLite path. Avoid placing the new password directly in retained shell history.
+Choose one password source. The new password must have at least 8 characters, contain a non-whitespace character, and fit in 72 UTF-8 bytes. A reset ends existing login sessions and clears trusted devices. The account's role, enabled state, MFA configuration and independent API keys stay unchanged. Sign in again with your new password.

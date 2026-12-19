@@ -65,16 +65,18 @@ backupx backint -f <function> -i <input> -o <output> -p <params>
 
 ## `backupx reset-password`
 
-直接在 SQLite 中重置管理员密码，无需重启服务。
+使用与实例配套的 Master 程序和配置重置本地账号密码。示例从密钥管理工具提供的受保护文件读取一行密码，请按实际路径替换。命令仅打开已有数据库，不启动服务或执行迁移。
 
 ```bash
-backupx reset-password --username admin --password 'newpass123' [--config /path/to/config.yaml]
+backupx reset-password --username admin --password-stdin \
+  --config /etc/backupx/config.yaml < /run/secrets/backupx-new-password
 ```
 
 | 参数 | 说明 |
 |------|------|
 | `--username` | 目标用户名（默认 `admin`） |
-| `--password` | 新密码（最少 8 字符，必填） |
+| `--password-stdin` | 从标准输入读取一行密码，移除末尾的 LF 或 CRLF。 |
+| `--password` | 兼容原有参数，进程列表或命令历史可能暴露其值。 |
 | `--config` | 配置文件路径（用于定位数据库文件） |
 
-该命令应在可访问配置中 SQLite 路径的 Master 主机执行。不要把新密码直接写入长期保留的 shell 历史。
+两种密码输入方式任选一种。新密码至少 8 个字符，不能全为空白，UTF-8 编码最长 72 字节。重置会结束该账号原有登录并清除可信设备授权，保留角色、启停状态、MFA 配置和独立 API Key。完成后请用新密码重新登录。
