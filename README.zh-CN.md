@@ -59,6 +59,11 @@
 
 ## 快速开始
 
+> [!IMPORTANT]
+    > **已有实例升级前**，请先备份完整数据目录、配置和加密密钥。使用邮件或短信验证码的实例需确保至少一名管理员有其他登录方式。请用新版 `backupx otp-channels --check` 检查受保护的数据库副本，升级后在「通知配置 → 登录投递」指定渠道并测试登录。[升级与恢复](docs-site/i18n/zh-CN/docusaurus-plugin-content-docs/current/operations/upgrade-recovery.md)包含离线指定步骤的链接。
+    >
+    > 升级后请重新保存旧数据库任务模板以加密存量配置，历史快照仍需妥善保管。详见[安全说明](docs-site/i18n/zh-CN/docusaurus-plugin-content-docs/current/operations/security.md)。
+
 Docker Compose（推荐）：
 
 ```bash
