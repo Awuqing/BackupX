@@ -393,6 +393,12 @@ func (s *RestoreService) executeLocally(ctx context.Context, restore model.Resto
 
 	logger.Infof("开始在本地执行恢复（备份记录 #%d）", backupRecord.ID)
 	if restore.SourceTargetID != 0 {
+		// 等待并发槽期间，目标可能被停用，或同一对象开始了新一轮复制。
+		if _, err := s.selectSource(ctx, chain, restore.SourceTargetID); err != nil {
+			errMessage = "执行前无法确认指定副本仍可用，已停止恢复，请检查存储状态和副本记录"
+			logger.Errorf("%s（存储 #%d）", errMessage, restore.SourceTargetID)
+			return
+		}
 		logger.Infof("所有归档均从指定副本读取（存储 #%d）", restore.SourceTargetID)
 		for i := range chain {
 			// 保留原记录编号、对象路径和校验值。下载出错时禁止静默改用其他存储。

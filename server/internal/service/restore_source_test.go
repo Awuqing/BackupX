@@ -135,9 +135,24 @@ func TestRestoreFromSecondaryChecksBytesAndNeverFallsBack(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(dest, "source", "index.html")); err != nil || string(data) != "hello-restore" {
 		t.Fatalf("restored file: %q %v", data, err)
 	}
+	var queued func(context.Context)
+	h.service.async = func(run func(context.Context)) bool { queued = run; return true }
+	action.TargetPath = t.TempDir()
+	pending, err := h.service.StartWithOptions(ctx, full.ID, "operator", action)
+	if err != nil || queued == nil || pending.Status != "running" {
+		t.Fatalf("queue: %+v %v", pending, err)
+	}
 	target.Enabled = false
 	if err := h.service.targets.Update(ctx, target); err != nil {
 		t.Fatal(err)
+	}
+	queued(ctx)
+	stopped, err := h.service.Get(ctx, pending.ID)
+	if err != nil || stopped.Status != "failed" || !strings.Contains(stopped.ErrorMessage, "执行前") {
+		t.Fatalf("queue: %+v %v", stopped, err)
+	}
+	if files, err := os.ReadDir(action.TargetPath); err != nil || len(files) != 0 {
+		t.Fatal("wrote from disabled source")
 	}
 	if _, err := h.service.StartWithOptions(ctx, full.ID, "operator", action); err == nil {
 		t.Fatal("disabled source accepted")
