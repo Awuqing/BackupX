@@ -73,7 +73,8 @@ export function filterTaskScope(
     if (
       targetId &&
       String(task.storageTargetId) !== targetId &&
-      !task.storageTargetIds?.includes(Number(targetId))
+      !task.storageTargetIds?.includes(Number(targetId)) &&
+      !task.replicationTargetIds?.includes(Number(targetId))
     )
       return false
     if (!matchesProtection(task, protection)) return false
