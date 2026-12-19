@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import '../../i18n'
 import { useAuthStore } from '../../stores/auth'
+import { useEventStore } from '../../stores/events'
 import { BackupRecordsPage } from './BackupRecordsPage'
 import { getBackupRecordPage, setBackupRecordLock } from '../../services/backup-records'
 import { listBackupTasks } from '../../services/backup-tasks'
@@ -64,8 +65,35 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  useEventStore.getState().clear()
+  vi.useRealTimers()
   useAuthStore.setState({ user: null })
   vi.resetAllMocks()
+})
+
+it('updates the current page after a backup without blanking rows or changing filters', async () => {
+  openPage()
+  expect(await screen.findByText('site')).toBeInTheDocument()
+  vi.useFakeTimers()
+  let finish!: (page: BackupRecordPage) => void
+  vi.mocked(getBackupRecordPage).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+  )
+  await act(async () => {
+    useEventStore
+      .getState()
+      .addEvent({ type: 'backup_success', title: '', body: '', timestamp: 'now' })
+    await vi.advanceTimersByTimeAsync(500)
+  })
+  expect(screen.getByText('site')).toBeInTheDocument()
+  const calls = vi.mocked(getBackupRecordPage).mock.calls
+  expect(calls).toHaveLength(2)
+  expect(calls[1][0]).toEqual(calls[0][0])
+  await act(async () => finish(fixture('updated')))
+  expect(screen.getByText('updated')).toBeInTheDocument()
 })
 
 it('keeps the same result when viewing a log and limits actions for viewers', async () => {

@@ -18,6 +18,7 @@ import { RecordStatus } from '../../components/backup-records/RecordStatus'
 import { FilterTabs } from '../../components/common/FilterTabs'
 import { PageHeading } from '../../components/common/PageHeading'
 import { IconRefresh } from '../../components/icons'
+import { backupEvents, useEventRefresh } from '../../hooks/useEventRefresh'
 import { getBackupRecordPage, setBackupRecordLock } from '../../services/backup-records'
 import { useAuthStore } from '../../stores/auth'
 import type { BackupRecordPage, BackupRecordSummary } from '../../types/backup-records'
@@ -36,7 +37,7 @@ export function BackupRecordsPage() {
   const { t } = useTranslation()
   const writable = useAuthStore((state) => canWrite(state.user))
   const [params, setParams] = useSearchParams()
-  const [result, setResult] = useState<BackupRecordPage | null>(null)
+  const [response, setResponse] = useState<{ key: string; page: BackupRecordPage }>()
   const [reload, setReload] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -46,25 +47,27 @@ export function BackupRecordsPage() {
   listParams.delete('recordId')
   const key = listParams.toString()
   const query = useMemo(() => recordPageQuery(new URLSearchParams(key)), [key])
+  const result = response?.key === key ? response.page : undefined
+  useEventRefresh(backupEvents, refresh, result?.counts.running ? 15_000 : undefined)
 
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
     setError('')
-    setResult(null)
     void getBackupRecordPage(query, controller.signal)
       .then((page) => {
-        if (!controller.signal.aborted) setResult(page)
+        if (!controller.signal.aborted) setResponse({ key, page })
       })
       .catch((reason) => {
-        if (!controller.signal.aborted)
-          setError(resolveErrorMessage(reason, t('records.loadFailed')))
+        if (controller.signal.aborted) return
+        setResponse(undefined)
+        setError(resolveErrorMessage(reason, t('records.loadFailed')))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [query, reload, t])
+  }, [key, query, reload, t])
 
   function refresh() {
     setReload((version) => version + 1)
@@ -255,7 +258,7 @@ export function BackupRecordsPage() {
             className="bx-data-table"
             border={false}
             rowKey="id"
-            loading={loading}
+            loading={loading && !result}
             columns={columns}
             data={result?.items ?? []}
             pagination={false}
