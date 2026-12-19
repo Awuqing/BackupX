@@ -13,6 +13,7 @@ export interface RestoreSource {
 }
 
 export interface RestoreOptions {
+  expectedTaskUpdatedAt?: string
   sourceTargetId?: number
   selectedPaths?: string[]
   targetPath?: string

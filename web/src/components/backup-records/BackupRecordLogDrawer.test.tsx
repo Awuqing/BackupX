@@ -64,7 +64,7 @@ vi.mock('../../services/verification-records', () => ({
   startVerifyByRecord: vi.fn(async () => ({ id: 8 })),
 }))
 vi.mock('../../services/backup-tasks', () => ({
-  getBackupTask: async () => ({ id: 1, type: 'file' }),
+  getBackupTask: async () => ({ id: 1, type: 'file', updatedAt: '2026-12-18T01:20:00.123456789Z' }),
 }))
 vi.mock('../../services/restore-records', () => ({
   startRestoreFromBackup: vi.fn(async () => ({ id: 6 })),
@@ -175,6 +175,12 @@ it('keeps the restore detail URL after confirmation', async () => {
   fireEvent.click(await screen.findByRole('button', { name: '恢复' }))
   fireEvent.click(await screen.findByText('模拟确认'))
   expect(await screen.findByText('/restore/records?restoreId=6')).toBeInTheDocument()
+  expect(startRestoreFromBackup).toHaveBeenCalledWith(
+    4,
+    expect.objectContaining({
+      expectedTaskUpdatedAt: '2026-12-18T01:20:00.123456789Z',
+    }),
+  )
 })
 it('displays the full checksum and blocks deletion while locked', async () => {
   openDrawer()
@@ -197,6 +203,7 @@ it('confirms selective restore with a custom location and preserves selection on
   expect(await screen.findByText('/restore/records?restoreId=6')).toBeInTheDocument()
   expect(startRestoreFromBackup).toHaveBeenCalledOnce()
   expect(startRestoreFromBackup).toHaveBeenCalledWith(4, {
+    expectedTaskUpdatedAt: '2026-12-18T01:20:00.123456789Z',
     selectedPaths: ['docs/data'],
     targetPath: '/srv/restore',
   })

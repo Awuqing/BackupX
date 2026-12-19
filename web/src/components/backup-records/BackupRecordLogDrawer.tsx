@@ -175,6 +175,7 @@ export function BackupRecordLogDrawer({
     setRestoreLoading(true)
     try {
       const restore = await startRestoreFromBackup(recordId, {
+        expectedTaskUpdatedAt: restoreTask.updatedAt,
         sourceTargetId,
         selectedPaths: selection,
         targetPath,
