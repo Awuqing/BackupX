@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"backupx/server/internal/model"
-
 	"backupx/server/internal/notify"
 	"backupx/server/internal/storage/codec"
 )
@@ -132,5 +131,39 @@ func TestNotificationSubscriptionUpdateAndDelivery(t *testing.T) {
 	send(model.NotificationEventBackupFailed)
 	if len(fake.messages) != 2 {
 		t.Fatal("disabled channel received an event")
+	}
+}
+
+func TestNotificationEndpointRequiresNewCredentials(t *testing.T) {
+	_, svc, _, _, _, _ := newDashboardNotificationTestDeps(t)
+	svc.registry.Register(notify.NewWebhookNotifier())
+	ctx := t.Context()
+	input := NotificationUpsertInput{Name: "site", Type: "webhook", Config: map[string]any{"url": "https://example.invalid/site", "secret": "fixture"}}
+	created, err := svc.Create(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.Config = map[string]any{"url": "https://example.invalid/new", "secret": "********"}
+	if _, err := svc.Update(ctx, created.ID, input); err == nil {
+		t.Fatal("credential unexpectedly followed changed endpoint")
+	}
+	input.Config["secret"] = "replacement"
+	if _, err := svc.Update(ctx, created.ID, input); err != nil {
+		t.Fatal(err)
+	}
+	input.Config = map[string]any{"url": "https://example.invalid/other", "secret": nil}
+	cleared, err := svc.Update(ctx, created.ID, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cleared.Config["secret"]; ok {
+		t.Fatal("optional credential was not cleared")
+	}
+	email := map[string]any{"host": "smtp.example.invalid", "port": 587.0, "password": "fixture"}
+	if err := checkNotificationEndpoint("email", email, map[string]any{"host": "smtp.example.invalid", "port": 587}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkNotificationEndpoint("email", email, map[string]any{"host": "smtp.example.invalid", "port": 465}, nil); err == nil {
+		t.Fatal("unexpected port change with stored password")
 	}
 }

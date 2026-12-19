@@ -344,6 +344,37 @@ func channelConfig(kind string, raw map[string]any) map[string]any {
 	return config
 }
 
+func checkNotificationEndpoint(kind string, current, next, submitted map[string]any) error {
+	var key string
+	switch kind {
+	case "webhook":
+		if fmt.Sprint(next["url"]) == fmt.Sprint(current["url"]) {
+			return nil
+		}
+		key = "secret"
+	case "email":
+		if fmt.Sprint(next["host"]) == fmt.Sprint(current["host"]) && fmt.Sprint(next["port"]) == fmt.Sprint(current["port"]) {
+			return nil
+		}
+		key = "password"
+	default:
+		return nil
+	}
+	stored, ok := current[key].(string)
+	if !ok || stored == "" {
+		return nil
+	}
+	// 显式 null 表示清除可选密钥，空字符串和掩码均表示沿用。
+	if value, provided := submitted[key]; provided && value == nil {
+		return nil
+	}
+	value, ok := submitted[key].(string)
+	if !ok || strings.TrimSpace(value) == "" || codec.IsMaskedString(value) {
+		return apperror.BadRequest("NOTIFICATION_CREDENTIAL_REQUIRED", "变更接收地址时请重新输入或清除原有密钥", nil)
+	}
+	return nil
+}
+
 func (s *NotificationService) buildNotification(existing *model.Notification, input NotificationUpsertInput) (*model.Notification, error) {
 	var previous []string
 	if existing != nil {
@@ -382,8 +413,16 @@ func (s *NotificationService) buildNotification(existing *model.Notification, in
 			return nil, apperror.Internal("NOTIFICATION_DECRYPT_FAILED", "无法读取现有通知配置", err)
 		}
 		configMap = codec.MergeMaskedConfig(configMap, channelConfig(kind, currentConfig), sensitive)
+		// 修改接收密钥的地址时不能将原有凭据自动带到新地址。
+		if err := checkNotificationEndpoint(kind, currentConfig, configMap, input.Config); err != nil {
+			return nil, err
+		}
 	}
 	for _, field := range sensitive {
+		if configMap[field] == nil {
+			delete(configMap, field)
+			continue
+		}
 		if value, ok := configMap[field].(string); ok && codec.IsMaskedString(value) {
 			return nil, apperror.BadRequest("NOTIFICATION_INVALID", "请提供当前渠道的完整凭据", nil)
 		}
