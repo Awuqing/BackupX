@@ -571,15 +571,16 @@ func (s *RestoreService) List(ctx context.Context, input RestoreRecordListInput)
 
 // SubscribeLogs 订阅指定恢复记录的实时日志。
 func (s *RestoreService) SubscribeLogs(ctx context.Context, restoreID uint, buffer int) (<-chan backup.LogEvent, func(), error) {
-	record, err := s.restores.FindByID(ctx, restoreID)
-	if err != nil {
-		return nil, nil, apperror.Internal("RESTORE_RECORD_GET_FAILED", "无法获取恢复记录详情", err)
-	}
-	if record == nil {
-		return nil, nil, apperror.New(404, "RESTORE_RECORD_NOT_FOUND", "恢复记录不存在", nil)
-	}
-	channel, cancel := s.logHub.Subscribe(restoreID, buffer)
-	return channel, cancel, nil
+	return subscribeRecordLogs(s.logHub, restoreID, buffer, func() (string, error) {
+		record, err := s.restores.FindByID(ctx, restoreID)
+		if err != nil {
+			return "", apperror.Internal("RESTORE_RECORD_GET_FAILED", "无法获取恢复记录详情", err)
+		}
+		if record == nil {
+			return "", apperror.New(404, "RESTORE_RECORD_NOT_FOUND", "恢复记录不存在", nil)
+		}
+		return record.Status, nil
+	})
 }
 
 // RestoreRecordListInput 列表查询参数。

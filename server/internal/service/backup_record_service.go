@@ -151,15 +151,16 @@ func (s *BackupRecordService) ListContents(ctx context.Context, id uint) (*Backu
 }
 
 func (s *BackupRecordService) SubscribeLogs(ctx context.Context, id uint, buffer int) (<-chan backup.LogEvent, func(), error) {
-	item, err := s.records.FindByID(ctx, id)
-	if err != nil {
-		return nil, nil, apperror.Internal("BACKUP_RECORD_GET_FAILED", "无法获取备份记录详情", err)
-	}
-	if item == nil {
-		return nil, nil, apperror.New(404, "BACKUP_RECORD_NOT_FOUND", "备份记录不存在", err)
-	}
-	channel, cancel := s.logHub.Subscribe(id, buffer)
-	return channel, cancel, nil
+	return subscribeRecordLogs(s.logHub, id, buffer, func() (string, error) {
+		item, err := s.records.FindByID(ctx, id)
+		if err != nil {
+			return "", apperror.Internal("BACKUP_RECORD_GET_FAILED", "无法获取备份记录详情", err)
+		}
+		if item == nil {
+			return "", apperror.New(404, "BACKUP_RECORD_NOT_FOUND", "备份记录不存在", err)
+		}
+		return item.Status, nil
+	})
 }
 
 func (s *BackupRecordService) Download(ctx context.Context, id uint) (*DownloadedArtifact, error) {

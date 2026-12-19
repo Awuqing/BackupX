@@ -477,15 +477,16 @@ func (s *VerificationService) LatestByTask(ctx context.Context, taskID uint) (*V
 }
 
 func (s *VerificationService) SubscribeLogs(ctx context.Context, id uint, buffer int) (<-chan backup.LogEvent, func(), error) {
-	record, err := s.verifications.FindByID(ctx, id)
-	if err != nil {
-		return nil, nil, apperror.Internal("VERIFY_RECORD_GET_FAILED", "无法获取验证记录", err)
-	}
-	if record == nil {
-		return nil, nil, apperror.New(404, "VERIFY_RECORD_NOT_FOUND", "验证记录不存在", nil)
-	}
-	channel, cancel := s.logHub.Subscribe(id, buffer)
-	return channel, cancel, nil
+	return subscribeRecordLogs(s.logHub, id, buffer, func() (string, error) {
+		record, err := s.verifications.FindByID(ctx, id)
+		if err != nil {
+			return "", apperror.Internal("VERIFY_RECORD_GET_FAILED", "无法获取验证记录", err)
+		}
+		if record == nil {
+			return "", apperror.New(404, "VERIFY_RECORD_NOT_FOUND", "验证记录不存在", nil)
+		}
+		return record.Status, nil
+	})
 }
 
 func (s *VerificationService) getDetail(ctx context.Context, id uint) (*VerificationRecordDetail, error) {

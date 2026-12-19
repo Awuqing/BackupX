@@ -84,6 +84,9 @@ func (h *LogHub) Subscribe(recordID uint, buffer int) (<-chan LogEvent, func()) 
 		}
 		delete(stream.subscribers, id)
 		close(subscriber)
+		if len(stream.subscribers) == 0 && len(stream.events) == 0 {
+			delete(h.streams, recordID)
+		}
 	}
 	return channel, cancel
 }

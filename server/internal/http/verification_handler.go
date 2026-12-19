@@ -1,15 +1,12 @@
 package http
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
 	"strconv"
 	"strings"
 	"time"
 
 	"backupx/server/internal/apperror"
-	"backupx/server/internal/backup"
 	"backupx/server/internal/service"
 	"backupx/server/pkg/response"
 
@@ -108,57 +105,7 @@ func (h *VerificationHandler) Get(c *gin.Context) {
 }
 
 func (h *VerificationHandler) StreamLogs(c *gin.Context) {
-	id, ok := parseUintParam(c, "id")
-	if !ok {
-		return
-	}
-	detail, err := h.service.Get(c.Request.Context(), id)
-	if err != nil {
-		response.Error(c, err)
-		return
-	}
-	events := detail.LogEvents
-	completed := detail.Status != "running"
-	channel, cancel, err := h.service.SubscribeLogs(c.Request.Context(), id, 64)
-	if err != nil {
-		response.Error(c, err)
-		return
-	}
-	defer cancel()
-	c.Writer.Header().Set("Content-Type", "text/event-stream")
-	c.Writer.Header().Set("Cache-Control", "no-cache")
-	c.Writer.Header().Set("Connection", "keep-alive")
-	flusher, ok := c.Writer.(interface{ Flush() })
-	if !ok {
-		response.Error(c, apperror.Internal("VERIFY_STREAM_UNSUPPORTED", "当前连接不支持日志流", nil))
-		return
-	}
-	for _, event := range events {
-		if err := writeVerifySSEEvent(c.Writer, event); err != nil {
-			return
-		}
-		flusher.Flush()
-	}
-	if completed {
-		return
-	}
-	for {
-		select {
-		case <-c.Request.Context().Done():
-			return
-		case event, ok := <-channel:
-			if !ok {
-				return
-			}
-			if err := writeVerifySSEEvent(c.Writer, event); err != nil {
-				return
-			}
-			flusher.Flush()
-			if event.Completed {
-				return
-			}
-		}
-	}
+	streamRecordLogs(c, h.service.SubscribeLogs)
 }
 
 func buildVerifyFilter(c *gin.Context) (service.VerificationRecordListInput, error) {
@@ -195,13 +142,4 @@ func buildVerifyFilter(c *gin.Context) (service.VerificationRecordListInput, err
 		filter.DateTo = &parsed
 	}
 	return filter, nil
-}
-
-func writeVerifySSEEvent(writer io.Writer, event backup.LogEvent) error {
-	payload, err := json.Marshal(event)
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(writer, "event: log\ndata: %s\n\n", payload)
-	return err
 }
