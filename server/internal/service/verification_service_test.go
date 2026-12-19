@@ -282,6 +282,26 @@ func TestCompareRestoredFilesDetectsInconsistencies(t *testing.T) {
 	}
 }
 
+func TestVerificationModesMatchTaskAndManualOptions(t *testing.T) {
+	for _, tc := range []struct {
+		kind, mode  string
+		pitr, valid bool
+	}{
+		{"file", "deep", false, true}, {"sqlite", "deep", false, true}, {"mysql", "quick", false, true},
+		{"saphana", "quick", false, true}, {"postgresql", "deep", false, false},
+		{"mysql", "quick", true, false}, {"mongodb", "quick", false, false}, {"sqlserver", "quick", false, false},
+	} {
+		err := validateVerificationMode(tc.kind, tc.mode, tc.pitr)
+		if (err == nil) != tc.valid {
+			t.Fatalf("%+v: %v", tc, err)
+		}
+		input := BackupTaskUpsertInput{Type: tc.kind, VerifyEnabled: true, VerifyMode: tc.mode, ExtraConfig: map[string]any{"mysqlPitr": tc.pitr}, DBHost: "localhost", DBPort: 3000, DBUser: "user", DBName: "test", DBPath: "/db", SourcePath: "/source"}
+		if err := validateTaskTypeSpecificFields(input, false); (err == nil) != tc.valid {
+			t.Fatalf("schedule %+v: %v", tc, err)
+		}
+	}
+}
+
 func TestDeepSQLiteVerificationChecksReadOnlyCopy(t *testing.T) {
 	ctx := context.Background()
 	h := newVerifyTestHarness(t)

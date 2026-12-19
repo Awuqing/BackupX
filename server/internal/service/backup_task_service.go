@@ -702,6 +702,12 @@ func (s *BackupTaskService) validateInput(ctx context.Context, existing *model.B
 }
 
 func validateTaskTypeSpecificFields(input BackupTaskUpsertInput, passwordRequired bool) error {
+	if input.VerifyEnabled {
+		pitr, _ := input.ExtraConfig["mysqlPitr"].(bool)
+		if err := validateVerificationMode(normalizeBackupTaskType(input.Type), normalizeVerifyMode(input.VerifyMode), pitr); err != nil {
+			return err
+		}
+	}
 	switch normalizeBackupTaskType(input.Type) {
 	case "file":
 		hasSourcePaths := len(resolveSourcePaths(input)) > 0
@@ -734,9 +740,6 @@ func validateTaskTypeSpecificFields(input BackupTaskUpsertInput, passwordRequire
 			}
 			if strings.TrimSpace(input.NodePoolTag) != "" {
 				return apperror.BadRequest("BACKUP_TASK_INVALID", "SQL Server VDI 必须绑定数据库所在的固定节点，不能使用节点池", nil)
-			}
-			if input.VerifyEnabled {
-				return apperror.BadRequest("BACKUP_TASK_INVALID", "SQL Server 暂不支持自动验证演练，请在隔离数据库中执行恢复验证", nil)
 			}
 		}
 	case "sqlite":

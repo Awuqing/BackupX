@@ -186,6 +186,17 @@ func (s *VerificationService) StartByTask(ctx context.Context, taskID uint, mode
 	return s.Start(ctx, records[0].ID, mode, triggeredBy)
 }
 
+// validateVerificationMode 供定时策略和手动请求复用，避免将仅检查文件头的结果标为深度验证。
+func validateVerificationMode(taskType, mode string, pitr bool) error {
+	if pitr || taskType == "sqlserver" || taskType == model.BackupTaskTypeMongoDB {
+		return apperror.BadRequest("VERIFY_TYPE_UNSUPPORTED", "该归档格式暂不支持内置验证，请在隔离实例演练恢复", nil)
+	}
+	if mode == model.VerificationModeDeep && taskType != model.BackupTaskTypeFile && taskType != model.BackupTaskTypeSQLite {
+		return apperror.BadRequest("VERIFY_DEEP_UNSUPPORTED", "深度验证仅支持文件和 SQLite 备份，请选择快速验证", nil)
+	}
+	return nil
+}
+
 // Start 触发一次验证。创建 VerificationRecord → 异步本地执行。
 func (s *VerificationService) Start(ctx context.Context, backupRecordID uint, mode, triggeredBy string) (*VerificationRecordDetail, error) {
 	record, err := s.records.FindByID(ctx, backupRecordID)
@@ -209,12 +220,15 @@ func (s *VerificationService) Start(ctx context.Context, backupRecordID uint, mo
 	if err := s.validateClusterAccessible(ctx, record); err != nil {
 		return nil, err
 	}
+	mode = strings.ToLower(strings.TrimSpace(mode))
 	if mode == "" {
 		mode = model.VerificationModeQuick
 	}
-	mode = strings.ToLower(strings.TrimSpace(mode))
 	if mode != model.VerificationModeQuick && mode != model.VerificationModeDeep {
 		return nil, apperror.BadRequest("VERIFY_MODE_INVALID", "不支持的验证模式", nil)
+	}
+	if err := validateVerificationMode(task.Type, mode, record.MySQLCheckpoint != "" || record.BackupKind == model.BackupKindBinlog); err != nil {
+		return nil, err
 	}
 	startedAt := s.now()
 	verification := &model.VerificationRecord{
