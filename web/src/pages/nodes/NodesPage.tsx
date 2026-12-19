@@ -356,13 +356,15 @@ export default function NodesPage() {
               }}
             />
           )}
-          <AgentInstallWizard
-            visible={wizardVisible}
-            onClose={() => setWizardVisible(false)}
-            onSuccess={fetchNodes}
-            masterVersion={masterVersion}
-            fixedNode={wizardFixedNode}
-          />
+          {wizardVisible && (
+            <AgentInstallWizard
+              visible
+              onClose={() => setWizardVisible(false)}
+              onSuccess={fetchNodes}
+              masterVersion={masterVersion}
+              fixedNode={wizardFixedNode}
+            />
+          )}
         </>
       )}
     </div>

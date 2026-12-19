@@ -54,7 +54,7 @@ export function AgentInstallWizard({
     if (isReleaseVersion(masterVersion) && !deploy.agentVersion) {
       setDeploy((prev) => ({ ...prev, agentVersion: masterVersion as string }))
     }
-  }, [masterVersion]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [masterVersion, deploy.agentVersion])
 
   // unmount 保护：用户关 Modal / 切页时，已发出的请求完成后不再更新 state
   const mountedRef = useRef(true)
@@ -70,19 +70,8 @@ export function AgentInstallWizard({
   const [batchRows, setBatchRows] = useState<BatchCommandRow[]>([])
   const [submitting, setSubmitting] = useState(false)
 
-  const reset = () => {
-    setStep(fixedNode ? 1 : 0)
-    setMode('single')
-    setSingleName('')
-    setBatchText('')
-    setSingleToken(null)
-    setSingleNodeInfo(null)
-    setBatchRows([])
-  }
-
-  const handleClose = () => {
-    reset()
-    onClose()
+  function handleClose() {
+    if (!submitting) onClose()
   }
 
   const parseBatchNames = (): string[] =>
@@ -112,6 +101,7 @@ export function AgentInstallWizard({
   }
 
   const handleGenerate = async () => {
+    if (submitting) return
     if (!deploy.agentVersion.trim()) {
       Message.warning('请填写 Agent 版本号（形如 v1.7.0）')
       return
@@ -133,17 +123,19 @@ export function AgentInstallWizard({
       } else {
         const names = parseBatchNames()
         const result = await deployFlow.submitNewNodes(names, installInput)
-        if (mountedRef.current) setBatchRows(toBatchRows(result.rows))
+        if (!mountedRef.current) return
+        setBatchRows(toBatchRows(result.rows))
         if (result.status === 'partialFailed') {
           Message.warning('部分节点安装命令生成失败，可在结果表中查看')
         }
       }
+      if (!mountedRef.current) return
       setStep(2)
       onSuccess()
     } catch (e: any) {
-      Message.error(e?.message || '操作失败')
+      if (mountedRef.current) Message.error(e?.message || '操作失败')
     } finally {
-      setSubmitting(false)
+      if (mountedRef.current) setSubmitting(false)
     }
   }
 
@@ -152,15 +144,16 @@ export function AgentInstallWizard({
     setSubmitting(true)
     try {
       const row = await deployFlow.regenerateNode(singleNodeInfo, toInstallTokenInput(deploy))
+      if (!mountedRef.current) return
       if (row.status === 'ready' && row.installToken) {
         setSingleToken(row.installToken)
       } else {
         Message.error(row.errorMessage || '重新生成失败')
       }
     } catch (e: any) {
-      Message.error(e?.message || '重新生成失败')
+      if (mountedRef.current) Message.error(e?.message || '重新生成失败')
     } finally {
-      setSubmitting(false)
+      if (mountedRef.current) setSubmitting(false)
     }
   }
 
@@ -171,6 +164,7 @@ export function AgentInstallWizard({
         { id: row.nodeId, name: row.nodeName },
         toInstallTokenInput(deploy),
       )
+      if (!mountedRef.current) return
       setBatchRows((rows) =>
         rows.map((item) => (item.nodeId === row.nodeId ? toBatchRows([next])[0] : item)),
       )
@@ -180,9 +174,9 @@ export function AgentInstallWizard({
         Message.error(next.errorMessage || '重试失败')
       }
     } catch (e: any) {
-      Message.error(e?.message || '重试失败')
+      if (mountedRef.current) Message.error(e?.message || '重试失败')
     } finally {
-      setSubmitting(false)
+      if (mountedRef.current) setSubmitting(false)
     }
   }
 
@@ -197,8 +191,8 @@ export function AgentInstallWizard({
   }
 
   // fixedNode 路径下步骤只有 2 步（部署参数 + 安装命令），step 值从 1 开始，
-  // 需要映射到 Steps current（0-based）
-  const stepsCurrent = fixedNode ? step - 1 : step
+  // Arco Steps.current 从 1 开始。
+  const stepsCurrent = fixedNode ? step : step + 1
 
   return (
     <Modal
@@ -206,7 +200,10 @@ export function AgentInstallWizard({
       visible={visible}
       onCancel={handleClose}
       footer={null}
-      style={{ width: 760 }}
+      className="bx-node-wizard"
+      style={{ width: 'min(760px, calc(100vw - 24px))' }}
+      maskClosable={false}
+      closable={!submitting}
       unmountOnExit
     >
       <Steps current={stepsCurrent} size="small" style={{ marginBottom: 24 }}>
@@ -232,7 +229,7 @@ export function AgentInstallWizard({
             onBatchTextChange={setBatchText}
           />
           <div style={{ marginTop: 24, textAlign: 'right' }}>
-            <Space>
+            <Space wrap>
               <Button onClick={handleClose}>取消</Button>
               <Button type="primary" onClick={handleNextFromStep1}>
                 下一步
@@ -246,7 +243,7 @@ export function AgentInstallWizard({
         <>
           <Step2DeployOptions masterVersion={masterVersion} value={deploy} onChange={setDeploy} />
           <div style={{ marginTop: 24, textAlign: 'right' }}>
-            <Space>
+            <Space wrap>
               {!fixedNode && <Button onClick={() => setStep(0)}>上一步</Button>}
               <Button onClick={handleClose}>取消</Button>
               <Button type="primary" onClick={handleGenerate} loading={submitting}>
@@ -286,7 +283,7 @@ export function AgentInstallWizard({
     fallbackNode?: { id: number; name: string },
   ) {
     const row = rows[0]
-    if (!row) return
+    if (!row || !mountedRef.current) return
     if (row.status === 'ready' && row.installToken) {
       setSingleNodeInfo({
         id: row.nodeId || fallbackNode?.id || 0,

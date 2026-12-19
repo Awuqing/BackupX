@@ -24,3 +24,28 @@
     margin: 0;
   }
 }
+
+.bx-node-wizard .arco-modal-content {
+  max-height: calc(100dvh - 128px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.bx-node-wizard .arco-modal-title {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .bx-node-wizard .arco-modal-content {
+    padding: 14px;
+  }
+  .bx-node-wizard .arco-radio-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .bx-node-wizard .arco-steps-item-title {
+    font-size: 12px;
+  }
+  .bx-node-wizard .arco-btn {
+    padding-inline: 10px;
+  }
+}

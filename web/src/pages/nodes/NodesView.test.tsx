@@ -7,9 +7,12 @@ import { useAuthStore } from '../../stores/auth'
 import { listNodes } from '../../services/nodes'
 import type { NodeSummary } from '../../types/nodes'
 
-vi.mock('../../services/nodes', () => ({ listNodes: vi.fn() }))
+vi.mock('../../services/nodes', () => ({
+  listNodes: vi.fn(),
+  batchCreateNodes: vi.fn(),
+  createInstallToken: vi.fn(),
+}))
 vi.mock('../../services/system', () => ({ fetchSystemInfo: async () => ({ version: 'v2.6.0' }) }))
-vi.mock('./AgentInstallWizard', () => ({ AgentInstallWizard: () => null }))
 
 const master: NodeSummary = {
   id: 1,
@@ -87,4 +90,16 @@ it('recovers from an API failure, displays unavailable queues and shows admin co
   fireEvent.click(screen.getByRole('button', { name: /离线 1/ }))
   expect(screen.queryByText('Master A')).toBeNull()
   expect(screen.getByRole('button', { name: 'Edge 02 更多操作' })).toBeInTheDocument()
+})
+
+it('opens deployment options for an existing node without carrying them into new node creation', async () => {
+  view('admin')
+  fireEvent.click(await screen.findByRole('button', { name: 'Edge 02 更多操作' }))
+  fireEvent.click(await screen.findByText('生成安装命令'))
+  expect(await screen.findByText('安装模式')).toBeInTheDocument()
+  expect(screen.queryByPlaceholderText(/prod-db-01/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  fireEvent.click(screen.getByRole('button', { name: '添加节点' }))
+  expect(await screen.findByPlaceholderText(/prod-db-01/)).toHaveValue('')
+  expect(screen.queryByText('安装模式')).toBeNull()
 })
