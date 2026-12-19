@@ -14,6 +14,8 @@ import {
   Upload,
 } from '@arco-design/web-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { retentionLabel } from '../../components/backup-tasks/retention-label'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { FilterTabs } from '../../components/common/FilterTabs'
 import { PageHeading } from '../../components/common/PageHeading'
@@ -69,6 +71,7 @@ import { canWrite } from '../../utils/permissions'
 import { formatDateTime } from '../../utils/format'
 
 export function BackupTasksPage() {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const currentUser = useAuthStore((state) => state.user)
   const writable = canWrite(currentUser)
@@ -382,21 +385,11 @@ export function BackupTasksPage() {
       title: '存储 / 保留',
       dataIndex: 'storageTargetNames',
       render: (_: unknown, task: BackupTaskSummary) => {
-        const tiers = [task.keepDaily, task.keepWeekly, task.keepMonthly, task.keepYearly]
         return (
           <div className="bx-stack">
             <span className="bx-mobile-label">存储 / 保留</span>
             {task.storageTargetNames?.join('、') || task.storageTargetName || '—'}
-            <span className="bx-muted">
-              {tiers.some(Boolean)
-                ? tiers
-                    .map((count, index) =>
-                      count ? ['日', '周', '月', '年'][index] + ' ' + count : '',
-                    )
-                    .filter(Boolean)
-                    .join(' / ')
-                : `${task.retentionDays} 天 / ${task.maxBackups} 份`}
-            </span>
+            <span className="bx-muted">{retentionLabel(task, t)}</span>
           </div>
         )
       },
@@ -693,6 +686,9 @@ export function BackupTasksPage() {
       <BackupTaskDetailDrawer
         visible={detailVisible}
         task={detailTask}
+        tasks={tasks}
+        targets={storageTargets}
+        localNodeId={localNodeId}
         onCancel={() => {
           setDetailVisible(false)
           setDetailTask(null)

@@ -1,113 +1,234 @@
-import { Descriptions, Drawer, Space, Tag, Typography } from '@arco-design/web-react'
-import type { BackupTaskDetail } from '../../types/backup-tasks'
+import { Drawer, Tag } from '@arco-design/web-react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
+import type { BackupTaskDetail, BackupTaskSummary } from '../../types/backup-tasks'
+import type { StorageTargetSummary } from '../../types/storage-targets'
 import { formatDateTime } from '../../utils/format'
-import {
-  getBackupTaskStatusColor,
-  getBackupTaskStatusLabel,
-  getBackupTaskTypeLabel,
-} from './field-config'
+import { RecordStatus } from '../backup-records/RecordStatus'
+import { IconHistory } from '../icons'
+import { getBackupTaskTypeLabel, getCompressionLabel, isDatabaseBackupTask } from './field-config'
+import { retentionLabel } from './retention-label'
+import './task-detail.css'
 
 interface BackupTaskDetailDrawerProps {
   visible: boolean
   task: BackupTaskDetail | null
+  tasks?: BackupTaskSummary[]
+  targets?: StorageTargetSummary[]
+  localNodeId?: number
   onCancel: () => void
 }
 
-export function BackupTaskDetailDrawer({ visible, task, onCancel }: BackupTaskDetailDrawerProps) {
+export function BackupTaskDetailDrawer({
+  visible,
+  task,
+  tasks,
+  targets,
+  localNodeId,
+  onCancel,
+}: BackupTaskDetailDrawerProps) {
+  const { t } = useTranslation()
+  if (!task) return null
+  const node = task.nodeId || localNodeId
+  const backupTime = !task.enabled
+    ? t('common.disabled')
+    : task.nextBackupAt
+      ? formatDateTime(task.nextBackupAt)
+      : task.cronExpr
+        ? t('backup.noSchedule')
+        : task.dependsOnTaskIds?.length
+          ? t('backup.onSuccess')
+          : t('backup.manual')
+  const targetLinks = (ids: number[], names?: string[]) =>
+    ids.map((id, i) => (
+      <Link key={id} className="bx-link" to={'/storage-targets?storageTargetId=' + id}>
+        {names?.[i] || targets?.find((item) => item.id === id)?.name || '#' + id}
+      </Link>
+    ))
+  const booleanLabel = (enabled: boolean) => t(enabled ? 'common.enabled' : 'common.disabled')
   return (
-    <Drawer width={560} title="任务详情" visible={visible} onCancel={onCancel}>
-      {task ? (
-        <Space direction="vertical" size="large" style={{ width: '100%' }}>
-          <div>
-            <Typography.Title heading={6} style={{ marginTop: 0, marginBottom: 4 }}>
-              {task.name}
-            </Typography.Title>
-            <Space>
-              <Tag color="arcoblue" bordered>
-                {getBackupTaskTypeLabel(task.type)}
-              </Tag>
-              <Tag color={task.enabled ? 'green' : 'gray'} bordered>
-                {task.enabled ? '已启用' : '已停用'}
-              </Tag>
-              <Tag color={getBackupTaskStatusColor(task.lastStatus)} bordered>
-                {getBackupTaskStatusLabel(task.lastStatus)}
-              </Tag>
-            </Space>
-          </div>
-          <Descriptions
-            column={1}
-            border
-            data={[
-              { label: 'Cron', value: task.cronExpr || '仅手动执行' },
-              {
-                label: '存储目标',
-                value:
-                  task.storageTargetNames?.length > 0
-                    ? task.storageTargetNames.join('、')
-                    : task.storageTargetName || task.storageTargetId,
-              },
-              { label: '保留天数', value: task.retentionDays },
-              { label: '最大保留份数', value: task.maxBackups },
-              { label: '压缩', value: task.compression },
-              { label: '加密', value: task.encrypt ? '已启用' : '未启用' },
-              { label: '最近执行', value: formatDateTime(task.lastRunAt) },
-              { label: '创建时间', value: formatDateTime(task.createdAt) },
-              { label: '更新时间', value: formatDateTime(task.updatedAt) },
-            ]}
-          />
-          {task.type === 'file' ? (
-            <Descriptions
-              border
-              column={1}
-              data={[
-                {
-                  label: '源路径',
-                  value:
-                    task.sourcePaths?.length > 0
-                      ? task.sourcePaths.join('\n')
-                      : task.sourcePath || '-',
-                },
-                { label: '排除规则', value: task.excludePatterns.join(', ') || '-' },
-              ]}
-            />
-          ) : null}
-          {task.type === 'sqlite' ? (
-            <Descriptions
-              border
-              column={1}
-              data={[{ label: 'SQLite 路径', value: task.dbPath || '-' }]}
-            />
-          ) : null}
-          {task.type === 'mysql' || task.type === 'postgresql' || task.type === 'sqlserver' ? (
-            <Descriptions
-              column={1}
-              border
-              data={[
-                { label: '数据库主机', value: task.dbHost || '-' },
-                { label: '数据库端口', value: task.dbPort || '-' },
-                { label: '数据库用户', value: task.dbUser || '-' },
-                { label: '数据库名称', value: task.dbName || '-' },
-                {
-                  label: '数据库密码',
-                  value: task.maskedFields?.includes('dbPassword') ? '已配置' : '未配置',
-                },
-                ...(task.type === 'sqlserver'
-                  ? [
-                      {
-                        label: 'Windows 实例',
-                        value: String(task.extraConfig?.instanceName || '默认实例'),
-                      },
-                      {
-                        label: '信任服务器证书',
-                        value: task.extraConfig?.trustServerCertificate === true ? '是' : '否',
-                      },
-                    ]
-                  : []),
-              ]}
-            />
-          ) : null}
-        </Space>
-      ) : null}
+    <Drawer
+      width="min(560px, 100vw)"
+      title={t('backup.details')}
+      visible={visible}
+      onCancel={onCancel}
+      className="bx-task-detail"
+      unmountOnExit
+      footer={
+        <Link to={'/backup/records?taskId=' + task.id} className="bx-link">
+          <IconHistory />
+          {t('backup.viewRecords')}
+        </Link>
+      }
+    >
+      <h2>{task.name}</h2>
+      <div className="bx-actions">
+        <Tag size="small">
+          {task.type === 'file' ? t('backup.typeFile') : getBackupTaskTypeLabel(task.type)}
+        </Tag>
+        <Tag size="small" color={task.enabled ? 'arcoblue' : 'gray'}>
+          {booleanLabel(task.enabled)}
+        </Tag>
+        {task.lastStatus === 'idle' ? (
+          <Tag size="small">{t('backup.idle')}</Tag>
+        ) : (
+          <RecordStatus status={task.lastStatus} />
+        )}
+      </div>
+      <h3>{t('backup.upcoming')}</h3>
+      <dl>
+        <dt>{t('backup.lastRun')}</dt>
+        <dd>{formatDateTime(task.lastRunAt)}</dd>
+        <dt>{t('backup.next')}</dt>
+        <dd className="bx-stack">
+          {backupTime}
+          {task.nextBackupOutsideWindow && (
+            <Tag color="orange" size="small">
+              {t('backup.outside')}
+            </Tag>
+          )}
+          {task.cronExpr && <code>{task.cronExpr}</code>}
+        </dd>
+        {task.maintenanceWindows && (
+          <>
+            <dt>{t('backup.window')}</dt>
+            <dd>
+              <code>{task.maintenanceWindows}</code>
+            </dd>
+          </>
+        )}
+        {!!task.dependsOnTaskIds?.length && (
+          <>
+            <dt>{t('backup.depends')}</dt>
+            <dd className="bx-actions">
+              {task.dependsOnTaskIds.map((id) => (
+                <Link
+                  key={id}
+                  className="bx-link"
+                  to={'/backup/tasks?taskId=' + id}
+                  onClick={onCancel}
+                >
+                  {tasks?.find((other) => other.id === id)?.name || '#' + id}
+                </Link>
+              ))}
+            </dd>
+          </>
+        )}
+        <dt>{t('backup.verify')}</dt>
+        <dd className="bx-stack">
+          {task.verifyEnabled ? <code>{task.verifyCronExpr}</code> : booleanLabel(false)}
+          {task.nextVerifyAt && (
+            <span>
+              {t('backup.verifyNext')} · {formatDateTime(task.nextVerifyAt)}
+            </span>
+          )}
+        </dd>
+        <dt>RPO</dt>
+        <dd>
+          {task.slaHoursRpo ? t('backup.rpo', { hours: task.slaHoursRpo }) : t('backup.rpoNone')}
+        </dd>
+        <dt>{t('backup.notifyThreshold')}</dt>
+        <dd>{t('backup.failures', { count: task.alertOnConsecutiveFails || 1 })}</dd>
+      </dl>
+      <h3>{t('backup.source')}</h3>
+      <dl>
+        <dt>{t('backup.node')}</dt>
+        <dd>
+          {task.nodePoolTag ? (
+            t('backup.poolName', { pool: task.nodePoolTag })
+          ) : node ? (
+            <Link className="bx-link" to={'/nodes?nodeId=' + node}>
+              {task.nodeName ||
+                (task.nodeId && task.nodeId !== localNodeId ? '#' + node : t('backup.local'))}
+            </Link>
+          ) : (
+            t('backup.local')
+          )}
+        </dd>
+        {task.type === 'file' && (
+          <>
+            <dt>{t('backup.sourcePath')}</dt>
+            <dd>{task.sourcePaths?.join('\n') || task.sourcePath || '—'}</dd>
+            <dt>{t('backup.excludePatterns')}</dt>
+            <dd>{task.excludePatterns?.join('\n') || '—'}</dd>
+          </>
+        )}
+        {task.type === 'sqlite' && (
+          <>
+            <dt>{t('backup.sourcePath')}</dt>
+            <dd>{task.dbPath || '—'}</dd>
+          </>
+        )}
+        {isDatabaseBackupTask(task.type) && (
+          <>
+            <dt>{t('backup.dbHost')}</dt>
+            <dd>{task.dbHost || '—'}</dd>
+            <dt>{t('backup.dbPort')}</dt>
+            <dd>{task.dbPort || '—'}</dd>
+            <dt>{t('backup.dbUser')}</dt>
+            <dd>{task.dbUser || '—'}</dd>
+            <dt>{t('backup.dbName')}</dt>
+            <dd>{task.dbName || '—'}</dd>
+            <dt>{t('backup.dbPassword')}</dt>
+            <dd>
+              {t(task.maskedFields?.includes('dbPassword') ? 'backup.configured' : 'backup.unset')}
+            </dd>
+          </>
+        )}
+        {task.type === 'sqlserver' && (
+          <>
+            <dt>{t('backup.serverInstance')}</dt>
+            <dd>{String(task.extraConfig?.instanceName || t('backup.defaultInstance'))}</dd>
+            <dt>{t('backup.trustCertificate')}</dt>
+            <dd>{booleanLabel(task.extraConfig?.trustServerCertificate === true)}</dd>
+          </>
+        )}
+      </dl>
+      <h3>{t('backup.policy')}</h3>
+      <dl>
+        <dt>{t('backup.storageTarget')}</dt>
+        <dd className="bx-actions">
+          {task.storageTargetIds?.length
+            ? targetLinks(task.storageTargetIds, task.storageTargetNames)
+            : task.storageTargetId
+              ? targetLinks([task.storageTargetId], [task.storageTargetName])
+              : '—'}
+        </dd>
+        {!!task.replicationTargetIds?.length && (
+          <>
+            <dt>{t('backup.replicas')}</dt>
+            <dd className="bx-actions">{targetLinks(task.replicationTargetIds)}</dd>
+          </>
+        )}
+        <dt>{t('backup.mode')}</dt>
+        <dd>
+          {task.extraConfig?.mysqlPitr
+            ? t('records.binlog')
+            : t('records.' + (task.backupMode || 'full'))}
+          {task.backupMode === 'differential' &&
+            ' · ' + t('backup.fullEvery', { count: task.diffFullIntervalDays || 7 })}
+        </dd>
+        <dt>{t('backup.retention')}</dt>
+        <dd>{retentionLabel(task, t)}</dd>
+        <dt>{t('backup.compression')}</dt>
+        <dd>
+          {task.compression === 'none'
+            ? t('backup.noCompression')
+            : getCompressionLabel(task.compression)}
+        </dd>
+        <dt>{t('backup.encrypt')}</dt>
+        <dd>{booleanLabel(task.encrypt)}</dd>
+        {task.tags && (
+          <>
+            <dt>{t('backup.tags')}</dt>
+            <dd>{task.tags}</dd>
+          </>
+        )}
+        <dt>{t('common.createdAt')}</dt>
+        <dd>{formatDateTime(task.createdAt)}</dd>
+        <dt>{t('common.updatedAt')}</dt>
+        <dd>{formatDateTime(task.updatedAt)}</dd>
+      </dl>
     </Drawer>
   )
 }

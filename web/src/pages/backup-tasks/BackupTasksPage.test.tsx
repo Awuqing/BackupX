@@ -1,3 +1,4 @@
+import '../../i18n'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -7,6 +8,28 @@ import { BackupTasksPage } from './BackupTasksPage'
 
 vi.mock('../../services/backup-tasks', () => ({
   exportBackupTasks: vi.fn(),
+  getBackupTask: async () => ({
+    id: 7,
+    name: '订单归档',
+    type: 'file',
+    enabled: true,
+    lastStatus: 'failed',
+    cronExpr: '0 2 * * *',
+    nextBackupAt: '2026-12-20T02:00:00Z',
+    nextBackupOutsideWindow: true,
+    nextVerifyAt: '2026-12-20T04:00:00Z',
+    verifyEnabled: true,
+    verifyCronExpr: '0 4 * * *',
+    sourcePaths: ['/srv/site', '/srv/data'],
+    excludePatterns: null,
+    dependsOnTaskIds: [8],
+    storageTargetIds: [1],
+    nodeId: 5,
+    nodeName: 'Edge A',
+    keepDaily: 4,
+    keepWeekly: 2,
+    compression: 'gzip',
+  }),
   listBackupTasks: async () => [
     {
       id: 7,
@@ -113,4 +136,28 @@ it('drops batch selection when narrowing the list and prevents an empty export',
     target: { value: 'nonexistent' },
   })
   expect(screen.getByRole('button', { name: '导出筛选 JSON' })).toBeDisabled()
+})
+
+it('shows live triggers, GFS retention, legacy empty rules and related resources in task details', async () => {
+  render(
+    <MemoryRouter>
+      <BackupTasksPage />
+    </MemoryRouter>,
+  )
+  fireEvent.click(await screen.findByRole('button', { name: '订单归档' }))
+  expect(await screen.findByText('维护窗口外，跳过')).toBeInTheDocument()
+  expect(screen.getByText(/下次验证 ·/)).toBeInTheDocument()
+  expect(screen.getByText('日 4 / 周 2')).toBeInTheDocument()
+  expect(screen.getByText(/\/srv\/data/)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Archive' })).toHaveAttribute(
+    'href',
+    '/storage-targets?storageTargetId=1',
+  )
+  expect(screen.getByRole('link', { name: 'Edge A' })).toHaveAttribute('href', '/nodes?nodeId=5')
+  expect(screen.getByRole('link', { name: '查看备份记录' })).toHaveAttribute(
+    'href',
+    '/backup/records?taskId=7',
+  )
+  fireEvent.click(screen.getByRole('link', { name: '异地文件' }))
+  await waitFor(() => expect(screen.queryByText('订单归档')).toBeNull())
 })
