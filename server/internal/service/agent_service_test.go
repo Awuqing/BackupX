@@ -426,15 +426,30 @@ func TestAgentServiceUpdateRecordRefreshesTaskSummaryOnTerminalStatus(t *testing
 func TestAgentServiceUpdateRecordReturnsTaskSummaryUpdateError(t *testing.T) {
 	svc, _, _, _, owner, _ := newAgentServicePoolTestHarness(t)
 	ctx := context.Background()
+	bus := NewEventBroadcaster()
+	svc.SetBroadcaster(bus)
+	events, stop := bus.Subscribe(2)
+	defer stop()
+	calls := 0
+	svc.SetBackupSuccessHandler(func(context.Context, *model.BackupTask, *model.BackupRecord) {
+		calls++
+	})
 	expectedErr := errors.New("task update failed")
 	svc.taskRepo = &failingUpdateTaskRepo{
 		BackupTaskRepository: svc.taskRepo,
 		err:                  expectedErr,
 	}
 
-	err := svc.UpdateRecord(ctx, owner, 1, AgentRecordUpdate{Status: model.BackupRecordStatusSuccess})
+	update := AgentRecordUpdate{Status: model.BackupRecordStatusSuccess}
+	err := svc.UpdateRecord(ctx, owner, 1, update)
 	if !errors.Is(err, expectedErr) {
 		t.Fatalf("expected task update error %v, got %v", expectedErr, err)
+	}
+	if err := svc.UpdateRecord(ctx, owner, 1, update); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || len(events) != 1 || (<-events).Type != model.NotificationEventBackupSuccess {
+		t.Fatalf("success callbacks=%d events=%d", calls, len(events))
 	}
 }
 

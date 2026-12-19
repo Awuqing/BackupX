@@ -659,20 +659,16 @@ func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recor
 		}
 		persistCtx, cancel := finalizationContext(ctx)
 		defer cancel()
-		if err := s.taskRepo.UpdateRunStatus(persistCtx, record); err != nil {
-			return fmt.Errorf("update backup task summary: %w", err)
-		}
-		if err := s.events.backupFinished(persistCtx, record); err != nil {
-			return err
-		}
+		// 即使摘要更新失败，也要处理这次已经落库的成功回执。后续重报会被终态检查拦下。
+		completionErr := publishBackupCompletion(persistCtx, s.taskRepo, s.events, record)
 		if record.Status == model.BackupRecordStatusSuccess && s.afterBackupSuccess != nil {
 			// 终态回调需要完整、已提交的存储位置，可能由此前的上报写入。
 			record, err := s.recordRepo.FindByID(persistCtx, recordID)
 			if err != nil {
-				return fmt.Errorf("read completed backup: %w", err)
+				return errors.Join(completionErr, fmt.Errorf("read completed backup: %w", err))
 			}
 			if record == nil || record.Status != model.BackupRecordStatusSuccess {
-				return nil
+				return completionErr
 			}
 			// 旧版 Agent 直写的对象可能不在记录专属路径下，避免自动镜像其他记录的对象。
 			snapshot := *task
@@ -682,6 +678,7 @@ func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recor
 			}
 			s.afterBackupSuccess(persistCtx, &snapshot, record)
 		}
+		return completionErr
 	}
 	return nil
 }
@@ -961,10 +958,7 @@ func (s *AgentService) failLinkedRecord(ctx context.Context, cmd *model.AgentCom
 		if s.backupLogHub != nil {
 			s.backupLogHub.Complete(record.ID, record.Status)
 		}
-		if err := s.taskRepo.UpdateRunStatus(ctx, record); err != nil {
-			return fmt.Errorf("update backup task summary for record %d: %w", record.ID, err)
-		}
-		return s.events.backupFinished(ctx, record)
+		return publishBackupCompletion(ctx, s.taskRepo, s.events, record)
 	case model.AgentCommandTypeRestoreRecord:
 		if s.restoreRepo == nil {
 			return errors.New("restore record repository is not configured")
