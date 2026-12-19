@@ -174,6 +174,24 @@ func (s *RestoreService) restoreRecord(ctx context.Context, backupRecordID uint)
 	return record, nil
 }
 
+// 数据库密码取自当前任务。原备份节点必须仍在其执行范围内，否则不能用新凭据恢复。
+func (s *RestoreService) checkDatabaseRestoreNode(ctx context.Context, task *model.BackupTask, originalID uint, node *model.Node) error {
+	if (task.Type == model.BackupTaskTypeFile || task.Type == model.BackupTaskTypeSQLite) && task.DBPasswordCiphertext == "" {
+		return nil
+	}
+	if node == nil && s.nodeRepo != nil && (originalID != 0 || task.NodeID != 0 || strings.TrimSpace(task.NodePoolTag) != "") {
+		local, err := s.nodeRepo.FindLocal(ctx)
+		if err != nil {
+			return apperror.Internal("RESTORE_NODE_LOOKUP_FAILED", "无法核对数据库恢复节点", err)
+		}
+		node = local
+	}
+	if (originalID != 0 && (node == nil || node.ID != originalID)) || !taskAllowsExecutionNode(task, node) {
+		return apperror.Conflict("RESTORE_DATABASE_NODE_CHANGED", "原备份节点已不在当前数据库任务的执行范围内，请核对节点及连接信息", nil)
+	}
+	return nil
+}
+
 func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID uint, triggeredBy string, options RestoreOptions) (*RestoreRecordDetail, error) {
 	selectedPaths, targetPath := slices.Clone(options.SelectedPaths), options.TargetPath
 	release, err := acquireBackupUse(s.records, backupRecordID)
@@ -199,6 +217,9 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 	restoreNodeID := record.NodeID
 	remoteNode, err := resolveRemoteExecutionNode(ctx, s.nodeRepo, restoreNodeID)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkDatabaseRestoreNode(ctx, task, restoreNodeID, remoteNode); err != nil {
 		return nil, err
 	}
 	if len(selectedPaths) > 0 {
@@ -765,6 +786,12 @@ func (s *RestoreService) GetAgentRestoreSpec(ctx context.Context, node *model.No
 	if err := validateDatabaseScope(task.Type, task.DBName); err != nil {
 		return nil, err
 	}
+	if backupRecord.TaskID != task.ID || backupRecord.NodeID != node.ID {
+		return nil, apperror.Unauthorized("RESTORE_RECORD_FORBIDDEN", "原备份记录不属于当前任务或节点", nil)
+	}
+	if err := s.checkDatabaseRestoreNode(ctx, task, backupRecord.NodeID, node); err != nil {
+		return nil, err
+	}
 	// 解密数据库密码
 	dbPassword := ""
 	if strings.TrimSpace(task.DBPasswordCiphertext) != "" {
@@ -777,7 +804,9 @@ func (s *RestoreService) GetAgentRestoreSpec(ctx context.Context, node *model.No
 	// 拆开 sourcePaths
 	sourcePaths := []string{}
 	if strings.TrimSpace(task.SourcePaths) != "" {
-		_ = json.Unmarshal([]byte(task.SourcePaths), &sourcePaths)
+		if err := json.Unmarshal([]byte(task.SourcePaths), &sourcePaths); err != nil {
+			return nil, apperror.Internal("RESTORE_SOURCE_PATH_INVALID", "无法解析任务源路径", err)
+		}
 	}
 	chain, err := s.buildRestoreChain(ctx, backupRecord)
 	if err != nil {
