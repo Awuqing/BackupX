@@ -19,39 +19,31 @@ func sameDatabaseLogin(old, next BackupTaskUpsertInput) bool {
 	}
 	switch kind {
 	case "saphana":
-		a, err := hanaLoginOptions(old.ExtraConfig)
+		a, err := loginOptions[backup.SAPHANAOptions](old.ExtraConfig)
 		if err != nil {
 			return false
 		}
-		b, err := hanaLoginOptions(next.ExtraConfig)
-		if err != nil || a.InstanceNumber != b.InstanceNumber || a.ViaSystemDB != b.ViaSystemDB {
+		b, err := loginOptions[backup.SAPHANAOptions](next.ExtraConfig)
+		if err != nil || strings.TrimSpace(a.InstanceNumber) != strings.TrimSpace(b.InstanceNumber) || a.ViaSystemDB != b.ViaSystemDB {
 			return false
 		}
 		// 直连租户时库名决定凭据的接收端。通过系统库执行时登录目标固定。
 		return a.ViaSystemDB || strings.TrimSpace(old.DBName) == strings.TrimSpace(next.DBName)
 	case "sqlserver":
 		// 与 VDI 执行端采用同一个结构体解码实例名和证书信任选项。
-		a, err := sqlServerLoginOptions(old.ExtraConfig)
+		a, err := loginOptions[backup.SQLServerOptions](old.ExtraConfig)
 		if err != nil {
 			return false
 		}
-		b, err := sqlServerLoginOptions(next.ExtraConfig)
+		b, err := loginOptions[backup.SQLServerOptions](next.ExtraConfig)
 		return err == nil && a == b
 	default:
 		return true
 	}
 }
 
-func hanaLoginOptions(extra map[string]any) (backup.SAPHANAOptions, error) {
-	raw, err := encodeExtraConfig(extra)
-	if err != nil {
-		return backup.SAPHANAOptions{}, err
-	}
-	return backup.ValidateSAPHANAOptions(backup.DatabaseSpec{ExtraConfig: raw})
-}
-
-func sqlServerLoginOptions(extra map[string]any) (backup.SQLServerOptions, error) {
-	var options backup.SQLServerOptions
+func loginOptions[T any](extra map[string]any) (T, error) {
+	var options T
 	encoded, err := json.Marshal(extra)
 	if err != nil {
 		return options, err
