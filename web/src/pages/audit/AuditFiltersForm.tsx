@@ -24,7 +24,7 @@ export function AuditFiltersForm({ filters, apply, total, exporting, download }:
     !!(filters.from || filters.to || moreFields.some((key) => filters[key])),
   )
   const dirty = (Object.keys(draft) as (keyof AuditFilters)[]).some(
-    (key) => (draft[key] || '') !== (filters[key] || ''),
+    (key) => (draft[key]?.trim() || '') !== (filters[key] || ''),
   )
   function update(values: AuditFilters) {
     setDraft((current) => ({ ...current, ...values }))
