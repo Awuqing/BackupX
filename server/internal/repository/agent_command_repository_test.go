@@ -60,6 +60,44 @@ func TestPrivateAgentPayloadSurvivesOnlyUntilClaimOrTimeout(t *testing.T) {
 	}
 }
 
+func TestPrivateAgentLegacyDispatchedPayloadClearedOnCompletion(t *testing.T) {
+	repo := NewAgentCommandRepository(newTestDB(t))
+	ctx := t.Context()
+	past := time.Now().UTC().Add(-time.Hour)
+	for _, kind := range []string{model.AgentCommandTypeDiscoverDB, model.AgentCommandTypeDeleteStorageObject, model.AgentCommandTypeRestoreRecord} {
+		for _, finish := range []string{"complete", "single-timeout", "bulk-timeout"} {
+			cmd := &model.AgentCommand{NodeID: 2, Type: kind, Payload: "fixture", Status: model.AgentCommandStatusDispatched, DispatchedAt: &past}
+			if err := repo.Create(ctx, cmd); err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now().UTC()
+			report := &model.AgentCommand{ID: cmd.ID, NodeID: cmd.NodeID, Status: model.AgentCommandStatusSucceeded, CompletedAt: &now}
+			switch finish {
+			case "complete":
+				if ok, err := repo.CompleteDispatched(ctx, report); err != nil || !ok {
+					t.Fatalf("complete: %v", err)
+				}
+			case "single-timeout":
+				if ok, err := repo.TimeoutActive(ctx, report); err != nil || !ok {
+					t.Fatalf("timeout: %v", err)
+				}
+			case "bulk-timeout":
+				if n, err := repo.MarkStaleTimeout(ctx, now); err != nil || n != 1 {
+					t.Fatalf("bulk timeout: %v", err)
+				}
+			}
+			row, err := repo.FindByID(ctx, cmd.ID)
+			want := ""
+			if kind == model.AgentCommandTypeRestoreRecord {
+				want = "fixture"
+			}
+			if err != nil || row == nil || row.Payload != want || row.CompletedAt == nil {
+				t.Fatalf("%s %s: %v", kind, finish, err)
+			}
+		}
+	}
+}
+
 func TestAgentCommandQueueIndexes(t *testing.T) {
 	db := newTestDB(t)
 	for _, name := range []string{

@@ -131,6 +131,11 @@ func (r *GormAgentCommandRepository) Update(ctx context.Context, cmd *model.Agen
 	return r.db.WithContext(ctx).Save(cmd).Error
 }
 
+// 旧版 Master 已下发的命令可能尚未清理参数。根据库中类型判断，保留备份和恢复的关联编号。
+func terminalCommandPayload() any {
+	return gorm.Expr("CASE WHEN type IN ? THEN '' ELSE payload END", model.PrivateAgentCommandTypes())
+}
+
 func (r *GormAgentCommandRepository) CompleteDispatched(ctx context.Context, cmd *model.AgentCommand) (bool, error) {
 	result := r.db.WithContext(ctx).Model(&model.AgentCommand{}).
 		Where("id = ? AND node_id = ? AND status = ?", cmd.ID, cmd.NodeID, model.AgentCommandStatusDispatched).
@@ -138,6 +143,7 @@ func (r *GormAgentCommandRepository) CompleteDispatched(ctx context.Context, cmd
 			"status":        cmd.Status,
 			"error_message": cmd.ErrorMessage,
 			"result":        cmd.Result,
+			"payload":       terminalCommandPayload(),
 			"completed_at":  cmd.CompletedAt,
 		})
 	if result.Error != nil {
@@ -152,6 +158,8 @@ func (r *GormAgentCommandRepository) MarkStaleTimeout(ctx context.Context, thres
 		Updates(map[string]any{
 			"status":        model.AgentCommandStatusTimeout,
 			"error_message": "agent did not report result before timeout",
+			"completed_at":  time.Now().UTC(),
+			"payload":       terminalCommandPayload(),
 		})
 	if result.Error != nil {
 		return 0, result.Error
@@ -165,9 +173,7 @@ func (r *GormAgentCommandRepository) TimeoutActive(ctx context.Context, cmd *mod
 		"error_message": cmd.ErrorMessage,
 		"completed_at":  cmd.CompletedAt,
 	}
-	if cmd.HasPrivatePayload() {
-		changes["payload"] = ""
-	}
+	changes["payload"] = terminalCommandPayload()
 	result := r.db.WithContext(ctx).Model(&model.AgentCommand{}).
 		Where("id = ? AND status IN ?", cmd.ID, []string{model.AgentCommandStatusPending, model.AgentCommandStatusDispatched}).
 		Updates(changes)

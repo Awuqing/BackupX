@@ -1,6 +1,9 @@
 package model
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // AgentCommand 状态常量
 const (
@@ -56,7 +59,11 @@ func (AgentCommand) TableName() string {
 	return "agent_commands"
 }
 
-// HasPrivatePayload 这两类命令可能包含数据库密码或存储配置，只有待领取阶段需要保留参数。
+// PrivateAgentCommandTypes 这些命令可能包含数据库密码或存储配置，只有待领取阶段需要保留参数。
+func PrivateAgentCommandTypes() []string {
+	return []string{AgentCommandTypeDiscoverDB, AgentCommandTypeDeleteStorageObject}
+}
+
 func (c AgentCommand) HasPrivatePayload() bool {
-	return c.Type == AgentCommandTypeDiscoverDB || c.Type == AgentCommandTypeDeleteStorageObject
+	return slices.Contains(PrivateAgentCommandTypes(), c.Type)
 }
