@@ -1496,6 +1496,13 @@
     "failed": "Could not list databases. Check the client, network and permissions on the selected node and try again.",
     "empty": "No user databases found",
     "selectAll": "Select all",
-    "clear": "Clear"
+    "clear": "Deselect all",
+    "results": "Discovered databases",
+    "filter": "Filter databases",
+    "counts": "{{matches}} matching · {{selected}} selected in total",
+    "selectMatches": "Select matches",
+    "clearMatches": "Deselect matches",
+    "unsupported": "Names containing commas or outer spaces cannot be saved in this format.",
+    "noMatches": "No matching databases"
   }
 }

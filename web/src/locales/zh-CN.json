@@ -1496,6 +1496,13 @@
     "failed": "未能列出数据库。请检查所选节点的客户端、网络和账号权限后重试。",
     "empty": "未发现用户数据库",
     "selectAll": "全选",
-    "clear": "清空"
+    "clear": "取消全选",
+    "results": "发现结果",
+    "filter": "筛选库名",
+    "counts": "匹配 {{matches}} 个，共选 {{selected}} 个",
+    "selectMatches": "选择匹配项",
+    "clearMatches": "取消匹配项",
+    "unsupported": "含逗号或首尾空格的库名无法用当前格式保存。",
+    "noMatches": "没有匹配的数据库"
   }
 }

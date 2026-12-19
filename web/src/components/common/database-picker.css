@@ -1,0 +1,43 @@
+.bx-database-picker,
+.bx-database-result,
+.bx-database-connection {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.bx-database-connection {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.bx-database-result {
+  padding: 12px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 3px;
+}
+.bx-database-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-text-2);
+  font-size: 13px;
+}
+.bx-database-tools span[role='status'] {
+  margin-right: auto;
+}
+.bx-database-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 8px;
+  max-height: min(240px, 40vh);
+  overflow: auto;
+  padding: 2px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .bx-database-connection {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bx-database-tools span[role='status'] {
+    width: 100%;
+  }
+}

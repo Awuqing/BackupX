@@ -1,7 +1,9 @@
-import { Button, Checkbox, Input, Space, Spin, Typography } from '@arco-design/web-react'
+import { Button, Checkbox, Input, Typography } from '@arco-design/web-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { discoverDatabases } from '../../services/database'
+import { IconSearch } from '../icons'
+import './database-picker.css'
 import { hasDatabasePassword } from '../backup-tasks/database-login'
 
 interface DatabasePickerProps {
@@ -30,9 +32,11 @@ export function DatabasePicker({
   const request = useRef<AbortController>()
   const [databases, setDatabases] = useState<string[]>([])
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
+  const [filter, setFilter] = useState('')
   const loading = status === 'loading'
 
   useEffect(() => {
+    setFilter('')
     setDatabases([])
     setStatus('idle')
     return () => {
@@ -45,6 +49,14 @@ export function DatabasePicker({
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
+
+  const selected = new Set(selectedDbs)
+  const query = filter.trim().toLowerCase()
+  const matches = databases.filter((name) => name.toLowerCase().includes(query))
+  const selectable = matches.filter(
+    (name) => name.trim() && name === name.trim() && !name.includes(','),
+  )
+  const visible = new Set(selectable)
 
   const canDiscover =
     dbHost.trim() &&
@@ -60,6 +72,7 @@ export function DatabasePicker({
     const controller = new AbortController()
     request.current = controller
     setStatus('loading')
+    setFilter('')
     setDatabases([])
     try {
       const result = await discoverDatabases(
@@ -83,44 +96,28 @@ export function DatabasePicker({
     }
   }
 
-  function handleToggle(db: string, checked: boolean) {
-    let next: string[]
-    if (checked) {
-      next = [...selectedDbs, db]
-    } else {
-      next = selectedDbs.filter((d) => d !== db)
+  function updateSelection(names: string[], checked: boolean) {
+    const next = new Set(selected)
+    for (const name of names) {
+      if (checked) next.add(name)
+      else next.delete(name)
     }
-    onChange(next.join(','))
-  }
-
-  function handleSelectAll() {
-    onChange(databases.join(','))
-  }
-
-  function handleDeselectAll() {
-    onChange('')
+    onChange([...next].join(','))
   }
 
   return (
-    <Space direction="vertical" size="medium" style={{ width: '100%' }}>
-      <Space style={{ width: '100%' }}>
+    <div className="bx-database-picker">
+      <div className="bx-database-connection">
         <Input
-          style={{ flex: 1 }}
           value={value}
           aria-label={t('backup.dbName')}
           placeholder={t('databasePicker.placeholder')}
           onChange={onChange}
         />
-        <Button
-          type="outline"
-          size="small"
-          loading={loading}
-          disabled={!canDiscover}
-          onClick={handleDiscover}
-        >
+        <Button type="outline" loading={loading} disabled={!canDiscover} onClick={handleDiscover}>
           {t('databasePicker.discover')}
         </Button>
-      </Space>
+      </div>
 
       {!canDiscover && (
         <Typography.Text type="secondary">{t('databasePicker.required')}</Typography.Text>
@@ -134,39 +131,57 @@ export function DatabasePicker({
         <div role="status">{t('databasePicker.empty')}</div>
       )}
 
-      {loading && <Spin size={16} />}
-
       {databases.length > 0 && (
-        <div
-          style={{
-            border: '1px solid var(--color-border-2)',
-            borderRadius: 4,
-            padding: '8px 12px',
-            maxHeight: 200,
-            overflow: 'auto',
-          }}
-        >
-          <Space size="mini" style={{ marginBottom: 8 }}>
-            <Button type="text" size="mini" onClick={handleSelectAll}>
-              {t('databasePicker.selectAll')}
+        <section className="bx-database-result" aria-label={t('databasePicker.results')}>
+          <Input
+            prefix={<IconSearch />}
+            aria-label={t('databasePicker.filter')}
+            placeholder={t('databasePicker.filter')}
+            value={filter}
+            onChange={setFilter}
+            allowClear
+          />
+          <div className="bx-database-tools">
+            <span role="status">
+              {t('databasePicker.counts', { matches: matches.length, selected: selected.size })}
+            </span>
+            <Button
+              type="text"
+              size="mini"
+              disabled={selectable.every((name) => selected.has(name))}
+              onClick={() => updateSelection(selectable, true)}
+            >
+              {t(query ? 'databasePicker.selectMatches' : 'databasePicker.selectAll')}
             </Button>
-            <Button type="text" size="mini" onClick={handleDeselectAll}>
-              {t('databasePicker.clear')}
+            <Button
+              type="text"
+              size="mini"
+              disabled={!selectable.some((name) => selected.has(name))}
+              onClick={() => updateSelection(selectable, false)}
+            >
+              {t(query ? 'databasePicker.clearMatches' : 'databasePicker.clear')}
             </Button>
-          </Space>
-          <Space direction="vertical" size={4}>
-            {databases.map((db) => (
+          </div>
+          {matches.length !== selectable.length && (
+            <Typography.Text type="secondary">{t('databasePicker.unsupported')}</Typography.Text>
+          )}
+          {!matches.length && (
+            <Typography.Text type="secondary">{t('databasePicker.noMatches')}</Typography.Text>
+          )}
+          <div className="bx-database-list">
+            {matches.map((name) => (
               <Checkbox
-                key={db}
-                checked={selectedDbs.includes(db)}
-                onChange={(checked) => handleToggle(db, checked)}
+                key={name}
+                disabled={!visible.has(name)}
+                checked={selected.has(name)}
+                onChange={(checked) => updateSelection([name], checked)}
               >
-                {db}
+                {name}
               </Checkbox>
             ))}
-          </Space>
-        </div>
+          </div>
+        </section>
       )}
-    </Space>
+    </div>
   )
 }
