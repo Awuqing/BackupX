@@ -210,6 +210,38 @@ func TestReplicationRejectsIncompleteObjects(t *testing.T) {
 	}
 }
 
+func TestReplicationReservesDestinationUntilJobReturns(t *testing.T) {
+	h := newReplicationTestHarness(t)
+	ctx := context.Background()
+	source, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pending func(context.Context)
+	h.repl.async = func(job func(context.Context)) bool {
+		pending = job
+		return true
+	}
+	if _, err := h.repl.Start(ctx, source.ID, 2, "system"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.repl.Start(ctx, source.ID, 2, "tester"); err == nil || !strings.Contains(err.Error(), "已有复制任务") {
+		t.Fatalf("duplicate job was not rejected: %v", err)
+	}
+	pending(ctx)
+	h.repl.async = func(func(context.Context)) bool { return false }
+	if _, err := h.repl.Start(ctx, source.ID, 2, "tester"); err == nil {
+		t.Fatal("expected unavailable runner")
+	}
+	h.repl.async = func(job func(context.Context)) bool { job(ctx); return true }
+	if _, err := h.repl.Start(ctx, source.ID, 2, "tester"); err != nil {
+		t.Fatalf("destination still reserved after runner rejection: %v", err)
+	}
+	if jobs, err := h.repl.List(ctx, ReplicationRecordListInput{}); err != nil || len(jobs) != 3 {
+		t.Fatalf("expected three attempts without a duplicate record: %+v, %v", jobs, err)
+	}
+}
+
 func TestAutomaticReplicationReadsFinalizedSource(t *testing.T) {
 	h := newReplicationTestHarness(t)
 	ctx := context.Background()

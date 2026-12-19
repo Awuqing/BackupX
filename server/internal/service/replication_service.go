@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"backupx/server/internal/apperror"
@@ -39,10 +40,16 @@ type ReplicationService struct {
 	eventDispatcher EventDispatcher
 	tempDir         string
 	semaphore       chan struct{}
+	activeUploads   sync.Map // replicationDestination → struct{}，包含等待并发槽的任务
 	async           func(func(context.Context)) bool
 	now             func() time.Time
 	metrics         *metrics.Metrics
 	logger          *zap.Logger
+}
+
+type replicationDestination struct {
+	targetID uint
+	path     string
 }
 
 // SetMetrics 注入 Prometheus 采集器。
@@ -198,14 +205,21 @@ func (s *ReplicationService) Start(ctx context.Context, backupRecordID, destTarg
 		TriggeredBy:    strings.TrimSpace(triggeredBy),
 		StartedAt:      startedAt,
 	}
+	key := replicationDestination{targetID: destTargetID, path: record.StoragePath}
+	if _, busy := s.activeUploads.LoadOrStore(key, struct{}{}); busy {
+		return nil, apperror.Conflict("REPLICATION_IN_PROGRESS", "此目标路径已有复制任务，请等待任务结束", nil)
+	}
 	if err := s.replications.Create(ctx, rep); err != nil {
+		s.activeUploads.Delete(key)
 		return nil, apperror.Internal("REPLICATION_CREATE_FAILED", "无法创建复制记录", err)
 	}
 	repForRun := *rep
 	expectedSize, expectedChecksum := record.FileSize, strings.TrimSpace(record.Checksum)
 	if !s.async(func(runCtx context.Context) {
+		defer s.activeUploads.Delete(key)
 		s.executeReplication(runCtx, &repForRun, expectedSize, expectedChecksum)
 	}) {
+		s.activeUploads.Delete(key)
 		message := "服务正在关闭，复制任务未启动"
 		if finalizeErr := s.finalizeReplication(ctx, rep, model.ReplicationStatusFailed, message, 0); finalizeErr != nil {
 			return nil, apperror.Internal("REPLICATION_FINALIZE_FAILED", "无法写回复制失败状态", finalizeErr)
