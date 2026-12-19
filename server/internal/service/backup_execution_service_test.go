@@ -175,6 +175,42 @@ func TestBackupExecutionServiceRunTaskByIDSync(t *testing.T) {
 	}
 }
 
+type dependentProbe func(context.Context, uint) ([]uint, error)
+
+func (probe dependentProbe) TriggerDependents(ctx context.Context, id uint) ([]uint, error) {
+	return probe(ctx, id)
+}
+
+func TestBackupExecutionServiceDispatchesDependentsAfterCommit(t *testing.T) {
+	for _, mode := range []string{model.BackupKindFull, model.BackupKindRepository} {
+		t.Run(mode, func(t *testing.T) {
+			execution, _, tasks, _, records, _, _ := newExecutionTestServices(t)
+			ctx := context.Background()
+			task, err := tasks.FindByID(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task.BackupMode = mode
+			if err := tasks.Update(ctx, task); err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			execution.async = func(job func(context.Context)) bool { job(ctx); return true }
+			execution.SetDependentsResolver(dependentProbe(func(ctx context.Context, id uint) ([]uint, error) {
+				calls++
+				sources, err := records.ListByTask(ctx, id)
+				if err != nil || len(sources) != 1 || sources[0].Status != model.BackupRecordStatusSuccess || sources[0].StoragePath == "" {
+					t.Fatalf("dependent saw an unfinished source: %+v %v", sources, err)
+				}
+				return nil, nil
+			}))
+			if _, err := execution.RunTaskByIDSync(ctx, task.ID); err != nil || calls != 1 {
+				t.Fatalf("expected one dispatch, got %d: %v", calls, err)
+			}
+		})
+	}
+}
+
 func TestBackupExecutionServiceRespectsFailureThresholdFromFirstRun(t *testing.T) {
 	execution, _, _, _, records, _, _ := newExecutionTestServices(t)
 	ctx := context.Background()

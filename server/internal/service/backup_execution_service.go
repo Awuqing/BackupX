@@ -27,6 +27,7 @@ import (
 	"backupx/server/internal/storage/rclone"
 	"backupx/server/pkg/compress"
 	backupcrypto "backupx/server/pkg/crypto"
+	"go.uber.org/zap"
 )
 
 type BackupExecutionNotification struct {
@@ -103,6 +104,7 @@ type BackupExecutionService struct {
 	cipher             *codec.ConfigCipher
 	notifier           BackupResultNotifier
 	events             *EventBroadcaster
+	logger             *zap.Logger
 	agentDispatcher    AgentDispatcher
 	replicationHook    ReplicationTrigger
 	dependentsResolver DependentsResolver
@@ -160,6 +162,42 @@ func (s *BackupExecutionService) SetDependentsResolver(r DependentsResolver) {
 	s.dependentsResolver = r
 }
 
+func (s *BackupExecutionService) SetLogger(logger *zap.Logger) {
+	if logger != nil {
+		s.logger = logger
+	}
+}
+
+// AfterBackupSuccess 仅在成功状态和实际存储位置写入后调用。后续操作独立于
+// 上游执行日志和生命周期，派发失败不回滚已经成功的备份。
+func (s *BackupExecutionService) AfterBackupSuccess(ctx context.Context, task *model.BackupTask, record *model.BackupRecord) {
+	if task == nil || record == nil || record.Status != model.BackupRecordStatusSuccess {
+		return
+	}
+	if record.BackupKind != model.BackupKindRepository && s.replicationHook != nil && strings.TrimSpace(task.ReplicationTargetIDs) != "" {
+		s.replicationHook.TriggerAutoReplication(ctx, task, record)
+	}
+	if s.dependentsResolver == nil {
+		return
+	}
+	upstreamID := task.ID
+	logger := s.logger.With(zap.Uint("upstream_id", upstreamID), zap.Uint("backup_record_id", record.ID))
+	if !s.async(func(runCtx context.Context) {
+		ids, err := s.dependentsResolver.TriggerDependents(runCtx, upstreamID)
+		if err != nil {
+			logger.Warn("resolve dependent tasks failed", zap.Error(err))
+			return
+		}
+		for _, id := range ids {
+			if _, err := s.RunTaskByID(runCtx, id); err != nil {
+				logger.Warn("start dependent task failed", zap.Uint("task_id", id), zap.Error(err))
+			}
+		}
+	}) {
+		logger.Warn("skipped dependent tasks during shutdown")
+	}
+}
+
 // AgentDispatcher 抽象把任务下发给 Agent 的能力，由 AgentService 实现。
 // 用接口避免 execution service ↔ agent service 的循环依赖风险。
 type AgentDispatcher interface {
@@ -206,6 +244,7 @@ func NewBackupExecutionService(
 		retention:       retention,
 		cipher:          cipher,
 		notifier:        notifier,
+		logger:          zap.NewNop(),
 		async:           runDetached,
 		now:             func() time.Time { return time.Now().UTC() },
 		tempDir:         tempDir,
@@ -797,25 +836,6 @@ func (s *BackupExecutionService) executeRepositoryTask(ctx context.Context, task
 	if len(failures) > 0 {
 		logger.Warnf("部分存储目标 CDC 仓库同步失败：%s", strings.Join(failures, "; "))
 	}
-	if s.dependentsResolver != nil {
-		accepted := s.async(func(runCtx context.Context) {
-			dependents, resolveErr := s.dependentsResolver.TriggerDependents(runCtx, task.ID)
-			if resolveErr != nil {
-				logger.Warnf("解析任务 %s 的下游依赖失败：%v", task.Name, resolveErr)
-				return
-			}
-			for _, dependentID := range dependents {
-				if _, runErr := s.RunTaskByID(runCtx, dependentID); runErr != nil {
-					logger.Warnf("触发下游任务 #%d 失败（上游: %s）：%v", dependentID, task.Name, runErr)
-				} else {
-					logger.Infof("已触发下游任务 #%d（上游: %s）", dependentID, task.Name)
-				}
-			}
-		})
-		if !accepted {
-			logger.Warnf("服务正在关闭，跳过触发任务 %s 的下游依赖", task.Name)
-		}
-	}
 	return result, nil
 }
 
@@ -871,10 +891,8 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		if finalizeErr := s.finalizeRecord(persistCtx, recordID, startedAt, result); finalizeErr != nil {
 			logger.Errorf("写回备份记录失败：%v", finalizeErr)
 			readyForRepositoryRetention = false
-		} else if status == model.BackupRecordStatusSuccess && backupKind != model.BackupKindRepository &&
-			s.replicationHook != nil && strings.TrimSpace(task.ReplicationTargetIDs) != "" {
-			// 复制服务会重新读取源记录，必须等状态和实际存储位置写入成功。
-			s.replicationHook.TriggerAutoReplication(persistCtx, task, &result)
+		} else if status == model.BackupRecordStatusSuccess {
+			s.AfterBackupSuccess(persistCtx, task, &result)
 		}
 		// 采集任务执行结果到 Prometheus（耗时 + 产出字节 + 状态计数）
 		s.metrics.ObserveTaskRun(task.Type, status, time.Since(startedAt).Seconds(), fileSize)
@@ -1201,27 +1219,6 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			logger.Warnf("部分存储目标上传失败：%s", strings.Join(failedMessages, "; "))
 		}
 		logger.Infof("备份执行完成")
-		// 触发下游依赖任务（best-effort，失败仅 warn）
-		if s.dependentsResolver != nil {
-			accepted := s.async(func(runCtx context.Context) {
-				dependents, err := s.dependentsResolver.TriggerDependents(runCtx, task.ID)
-				if err != nil {
-					logger.Warnf("解析任务 %s 的下游依赖失败：%v", task.Name, err)
-					return
-				}
-				for _, depID := range dependents {
-					_, runErr := s.RunTaskByID(runCtx, depID)
-					if runErr != nil {
-						logger.Warnf("触发下游任务 #%d 失败（上游: %s）: %v", depID, task.Name, runErr)
-					} else {
-						logger.Infof("已触发下游任务 #%d（上游: %s）", depID, task.Name)
-					}
-				}
-			})
-			if !accepted {
-				logger.Warnf("服务正在关闭，跳过触发任务 %s 的下游依赖", task.Name)
-			}
-		}
 	} else {
 		errMessage = strings.Join(failedMessages, "; ")
 		logger.Errorf("所有存储目标上传均失败")

@@ -100,6 +100,7 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 
 	backupExecutionService := service.NewBackupExecutionService(backupTaskRepo, backupRecordRepo, storageTargetRepo, storageRegistry, backupRunnerRegistry, logHub, retentionService, configCipher, notificationService, cfg.Backup.TempDir, cfg.Backup.MaxConcurrent, cfg.Backup.Retries, cfg.Backup.BandwidthLimit)
 	backupExecutionService.SetBackgroundRunner(background)
+	backupExecutionService.SetLogger(appLogger)
 	backupExecutionService.SetBroadcaster(eventBroadcaster)
 	schedulerService := scheduler.NewService(backupTaskRepo, backupExecutionService, appLogger)
 	backupTaskService.SetScheduler(schedulerService)
