@@ -1,7 +1,6 @@
 import { Alert, Button, Message } from '@arco-design/web-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router-dom'
 import { AdminDataSection } from '../../components/admin/AdminDataSection'
 import { IconPlus, IconRefresh } from '../../components/icons'
 import { useLiveQuery } from '../../hooks/useLiveQuery'
@@ -24,7 +23,6 @@ const load = (_: null, signal: AbortSignal) => listApiKeys(signal)
 
 export function ApiKeysPage() {
   const { t } = useTranslation()
-  const navigate = useNavigate()
   const { loading, result, error, refresh } = useLiveQuery(null, load, events, t('access.loadKeys'))
   const items = result ?? []
   const now = useKeyClock(result)
@@ -53,9 +51,7 @@ export function ApiKeysPage() {
           <Button icon={<IconRefresh />} loading={loading} onClick={refresh}>
             {t('common.refresh')}
           </Button>
-          <Button onClick={() => navigate('/audit?category=api_key')}>
-            {t('access.keyAudit')}
-          </Button>
+
           <Button icon={<IconPlus />} type="primary" onClick={() => setCreating(true)}>
             {t('access.issue')}
           </Button>

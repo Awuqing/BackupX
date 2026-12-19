@@ -1,7 +1,6 @@
 import { Alert, Button, Message } from '@arco-design/web-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router-dom'
 import { AdminDataSection } from '../../components/admin/AdminDataSection'
 import { IconPlus, IconRefresh } from '../../components/icons'
 import { useLiveQuery } from '../../hooks/useLiveQuery'
@@ -34,7 +33,6 @@ const views = {
 
 export function UsersPage() {
   const { t } = useTranslation()
-  const navigate = useNavigate()
   const current = useAuthStore((state) => state.user)
   const { loading, error, result, refresh } = useLiveQuery(
     null,
@@ -98,7 +96,7 @@ export function UsersPage() {
           <Button loading={loading} icon={<IconRefresh />} onClick={refresh}>
             {t('common.refresh')}
           </Button>
-          <Button onClick={() => navigate('/audit?category=user')}>{t('access.userAudit')}</Button>
+
           <Button type="primary" icon={<IconPlus />} onClick={() => setEditor(null)}>
             {t('access.createUser')}
           </Button>

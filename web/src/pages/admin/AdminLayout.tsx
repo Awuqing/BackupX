@@ -26,7 +26,14 @@ export function AdminLayout() {
   return (
     <div className="bx-page admin-page">
       <PageHeading title={t('menu.admin')} description={t('access.intro')}>
-        <Button icon={<IconList />} onClick={() => navigate('/audit')}>
+        <Button
+          icon={<IconList />}
+          onClick={() =>
+            navigate(
+              '/audit?category=' + (location.pathname.includes('api-keys') ? 'api_key' : 'user'),
+            )
+          }
+        >
           {t('access.audit')}
         </Button>
       </PageHeading>
@@ -37,7 +44,7 @@ export function AdminLayout() {
           return (
             <Button
               key={section.path}
-              type={selected ? 'secondary' : 'text'}
+              type={selected ? 'outline' : 'text'}
               icon={section.icon}
               aria-current={selected ? 'page' : undefined}
               onClick={() => navigate(section.path)}
