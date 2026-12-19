@@ -41,6 +41,7 @@ type BackupTaskRepository interface {
 	Create(context.Context, *model.BackupTask) error
 	Update(context.Context, *model.BackupTask) error
 	UpdateRunStatus(context.Context, *model.BackupRecord) error
+	SetEnabled(context.Context, uint, time.Time, bool) (bool, error)
 	Delete(context.Context, uint) error
 }
 
@@ -305,6 +306,14 @@ func (r *GormBackupTaskRepository) UpdateRunStatus(ctx context.Context, record *
 		return gorm.ErrRecordNotFound
 	}
 	return nil
+}
+
+// SetEnabled 在校验过的配置仍然有效时切换启用状态，不重写源配置或存储关联。
+func (r *GormBackupTaskRepository) SetEnabled(ctx context.Context, id uint, updatedAt time.Time, enabled bool) (bool, error) {
+	result := r.db.WithContext(ctx).Model(&model.BackupTask{}).
+		Where("id = ? AND updated_at = ?", id, updatedAt).
+		Update("enabled", enabled)
+	return result.RowsAffected != 0, result.Error
 }
 
 func (r *GormBackupTaskRepository) Update(ctx context.Context, item *model.BackupTask) error {

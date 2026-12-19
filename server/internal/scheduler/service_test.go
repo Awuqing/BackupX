@@ -35,6 +35,9 @@ func (r *fakeTaskRepository) ListSLASnapshots(context.Context) ([]repository.Tas
 func (r *fakeTaskRepository) DistinctTags(context.Context) ([]string, error) {
 	return nil, nil
 }
+func (r *fakeTaskRepository) SetEnabled(context.Context, uint, time.Time, bool) (bool, error) {
+	return true, nil
+}
 func (r *fakeTaskRepository) Count(context.Context) (int64, error)        { return 0, nil }
 func (r *fakeTaskRepository) CountEnabled(context.Context) (int64, error) { return 0, nil }
 func (r *fakeTaskRepository) CountByStorageTargetID(context.Context, uint) (int64, error) {

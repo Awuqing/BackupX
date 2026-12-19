@@ -224,7 +224,7 @@ func (s *BackupTaskService) BatchToggle(ctx context.Context, ids []uint, enabled
 		if id == 0 {
 			continue
 		}
-		summary, err := s.Toggle(ctx, id, enabled)
+		summary, err := s.setEnabled(ctx, id, enabled)
 		item := BatchResult{ID: id, Success: err == nil}
 		if err != nil {
 			item.Error = appErrorMessage(err)
@@ -519,6 +519,21 @@ func (s *BackupTaskService) resolveStorageProvider(ctx context.Context, targetID
 }
 
 func (s *BackupTaskService) Toggle(ctx context.Context, id uint, enabled bool) (*BackupTaskSummary, error) {
+	if _, err := s.setEnabled(ctx, id, enabled); err != nil {
+		return nil, err
+	}
+	item, err := s.tasks.FindByID(ctx, id)
+	if err != nil {
+		return nil, apperror.Internal("BACKUP_TASK_GET_FAILED", "无法获取备份任务详情", err)
+	}
+	if item == nil {
+		return nil, apperror.New(http.StatusNotFound, "BACKUP_TASK_NOT_FOUND", "备份任务不存在", nil)
+	}
+	summary := toBackupTaskSummary(item)
+	return &summary, nil
+}
+
+func (s *BackupTaskService) setEnabled(ctx context.Context, id uint, enabled bool) (*model.BackupTask, error) {
 	item, err := s.tasks.FindByID(ctx, id)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_TASK_GET_FAILED", "无法获取备份任务详情", err)
@@ -531,21 +546,20 @@ func (s *BackupTaskService) Toggle(ctx context.Context, id uint, enabled bool) (
 			return nil, err
 		}
 	}
-	item.Enabled = enabled
-	if err := s.tasks.Update(ctx, item); err != nil {
+	updated, err := s.tasks.SetEnabled(ctx, id, item.UpdatedAt, enabled)
+	if err != nil {
 		return nil, apperror.Internal("BACKUP_TASK_UPDATE_FAILED", "无法更新备份任务状态", err)
 	}
+	if !updated {
+		return nil, apperror.Conflict("BACKUP_TASK_CHANGED", "任务配置已更改，请刷新后重试", nil)
+	}
+	item.Enabled = enabled
 	if s.scheduler != nil {
 		if err := s.scheduler.SyncTask(ctx, item); err != nil {
 			return nil, apperror.Internal("BACKUP_TASK_SCHEDULE_FAILED", "无法同步备份任务调度", err)
 		}
 	}
-	returnPtr, err := s.tasks.FindByID(ctx, id)
-	if err != nil {
-		return nil, apperror.Internal("BACKUP_TASK_GET_FAILED", "无法获取备份任务详情", err)
-	}
-	returnValue := toBackupTaskSummary(returnPtr)
-	return &returnValue, nil
+	return item, nil
 }
 
 // resolveStorageTargetIDs 统一处理新旧字段，返回有效的存储目标 ID 列表

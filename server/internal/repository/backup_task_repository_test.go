@@ -238,3 +238,35 @@ func TestTaskEditRollsBackWithStorageAssociations(t *testing.T) {
 		t.Fatal("task and storage associations were only partially rolled back")
 	}
 }
+
+func TestSetEnabledRejectsStaleTaskConfig(t *testing.T) {
+	repo := newBackupTaskTestRepository(t)
+	ctx := context.Background()
+	task := &model.BackupTask{Name: "daily", Type: "file", StorageTargetID: 1, Enabled: true}
+	if err := repo.Create(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	original, err := repo.FindByID(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok, err := repo.SetEnabled(ctx, task.ID, original.UpdatedAt, false)
+	if err != nil || !ok {
+		t.Fatalf("disable: %v %v", ok, err)
+	}
+	changed, err := repo.FindByID(ctx, task.ID)
+	if err != nil || changed.Enabled || len(changed.StorageTargets) != 1 {
+		t.Fatalf("unexpected state after disable: %v", err)
+	}
+	changed.CronExpr = "0 5 * * *"
+	if err := repo.Update(ctx, changed); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := repo.SetEnabled(ctx, task.ID, original.UpdatedAt, true); err != nil || ok {
+		t.Fatalf("stale enable: %v %v", ok, err)
+	}
+	stored, err := repo.FindByID(ctx, task.ID)
+	if err != nil || stored.Enabled || stored.CronExpr != changed.CronExpr {
+		t.Fatalf("stale toggle modified new config: %v", err)
+	}
+}
