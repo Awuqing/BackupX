@@ -145,11 +145,20 @@ func (s *RestoreService) Start(ctx context.Context, backupRecordID uint, trigger
 // StartSelective 启动恢复。selectedPaths 只支持本机文件归档。
 // targetPath 为本机文件恢复目录或 SQLite 并排恢复的新文件绝对路径。
 func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint, selectedPaths []string, targetPath string, triggeredBy string, restoreTimes ...string) (*RestoreRecordDetail, error) {
-	release, err := acquireBackupUse(s.records, backupRecordID)
-	if err != nil {
-		return nil, err
+	options := RestoreOptions{SelectedPaths: selectedPaths, TargetPath: targetPath}
+	if len(restoreTimes) > 0 {
+		options.RestoreTime = restoreTimes[0]
 	}
-	defer release()
+	return s.StartWithOptions(ctx, backupRecordID, triggeredBy, options)
+}
+
+type RestoreOptions struct {
+	SelectedPaths []string
+	TargetPath    string
+	RestoreTime   string
+}
+
+func (s *RestoreService) restoreRecord(ctx context.Context, backupRecordID uint) (*model.BackupRecord, error) {
 	record, err := s.records.FindByID(ctx, backupRecordID)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_RECORD_GET_FAILED", "无法获取备份记录", err)
@@ -159,6 +168,20 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 	}
 	if record.Status != model.BackupRecordStatusSuccess {
 		return nil, apperror.BadRequest("RESTORE_SOURCE_INVALID", "只能恢复状态为成功的备份记录", nil)
+	}
+	return record, nil
+}
+
+func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID uint, triggeredBy string, options RestoreOptions) (*RestoreRecordDetail, error) {
+	selectedPaths, targetPath := options.SelectedPaths, options.TargetPath
+	release, err := acquireBackupUse(s.records, backupRecordID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	record, err := s.restoreRecord(ctx, backupRecordID)
+	if err != nil {
+		return nil, err
 	}
 	task, err := s.tasks.FindByID(ctx, record.TaskID)
 	if err != nil {
@@ -203,8 +226,8 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 	}
 
 	var restoreTime *time.Time
-	if len(restoreTimes) > 0 && strings.TrimSpace(restoreTimes[0]) != "" {
-		parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(restoreTimes[0]))
+	if strings.TrimSpace(options.RestoreTime) != "" {
+		parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(options.RestoreTime))
 		if err != nil {
 			return nil, apperror.BadRequest("MYSQL_PITR_TIME_INVALID", "恢复时间须为带时区的 RFC3339 格式", err)
 		}
@@ -279,7 +302,7 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 
 	// 本地节点：异步执行
 	run := func(runCtx context.Context) {
-		s.executeLocally(runCtx, restore.ID, task, record, selectedPaths, targetPath, restoreTime)
+		s.executeLocally(runCtx, *restore, task, chain, selectedPaths)
 	}
 	if !s.async(run) {
 		message := "服务正在关闭，恢复任务未启动"
@@ -325,7 +348,9 @@ func validateRestoreSelection(chain []model.BackupRecord, selected []string) err
 }
 
 // executeLocally 在 Master 本地执行恢复。
-func (s *RestoreService) executeLocally(ctx context.Context, restoreID uint, task *model.BackupTask, backupRecord *model.BackupRecord, selectedPaths []string, targetPath string, restoreTimes ...*time.Time) {
+func (s *RestoreService) executeLocally(ctx context.Context, restore model.RestoreRecord, task *model.BackupTask, chain []model.BackupRecord, selectedPaths []string) {
+	restoreID, targetPath := restore.ID, restore.TargetPath
+	backupRecord := &chain[len(chain)-1]
 	logger := backup.NewExecutionLogger(restoreID, s.logHub)
 	status := model.RestoreRecordStatusFailed
 	errMessage := ""
@@ -388,16 +413,10 @@ func (s *RestoreService) executeLocally(ctx context.Context, restoreID uint, tas
 	}
 	defer os.RemoveAll(tempDir)
 
-	if len(restoreTimes) > 0 && restoreTimes[0] != nil {
-		spec.RestoreTime = *restoreTimes[0]
+	if restore.RestoreTime != nil {
+		spec.RestoreTime = *restore.RestoreTime
 	}
-	// 恢复链：全量 → [自身]；差异 → [基线全量, 自身]，按序应用（全量铺底，差异覆盖并删除）。
-	chain, chainErr := s.buildRestoreChain(ctx, backupRecord)
-	if chainErr != nil {
-		errMessage = chainErr.Error()
-		logger.Errorf("%v", chainErr)
-		return
-	}
+	// 使用创建恢复记录前已经验证的归档链，避免入队和执行读取两份不同的清单。
 	logger.Infof("开始执行 %s 恢复（恢复链含 %d 个备份）", spec.Type, len(chain))
 	if err := s.restoreChain(ctx, chain, spec, runner, tempDir, logger); err != nil {
 		errMessage = err.Error()
