@@ -12,6 +12,8 @@ it('describes supported weekly schedules but leaves uneven steps to the server p
   await setApplicationLanguage('en-US')
   const { rerender } = render(<CronInput value="37 9 * * 1,5" />)
   expect(screen.getByText('Runs on Mon, Fri at 09:37')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Daily 02:00' })).toBeEnabled()
+  expect(screen.getByRole('textbox', { name: 'Backup Cron' })).toHaveValue('37 9 * * 1,5')
   rerender(<CronInput value="*/7 * * * *" />)
   expect(screen.queryByText(/^Runs/)).toBeNull()
 })

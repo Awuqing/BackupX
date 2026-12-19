@@ -13,16 +13,18 @@ export interface CronInputProps {
 const DEFAULT_CRON = '0 2 * * *'
 
 // 常用预设
-const PRESETS = [
-  { label: '每天 02:00', value: '0 2 * * *' },
-  { label: '每天 00:00', value: '0 0 * * *' },
-  { label: '每 6 小时', value: '0 */6 * * *' },
-  { label: '每 12 小时', value: '0 */12 * * *' },
-  { label: '每周日 03:00', value: '0 3 * * 0' },
-  { label: '每月 1 日 02:00', value: '0 2 1 * *' },
-  { label: '每 30 分钟', value: '*/30 * * * *' },
-  { label: '每小时整点', value: '0 * * * *' },
-]
+function presets(t: TFunction) {
+  return [
+    { label: t('cron.dailyAt', { time: '02:00' }), value: DEFAULT_CRON },
+    { label: t('cron.dailyAt', { time: '00:00' }), value: '0 0 * * *' },
+    { label: t('cron.hoursPreset', { count: 6 }), value: '0 */6 * * *' },
+    { label: t('cron.hoursPreset', { count: 12 }), value: '0 */12 * * *' },
+    { label: t('cron.weeklyAt'), value: '0 3 * * 0' },
+    { label: t('cron.monthStart'), value: '0 2 1 * *' },
+    { label: t('cron.halfHour'), value: '*/30 * * * *' },
+    { label: t('cron.hourly'), value: '0 * * * *' },
+  ]
+}
 
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, i) => ({
   label: `${String(i).padStart(2, '0')} 时`,
@@ -164,10 +166,10 @@ export function CronInput({ value, onChange, allowManual = true }: CronInputProp
               setShowCustom(false)
             }}
           >
-            仅手动执行
+            {t('backup.manual')}
           </Button>
         )}
-        {PRESETS.map((preset) => (
+        {presets(t).map((preset) => (
           <Button
             key={preset.value}
             size="small"
@@ -187,18 +189,16 @@ export function CronInput({ value, onChange, allowManual = true }: CronInputProp
           aria-expanded={showCustom}
           onClick={() => setShowCustom((current) => !current)}
         >
-          {showCustom ? '收起自定义' : '自定义'}
+          {showCustom ? '收起自定义' : t('cron.custom')}
         </Button>
       </Space>
       <Input
         allowClear
         maxLength={64}
-        aria-label={allowManual ? '备份 Cron' : '验证 Cron'}
+        aria-label={t(allowManual ? 'cron.backup' : 'cron.verify')}
         value={cronExpr}
-        style={{ fontFamily: 'monospace', fontSize: 13, marginBottom: 6 }}
-        placeholder={
-          allowManual ? '留空仅手动执行，或输入 Cron 表达式' : '请选择预设或输入验证 Cron'
-        }
+        style={{ fontSize: 13, marginBottom: 6 }}
+        placeholder={t(allowManual ? 'cron.backupPlaceholder' : 'cron.verifyPlaceholder')}
         onChange={(val) => {
           emit(val)
           setShowCustom(false)

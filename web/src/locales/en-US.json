@@ -1412,6 +1412,17 @@
     "wed": "Wed",
     "thu": "Thu",
     "fri": "Fri",
-    "sat": "Sat"
+    "sat": "Sat",
+    "dailyAt": "Daily {{time}}",
+    "hoursPreset": "Every {{count}} hours",
+    "weeklyAt": "Sun 03:00",
+    "monthStart": "Day 1 at 02:00",
+    "halfHour": "Every 30 min",
+    "hourly": "On the hour",
+    "custom": "Custom",
+    "backup": "Backup Cron",
+    "verify": "Verification Cron",
+    "backupPlaceholder": "Leave blank for manual runs or enter Cron",
+    "verifyPlaceholder": "Select a preset or enter verification Cron"
   }
 }
