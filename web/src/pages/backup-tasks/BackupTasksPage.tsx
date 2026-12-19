@@ -29,6 +29,7 @@ import {
   protectionFilters,
   taskTags,
 } from './task-filters'
+import { TaskRemovalDialog } from './TaskRemovalDialog'
 import { BackupTaskDetailDrawer } from '../../components/backup-tasks/BackupTaskDetailDrawer'
 import { BackupTaskFormDrawer } from '../../components/backup-tasks/BackupTaskFormDrawer'
 import { DeferredContent } from '../../components/common/DeferredContent'
@@ -39,11 +40,9 @@ import {
   getBackupTaskTypeLabel,
 } from '../../components/backup-tasks/field-config'
 import {
-  batchDeleteTasks,
   batchRunTasks,
   batchToggleTasks,
   createBackupTask,
-  deleteBackupTask,
   exportBackupTasks,
   getBackupTask,
   importBackupTasks,
@@ -98,6 +97,7 @@ export function BackupTasksPage() {
   const [selection, setSelectedIds] = useState<number[]>([])
   const [showGraph, setShowGraph] = useState(false)
   const [batchLoading, setBatchLoading] = useState(false)
+  const [removalIds, setRemovalIds] = useState<number[]>()
   const [importResults, setImportResults] = useState<TaskImportResult[] | null>(null)
 
   const enabledStorageTargets = useMemo(
@@ -253,19 +253,6 @@ export function BackupTasksPage() {
     }
   }
 
-  async function handleDelete(task: BackupTaskSummary) {
-    if (!window.confirm(`确定删除任务“${task.name}”吗？`)) {
-      return
-    }
-    try {
-      await deleteBackupTask(task.id)
-      Message.success('备份任务已删除')
-      await loadData()
-    } catch (deleteError) {
-      Message.error(resolveErrorMessage(deleteError, '删除备份任务失败'))
-    }
-  }
-
   async function handleExport() {
     // 导出接口将空 ID 列表视为“全部”，不能把空筛选结果传过去。
     if (filteredTasks.length === 0) return
@@ -297,15 +284,9 @@ export function BackupTasksPage() {
   }
 
   // 批量操作辅助
-  async function runBatch(action: 'run' | 'enable' | 'disable' | 'delete') {
+  async function runBatch(action: 'run' | 'enable' | 'disable') {
     if (selectedIds.length === 0) {
       Message.info('请先选择要操作的任务')
-      return
-    }
-    if (
-      action === 'delete' &&
-      !window.confirm(`确定删除 ${selectedIds.length} 个任务？操作不可撤销。`)
-    ) {
       return
     }
     setBatchLoading(true)
@@ -320,9 +301,6 @@ export function BackupTasksPage() {
           break
         case 'disable':
           results = await batchToggleTasks(selectedIds, false)
-          break
-        case 'delete':
-          results = await batchDeleteTasks(selectedIds)
           break
       }
       const succ = results.filter((r) => r.success).length
@@ -502,7 +480,7 @@ export function BackupTasksPage() {
                     onClickMenuItem={(key) => {
                       if (key === 'edit') void openEdit(task.id)
                       if (key === 'toggle') void handleToggle(task)
-                      if (key === 'delete') void handleDelete(task)
+                      if (key === 'delete') setRemovalIds([task.id])
                     }}
                   >
                     <Menu.Item key="edit">编辑</Menu.Item>
@@ -674,7 +652,7 @@ export function BackupTasksPage() {
               size="small"
               status="danger"
               loading={batchLoading}
-              onClick={() => void runBatch('delete')}
+              onClick={() => setRemovalIds(selectedIds)}
             >
               批量删除
             </Button>
@@ -724,6 +702,18 @@ export function BackupTasksPage() {
         onGoogleDriveAuth={handleGoogleDriveAuth}
         onStorageTargetCreated={reloadStorageTargets}
       />
+
+      {writable && removalIds && (
+        <TaskRemovalDialog
+          ids={removalIds}
+          onClose={() => setRemovalIds(undefined)}
+          onChanged={(removed) => {
+            const deleted = new Set(removed)
+            setSelectedIds((prev) => prev.filter((id) => !deleted.has(id)))
+            void loadData()
+          }}
+        />
+      )}
 
       <BackupTaskDetailDrawer
         visible={detailVisible}
