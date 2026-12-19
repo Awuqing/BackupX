@@ -9,8 +9,7 @@ import type {
   SLAComplianceReport,
   SLAViolation,
 } from '../../types/dashboard'
-import { formatBytes, formatDateTime } from '../../utils/format'
-import { displayRate } from './overview'
+import { displayRate, formatBytes, formatDateTime } from '../../utils/format'
 import { useNodePerformance } from './useDashboardData'
 
 function healthColumn<T>(title: string, content: (item: T) => ReactNode, main = false) {
