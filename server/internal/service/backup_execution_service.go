@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -375,100 +374,11 @@ func (s *BackupExecutionService) DeleteRecord(ctx context.Context, recordID uint
 				fmt.Sprintf("该全量备份仍有 %d 个差异备份依赖它，删除会导致这些差异无法恢复。请先删除相关差异备份或等待其过期。", deps), nil)
 		}
 	}
-	if record.BackupKind == model.BackupKindRepository {
-		copies := []StorageUploadResultItem{{
-			StorageTargetID: record.StorageTargetID,
-			Status:          model.BackupRecordStatusSuccess,
-			StoragePath:     record.StoragePath,
-		}}
-		if strings.TrimSpace(record.StorageUploadResults) != "" {
-			if err := json.Unmarshal([]byte(record.StorageUploadResults), &copies); err != nil {
-				return apperror.Internal("BACKUP_RECORD_DELETE_FAILED", "无法解析 CDC 仓库副本信息，已停止删除以避免遗留数据", err)
-			}
-		}
-		copyPaths := make(map[uint]string, len(copies))
-		for _, copy := range copies {
-			if strings.EqualFold(copy.Status, model.BackupRecordStatusSuccess) && strings.TrimSpace(copy.StoragePath) != "" {
-				copyPaths[copy.StorageTargetID] = copy.StoragePath
-			}
-		}
-		targetIDs := make([]uint, 0, len(copyPaths))
-		for targetID := range copyPaths {
-			targetIDs = append(targetIDs, targetID)
-		}
-		sort.Slice(targetIDs, func(i, j int) bool { return targetIDs[i] < targetIDs[j] })
-		unlocks := make([]func(), 0, len(targetIDs))
-		for _, targetID := range targetIDs {
-			unlocks = append(unlocks, s.acquireRepositoryLock(targetID))
-		}
-		defer func() {
-			for index := len(unlocks) - 1; index >= 0; index-- {
-				unlocks[index]()
-			}
-		}()
-		providers := make(map[uint]storage.StorageProvider, len(targetIDs))
-		for _, targetID := range targetIDs {
-			provider, resolveErr := s.resolveProvider(ctx, targetID)
-			if resolveErr != nil {
-				return resolveErr
-			}
-			if deleteErr := provider.Delete(ctx, copyPaths[targetID]); deleteErr != nil {
-				return apperror.Internal("BACKUP_RECORD_DELETE_FAILED", "无法删除 CDC 仓库快照", deleteErr)
-			}
-			providers[targetID] = provider
-		}
-		for targetID, provider := range providers {
-			if _, pruneErr := backup.NewRepositoryStore(s.cipher.Key()).Prune(ctx, provider); pruneErr != nil {
-				return apperror.Internal("BACKUP_REPOSITORY_PRUNE_FAILED", fmt.Sprintf("无法清理存储目标 %d 的 CDC 仓库；记录暂时保留以便重试", targetID), pruneErr)
-			}
-		}
-		if err := s.records.Delete(ctx, recordID); err != nil {
-			return apperror.Internal("BACKUP_RECORD_DELETE_FAILED", "无法删除备份记录", err)
-		}
-		return nil
-	}
-	if remote, err := s.deleteRemoteLocalDiskObject(ctx, record); err != nil {
+	plan, err := s.prepareRecordRemoval(ctx, record, make(map[uint]storage.StorageProvider))
+	if err != nil {
 		return err
-	} else if !remote && strings.TrimSpace(record.StoragePath) != "" {
-		provider, err := s.resolveProvider(ctx, record.StorageTargetID)
-		if err != nil {
-			return err
-		}
-		if err := provider.Delete(ctx, record.StoragePath); err != nil {
-			return apperror.Internal("BACKUP_RECORD_DELETE_FAILED", "无法删除备份文件", err)
-		}
 	}
-	if err := s.records.Delete(ctx, recordID); err != nil {
-		return apperror.Internal("BACKUP_RECORD_DELETE_FAILED", "无法删除备份记录", err)
-	}
-	return nil
-}
-
-func (s *BackupExecutionService) deleteRemoteLocalDiskObject(ctx context.Context, record *model.BackupRecord) (bool, error) {
-	if strings.TrimSpace(record.StoragePath) == "" {
-		return false, nil
-	}
-	node, target, err := remoteDiskOwner(ctx, s.nodeRepo, s.targets, record)
-	if err != nil || node == nil {
-		return false, err
-	}
-	if s.agentDispatcher == nil {
-		return true, apperror.BadRequest("BACKUP_RECORD_CROSS_NODE_LOCAL_DISK",
-			fmt.Sprintf("该备份位于节点 %s 的本地磁盘（local_disk），Master 无法跨节点删除。请确保 Agent 在线后再操作。", node.Name),
-			nil)
-	}
-	configMap := map[string]any{}
-	if err := s.cipher.DecryptJSON(target.ConfigCiphertext, &configMap); err != nil {
-		return true, apperror.Internal("BACKUP_STORAGE_TARGET_DECRYPT_FAILED", "无法解密存储目标配置", err)
-	}
-	if _, err := s.agentDispatcher.EnqueueCommand(ctx, record.NodeID, model.AgentCommandTypeDeleteStorageObject, map[string]any{
-		"targetType":   target.Type,
-		"targetConfig": configMap,
-		"storagePath":  record.StoragePath,
-	}); err != nil {
-		return true, apperror.Internal("AGENT_COMMAND_ENQUEUE_FAILED", "无法下发远程备份文件删除命令", err)
-	}
-	return true, nil
+	return s.removePreparedRecord(ctx, plan)
 }
 
 // validateClusterAccessible 在跨节点 + local_disk 场景下拒绝 Master 端直接访问。
@@ -942,15 +852,9 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			for targetID := range retentionProviders {
 				targetIDs = append(targetIDs, targetID)
 			}
-			sort.Slice(targetIDs, func(i, j int) bool { return targetIDs[i] < targetIDs[j] })
-			unlocks := make([]func(), 0, len(targetIDs))
-			for _, targetID := range targetIDs {
-				unlocks = append(unlocks, s.acquireRepositoryLock(targetID))
-			}
+			unlock := s.acquireRepositoryLocks(targetIDs)
 			cleanupResult, cleanupErr := s.retention.CleanupProviders(ctx, task, retentionProviders)
-			for index := len(unlocks) - 1; index >= 0; index-- {
-				unlocks[index]()
-			}
+			unlock()
 			if cleanupErr != nil {
 				logger.Warnf("执行保留策略失败：%v", cleanupErr)
 			} else {
