@@ -313,6 +313,9 @@ func containsString(items []string, target string) bool {
 }
 
 func (s *NotificationService) validateInput(ctx context.Context, currentID uint, input NotificationUpsertInput) error {
+	if strings.TrimSpace(input.Name) == "" {
+		return apperror.BadRequest("NOTIFICATION_INVALID", "通知名称不能为空", nil)
+	}
 	existing, err := s.notifications.FindByName(ctx, strings.TrimSpace(input.Name))
 	if err != nil {
 		return apperror.Internal("NOTIFICATION_LOOKUP_FAILED", "无法检查通知配置名称", err)
@@ -320,20 +323,47 @@ func (s *NotificationService) validateInput(ctx context.Context, currentID uint,
 	if existing != nil && existing.ID != currentID {
 		return apperror.Conflict("NOTIFICATION_NAME_EXISTS", "通知配置名称已存在", nil)
 	}
-	if err := s.registry.Validate(strings.TrimSpace(input.Type), input.Config); err != nil {
-		return apperror.BadRequest("NOTIFICATION_INVALID", "通知配置不合法", err)
-	}
 	return nil
 }
 
+// 旧记录切换渠道时可能混有上一个渠道的字段。管理接口只接受和返回当前渠道的配置。
+func channelConfig(kind string, raw map[string]any) map[string]any {
+	var fields []string
+	switch kind {
+	case "email":
+		fields = []string{"host", "port", "username", "password", "from", "to"}
+	case "telegram":
+		fields = []string{"chatId", "botToken"}
+	case "webhook":
+		fields = []string{"url", "secret"}
+	}
+	config := make(map[string]any, len(fields))
+	for _, key := range fields {
+		if value, ok := raw[key]; ok {
+			config[key] = value
+		}
+	}
+	return config
+}
+
 func (s *NotificationService) buildNotification(existing *model.Notification, input NotificationUpsertInput) (*model.Notification, error) {
-	configMap := input.Config
-	if existing != nil {
+	kind := strings.TrimSpace(input.Type)
+	configMap := channelConfig(kind, input.Config)
+	sensitive := s.registry.SensitiveFields(kind)
+	if existing != nil && existing.Type == kind {
 		currentConfig := map[string]any{}
 		if err := s.cipher.DecryptJSON(existing.ConfigCiphertext, &currentConfig); err != nil {
 			return nil, apperror.Internal("NOTIFICATION_DECRYPT_FAILED", "无法读取现有通知配置", err)
 		}
-		configMap = codec.MergeMaskedConfig(input.Config, currentConfig, s.registry.SensitiveFields(input.Type))
+		configMap = codec.MergeMaskedConfig(configMap, channelConfig(kind, currentConfig), sensitive)
+	}
+	for _, field := range sensitive {
+		if value, ok := configMap[field].(string); ok && codec.IsMaskedString(value) {
+			return nil, apperror.BadRequest("NOTIFICATION_INVALID", "请提供当前渠道的完整凭据", nil)
+		}
+	}
+	if err := s.registry.Validate(kind, configMap); err != nil {
+		return nil, apperror.BadRequest("NOTIFICATION_INVALID", "通知配置不合法", err)
 	}
 	ciphertext, err := s.cipher.EncryptJSON(configMap)
 	if err != nil {
@@ -341,7 +371,7 @@ func (s *NotificationService) buildNotification(existing *model.Notification, in
 	}
 	item := &model.Notification{
 		Name:             strings.TrimSpace(input.Name),
-		Type:             strings.TrimSpace(input.Type),
+		Type:             kind,
 		ConfigCiphertext: ciphertext,
 		Enabled:          input.Enabled,
 		OnSuccess:        input.OnSuccess,
@@ -388,7 +418,7 @@ func (s *NotificationService) toDetail(item *model.Notification) (*NotificationD
 		return nil, apperror.Internal("NOTIFICATION_DECRYPT_FAILED", "无法读取通知配置", err)
 	}
 	sensitiveFields := s.registry.SensitiveFields(item.Type)
-	return &NotificationDetail{NotificationSummary: toNotificationSummary(item), Config: codec.MaskConfig(configMap, sensitiveFields), MaskedFields: sensitiveFields}, nil
+	return &NotificationDetail{NotificationSummary: toNotificationSummary(item), Config: codec.MaskConfig(channelConfig(item.Type, configMap), sensitiveFields), MaskedFields: sensitiveFields}, nil
 }
 
 func toNotificationSummary(item *model.Notification) NotificationSummary {

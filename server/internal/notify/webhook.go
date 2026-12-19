@@ -18,8 +18,10 @@ type WebhookNotifier struct {
 func NewWebhookNotifier() *WebhookNotifier {
 	return &WebhookNotifier{client: &http.Client{Timeout: 10 * time.Second}}
 }
-func (n *WebhookNotifier) Type() string              { return "webhook" }
-func (n *WebhookNotifier) SensitiveFields() []string { return []string{"secret"} }
+func (n *WebhookNotifier) Type() string { return "webhook" }
+
+// 地址的路径和查询参数也可能包含机器人令牌。
+func (n *WebhookNotifier) SensitiveFields() []string { return []string{"url", "secret"} }
 
 func (n *WebhookNotifier) Validate(config map[string]any) error {
 	raw := strings.TrimSpace(asString(config["url"]))
@@ -31,7 +33,7 @@ func (n *WebhookNotifier) Validate(config map[string]any) error {
 		return fmt.Errorf("webhook url is invalid: %w", err)
 	}
 	// 仅允许 http/https，杜绝 file://、gopher:// 等可被用于 SSRF 的协议。
-	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+	if (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
 		return fmt.Errorf("webhook url must use http or https scheme")
 	}
 	return nil
