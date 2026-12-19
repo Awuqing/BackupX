@@ -26,21 +26,26 @@ import (
 // AgentService 实现 Master 端 Agent 协议，提供给远程 Agent 通过 HTTP 调用。
 // 所有方法使用 Agent Token 进行节点认证，避免暴露 JWT 给 Agent。
 type AgentService struct {
-	nodeRepo    repository.NodeRepository
-	taskRepo    repository.BackupTaskRepository
-	recordRepo  repository.BackupRecordRepository
-	storageRepo repository.StorageTargetRepository
-	cmdRepo     repository.AgentCommandRepository
-	restoreRepo repository.RestoreRecordRepository
-	events      *EventBroadcaster
-	registry    *storage.Registry
-	cipher      *codec.ConfigCipher
-	logger      *zap.Logger
-	background  BackgroundRunner
+	nodeRepo           repository.NodeRepository
+	taskRepo           repository.BackupTaskRepository
+	recordRepo         repository.BackupRecordRepository
+	storageRepo        repository.StorageTargetRepository
+	cmdRepo            repository.AgentCommandRepository
+	restoreRepo        repository.RestoreRecordRepository
+	events             *EventBroadcaster
+	afterBackupSuccess func(context.Context, *model.BackupTask, *model.BackupRecord)
+	registry           *storage.Registry
+	cipher             *codec.ConfigCipher
+	logger             *zap.Logger
+	background         BackgroundRunner
 }
 
 func (s *AgentService) SetBroadcaster(events *EventBroadcaster) {
 	s.events = events
+}
+
+func (s *AgentService) SetBackupSuccessHandler(handler func(context.Context, *model.BackupTask, *model.BackupRecord)) {
+	s.afterBackupSuccess = handler
 }
 
 func NewAgentService(
@@ -657,10 +662,23 @@ func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recor
 	}
 	// 同步更新任务的 last_status
 	if update.Status == model.BackupRecordStatusSuccess || update.Status == model.BackupRecordStatusFailed {
-		if err := s.taskRepo.UpdateRunStatus(ctx, record); err != nil {
+		persistCtx, cancel := finalizationContext(ctx)
+		defer cancel()
+		if err := s.taskRepo.UpdateRunStatus(persistCtx, record); err != nil {
 			return fmt.Errorf("update backup task summary: %w", err)
 		}
-		return s.events.backupFinished(ctx, record)
+		if err := s.events.backupFinished(persistCtx, record); err != nil {
+			return err
+		}
+		if record.Status == model.BackupRecordStatusSuccess && s.afterBackupSuccess != nil {
+			// 旧版 Agent 直写的对象可能不在记录专属路径下，避免自动镜像其他记录的对象。
+			snapshot := *task
+			if snapshot.ReplicationTargetIDs != "" && record.StoragePath != backup.BuildRecordStorageKey(task.Type, record.StartedAt, record.ID, path.Base(record.StoragePath)) {
+				snapshot.ReplicationTargetIDs = ""
+				s.logger.Warn("skipped automatic replication outside record namespace", zap.Uint("backup_record_id", record.ID))
+			}
+			s.afterBackupSuccess(persistCtx, &snapshot, record)
+		}
 	}
 	return nil
 }

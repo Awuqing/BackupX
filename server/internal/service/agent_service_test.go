@@ -171,6 +171,59 @@ func TestAgentServicePooledTaskUsesRecordNodeForSpecAndRecordUpdates(t *testing.
 	}
 }
 
+func TestAgentSuccessReplicatesRelayedObjectExactlyOnce(t *testing.T) {
+	svc, db, records, _, owner, _ := newAgentServicePoolTestHarness(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	cfg, err := svc.cipher.EncryptJSON(map[string]any{"basePath": dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.storageRepo.Create(ctx, &model.StorageTarget{Name: "replica", Type: "local_disk", Enabled: true, ConfigCiphertext: cfg}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := svc.taskRepo.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.ReplicationTargetIDs = "2"
+	if err := svc.taskRepo.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	repl := NewReplicationService(repository.NewReplicationRecordRepository(db), records, svc.storageRepo, svc.nodeRepo, svc.registry, svc.cipher, t.TempDir(), 1)
+	repl.async = func(job func(context.Context)) bool { job(ctx); return true }
+	execution := &BackupExecutionService{replicationHook: repl, logger: svc.logger, async: repl.async}
+	dependents := 0
+	execution.SetDependentsResolver(dependentProbe(func(context.Context, uint) ([]uint, error) {
+		dependents++
+		return nil, nil
+	}))
+	svc.SetBackupSuccessHandler(execution.AfterBackupSuccess)
+	record, err := records.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("remote file")
+	key := backup.BuildRecordStorageKey(task.Type, record.StartedAt, record.ID, "archive.tar")
+	checksum := fmt.Sprintf("%x", sha256.Sum256(payload))
+	if err := svc.UploadArtifact(ctx, owner, record.ID, 1, key, int64(len(payload)), checksum, bytes.NewReader(payload)); err != nil {
+		t.Fatal(err)
+	}
+	update := AgentRecordUpdate{Status: "success", StorageTargetID: 1, FileName: "archive.tar", StoragePath: key, FileSize: int64(len(payload)), Checksum: checksum}
+	for range 2 {
+		if err := svc.UpdateRecord(ctx, owner, record.ID, update); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copies, err := repl.List(ctx, ReplicationRecordListInput{})
+	if err != nil || len(copies) != 1 || copies[0].Status != "success" || copies[0].Checksum != checksum || dependents != 1 {
+		t.Fatalf("copies: %+v, downstream calls: %d, error: %v", copies, dependents, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(key))); err != nil || !bytes.Equal(data, payload) {
+		t.Fatalf("unexpected replica content %q, error: %v", data, err)
+	}
+}
+
 func TestAgentServiceRelaysRemoteArtifactToMasterLocalDisk(t *testing.T) {
 	svc, _, records, _, owner, other := newAgentServicePoolTestHarness(t)
 	ctx := context.Background()

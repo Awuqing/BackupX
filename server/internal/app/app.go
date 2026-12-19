@@ -228,6 +228,7 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	backupExecutionService.SetReplicationTrigger(replicationService)
 	// 备份成功后触发下游依赖任务（任务依赖链工作流）
 	backupExecutionService.SetDependentsResolver(backupTaskService)
+	agentService.SetBackupSuccessHandler(backupExecutionService.AfterBackupSuccess)
 
 	// 任务模板（批量创建）
 	taskTemplateRepo := repository.NewTaskTemplateRepository(db)
