@@ -8,6 +8,7 @@ export interface NodeSummary {
   os: string
   arch: string
   agentVersion: string
+  versionStatus?: 'current' | 'outdated' | 'unknown'
   lastSeen: string
   maxConcurrent?: number
   bandwidthLimit?: string
@@ -15,9 +16,10 @@ export interface NodeSummary {
   labels?: string
   createdAt: string
   queue?: NodeQueueSummary
+  queueUnavailable?: boolean
   runningTasks?: number
   lastError?: string
-  health?: 'healthy' | 'degraded' | 'offline'
+  health?: 'healthy' | 'degraded' | 'offline' | 'unknown'
 }
 
 export interface NodeQueueSummary {
@@ -25,6 +27,7 @@ export interface NodeQueueSummary {
   dispatched: number
   depth: number
   timeouts: number
+  recentFailures?: number
   oldestActiveAt?: string
   oldestActiveAgeSeconds?: number
 }
