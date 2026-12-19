@@ -35,6 +35,13 @@ func decodeRestoreInput(body io.Reader) (service.RestoreOptions, error) {
 		}
 		seen[key] = true
 		switch key {
+		case "confirmHanaClearLog":
+			if err := decoder.Decode(&input.ConfirmHANAClearLog); err != nil {
+				return input, err
+			}
+			if !input.ConfirmHANAClearLog {
+				return input, fmt.Errorf("confirmHanaClearLog requires explicit confirmation")
+			}
 		case "expectedTaskUpdatedAt":
 			if err := decoder.Decode(&input.ExpectedTaskUpdatedAt); err != nil {
 				return input, err

@@ -110,22 +110,23 @@ func (s *RestoreService) SetEventDispatcher(dispatcher EventDispatcher) {
 
 // RestoreRecordSummary 列表项。
 type RestoreRecordSummary struct {
-	SourceTargetID   uint       `json:"sourceTargetId,omitempty"`
-	SourceTargetName string     `json:"sourceTargetName,omitempty"`
-	RestoreTime      *time.Time `json:"restoreTime,omitempty"`
-	ID               uint       `json:"id"`
-	BackupRecordID   uint       `json:"backupRecordId"`
-	TaskID           uint       `json:"taskId"`
-	TaskName         string     `json:"taskName"`
-	NodeID           uint       `json:"nodeId"`
-	NodeName         string     `json:"nodeName,omitempty"`
-	Status           string     `json:"status"`
-	ErrorMessage     string     `json:"errorMessage"`
-	DurationSeconds  int        `json:"durationSeconds"`
-	StartedAt        time.Time  `json:"startedAt"`
-	CompletedAt      *time.Time `json:"completedAt,omitempty"`
-	TriggeredBy      string     `json:"triggeredBy"`
-	BackupFileName   string     `json:"backupFileName,omitempty"`
+	HANAClearLogConfirmed bool       `json:"hanaClearLogConfirmed,omitempty"`
+	SourceTargetID        uint       `json:"sourceTargetId,omitempty"`
+	SourceTargetName      string     `json:"sourceTargetName,omitempty"`
+	RestoreTime           *time.Time `json:"restoreTime,omitempty"`
+	ID                    uint       `json:"id"`
+	BackupRecordID        uint       `json:"backupRecordId"`
+	TaskID                uint       `json:"taskId"`
+	TaskName              string     `json:"taskName"`
+	NodeID                uint       `json:"nodeId"`
+	NodeName              string     `json:"nodeName,omitempty"`
+	Status                string     `json:"status"`
+	ErrorMessage          string     `json:"errorMessage"`
+	DurationSeconds       int        `json:"durationSeconds"`
+	StartedAt             time.Time  `json:"startedAt"`
+	CompletedAt           *time.Time `json:"completedAt,omitempty"`
+	TriggeredBy           string     `json:"triggeredBy"`
+	BackupFileName        string     `json:"backupFileName,omitempty"`
 }
 
 // RestoreRecordDetail 详情（含日志）。
@@ -154,11 +155,32 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 }
 
 type RestoreOptions struct {
+	ConfirmHANAClearLog   bool
 	ExpectedTaskUpdatedAt *time.Time
 	SourceTargetID        uint
 	SelectedPaths         []string
 	TargetPath            string
 	RestoreTime           string
+}
+
+func checkHANARecovery(task *model.BackupTask, confirmed, reviewed bool) error {
+	if task.Type != model.BackupTaskTypeSAPHANA {
+		if confirmed {
+			return apperror.BadRequest("RESTORE_HANA_UNEXPECTED", "该任务不适用 SAP HANA 恢复确认", nil)
+		}
+		return nil
+	}
+	options, err := backup.ValidateSAPHANAOptions(backup.DatabaseSpec{ExtraConfig: task.ExtraConfig})
+	if err == nil {
+		err = options.ValidateRestore(task.DBName)
+	}
+	if err != nil {
+		return apperror.BadRequest("RESTORE_HANA_CONFIGURATION", err.Error(), err)
+	}
+	if !confirmed || !reviewed {
+		return apperror.BadRequest("RESTORE_HANA_CONFIRMATION", "请核对任务版本，确认租户已离线并接受清空日志区后再恢复", nil)
+	}
+	return nil
 }
 
 func (s *RestoreService) restoreRecord(ctx context.Context, backupRecordID uint) (*model.BackupRecord, error) {
@@ -215,6 +237,9 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 		return nil, apperror.Conflict("RESTORE_TASK_CHANGED", "任务配置已变更，请关闭恢复窗口并重新核对目标", nil)
 	}
 	if err := validateDatabaseScope(task.Type, task.DBName); err != nil {
+		return nil, err
+	}
+	if err := checkHANARecovery(task, options.ConfirmHANAClearLog, options.ExpectedTaskUpdatedAt != nil); err != nil {
 		return nil, err
 	}
 	// 0 也有明确含义（Master）。任务迁移或改用节点池后，历史备份仍归原执行节点。
@@ -295,17 +320,18 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 		}
 	}
 	restore := &model.RestoreRecord{
-		TaskUpdatedAt:    &task.UpdatedAt,
-		SourceTargetID:   source.TargetID,
-		SourceTargetName: source.Name,
-		BackupRecordID:   backupRecordID,
-		RestoreTime:      restoreTime,
-		TaskID:           record.TaskID,
-		NodeID:           restoreNodeID,
-		TargetPath:       targetPath,
-		Status:           model.RestoreRecordStatusRunning,
-		StartedAt:        startedAt,
-		TriggeredBy:      strings.TrimSpace(triggeredBy),
+		HANAClearLogConfirmed: options.ConfirmHANAClearLog,
+		TaskUpdatedAt:         &task.UpdatedAt,
+		SourceTargetID:        source.TargetID,
+		SourceTargetName:      source.Name,
+		BackupRecordID:        backupRecordID,
+		RestoreTime:           restoreTime,
+		TaskID:                record.TaskID,
+		NodeID:                restoreNodeID,
+		TargetPath:            targetPath,
+		Status:                model.RestoreRecordStatusRunning,
+		StartedAt:             startedAt,
+		TriggeredBy:           strings.TrimSpace(triggeredBy),
 	}
 	if err := s.restores.Create(ctx, restore); err != nil {
 		return nil, apperror.Internal("RESTORE_RECORD_CREATE_FAILED", "无法创建恢复记录", err)
@@ -800,6 +826,9 @@ func (s *RestoreService) GetAgentRestoreSpec(ctx context.Context, node *model.No
 	if restore.TaskUpdatedAt != nil && !task.UpdatedAt.Equal(*restore.TaskUpdatedAt) {
 		return nil, apperror.Conflict("RESTORE_TASK_CHANGED", "恢复排队后任务配置已变更，请重新核对恢复目标", nil)
 	}
+	if err := checkHANARecovery(task, restore.HANAClearLogConfirmed, restore.TaskUpdatedAt != nil); err != nil {
+		return nil, err
+	}
 	// 解密数据库密码
 	dbPassword := ""
 	if strings.TrimSpace(task.DBPasswordCiphertext) != "" {
@@ -1036,21 +1065,22 @@ func (s *RestoreService) getDetail(ctx context.Context, restoreID uint) (*Restor
 
 func toRestoreRecordSummary(item *model.RestoreRecord, nodeName string) RestoreRecordSummary {
 	summary := RestoreRecordSummary{
-		SourceTargetID:   item.SourceTargetID,
-		SourceTargetName: item.SourceTargetName,
-		RestoreTime:      item.RestoreTime,
-		ID:               item.ID,
-		BackupRecordID:   item.BackupRecordID,
-		TaskID:           item.TaskID,
-		TaskName:         item.Task.Name,
-		NodeID:           item.NodeID,
-		NodeName:         nodeName,
-		Status:           item.Status,
-		ErrorMessage:     item.ErrorMessage,
-		DurationSeconds:  item.DurationSeconds,
-		StartedAt:        item.StartedAt,
-		CompletedAt:      item.CompletedAt,
-		TriggeredBy:      item.TriggeredBy,
+		HANAClearLogConfirmed: item.HANAClearLogConfirmed,
+		SourceTargetID:        item.SourceTargetID,
+		SourceTargetName:      item.SourceTargetName,
+		RestoreTime:           item.RestoreTime,
+		ID:                    item.ID,
+		BackupRecordID:        item.BackupRecordID,
+		TaskID:                item.TaskID,
+		TaskName:              item.Task.Name,
+		NodeID:                item.NodeID,
+		NodeName:              nodeName,
+		Status:                item.Status,
+		ErrorMessage:          item.ErrorMessage,
+		DurationSeconds:       item.DurationSeconds,
+		StartedAt:             item.StartedAt,
+		CompletedAt:           item.CompletedAt,
+		TriggeredBy:           item.TriggeredBy,
 	}
 	if strings.TrimSpace(item.BackupRecord.FileName) != "" {
 		summary.BackupFileName = item.BackupRecord.FileName

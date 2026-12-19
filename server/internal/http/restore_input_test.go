@@ -6,6 +6,10 @@ import (
 )
 
 func TestDecodeRestoreOptions(t *testing.T) {
+	hana, err := decodeRestoreInput(strings.NewReader(`{"confirmHanaClearLog":true}`))
+	if err != nil || !hana.ConfirmHANAClearLog {
+		t.Fatalf("missing confirmation: %v", err)
+	}
 	withRevision, err := decodeRestoreInput(strings.NewReader(`{"expectedTaskUpdatedAt":"2026-12-18T02:30:00.123456789+08:00"}`))
 	if err != nil || withRevision.ExpectedTaskUpdatedAt == nil || withRevision.ExpectedTaskUpdatedAt.Nanosecond() != 123456789 {
 		t.Fatalf("lost revision: %+v %v", withRevision, err)
@@ -20,6 +24,7 @@ func TestDecodeRestoreOptions(t *testing.T) {
 		}
 	}
 	for _, body := range []string{
+		`{"confirmHanaClearLog":false}`, `{"confirmHanaClearLog":"true"}`, `{"confirmHanaClearLog":null}`,
 		`{"expectedTaskUpdatedAt":null}`, `{"expectedTaskUpdatedAt":""}`, `{"expectedTaskUpdatedAt":"2026-01-01"}`,
 		`{"expectedTaskUpdatedAt":"0001-01-01T00:00:00Z"}`, `{"expectedTaskUpdatedAt":1234}`,
 		"null", "[]", "{", "{}{}", `{"target_path":"/srv/safe"}`, `{"targetPath":" "}`, `{"targetPath":null}`,
