@@ -40,10 +40,6 @@ export interface AuthResult {
   trustedDevice?: TrustedDevice
 }
 
-export function clearTrustedDeviceToken(_username?: string) {
-  // 可信设备 token 由后端写入 HttpOnly cookie，前端不能也不应该读取。
-}
-
 export async function fetchSetupStatus() {
   const response = await http.get<{
     code: string

@@ -127,7 +127,11 @@
     "mfaRenewed": "多因素认证已重置，请重新登录。",
     "passwordRenewHint": "修改密码会结束该账号在所有设备上的登录。",
     "mfaResetHint": "重置将清除该账号的多因素认证和可信设备，结束现有登录。下次可仅凭密码登录。",
-    "loginNameHint": "请输入用户名"
+    "loginNameHint": "请输入用户名",
+    "confirmNew": "确认新密码",
+    "mismatch": "两次输入的新密码不一致。",
+    "changeFailed": "无法更新密码，请重试。",
+    "oldWrong": "当前密码不正确。"
   },
   "dashboard": {
     "title": "仪表盘",

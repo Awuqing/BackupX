@@ -127,7 +127,11 @@
     "mfaRenewed": "MFA reset. Sign in again.",
     "passwordRenewHint": "Changing the password signs this account out on every device.",
     "mfaResetHint": "Resetting removes MFA and trusted devices and signs the user out. A password alone will be enough to sign in.",
-    "loginNameHint": "Username"
+    "loginNameHint": "Username",
+    "confirmNew": "Confirm new password",
+    "mismatch": "The new passwords do not match.",
+    "changeFailed": "Could not change your password. Try again.",
+    "oldWrong": "The current password is incorrect."
   },
   "dashboard": {
     "title": "Dashboard",
