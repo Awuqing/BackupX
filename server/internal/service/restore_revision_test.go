@@ -45,3 +45,30 @@ func TestRestoreReviewRejectsStaleTaskBeforeEnqueue(t *testing.T) {
 		t.Fatalf("unrelated run invalidated the review: %v", err)
 	}
 }
+
+func TestRestoreReviewRechecksQueuedConfiguration(t *testing.T) {
+	h := newRestoreTestHarness(t, true)
+	ctx := t.Context()
+	task, record := recordedRestoreTask(t, h)
+	owner, err := h.nodes.FindByID(ctx, task.NodeID)
+	if err != nil || owner == nil {
+		t.Fatalf("owner: %v", err)
+	}
+	job, err := h.service.Start(ctx, record.ID, "operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := h.restores.FindByID(ctx, job.ID)
+	if err != nil || stored.TaskUpdatedAt == nil || !stored.TaskUpdatedAt.Equal(task.UpdatedAt) {
+		t.Fatalf("missing task revision: %v", err)
+	}
+	task.SourcePath = "/changed"
+	if err := h.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := h.service.GetAgentRestoreSpec(ctx, owner, job.ID)
+	var appErr *apperror.AppError
+	if spec != nil || !errors.As(err, &appErr) || appErr.Code != "RESTORE_TASK_CHANGED" {
+		t.Fatalf("queued restore used new destination: %v", err)
+	}
+}

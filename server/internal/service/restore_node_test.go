@@ -75,8 +75,11 @@ func TestDatabaseRestoreRechecksNodeBeforeDispatchAndSpec(t *testing.T) {
 		assertBlocked(err)
 	}
 	owner.Labels = "db,finance"
-	if spec, err := h.service.GetAgentRestoreSpec(ctx, owner, job.ID); err != nil || spec == nil {
-		t.Fatalf("pool member: %v", err)
+	if spec, err := h.service.GetAgentRestoreSpec(ctx, owner, job.ID); err == nil || spec != nil {
+		t.Fatal("changed task was supplied to a queued restore after joining the pool")
+	}
+	if err := h.service.checkDatabaseRestoreNode(ctx, task, source.NodeID, owner); err != nil {
+		t.Fatalf("matching pool member: %v", err)
 	}
 }
 

@@ -295,6 +295,7 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 		}
 	}
 	restore := &model.RestoreRecord{
+		TaskUpdatedAt:    &task.UpdatedAt,
 		SourceTargetID:   source.TargetID,
 		SourceTargetName: source.Name,
 		BackupRecordID:   backupRecordID,
@@ -795,6 +796,9 @@ func (s *RestoreService) GetAgentRestoreSpec(ctx context.Context, node *model.No
 	}
 	if err := s.checkDatabaseRestoreNode(ctx, task, backupRecord.NodeID, node); err != nil {
 		return nil, err
+	}
+	if restore.TaskUpdatedAt != nil && !task.UpdatedAt.Equal(*restore.TaskUpdatedAt) {
+		return nil, apperror.Conflict("RESTORE_TASK_CHANGED", "恢复排队后任务配置已变更，请重新核对恢复目标", nil)
 	}
 	// 解密数据库密码
 	dbPassword := ""
