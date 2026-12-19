@@ -16,6 +16,14 @@ export interface LoginPayload {
   trustedDeviceName?: string
 }
 
+export interface LoginChallenge {
+  totp: boolean
+  passkey: boolean
+  email: boolean
+  sms: boolean
+  deliveryUnavailable: boolean
+}
+
 export interface UserInfo {
   id: number
   username: string
@@ -236,6 +244,7 @@ export async function sendLoginOtp(payload: SendLoginOTPPayload) {
   const response = await http.post<{ code: string; message: string; data: { sent: boolean } }>(
     '/auth/otp/send',
     payload,
+    { timeout: 20000 },
   )
   return response.data.data
 }
