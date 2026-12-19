@@ -51,19 +51,28 @@ export function RestoreConfirmModal({
   onConfirm,
 }: RestoreConfirmModalProps) {
   const { t } = useTranslation()
-  const [alternate, setAlternate] = useState(false)
+  const [alternate, setAlternate] = useState<boolean>()
   const [targetPath, setTargetPath] = useState('')
   const [restoreTime, setRestoreTime] = useState('')
   const ready = !!record && !!task && record.taskId === task.id && record.status === 'success'
   const nodeId = record?.nodeId ?? task?.nodeId ?? 0
   const local = nodeId === 0 || record?.nodeLocal
   const nodeName = record?.nodeName || (task?.nodeId === nodeId ? task.nodeName : undefined)
-  const allowAlt = local && task?.type === 'file'
-  const useAlt = allowAlt && alternate
+  const sqlite = task?.type === 'sqlite'
+  const allowAlt = local && (task?.type === 'file' || sqlite)
+  const useAlt = allowAlt && (alternate ?? sqlite)
+  const newDatabase = useAlt && sqlite
   const target = useAlt ? targetPath.trim() : task && restoreDestination(task)
   const invalidPath =
     useAlt &&
-    (!target?.startsWith('/') || target.split('/').includes('..') || target.includes('\0'))
+    (!target?.startsWith('/') ||
+      target.split('/').includes('..') ||
+      target.includes('\0') ||
+      (newDatabase &&
+        (target.endsWith('/') ||
+          target.includes('//') ||
+          target.split('/').includes('.') ||
+          ['', '-wal', '-shm', '-journal'].some((suffix) => target === task.dbPath + suffix))))
   const checkpoint =
     task?.type === 'mysql' && record?.backupKind === 'binlog' ? record.mysqlCheckpoint : undefined
   const requested = checkpoint && restoreTime.trim() ? parseRestoreTime(restoreTime.trim()) : null
@@ -74,7 +83,8 @@ export function RestoreConfirmModal({
       requested >= Date.parse(checkpoint.baselineAt) &&
       requested < Date.parse(checkpoint.capturedAt)
     )
-  const invalidSelection = !!selectedPaths && (!allowAlt || !selectedPaths.length)
+  const invalidSelection =
+    !!selectedPaths && (!local || task?.type !== 'file' || !selectedPaths.length)
   const disabled = !ready || loading || invalidPath || invalidTime || invalidSelection || !target
   return (
     <Modal
@@ -100,7 +110,7 @@ export function RestoreConfirmModal({
       }}
       unmountOnExit
       afterClose={() => {
-        setAlternate(false)
+        setAlternate(undefined)
         setTargetPath('')
         setRestoreTime('')
       }}
@@ -151,17 +161,21 @@ export function RestoreConfirmModal({
               <Radio.Group
                 className="bx-restore-options"
                 aria-label={t('restoreDialog.location')}
-                value={alternate ? 'custom' : 'default'}
+                value={useAlt ? 'custom' : 'default'}
                 onChange={(value) => setAlternate(value === 'custom')}
               >
-                <Radio value="default">{t('restoreDialog.default')}</Radio>
-                <Radio value="custom">{t('restoreDialog.alternate')}</Radio>
+                <Radio value="default">
+                  {t(sqlite ? 'restoreDialog.originalDb' : 'restoreDialog.default')}
+                </Radio>
+                <Radio value="custom">
+                  {t(sqlite ? 'restoreDialog.newDb' : 'restoreDialog.alternate')}
+                </Radio>
               </Radio.Group>
               {useAlt && (
                 <Input
                   value={targetPath}
-                  placeholder="/srv/restore"
-                  aria-label={t('restoreDialog.directory')}
+                  placeholder={sqlite ? '/srv/restore/copy.db' : '/srv/restore'}
+                  aria-label={t(sqlite ? 'restoreDialog.fileName' : 'restoreDialog.directory')}
                   error={!!invalidPath && !!targetPath}
                   allowClear
                   onChange={setTargetPath}
@@ -175,7 +189,9 @@ export function RestoreConfirmModal({
             </span>
             {invalidPath || !target ? (
               <span className="bx-restore-invalid">
-                {useAlt ? t('restoreDialog.absolute') : t('restoreDialog.missing')}
+                {useAlt
+                  ? t(sqlite ? 'restoreDialog.newPath' : 'restoreDialog.absolute')
+                  : t('restoreDialog.missing')}
               </span>
             ) : (
               <code>{target}</code>
@@ -204,13 +220,17 @@ export function RestoreConfirmModal({
             </div>
           )}
           <Alert
-            type="warning"
+            type={newDatabase ? 'info' : 'warning'}
             content={t(
-              checkpoint
-                ? 'restoreDialog.pitrWarning'
-                : record.backupKind === 'differential'
-                  ? 'restoreDialog.diffWarning'
-                  : 'restoreDialog.warning',
+              newDatabase
+                ? 'restoreDialog.safeCopy'
+                : sqlite
+                  ? 'restoreDialog.originalWarning'
+                  : checkpoint
+                    ? 'restoreDialog.pitrWarning'
+                    : record.backupKind === 'differential'
+                      ? 'restoreDialog.diffWarning'
+                      : 'restoreDialog.warning',
             )}
           />
         </div>

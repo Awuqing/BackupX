@@ -137,3 +137,37 @@ it('cannot start until the task and successful source are loaded', () => {
   fireEvent.click(button)
   expect(confirm).not.toHaveBeenCalled()
 })
+
+it('defaults local SQLite to a new file and keeps in-place restore explicit', () => {
+  const confirm = vi.fn()
+  render(
+    <RestoreConfirmModal
+      visible
+      loading={false}
+      backupRecord={{ ...record, backupKind: 'full', nodeId: 0 }}
+      task={{ ...task, type: 'sqlite', dbPath: '/srv/ledger.db' }}
+      onCancel={vi.fn()}
+      onConfirm={confirm}
+    />,
+  )
+  const input = screen.getByLabelText('新数据库文件路径')
+  const button = screen.getByRole('button', { name: '开始恢复' })
+  for (const value of [
+    '',
+    'relative',
+    '/srv/',
+    '/srv/ledger.db',
+    '/srv/ledger.db-wal',
+    '/srv/../test.db',
+  ]) {
+    fireEvent.change(input, { target: { value } })
+    expect(button).toBeDisabled()
+  }
+  fireEvent.change(input, { target: { value: '/srv/copy.db' } })
+  fireEvent.click(button)
+  expect(confirm).toHaveBeenCalledWith('/srv/copy.db', undefined)
+  fireEvent.click(screen.getByText('写回原数据库'))
+  expect(screen.getByText(/替换原数据库/)).toBeInTheDocument()
+  fireEvent.click(button)
+  expect(confirm).toHaveBeenLastCalledWith(undefined, undefined)
+})

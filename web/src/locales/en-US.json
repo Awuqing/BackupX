@@ -644,7 +644,7 @@
     "restoreDetail": "Restore #{{id}}",
     "verifyDetail": "Verification #{{id}}",
     "sourceNode": "Backup node",
-    "restoreDirectory": "Destination directory",
+    "restoreDirectory": "Custom location",
     "verifySummary": "Verification summary"
   },
   "copies": {
@@ -700,7 +700,13 @@
     "pitrWarning": "Restoring affects the entire MySQL instance. Rehearse in isolation first.",
     "diffWarning": "The full baseline is applied first, then changes and deletions. Back up the destination first.",
     "warning": "Matching data at the destination will be overwritten. Keep a copy before continuing. This cannot be undone.",
-    "unavailable": "This task and backup do not match or the backup did not succeed. Reopen the record."
+    "unavailable": "This task and backup do not match or the backup did not succeed. Reopen the record.",
+    "originalDb": "Replace original",
+    "newDb": "Restore to new file",
+    "fileName": "New database path",
+    "newPath": "Use an absolute path for a new file, distinct from the original database and its journals.",
+    "safeCopy": "The verified snapshot will be restored to a separate file. The original is preserved. Recovery stops if the destination exists.",
+    "originalWarning": "Restoring replaces the original database contents. Stop application writes and keep a current copy first."
   },
   "contents": {
     "title": "Backup contents #{{id}}",

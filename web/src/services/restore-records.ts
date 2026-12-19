@@ -43,7 +43,7 @@ export async function getRestoreRecord(id: number, signal?: AbortSignal) {
 
 // startRestoreFromBackup 通过源备份记录启动恢复。两个可选项互不影响：
 //   - selectedPaths 非空时为按需（选择性）恢复，仅还原选中的文件/目录；
-//   - targetPath 非空时把文件归档恢复到该绝对目录而非原始路径（仅文件类型本机恢复）。
+//   - targetPath 指定本机文件归档的恢复目录，或 SQLite 的新文件绝对路径。
 // 返回新建的恢复记录详情。
 export async function startRestoreFromBackup(
   backupRecordId: number,
@@ -52,13 +52,13 @@ export async function startRestoreFromBackup(
   restoreTime?: string,
 ) {
   const body: { selectedPaths?: string[]; targetPath?: string; restoreTime?: string } = {}
-  if (selectedPaths && selectedPaths.length > 0) {
+  if (selectedPaths !== undefined) {
     body.selectedPaths = selectedPaths
   }
-  if (targetPath && targetPath.trim()) {
+  if (targetPath !== undefined) {
     body.targetPath = targetPath.trim()
   }
-  if (restoreTime) body.restoreTime = restoreTime
+  if (restoreTime !== undefined) body.restoreTime = restoreTime
   const response = await http.post<ApiEnvelope<RestoreRecordDetail>>(
     `/backup/records/${backupRecordId}/restore`,
     body,

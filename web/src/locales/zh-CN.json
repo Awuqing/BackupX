@@ -644,7 +644,7 @@
     "restoreDetail": "恢复记录 #{{id}}",
     "verifyDetail": "验证记录 #{{id}}",
     "sourceNode": "备份源节点",
-    "restoreDirectory": "指定目录",
+    "restoreDirectory": "指定位置",
     "verifySummary": "验证摘要"
   },
   "copies": {
@@ -700,7 +700,13 @@
     "pitrWarning": "恢复会覆盖整个 MySQL 实例，请先在隔离环境演练。",
     "diffWarning": "先应用全量基线，再覆盖变更并移除差异清单中已删除的路径。请先备份目标位置。",
     "warning": "目标位置的同名数据会被覆盖，无法撤销。请确认已保留副本。",
-    "unavailable": "任务和备份信息不匹配或备份未成功，请重新打开记录。"
+    "unavailable": "任务和备份信息不匹配或备份未成功，请重新打开记录。",
+    "originalDb": "写回原数据库",
+    "newDb": "恢复到新文件",
+    "fileName": "新数据库文件路径",
+    "newPath": "请输入新文件的绝对路径，不能与原数据库或日志文件重名。",
+    "safeCopy": "校验通过后创建独立数据库文件，保留原库。目标文件已存在时会停止恢复。",
+    "originalWarning": "恢复会替换原数据库中的数据。请先停止业务写入并保留当前副本。"
   },
   "contents": {
     "title": "备份内容 #{{id}}",
