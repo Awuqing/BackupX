@@ -154,18 +154,30 @@ func (h *BackupTaskHandler) Delete(c *gin.Context) {
 	response.Success(c, gin.H{"deleted": true})
 }
 
+// 在开始第一项操作前检查整批范围，避免零值静默丢失或同一任务重复执行。
+func validBatchTaskIDs(ids []uint) bool {
+	seen := make(map[uint]bool, len(ids))
+	for _, id := range ids {
+		if id == 0 || seen[id] {
+			return false
+		}
+		seen[id] = true
+	}
+	return len(ids) > 0
+}
+
 // BatchToggle / BatchDelete 批量操作。
 // Body: {"ids": [1,2,3], "enabled": true}  (enabled 仅 toggle 用)
 func (h *BackupTaskHandler) BatchToggle(c *gin.Context) {
 	var input struct {
 		IDs     []uint `json:"ids" binding:"required,min=1"`
-		Enabled bool   `json:"enabled"`
+		Enabled *bool  `json:"enabled" binding:"required"`
 	}
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := c.ShouldBindJSON(&input); err != nil || !validBatchTaskIDs(input.IDs) {
 		response.Error(c, apperror.BadRequest("BACKUP_TASK_BATCH_INVALID", "批量操作参数不合法", err))
 		return
 	}
-	results := h.service.BatchToggle(c.Request.Context(), input.IDs, input.Enabled)
+	results := h.service.BatchToggle(c.Request.Context(), input.IDs, *input.Enabled)
 	succ := 0
 	for _, r := range results {
 		if r.Success {
@@ -174,7 +186,7 @@ func (h *BackupTaskHandler) BatchToggle(c *gin.Context) {
 	}
 	action := "batch_enable"
 	label := "启用"
-	if !input.Enabled {
+	if !*input.Enabled {
 		action = "batch_disable"
 		label = "停用"
 	}
@@ -204,17 +216,15 @@ func (h *BackupTaskHandler) BatchDelete(c *gin.Context) {
 		IDs               []uint          `json:"ids" binding:"required,min=1"`
 		ExpectedRevisions map[uint]string `json:"expectedRevisions"`
 	}
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := c.ShouldBindJSON(&input); err != nil || !validBatchTaskIDs(input.IDs) {
 		response.Error(c, apperror.BadRequest("BACKUP_TASK_BATCH_INVALID", "批量删除参数不合法", err))
 		return
 	}
-	seen := make(map[uint]bool, len(input.IDs))
 	for _, id := range input.IDs {
-		if id == 0 || seen[id] || (input.ExpectedRevisions != nil && input.ExpectedRevisions[id] == "") {
-			response.Error(c, apperror.BadRequest("BACKUP_TASK_BATCH_INVALID", "任务编号重复、无效或缺少预览版本", nil))
+		if input.ExpectedRevisions != nil && input.ExpectedRevisions[id] == "" {
+			response.Error(c, apperror.BadRequest("BACKUP_TASK_BATCH_INVALID", "缺少任务预览版本", nil))
 			return
 		}
-		seen[id] = true
 	}
 	results := h.service.BatchDeleteIfUnchanged(c.Request.Context(), input.IDs, input.ExpectedRevisions)
 	succ := 0

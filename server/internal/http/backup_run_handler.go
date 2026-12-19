@@ -38,16 +38,13 @@ func (h *BackupRunHandler) BatchRun(c *gin.Context) {
 	var input struct {
 		IDs []uint `json:"ids" binding:"required,min=1"`
 	}
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := c.ShouldBindJSON(&input); err != nil || !validBatchTaskIDs(input.IDs) {
 		response.Error(c, apperror.BadRequest("BACKUP_TASK_BATCH_INVALID", "批量执行参数不合法", err))
 		return
 	}
 	results := make([]service.BatchResult, 0, len(input.IDs))
 	succ := 0
 	for _, id := range input.IDs {
-		if id == 0 {
-			continue
-		}
 		_, err := h.service.RunTaskByID(c.Request.Context(), id)
 		item := service.BatchResult{ID: id, Success: err == nil}
 		if err != nil {
