@@ -19,6 +19,7 @@ import { IconDelete, IconPlus } from '../icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { resolveErrorMessage } from '../../utils/error'
 import { CronInput } from '../CronInput'
+import { databaseNameError } from './database-name'
 import { hasDatabasePassword, sameDatabaseLogin } from './database-login'
 import '../common/edit-drawer.css'
 import './task-editor.css'
@@ -356,20 +357,10 @@ export function BackupTaskFormDrawer({
       if (!keepsPassword && !hasDatabasePassword(value.dbPassword)) {
         return t(storedPassword ? 'taskForm.replacePassword' : 'taskForm.password')
       }
-      if (!mysqlPitrEnabled && !value.dbName.trim()) {
-        return t('taskForm.databaseRequired')
+      if (!mysqlPitrEnabled) {
+        const nameError = databaseNameError(value.type, value.dbName)
+        if (nameError) return t(nameError)
       }
-      if (!mysqlPitrEnabled && Array.from(value.dbName).length > 255)
-        return t('taskForm.databaseLength')
-      if (
-        (value.type === 'mongodb' || value.type === 'saphana') &&
-        /[,;\r\n\0*]/.test(value.dbName)
-      ) {
-        return t('taskForm.oneDatabase')
-      }
-    }
-    if (value.type === 'sqlserver') {
-      if (value.dbName.includes(',') || /[\r\n]/.test(value.dbName)) return t('taskForm.singleDb')
     }
     return ''
   }

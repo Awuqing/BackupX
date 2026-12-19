@@ -1534,7 +1534,14 @@
     "hanaData": "Data",
     "hanaLog": "Log",
     "oneDatabase": "Use one database per task. Create separate tasks for additional databases.",
-    "databaseLength": "The database name list is limited to 255 characters. Split it into separate tasks."
+    "databaseLength": "The database name list is limited to 255 characters. Split it into separate tasks.",
+    "sqlLength": "SQL Server database names are limited to 128 UTF-16 code units.",
+    "sqlTemp": "SQL Server cannot back up tempdb.",
+    "separator": "Separate database names with commas only.",
+    "mysqlName": "MySQL database names cannot start with a hyphen.",
+    "pgName": "Enter only PostgreSQL database names here. Use the host, port and account fields for connection details.",
+    "mongoName": "Enter the MongoDB database name without collection names, paths, spaces, double quotes or dollar signs.",
+    "hanaName": "Use letters, numbers and underscores for the SAP HANA database name."
   },
   "databasePicker": {
     "placeholder": "Database names, separated by commas",

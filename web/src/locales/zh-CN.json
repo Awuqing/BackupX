@@ -1534,7 +1534,14 @@
     "hanaData": "数据备份",
     "hanaLog": "日志备份",
     "oneDatabase": "每项任务仅支持一个库名。需要备份多个库时，请分别创建任务。",
-    "databaseLength": "数据库名称总长度不能超过 255 个字符，请拆分任务。"
+    "databaseLength": "数据库名称总长度不能超过 255 个字符，请拆分任务。",
+    "sqlLength": "SQL Server 库名最多 128 个 UTF-16 单元。",
+    "sqlTemp": "SQL Server 不支持备份 tempdb。",
+    "separator": "仅用英文逗号分隔库名。",
+    "mysqlName": "MySQL 库名不能以短横线开头。",
+    "pgName": "此处只填 PostgreSQL 库名，请将连接参数填入主机、端口和账号字段。",
+    "mongoName": "请填写 MongoDB 库名，不含集合名、路径、空格、双引号或美元符号。",
+    "hanaName": "SAP HANA 库名仅支持字母、数字和下划线。"
   },
   "databasePicker": {
     "placeholder": "数据库名称（多个以逗号分隔）",
