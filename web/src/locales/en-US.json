@@ -1423,6 +1423,27 @@
     "backup": "Backup Cron",
     "verify": "Verification Cron",
     "backupPlaceholder": "Leave blank for manual runs or enter Cron",
-    "verifyPlaceholder": "Select a preset or enter verification Cron"
+    "verifyPlaceholder": "Select a preset or enter verification Cron",
+    "customTitle": "Custom schedule",
+    "apply": "Apply schedule",
+    "replace": "Replace schedule",
+    "advanced": "This expression cannot be edited here. Cancel to keep it or confirm to replace it with the schedule below.",
+    "daily": "Daily",
+    "weekly": "Weekly",
+    "monthly": "Monthly",
+    "interval": "Interval",
+    "at": "Run time",
+    "hour": "Hour",
+    "minute": "Minute",
+    "day": "Day of month",
+    "missingDay": "Months without this date are skipped.",
+    "repeat": "Repeat interval",
+    "unit": "Unit",
+    "hours": "Hours",
+    "minutes": "Minutes",
+    "offset": "Minute of the hour",
+    "days": "Days of the week",
+    "frequency": "Repeat",
+    "newExpr": "New expression"
   }
 }
