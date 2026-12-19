@@ -13,12 +13,14 @@ export interface TaskTemplateSummary {
 
 export interface TaskTemplateDetail extends TaskTemplateSummary {
   payload: BackupTaskPayload
+  maskedFields?: string[]
 }
 
 export interface TaskTemplateUpsertPayload {
   name: string
   description: string
   payload: BackupTaskPayload
+  expectedUpdatedAt?: string
 }
 
 export interface TaskTemplateVariables {
@@ -27,6 +29,7 @@ export interface TaskTemplateVariables {
   sourcePaths?: string[]
   dbHost?: string
   dbName?: string
+  dbPath?: string
   tags?: string
   nodeId?: number
 }
@@ -38,13 +41,17 @@ export interface TaskTemplateApplyResult {
   error?: string
 }
 
-export async function listTaskTemplates() {
-  const response = await http.get<ApiEnvelope<TaskTemplateSummary[] | null>>('/task-templates')
+export async function listTaskTemplates(signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<TaskTemplateSummary[] | null>>('/task-templates', {
+    signal,
+  })
   return unwrapApiEnvelope(response.data) ?? []
 }
 
-export async function getTaskTemplate(id: number) {
-  const response = await http.get<ApiEnvelope<TaskTemplateDetail>>(`/task-templates/${id}`)
+export async function getTaskTemplate(id: number, signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<TaskTemplateDetail>>(`/task-templates/${id}`, {
+    signal,
+  })
   return unwrapApiEnvelope(response.data)
 }
 
@@ -63,10 +70,15 @@ export async function deleteTaskTemplate(id: number) {
   return unwrapApiEnvelope(response.data)
 }
 
-export async function applyTaskTemplate(id: number, variables: TaskTemplateVariables[]) {
+export async function applyTaskTemplate(
+  id: number,
+  variables: TaskTemplateVariables[],
+  expectedUpdatedAt?: string,
+) {
   const response = await http.post<ApiEnvelope<TaskTemplateApplyResult[]>>(
     `/task-templates/${id}/apply`,
-    { variables },
+    { variables, expectedUpdatedAt },
+    { timeout: 60_000 },
   )
   return unwrapApiEnvelope(response.data)
 }
