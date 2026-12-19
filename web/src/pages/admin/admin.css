@@ -166,6 +166,22 @@ button.admin-summary__item[aria-pressed='true'] .admin-summary__value {
   gap: 8px;
 }
 
+.bx-admin-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
+  gap: 16px;
+  line-height: 21px;
+}
+.bx-admin-form > div {
+  min-width: 0;
+}
+.bx-admin-form > div > div:first-child {
+  margin-bottom: 6px;
+}
+.bx-admin-wide {
+  grid-column: 1 / -1;
+}
+
 .admin-key-result {
   display: flex;
   flex-direction: column;

@@ -986,6 +986,27 @@
     "unlimited": "永不过期",
     "unused": "从未使用",
     "missingMfa": "已启用 · 无 MFA",
-    "mfa": "已启用 · 有 MFA"
+    "mfa": "已启用 · 有 MFA",
+    "invalidName": "用户名至少需要 3 个字符。",
+    "invalidDisplay": "请输入显示名称。",
+    "invalidPassword": "密码至少需要 8 个字符，不能全为空格。",
+    "saveFailed": "无法保存账号",
+    "newPassword": "新密码（留空不修改）",
+    "firstPassword": "初始密码",
+    "editUser": "编辑用户",
+    "createUser": "新建用户",
+    "display": "显示名称",
+    "email": "邮箱",
+    "phone": "手机号",
+    "accountState": "账号状态",
+    "nameHint": "至少 3 个字符",
+    "passwordHint": "至少 8 个字符",
+    "contactHint": "这个账号使用了验证码登录。请核对修改后的接收地址，清空联系方式会停用相应的验证方式。",
+    "self": "不能停用当前登录账号或修改自身角色。",
+    "last": "系统必须至少保留一个已启用的管理员。",
+    "role_admin": "可管理系统配置、账号和访问凭据。",
+    "role_operator": "可管理备份任务、存储目标、恢复和验证。",
+    "role_viewer": "可查看仪表盘、任务和操作记录。",
+    "endHint": "保存后，该账号需要在所有设备上重新登录。"
   }
 }

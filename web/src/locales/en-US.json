@@ -986,6 +986,27 @@
     "unlimited": "No expiry",
     "unused": "Never used",
     "missingMfa": "Enabled · no MFA",
-    "mfa": "Enabled · MFA on"
+    "mfa": "Enabled · MFA on",
+    "invalidName": "Enter at least 3 characters for the username.",
+    "invalidDisplay": "Enter a display name.",
+    "invalidPassword": "Use at least 8 characters and include a non-space character.",
+    "saveFailed": "Could not save this user",
+    "newPassword": "New password (blank to keep)",
+    "firstPassword": "Initial password",
+    "editUser": "Edit user",
+    "createUser": "New user",
+    "display": "Display name",
+    "email": "Email",
+    "phone": "Phone",
+    "accountState": "Account state",
+    "nameHint": "At least 3 characters",
+    "passwordHint": "At least 8 characters",
+    "contactHint": "This account uses one-time codes. Check the new recipient. Clearing a contact turns off that method.",
+    "self": "You cannot disable your own account or change your own role.",
+    "last": "At least one administrator must remain enabled.",
+    "role_admin": "Can manage system settings, users and API keys.",
+    "role_operator": "Can manage backup tasks, targets, restores and verification.",
+    "role_viewer": "Can view dashboards, tasks and activity.",
+    "endHint": "Saving requires this user to sign in again on all devices."
   }
 }
