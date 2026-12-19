@@ -18,15 +18,11 @@ import {
   TaskFileError,
   type TaskFile,
 } from './task-import'
+import { TaskImportSummary } from './TaskImportSummary'
 import './task-transfers.css'
 
 function group(row: TaskImportResult) {
   return row.skipped ? 'skipped' : row.success ? 'ready' : 'failed'
-}
-
-function describe(value: unknown): string {
-  if (Array.isArray(value)) return value.filter((part) => typeof part === 'string').join(', ')
-  return typeof value === 'string' ? value : ''
 }
 
 interface Props {
@@ -236,18 +232,6 @@ export function TaskImportDrawer({ file, close, changed }: Props) {
               <ul className="bx-task-review-list">
                 {visible.map((row) => {
                   const task = data.tasks[row.position - 1]
-                  const pool = describe(task.nodePoolTag)
-                  const node = pool
-                    ? t('transfer.pool', { name: pool })
-                    : describe(task.nodeName) || t('transfer.local')
-                  const source =
-                    describe(task.sourcePaths) ||
-                    describe(task.sourcePath) ||
-                    describe(task.dbPath) ||
-                    [describe(task.dbHost), describe(task.dbName)].filter(Boolean).join(' / ')
-                  const targets = describe(task.storageTargetNames)
-                  const replicas = describe(task.replicationTargetNames)
-                  const upstream = describe(task.dependsOnTaskNames)
                   const passwordLabel = t('transfer.password', { name: row.name })
                   return (
                     <li key={row.position} className="bx-stack">
@@ -280,24 +264,11 @@ export function TaskImportDrawer({ file, close, changed }: Props) {
                           {t('transfer.' + (finished && canImport(row) ? 'created' : group(row)))}
                         </Tag>
                       </div>
-                      <span className="bx-muted">
-                        {[describe(task.type), node, source].filter(Boolean).join(' · ')}
-                      </span>
-                      {targets && (
-                        <span className="bx-muted">
-                          {t('backup.storageTarget')} · {targets}
-                        </span>
-                      )}
-                      {replicas && (
-                        <span className="bx-muted">
-                          {t('transfer.copyTo', { names: replicas })}
-                        </span>
-                      )}
-                      {upstream && (
-                        <span className="bx-muted">
-                          {t('transfer.upstream', { names: upstream })}
-                        </span>
-                      )}
+                      <TaskImportSummary
+                        task={task}
+                        preview={!finished && canImport(row)}
+                        keepActive={keepActive}
+                      />
                       {row.error && (
                         <span className={row.skipped ? 'bx-muted' : 'bx-task-error'}>
                           {row.error}

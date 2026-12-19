@@ -1146,7 +1146,7 @@
     "status": "Filter by import status",
     "schedule": "Keep enabled tasks active",
     "inactiveHint": "All new tasks will be disabled. Review them before enabling.",
-    "activeHint": "The {{count}} enabled tasks in the file will join the scheduler immediately.",
+    "activeHint": "{{count}} tasks will be enabled. Their configured backup and verification schedules will take effect.",
     "password": "Database password for {{name}}",
     "passwordHint": "Enter database password",
     "missingCount": "Passwords still required · {{count}}",
@@ -1161,6 +1161,9 @@
     "finished": "Created {{created}} · Skipped {{skipped}} · Failed {{failed}}",
     "error": "Import did not finish. Check the task list before retrying.",
     "done": "Done",
-    "empty": "No tasks in this group."
+    "empty": "No tasks in this group.",
+    "willEnable": "Will enable",
+    "willPause": "Will pause",
+    "verifyAt": "Verify {{cron}}"
   }
 }

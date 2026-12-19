@@ -15,7 +15,13 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
-const database = { name: '订单', type: 'mysql', enabled: true, storageTargetNames: ['主存储'] }
+const database = {
+  name: '订单',
+  type: 'mysql',
+  enabled: true,
+  cronExpr: '0 3 * * *',
+  storageTargetNames: ['主存储'],
+}
 const site = { name: '站点', type: 'file', dependsOnTaskNames: ['订单'] }
 const data = { version: 'v2', tasks: [database, site] }
 const ready = [
@@ -43,6 +49,8 @@ it('previews without secrets, filters credentials, pauses by default and discard
   const confirm = await screen.findByRole('button', { name: '确认导入 2 个任务' })
   expect(previewTaskImport).toHaveBeenCalledWith(data, expect.any(AbortSignal))
   expect(importBackupTasks).not.toHaveBeenCalled()
+  expect(screen.getByText(/MySQL · Master/)).toBeInTheDocument()
+  expect(screen.getByText('将停用 · 0 3 * * *')).toBeInTheDocument()
   expect(confirm).toBeDisabled()
   expect(screen.getByText('上游任务 订单')).toBeInTheDocument()
   fireEvent.click(screen.getByText('还有 1 个任务需要填写密码'))
@@ -81,6 +89,7 @@ it('refuses incomplete previews and explicitly rechecks before importing a small
     target: { value: 'temporary' },
   })
   fireEvent.click(screen.getByText('沿用文件中的启用状态'))
+  expect(screen.getByText('将启用 · 0 3 * * *')).toBeInTheDocument()
   fireEvent.click(screen.getByText('确认导入 1 个任务'))
   expect(await screen.findByText('配置已变化')).toBeInTheDocument()
   expect(screen.getByText('站点 · #5')).toBeInTheDocument()

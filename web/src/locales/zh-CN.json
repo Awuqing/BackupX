@@ -1146,7 +1146,7 @@
     "status": "导入状态筛选",
     "schedule": "沿用文件中的启用状态",
     "inactiveHint": "新任务将全部停用，核对配置后可在任务列表启用。",
-    "activeHint": "文件中已启用的 {{count}} 个任务将立即加入调度。",
+    "activeHint": "将启用 {{count}} 个任务。已配置的备份和验证计划将生效。",
     "password": "{{name}} 的数据库密码",
     "passwordHint": "填写数据库密码",
     "missingCount": "还有 {{count}} 个任务需要填写密码",
@@ -1161,6 +1161,9 @@
     "finished": "已创建 {{created}} 个，跳过 {{skipped}} 个，未创建 {{failed}} 个。",
     "error": "导入未完成，请先核对当前任务列表。",
     "done": "完成",
-    "empty": "此状态下没有任务。"
+    "empty": "此状态下没有任务。",
+    "willEnable": "将启用",
+    "willPause": "将停用",
+    "verifyAt": "验证 {{cron}}"
   }
 }
