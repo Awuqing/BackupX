@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -153,9 +154,10 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 }
 
 type RestoreOptions struct {
-	SelectedPaths []string
-	TargetPath    string
-	RestoreTime   string
+	SourceTargetID uint
+	SelectedPaths  []string
+	TargetPath     string
+	RestoreTime    string
 }
 
 func (s *RestoreService) restoreRecord(ctx context.Context, backupRecordID uint) (*model.BackupRecord, error) {
@@ -173,7 +175,7 @@ func (s *RestoreService) restoreRecord(ctx context.Context, backupRecordID uint)
 }
 
 func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID uint, triggeredBy string, options RestoreOptions) (*RestoreRecordDetail, error) {
-	selectedPaths, targetPath := options.SelectedPaths, options.TargetPath
+	selectedPaths, targetPath := slices.Clone(options.SelectedPaths), options.TargetPath
 	release, err := acquireBackupUse(s.records, backupRecordID)
 	if err != nil {
 		return nil, err
@@ -254,15 +256,27 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 			return nil, err
 		}
 	}
+	var source RestoreSource
+	if options.SourceTargetID != 0 {
+		if remoteNode != nil || (record.NodeID != 0 && s.nodeRepo == nil) || record.BackupKind == model.BackupKindRepository {
+			return nil, apperror.BadRequest("RESTORE_COPY_UNSUPPORTED", "仅本机执行的独立归档支持指定副本恢复", nil)
+		}
+		source, err = s.selectSource(ctx, chain, options.SourceTargetID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	restore := &model.RestoreRecord{
-		BackupRecordID: backupRecordID,
-		RestoreTime:    restoreTime,
-		TaskID:         record.TaskID,
-		NodeID:         restoreNodeID,
-		TargetPath:     targetPath,
-		Status:         model.RestoreRecordStatusRunning,
-		StartedAt:      startedAt,
-		TriggeredBy:    strings.TrimSpace(triggeredBy),
+		SourceTargetID:   source.TargetID,
+		SourceTargetName: source.Name,
+		BackupRecordID:   backupRecordID,
+		RestoreTime:      restoreTime,
+		TaskID:           record.TaskID,
+		NodeID:           restoreNodeID,
+		TargetPath:       targetPath,
+		Status:           model.RestoreRecordStatusRunning,
+		StartedAt:        startedAt,
+		TriggeredBy:      strings.TrimSpace(triggeredBy),
 	}
 	if err := s.restores.Create(ctx, restore); err != nil {
 		return nil, apperror.Internal("RESTORE_RECORD_CREATE_FAILED", "无法创建恢复记录", err)
@@ -378,6 +392,13 @@ func (s *RestoreService) executeLocally(ctx context.Context, restore model.Resto
 	defer func() { <-s.semaphore }()
 
 	logger.Infof("开始在本地执行恢复（备份记录 #%d）", backupRecord.ID)
+	if restore.SourceTargetID != 0 {
+		logger.Infof("所有归档均从指定副本读取（存储 #%d）", restore.SourceTargetID)
+		for i := range chain {
+			// 保留原记录编号、对象路径和校验值。下载出错时禁止静默改用其他存储。
+			chain[i].StorageTargetID = restore.SourceTargetID
+		}
+	}
 
 	spec, specErr := s.buildTaskSpec(task, backupRecord.StartedAt)
 	if specErr != nil {

@@ -1,7 +1,10 @@
 package service
 
 import (
+	"context"
 	"maps"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -46,5 +49,97 @@ func TestRestoreCoverageRequiresOneVerifiableObjectPerChainMember(t *testing.T) 
 		if got, err := restoreCoverage([]model.BackupRecord{wrong, diff}, nil); err != nil || len(got) > 0 {
 			t.Fatalf("unverifiable archive: %v %v", got, err)
 		}
+	}
+}
+
+func TestRestoreSourceRejectsRemoteOrUnknownWithoutDispatch(t *testing.T) {
+	for _, remote := range []bool{true, false} {
+		h := newRestoreTestHarness(t, remote)
+		ctx := t.Context()
+		full, err := h.execution.RunTaskByIDSync(ctx, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if options, err := h.service.ListSources(ctx, full.ID); err != nil || len(options) != 0 {
+			t.Fatalf("unexpected options %v %v", options, err)
+		}
+		if _, err := h.service.StartWithOptions(ctx, full.ID, "operator", RestoreOptions{SourceTargetID: 42}); err == nil {
+			t.Fatal("unavailable source accepted")
+		}
+		if len(h.dispatcher.snapshot()) > 0 {
+			t.Fatal("unexpected remote dispatch")
+		}
+		if n, err := h.restores.Count(ctx); err != nil || n != 0 {
+			t.Fatal("invalid source created restore record")
+		}
+	}
+}
+
+func TestRestoreFromSecondaryChecksBytesAndNeverFallsBack(t *testing.T) {
+	h := newRestoreTestHarness(t, false)
+	ctx := t.Context()
+	h.service.async = func(job func(context.Context)) bool { job(ctx); return true }
+	secondary := t.TempDir()
+	cfg, err := h.service.cipher.EncryptJSON(map[string]string{"basePath": secondary})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := &model.StorageTarget{Name: "secondary", Type: "local_disk", Enabled: true, ConfigCiphertext: cfg}
+	if err := h.service.targets.Create(ctx, target); err != nil {
+		t.Fatal(err)
+	}
+	task, err := h.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.StorageTargets = []model.StorageTarget{task.StorageTarget, *target}
+	task.Encrypt = true
+	if err := h.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	full, err := h.execution.RunTaskByIDSync(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if options, err := h.service.ListSources(ctx, full.ID); err != nil || len(options) != 1 || !options[0].Selectable || options[0].TargetID != target.ID {
+		t.Fatalf("options %v %v", options, err)
+	}
+	dest := t.TempDir()
+	action := RestoreOptions{SourceTargetID: target.ID, TargetPath: dest, SelectedPaths: []string{"source/index.html"}}
+	path := filepath.Join(secondary, full.StoragePath)
+	if err := os.WriteFile(path, []byte("bad copy"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bad, err := h.service.StartWithOptions(ctx, full.ID, "operator", action)
+	if err != nil || bad.Status != "failed" || !strings.Contains(bad.ErrorMessage, "完整性校验失败") {
+		t.Fatalf("corrupt copy: %+v %v", bad, err)
+	}
+	if entries, err := os.ReadDir(dest); err != nil || len(entries) != 0 {
+		t.Fatal("target written before verification")
+	}
+	original := filepath.Join(h.storageDir, full.StoragePath)
+	content, err := os.ReadFile(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, content, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(original, original+".offline"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := h.service.StartWithOptions(ctx, full.ID, "operator", action)
+	if err != nil || got.Status != "success" || got.SourceTargetID != target.ID || got.SourceTargetName != "secondary" {
+		t.Fatalf("restore %v %v", got, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dest, "source", "index.html")); err != nil || string(data) != "hello-restore" {
+		t.Fatalf("restored file: %q %v", data, err)
+	}
+	target.Enabled = false
+	if err := h.service.targets.Update(ctx, target); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.service.StartWithOptions(ctx, full.ID, "operator", action); err == nil {
+		t.Fatal("disabled source accepted")
 	}
 }

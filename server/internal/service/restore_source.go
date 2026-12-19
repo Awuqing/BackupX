@@ -26,6 +26,39 @@ type RestoreSource struct {
 	Selectable bool   `json:"selectable"`
 }
 
+// ListSources 只核对历史记录，不访问或修改任何存储对象。
+func (s *RestoreService) ListSources(ctx context.Context, backupID uint) ([]RestoreSource, error) {
+	record, err := s.restoreRecord(ctx, backupID)
+	if err != nil {
+		return nil, err
+	}
+	node, err := resolveRemoteExecutionNode(ctx, s.nodeRepo, record.NodeID)
+	if err != nil {
+		return nil, err
+	}
+	if node != nil || (record.NodeID != 0 && s.nodeRepo == nil) || record.BackupKind == model.BackupKindRepository {
+		return []RestoreSource{}, nil
+	}
+	chain, err := s.buildRestoreChain(ctx, record)
+	if err != nil {
+		return nil, apperror.BadRequest("RESTORE_CHAIN_INVALID", err.Error(), err)
+	}
+	return s.restoreSources(ctx, chain)
+}
+
+func (s *RestoreService) selectSource(ctx context.Context, chain []model.BackupRecord, targetID uint) (RestoreSource, error) {
+	options, err := s.restoreSources(ctx, chain)
+	if err != nil {
+		return RestoreSource{}, err
+	}
+	for _, option := range options {
+		if option.TargetID == targetID && option.Selectable {
+			return option, nil
+		}
+	}
+	return RestoreSource{}, apperror.Conflict("RESTORE_COPY_UNAVAILABLE", "指定存储已停用、缺少可核验的归档或副本已变更，请重新选择恢复来源", nil)
+}
+
 // 每个归档按目标去重。同一个目标即使重复复制，也不能补足缺失的基线。
 func restoreCoverage(chain []model.BackupRecord, replicas []model.ReplicationRecord) (map[uint]int, error) {
 	coverage := make(map[uint]int)
