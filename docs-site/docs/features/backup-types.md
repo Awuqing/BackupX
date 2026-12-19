@@ -65,6 +65,14 @@ For a successful file backup on the Master, open its contents and select the ent
 
 Historical restores follow the node recorded on the backup. Moving the task does not move its history. Selective recovery and alternate destinations are available on the Master only.
 
+### Recover from another storage target
+
+If the original storage is offline, open the successful backup record and select **Restore → Choose a copy**. A target must be enabled and have a matching write for every archive in the chain. For example, copying only a differential archive leaves one of two required objects missing. Copy its full baseline to the same target while the original is available.
+
+Use a separate output directory for a file drill or a new filename for SQLite. Check the restored contents and the source shown in the restore history. Selecting another source does not change the destination or protect an existing database from replacement.
+
+The list reflects stored metadata. Download and checksum checks run on submission. A failed check stops the job without switching storage. This feature requires the original backup records, task and encryption key. Keep the control-plane database and key with your recovery materials. Older archives without checksums, shared CDC repositories and remote Agent restores continue to use their original storage.
+
 ## Retention and deletion
 
 Use the retention preview when editing a task to see which successful backups the proposed policy would remove. It does not change the policy or access storage. A zero day or count limit disables that limit. Setting any daily, weekly, monthly or yearly count enables tiered retention in place of both simple limits. Locked backups do not consume rotation slots. A full backup stays available while a retained differential depends on it.
