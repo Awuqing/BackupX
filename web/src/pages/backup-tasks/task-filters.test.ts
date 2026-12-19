@@ -3,13 +3,16 @@ import type { BackupTaskSummary } from '../../types/backup-tasks'
 import { filterTaskScope } from './task-filters'
 
 it('includes replica-only references in the storage target task link', () => {
-  const tasks = [
+  const tasks: Partial<BackupTaskSummary>[] = [
     { id: 1, storageTargetId: 4 },
     { id: 2, storageTargetIds: [1, 4] },
     { id: 3, replicationTargetIds: [4, 12] },
     { id: 4, replicationTargetIds: [14] },
-  ] as BackupTaskSummary[]
-  const matches = filterTaskScope(tasks, new URLSearchParams('storageTargetId=4'))
+  ]
+  const matches = filterTaskScope(
+    tasks as BackupTaskSummary[],
+    new URLSearchParams('storageTargetId=4'),
+  )
   expect(matches.map((task) => task.id)).toEqual([1, 2, 3])
 })
 
