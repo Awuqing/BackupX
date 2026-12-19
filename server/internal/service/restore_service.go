@@ -540,17 +540,21 @@ func (s *RestoreService) Get(ctx context.Context, restoreID uint) (*RestoreRecor
 }
 
 // List 列表。
-func (s *RestoreService) List(ctx context.Context, input RestoreRecordListInput) ([]RestoreRecordSummary, error) {
-	items, err := s.restores.List(ctx, repository.RestoreRecordListOptions{
-		TaskID:         input.TaskID,
-		BackupRecordID: input.BackupRecordID,
-		NodeID:         input.NodeID,
-		Status:         strings.TrimSpace(input.Status),
-		DateFrom:       input.DateFrom,
-		DateTo:         input.DateTo,
-		Limit:          input.Limit,
-		Offset:         input.Offset,
+func (s *RestoreService) Page(ctx context.Context, input RestoreRecordListInput, page, size int) (*RecordPage[RestoreRecordSummary], error) {
+	input.Status = strings.TrimSpace(input.Status)
+	return loadRecordPage(input.Status, page, size, func() (map[string]int64, error) {
+		scope := repository.RestoreRecordListOptions(input)
+		scope.Status = ""
+		return s.restores.CountByStatus(ctx, scope)
+	}, func(limit, offset int) ([]RestoreRecordSummary, error) {
+		input.Limit, input.Offset = limit, offset
+		return s.List(ctx, input)
 	})
+}
+
+func (s *RestoreService) List(ctx context.Context, input RestoreRecordListInput) ([]RestoreRecordSummary, error) {
+	input.Status = strings.TrimSpace(input.Status)
+	items, err := s.restores.List(ctx, repository.RestoreRecordListOptions(input))
 	if err != nil {
 		return nil, apperror.Internal("RESTORE_RECORD_LIST_FAILED", "无法获取恢复记录列表", err)
 	}
@@ -585,16 +589,7 @@ func (s *RestoreService) SubscribeLogs(ctx context.Context, restoreID uint, buff
 }
 
 // RestoreRecordListInput 列表查询参数。
-type RestoreRecordListInput struct {
-	TaskID         *uint
-	BackupRecordID *uint
-	NodeID         *uint
-	Status         string
-	DateFrom       *time.Time
-	DateTo         *time.Time
-	Limit          int
-	Offset         int
-}
+type RestoreRecordListInput repository.RestoreRecordListOptions
 
 // --- Agent 侧调用接口 ---
 

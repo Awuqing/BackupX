@@ -116,16 +116,7 @@ type ReplicationRecordSummary struct {
 	CompletedAt      *time.Time `json:"completedAt,omitempty"`
 }
 
-type ReplicationRecordListInput struct {
-	TaskID         *uint
-	BackupRecordID *uint
-	DestTargetID   *uint
-	Status         string
-	DateFrom       *time.Time
-	DateTo         *time.Time
-	Limit          int
-	Offset         int
-}
+type ReplicationRecordListInput repository.ReplicationRecordListOptions
 
 // TriggerAutoReplication 备份成功钩子：根据 task.ReplicationTargetIDs 自动派发复制。
 // best-effort：单个目标失败不影响其他。
@@ -328,12 +319,21 @@ func (s *ReplicationService) dispatchFailed(ctx context.Context, rep *model.Repl
 }
 
 // List / Get / toSummary
-func (s *ReplicationService) List(ctx context.Context, input ReplicationRecordListInput) ([]ReplicationRecordSummary, error) {
-	items, err := s.replications.List(ctx, repository.ReplicationRecordListOptions{
-		TaskID: input.TaskID, BackupRecordID: input.BackupRecordID, DestTargetID: input.DestTargetID,
-		Status: strings.TrimSpace(input.Status), DateFrom: input.DateFrom, DateTo: input.DateTo,
-		Limit: input.Limit, Offset: input.Offset,
+func (s *ReplicationService) Page(ctx context.Context, input ReplicationRecordListInput, page, size int) (*RecordPage[ReplicationRecordSummary], error) {
+	input.Status = strings.TrimSpace(input.Status)
+	return loadRecordPage(input.Status, page, size, func() (map[string]int64, error) {
+		scope := repository.ReplicationRecordListOptions(input)
+		scope.Status = ""
+		return s.replications.CountByStatus(ctx, scope)
+	}, func(limit, offset int) ([]ReplicationRecordSummary, error) {
+		input.Limit, input.Offset = limit, offset
+		return s.List(ctx, input)
 	})
+}
+
+func (s *ReplicationService) List(ctx context.Context, input ReplicationRecordListInput) ([]ReplicationRecordSummary, error) {
+	input.Status = strings.TrimSpace(input.Status)
+	items, err := s.replications.List(ctx, repository.ReplicationRecordListOptions(input))
 	if err != nil {
 		return nil, apperror.Internal("REPLICATION_LIST_FAILED", "无法获取复制记录", err)
 	}

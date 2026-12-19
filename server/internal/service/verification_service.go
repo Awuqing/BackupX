@@ -172,15 +172,7 @@ type VerificationRecordDetail struct {
 	LogEvents  []backup.LogEvent `json:"logEvents,omitempty"`
 }
 
-type VerificationRecordListInput struct {
-	TaskID         *uint
-	BackupRecordID *uint
-	Status         string
-	DateFrom       *time.Time
-	DateTo         *time.Time
-	Limit          int
-	Offset         int
-}
+type VerificationRecordListInput repository.VerificationRecordListOptions
 
 // StartByTask 从指定任务的"最新成功备份"触发一次验证。
 // 常用于调度器或手动 UI 按钮。
@@ -445,16 +437,21 @@ func (s *VerificationService) Get(ctx context.Context, id uint) (*VerificationRe
 	return s.getDetail(ctx, id)
 }
 
-func (s *VerificationService) List(ctx context.Context, input VerificationRecordListInput) ([]VerificationRecordSummary, error) {
-	items, err := s.verifications.List(ctx, repository.VerificationRecordListOptions{
-		TaskID:         input.TaskID,
-		BackupRecordID: input.BackupRecordID,
-		Status:         strings.TrimSpace(input.Status),
-		DateFrom:       input.DateFrom,
-		DateTo:         input.DateTo,
-		Limit:          input.Limit,
-		Offset:         input.Offset,
+func (s *VerificationService) Page(ctx context.Context, input VerificationRecordListInput, page, size int) (*RecordPage[VerificationRecordSummary], error) {
+	input.Status = strings.TrimSpace(input.Status)
+	return loadRecordPage(input.Status, page, size, func() (map[string]int64, error) {
+		scope := repository.VerificationRecordListOptions(input)
+		scope.Status = ""
+		return s.verifications.CountByStatus(ctx, scope)
+	}, func(limit, offset int) ([]VerificationRecordSummary, error) {
+		input.Limit, input.Offset = limit, offset
+		return s.List(ctx, input)
 	})
+}
+
+func (s *VerificationService) List(ctx context.Context, input VerificationRecordListInput) ([]VerificationRecordSummary, error) {
+	input.Status = strings.TrimSpace(input.Status)
+	items, err := s.verifications.List(ctx, repository.VerificationRecordListOptions(input))
 	if err != nil {
 		return nil, apperror.Internal("VERIFY_RECORD_LIST_FAILED", "无法获取验证记录列表", err)
 	}
