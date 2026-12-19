@@ -39,7 +39,7 @@ The screenshots use sample data. Select an image to view it at full size.
 </tr>
 </table>
 
-[Sign in](screenshots/console/login.png) · [Compliance report](screenshots/console/reports.png) · [Mobile dashboard](screenshots/console/mobile-dashboard.png) · [Task filters](screenshots/console/mobile-tasks.png) · [Select files](screenshots/console/mobile-contents.png) · [Confirm restore](screenshots/console/mobile-restore.png)
+[Sign in](screenshots/console/login.png) · [Compliance report](screenshots/console/reports.png) · [Mobile dashboard](screenshots/console/mobile-dashboard.png) · [Task filters](screenshots/console/mobile-tasks.png) · [Select files](screenshots/console/mobile-contents.png) · [Confirm restore](screenshots/console/mobile-restore.png) · [Restore from a copy](screenshots/console/mobile-replica.png)
 
 ## Highlights
 
