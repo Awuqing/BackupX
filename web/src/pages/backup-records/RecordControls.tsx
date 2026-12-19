@@ -52,7 +52,7 @@ export function RecordPagination({
   result,
   change,
 }: {
-  result?: RecordPage<unknown>
+  result?: Pick<RecordPage<unknown>, 'total' | 'page' | 'pageSize'>
   change: Change
 }) {
   const { t } = useTranslation()

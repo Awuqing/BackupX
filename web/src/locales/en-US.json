@@ -688,6 +688,17 @@
     "missing": "Unchecked",
     "no_backup": "No successful backup",
     "noMatch": "No matching tasks",
-    "empty": "Create a task to see its status here."
+    "empty": "Create a task to see its status here.",
+    "range": "Reporting period",
+    "days": "Last {{count}} days",
+    "intro": "Policy uses the last successful backup and its RPO. Checks refer to that backup only.",
+    "updated": "Generated {{time}} UTC",
+    "export": "Export CSV",
+    "filtered": "Export matches",
+    "exported": "CSV exported",
+    "exportFailed": "Could not export CSV",
+    "loadFailed": "Could not load the report",
+    "search": "Task, type, node or #ID",
+    "allChecks": "All check results"
   }
 }
