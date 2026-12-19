@@ -707,8 +707,10 @@ func (s *BackupTaskService) buildTask(existing *model.BackupTask, input BackupTa
 				return nil, apperror.Internal("BACKUP_TASK_ENCRYPT_FAILED", "无法保存数据库密码", encryptErr)
 			}
 			passwordCiphertext = ciphertext
-		} else if existing != nil && normalizeBackupTaskType(existing.Type) == kind {
+		} else if canReuseTaskPassword(existing, input) {
 			passwordCiphertext = existing.DBPasswordCiphertext
+		} else {
+			return nil, apperror.BadRequest("BACKUP_TASK_PASSWORD_REQUIRED", "数据库连接或执行位置变更，请重新填写数据库密码", nil)
 		}
 	}
 	compression := strings.TrimSpace(input.Compression)
