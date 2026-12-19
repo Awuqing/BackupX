@@ -4,11 +4,12 @@ interface FilterTabsProps {
   label: string
   value: string
   wrap?: boolean
+  disabled?: boolean
   options: { label: string; value: string; count?: number }[]
   onChange: (value: string) => void
 }
 
-export function FilterTabs({ label, value, options, onChange, wrap }: FilterTabsProps) {
+export function FilterTabs({ label, value, options, onChange, wrap, disabled }: FilterTabsProps) {
   return (
     <div
       role="group"
@@ -19,6 +20,7 @@ export function FilterTabs({ label, value, options, onChange, wrap }: FilterTabs
         <button
           key={option.value}
           type="button"
+          disabled={disabled}
           aria-pressed={option.value === value}
           onClick={() => onChange(option.value)}
         >
