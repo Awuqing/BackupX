@@ -16,14 +16,33 @@ func runOTPChannels(args []string) error {
 	fs := flag.NewFlagSet("otp-channels", flag.ExitOnError)
 	path := fs.String("config", "", "配置文件路径")
 	check := fs.Bool("check", false, "存在依赖未指定渠道的启用账号时返回非零状态")
+	assign := fs.Uint("assign", 0, "指定现有启用渠道的 ID，仅用于管理员离线维护")
+	previous := fs.Uint("previous-id", 0, "要替换的同类登录渠道 ID，首次指定时为 0")
+	fromStdin := fs.Bool("endpoint-stdin", false, "从标准输入核对 SMTP 主机:端口 或完整的 HTTPS 短信地址")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
 		return errors.New("不支持额外参数")
 	}
+	if (*assign != 0) != *fromStdin || (*check && *assign != 0) || (*assign == 0 && *previous != 0) {
+		return errors.New("请单独使用 --check，或同时指定 --assign ID 和 --endpoint-stdin")
+	}
 	cfg, err := config.Load(*path)
 	if err != nil {
+		return err
+	}
+	if *assign != 0 {
+		endpoint, err := readOTPEndpoint(os.Stdin)
+		if err != nil {
+			return err
+		}
+		if err := withExistingDatabase(cfg.Database.Path, true, func(db *gorm.DB) error {
+			return assignOTPChannel(db, cfg.Security, *assign, *previous, endpoint)
+		}); err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(os.Stdout, "已指定登录投递渠道 #%d。请运行 otp-channels --check 核对其余登录方式。\n", *assign)
 		return err
 	}
 	return withExistingDatabase(cfg.Database.Path, false, func(db *gorm.DB) error {
