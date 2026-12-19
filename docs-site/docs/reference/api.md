@@ -151,6 +151,7 @@ Send `{"ids":[7,9]}` to `batch/delete-preview` and inspect each task's `recordCo
 | `GET` | `/api/backup/records/:id/logs/stream` | Auth | Stream logs with server-sent events |
 | `GET` | `/api/backup/records/:id/download` | Auth | Download an artifact |
 | `GET` | `/api/backup/records/:id/contents` | Auth | Browse artifact contents where supported |
+| `GET` | `/api/backup/records/:id/restore-sources` | Operator | Check alternative storage coverage for a restore |
 | `POST` | `/api/backup/records/:id/restore` | Operator | Start a restore |
 | `POST` | `/api/backup/records/:id/replicate` | Operator | Replicate an existing artifact |
 | `POST` | `/api/backup/records/:id/verify` | Operator | Verify an existing artifact |
@@ -180,6 +181,8 @@ The four `/records/page` endpoints return `data.items`, `counts`, `total`, `page
 ### Recovery operations
 
 Send `{"mode":"quick"}` or `{"mode":"deep"}` for verification. Deep verification supports files and SQLite. Use `{"destTargetId":12}` to replicate an artifact.
+
+For restores on the Master, `GET /api/backup/records/:id/restore-sources` lists alternative targets from multi-target uploads and successful replication records. A row includes `targetId`, `name`, `type`, `enabled`, `matched`, `required` and `selectable`. The lookup does not read the objects. Submit a selectable ID in the restore body, for example `{"sourceTargetId":12,"targetPath":"/srv/recovery"}` for a file restore. The server checks coverage again and downloads the entire chain from that one storage target. A disabled or incomplete source returns HTTP 409. A later integrity failure stops the job before application. Omit `sourceTargetId` to use each archive's original storage. Remote Agent restores and CDC repository snapshots do not accept a replacement source.
 
 For a file backup on the Master, review `contents` and use exact archive paths such as `{"selectedPaths":["site/index.html"],"targetPath":"/srv/recovery"}`. For local SQLite, use an unused absolute filename as `targetPath`. For a MySQL binlog backup, supply an RFC 3339 `restoreTime` from the baseline time up to, but excluding, the capture time.
 
