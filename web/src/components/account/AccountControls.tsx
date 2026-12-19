@@ -1,6 +1,7 @@
 import { Avatar, Button, Dropdown, Menu } from '@arco-design/web-react'
 import { useEffect, useState } from 'react'
-import { IconDown, IconLock, IconPoweroff, IconSafe } from '../icons'
+import { IconDown, IconLanguage, IconLock, IconPoweroff, IconSafe } from '../icons'
+import { normalizeLanguage, setApplicationLanguage } from '../../i18n'
 import type { UserInfo } from '../../services/auth'
 import { useAuthStore } from '../../stores/auth'
 import { useTranslation } from 'react-i18next'
@@ -12,7 +13,8 @@ interface AccountControlsProps {
 }
 
 export function AccountControls({ user }: AccountControlsProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const nextLanguage = normalizeLanguage(i18n.resolvedLanguage) === 'zh-CN' ? 'en-US' : 'zh-CN'
   const name = user?.displayName || user?.username || t('menu.account')
   const role = user?.role === 'admin' ? 'administrator' : user?.role
   const [passwordVisible, setPasswordVisible] = useState(false)
@@ -36,6 +38,8 @@ export function AccountControls({ user }: AccountControlsProps) {
           setPasswordVisible(true)
         } else if (key === 'two-factor') {
           setSecurityVisible(true)
+        } else if (key === 'language') {
+          void setApplicationLanguage(nextLanguage)
         } else if (key === 'logout') {
           logout()
         }
@@ -48,6 +52,10 @@ export function AccountControls({ user }: AccountControlsProps) {
       <Menu.Item key="two-factor">
         <IconSafe style={{ marginRight: 8 }} />
         {t('menu.security')}
+      </Menu.Item>
+      <Menu.Item key="language">
+        <IconLanguage style={{ marginRight: 8 }} />
+        <span lang={nextLanguage}>{nextLanguage === 'en-US' ? 'English' : '简体中文'}</span>
       </Menu.Item>
       <Menu.Item key="logout">
         <IconPoweroff style={{ marginRight: 8 }} />

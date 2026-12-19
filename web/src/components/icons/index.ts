@@ -17,6 +17,7 @@ export {
   IconFolderAdd,
   IconHistory,
   IconInfoCircle,
+  IconLanguage,
   IconList,
   IconLock,
   IconMenuFold,
