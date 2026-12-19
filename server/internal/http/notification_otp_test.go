@@ -56,6 +56,18 @@ func TestLoginOTPAssignmentRequiresAdminAndConfirmedTarget(t *testing.T) {
 	request("PUT", route, set, 200)
 	request("PUT", route, set, 409)
 	request("PUT", "/auth/otp/config", otp, 200)
+	wrong := request("POST", "/auth/login", `{"username":"admin","password":"incorrect-example"}`, 401)
+	if strings.Contains(wrong, "sms") || strings.Contains(wrong, "deliveryUnavailable") {
+		t.Fatal("methods returned before password verification")
+	}
+	required := request("POST", "/auth/login", `{"username":"admin","password":"local-test-pass"}`, 401)
+	var challenge struct {
+		Code string
+		Data map[string]bool
+	}
+	if err := json.Unmarshal([]byte(required), &challenge); err != nil || challenge.Code != "AUTH_2FA_REQUIRED" || len(challenge.Data) != 5 || !challenge.Data["sms"] || challenge.Data["email"] || challenge.Data["totp"] || challenge.Data["passkey"] || challenge.Data["deliveryUnavailable"] {
+		t.Fatalf("incorrect login methods: %v", err)
+	}
 	target = read(request("GET", "/notifications/1", "", 200))
 	if !target.LoginOTP {
 		t.Fatal("login designation missing from detail")

@@ -1,6 +1,7 @@
 package http
 
 import (
+	"errors"
 	"net"
 	stdhttp "net/http"
 	"strings"
@@ -60,6 +61,12 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	}
 	payload, err := h.authService.Login(c.Request.Context(), input, ClientKey(c))
 	if err != nil {
+		var challenge *service.LoginChallenge
+		var appErr *apperror.AppError
+		if errors.As(err, &appErr) && errors.As(err, &challenge) {
+			c.JSON(appErr.Status, response.Envelope{Code: appErr.Code, Message: appErr.Message, Data: challenge})
+			return
+		}
 		response.Error(c, err)
 		return
 	}

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"time"
@@ -65,6 +66,33 @@ type pendingOutOfBandOTP struct {
 	Channel   string    `json:"channel"`
 	CodeHash  string    `json:"codeHash"`
 	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// LoginChallenge 仅在密码校验通过后返回。只传可用方式，不携带账号资料、接收地址或凭据。
+type LoginChallenge struct {
+	TOTP                bool `json:"totp"`
+	Passkey             bool `json:"passkey"`
+	Email               bool `json:"email"`
+	SMS                 bool `json:"sms"`
+	DeliveryUnavailable bool `json:"deliveryUnavailable"`
+}
+
+func (*LoginChallenge) Error() string { return "additional sign-in verification required" }
+
+func (s *AuthService) loginChallenge(ctx context.Context, user *model.User) *LoginChallenge {
+	challenge := &LoginChallenge{TOTP: user.TwoFactorEnabled, Passkey: webAuthnCredentialCount(user) > 0}
+	if s.notificationService != nil {
+		if user.EmailOTPEnabled && validOTPEmail(user.Email) {
+			_, err := s.notificationService.loginOTPConfig(ctx, "email")
+			challenge.Email = err == nil
+		}
+		if user.SMSOTPEnabled && validOTPPhone(user.Phone) {
+			_, err := s.notificationService.loginOTPConfig(ctx, "webhook")
+			challenge.SMS = err == nil
+		}
+	}
+	challenge.DeliveryUnavailable = (user.EmailOTPEnabled && !challenge.Email) || (user.SMSOTPEnabled && !challenge.SMS)
+	return challenge
 }
 
 func userMFAEnabled(user *model.User) bool {

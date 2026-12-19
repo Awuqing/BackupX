@@ -252,7 +252,7 @@ func (s *AuthService) verifyLoginMFA(ctx context.Context, user *model.User, inpu
 				Detail: "登录需要多因素验证", ClientIP: clientKey,
 			})
 		}
-		return apperror.Unauthorized("AUTH_2FA_REQUIRED", "请输入验证码、恢复码或使用通行密钥", nil)
+		return apperror.Unauthorized("AUTH_2FA_REQUIRED", "请完成第二步验证", s.loginChallenge(ctx, user))
 	}
 	if user.TwoFactorEnabled {
 		secret, err := s.decryptTwoFactorSecret(user.TwoFactorSecretCiphertext)
@@ -288,7 +288,7 @@ func (s *AuthService) verifyLoginMFA(ctx context.Context, user *model.User, inpu
 			Detail: "多因素验证码错误", ClientIP: clientKey,
 		})
 	}
-	return apperror.Unauthorized("AUTH_2FA_INVALID", "验证码、恢复码或通行密钥错误", nil)
+	return apperror.Unauthorized("AUTH_2FA_INVALID", "验证码、恢复码或通行密钥错误", s.loginChallenge(ctx, user))
 }
 
 func (s *AuthService) userBySubject(ctx context.Context, subject string) (*model.User, error) {
