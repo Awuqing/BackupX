@@ -3,7 +3,9 @@ package backup
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 )
@@ -28,7 +30,7 @@ func DiscoverDatabases(ctx context.Context, executor CommandExecutor, req Discov
 	case "postgresql":
 		return discoverPostgreSQLDatabases(ctx, executor, req)
 	default:
-		return nil, fmt.Errorf("unsupported database type: %s", req.Type)
+		return nil, errors.New("不支持的数据库类型")
 	}
 }
 
@@ -39,7 +41,7 @@ func discoverMySQLDatabases(ctx context.Context, executor CommandExecutor, req D
 	}
 	timeout, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	var stdout, stderr bytes.Buffer
+	var stdout bytes.Buffer
 	args := []string{
 		fmt.Sprintf("--host=%s", req.Host),
 		fmt.Sprintf("--port=%d", req.Port),
@@ -50,14 +52,10 @@ func discoverMySQLDatabases(ctx context.Context, executor CommandExecutor, req D
 	env := []string{fmt.Sprintf("MYSQL_PWD=%s", req.Password)}
 	if err := executor.Run(timeout, mysqlPath, args, CommandOptions{
 		Stdout: &stdout,
-		Stderr: &stderr,
+		Stderr: io.Discard,
 		Env:    env,
 	}); err != nil {
-		errMsg := strings.TrimSpace(stderr.String())
-		if errMsg == "" {
-			errMsg = err.Error()
-		}
-		return nil, fmt.Errorf("连接 MySQL 失败：%s", errMsg)
+		return nil, errors.New("连接 MySQL 失败，请检查网络、账号与数据库权限")
 	}
 	systemDBs := map[string]bool{
 		"information_schema": true,
@@ -65,7 +63,7 @@ func discoverMySQLDatabases(ctx context.Context, executor CommandExecutor, req D
 		"mysql":              true,
 		"sys":                true,
 	}
-	var databases []string
+	databases := []string{}
 	for _, line := range strings.Split(stdout.String(), "\n") {
 		db := strings.TrimSpace(line)
 		if db == "" || systemDBs[db] {
@@ -83,7 +81,7 @@ func discoverPostgreSQLDatabases(ctx context.Context, executor CommandExecutor, 
 	}
 	timeout, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	var stdout, stderr bytes.Buffer
+	var stdout bytes.Buffer
 	args := []string{
 		"-h", req.Host,
 		"-p", fmt.Sprintf("%d", req.Port),
@@ -95,19 +93,15 @@ func discoverPostgreSQLDatabases(ctx context.Context, executor CommandExecutor, 
 	env := []string{fmt.Sprintf("PGPASSWORD=%s", req.Password)}
 	if err := executor.Run(timeout, psqlPath, args, CommandOptions{
 		Stdout: &stdout,
-		Stderr: &stderr,
+		Stderr: io.Discard,
 		Env:    env,
 	}); err != nil {
-		errMsg := strings.TrimSpace(stderr.String())
-		if errMsg == "" {
-			errMsg = err.Error()
-		}
-		return nil, fmt.Errorf("连接 PostgreSQL 失败：%s", errMsg)
+		return nil, errors.New("连接 PostgreSQL 失败，请检查网络、账号与数据库权限")
 	}
 	skipDBs := map[string]bool{
 		"postgres": true,
 	}
-	var databases []string
+	databases := []string{}
 	for _, line := range strings.Split(stdout.String(), "\n") {
 		db := strings.TrimSpace(line)
 		if db == "" || skipDBs[db] || strings.HasPrefix(db, "template") {
