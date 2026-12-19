@@ -32,7 +32,8 @@ type TaskTemplateSummary struct {
 
 type TaskTemplateDetail struct {
 	TaskTemplateSummary
-	Payload BackupTaskUpsertInput `json:"payload"`
+	Payload      BackupTaskUpsertInput `json:"payload"`
+	MaskedFields []string              `json:"maskedFields,omitempty"`
 }
 
 // TaskTemplateUpsertInput 创建/更新模板时的输入。
@@ -82,6 +83,19 @@ func (s *TaskTemplateService) List(ctx context.Context) ([]TaskTemplateSummary, 
 }
 
 func (s *TaskTemplateService) Get(ctx context.Context, id uint) (*TaskTemplateDetail, error) {
+	detail, err := s.loadTemplate(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if detail.Payload.DBPassword != "" {
+		detail.Payload.DBPassword = ""
+		detail.MaskedFields = []string{"dbPassword"}
+	}
+	return detail, nil
+}
+
+// 仅在服务内部加载实际参数。详情和增改响应统一走 Get 脱敏。
+func (s *TaskTemplateService) loadTemplate(ctx context.Context, id uint) (*TaskTemplateDetail, error) {
 	item, err := s.templates.FindByID(ctx, id)
 	if err != nil {
 		return nil, apperror.Internal("TASK_TEMPLATE_GET_FAILED", "无法获取任务模板", err)
@@ -89,12 +103,60 @@ func (s *TaskTemplateService) Get(ctx context.Context, id uint) (*TaskTemplateDe
 	if item == nil {
 		return nil, apperror.New(404, "TASK_TEMPLATE_NOT_FOUND", "任务模板不存在", nil)
 	}
-	var payload BackupTaskUpsertInput
-	if err := json.Unmarshal([]byte(item.Payload), &payload); err != nil {
-		return nil, apperror.Internal("TASK_TEMPLATE_DECODE_FAILED", "无法解析模板内容", err)
+	payload, err := s.decodePayload(item.Payload)
+	if err != nil {
+		return nil, err
 	}
 	detail := &TaskTemplateDetail{TaskTemplateSummary: toTemplateSummary(item), Payload: payload}
 	return detail, nil
+}
+
+const encryptedTemplatePrefix = "encrypted:v1:"
+
+func (s *TaskTemplateService) decodePayload(raw string) (BackupTaskUpsertInput, error) {
+	var payload BackupTaskUpsertInput
+	var err error
+	if value, ok := strings.CutPrefix(raw, encryptedTemplatePrefix); ok {
+		if s.tasks == nil || s.tasks.cipher == nil {
+			return payload, apperror.Internal("TASK_TEMPLATE_CIPHER_MISSING", "未配置任务模板加密服务", nil)
+		}
+		err = s.tasks.cipher.DecryptJSON(value, &payload)
+	} else {
+		// 历史模板在下次保存时转换，不在只读请求中写库。
+		err = json.Unmarshal([]byte(raw), &payload)
+	}
+	if err != nil {
+		return BackupTaskUpsertInput{}, apperror.Internal("TASK_TEMPLATE_DECODE_FAILED", "无法读取任务模板内容", err)
+	}
+	return payload, nil
+}
+
+func (s *TaskTemplateService) encodePayload(payload BackupTaskUpsertInput, previous *model.TaskTemplate) (string, error) {
+	if s.tasks == nil || s.tasks.cipher == nil {
+		return "", apperror.Internal("TASK_TEMPLATE_CIPHER_MISSING", "未配置任务模板加密服务", nil)
+	}
+	kind := normalizeBackupTaskType(payload.Type)
+	password := strings.TrimSpace(payload.DBPassword)
+	if kind == model.BackupTaskTypeFile || kind == model.BackupTaskTypeSQLite {
+		payload.DBPassword = ""
+	} else if password == "" || password == backupTaskMaskedValue {
+		payload.DBPassword = ""
+		if previous != nil && normalizeBackupTaskType(previous.TaskType) == kind {
+			old, err := s.decodePayload(previous.Payload)
+			if err != nil {
+				return "", err
+			}
+			payload.DBPassword = old.DBPassword
+		}
+		if payload.DBPassword == "" || payload.DBPassword == backupTaskMaskedValue {
+			return "", apperror.BadRequest("TASK_TEMPLATE_PASSWORD_REQUIRED", "请为数据库模板填写密码", nil)
+		}
+	}
+	value, err := s.tasks.cipher.EncryptJSON(payload)
+	if err != nil {
+		return "", apperror.Internal("TASK_TEMPLATE_ENCODE_FAILED", "无法保存模板参数", err)
+	}
+	return encryptedTemplatePrefix + value, nil
 }
 
 func (s *TaskTemplateService) Create(ctx context.Context, createdBy string, input TaskTemplateUpsertInput) (*TaskTemplateDetail, error) {
@@ -108,15 +170,15 @@ func (s *TaskTemplateService) Create(ctx context.Context, createdBy string, inpu
 	if existing != nil {
 		return nil, apperror.Conflict("TASK_TEMPLATE_NAME_EXISTS", "模板名称已存在", nil)
 	}
-	payloadJSON, err := json.Marshal(input.Payload)
+	encoded, err := s.encodePayload(input.Payload, nil)
 	if err != nil {
-		return nil, apperror.Internal("TASK_TEMPLATE_ENCODE_FAILED", "无法序列化模板参数", err)
+		return nil, err
 	}
 	item := &model.TaskTemplate{
 		Name:        strings.TrimSpace(input.Name),
 		Description: strings.TrimSpace(input.Description),
 		TaskType:    strings.TrimSpace(input.Payload.Type),
-		Payload:     string(payloadJSON),
+		Payload:     encoded,
 		CreatedBy:   strings.TrimSpace(createdBy),
 	}
 	if err := s.templates.Create(ctx, item); err != nil {
@@ -133,9 +195,12 @@ func (s *TaskTemplateService) Update(ctx context.Context, id uint, input TaskTem
 	if item == nil {
 		return nil, apperror.New(404, "TASK_TEMPLATE_NOT_FOUND", "任务模板不存在", nil)
 	}
-	payloadJSON, err := json.Marshal(input.Payload)
+	if strings.TrimSpace(input.Name) == "" {
+		return nil, apperror.BadRequest("TASK_TEMPLATE_INVALID", "名称不能为空", nil)
+	}
+	encoded, err := s.encodePayload(input.Payload, item)
 	if err != nil {
-		return nil, apperror.Internal("TASK_TEMPLATE_ENCODE_FAILED", "无法序列化模板参数", err)
+		return nil, err
 	}
 	if strings.TrimSpace(input.Name) != item.Name {
 		dup, err := s.templates.FindByName(ctx, strings.TrimSpace(input.Name))
@@ -149,7 +214,7 @@ func (s *TaskTemplateService) Update(ctx context.Context, id uint, input TaskTem
 	item.Name = strings.TrimSpace(input.Name)
 	item.Description = strings.TrimSpace(input.Description)
 	item.TaskType = strings.TrimSpace(input.Payload.Type)
-	item.Payload = string(payloadJSON)
+	item.Payload = encoded
 	if err := s.templates.Update(ctx, item); err != nil {
 		return nil, apperror.Internal("TASK_TEMPLATE_UPDATE_FAILED", "无法更新任务模板", err)
 	}
@@ -170,7 +235,7 @@ func (s *TaskTemplateService) Delete(ctx context.Context, id uint) error {
 // Apply 从模板批量创建任务。best-effort：单个失败不影响其他。
 // 每个 Variables 条目按 name 覆盖任务名；其他字段（sourcePath/dbHost/dbName/tags/nodeId）非空则覆盖模板对应字段。
 func (s *TaskTemplateService) Apply(ctx context.Context, id uint, input TaskTemplateApplyInput) ([]TaskTemplateApplyResult, error) {
-	template, err := s.Get(ctx, id)
+	template, err := s.loadTemplate(ctx, id)
 	if err != nil {
 		return nil, err
 	}
