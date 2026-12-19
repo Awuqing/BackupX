@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -580,7 +581,7 @@ func (s *StorageTargetService) buildStorageTargetForTest(ctx context.Context, in
 }
 
 func (s *StorageTargetService) buildStorageTarget(ctx context.Context, existing *model.StorageTarget, input StorageTargetUpsertInput) (*model.StorageTarget, error) {
-	configMap, err := s.prepareConfig(ctx, existing, input)
+	configMap, changed, err := s.prepareConfig(ctx, existing, input)
 	if err != nil {
 		return nil, err
 	}
@@ -603,35 +604,38 @@ func (s *StorageTargetService) buildStorageTarget(ctx context.Context, existing 
 		QuotaBytes:       quota,
 	}
 	if existing != nil {
-		item.LastTestedAt = existing.LastTestedAt
-		item.LastTestStatus = existing.LastTestStatus
-		item.LastTestMessage = existing.LastTestMessage
-		if existing.Type == input.Type {
-			item.ConfigVersion = existing.ConfigVersion
+		item.Starred = existing.Starred
+		item.ConfigVersion = existing.ConfigVersion
+		if !changed {
+			item.LastTestedAt = existing.LastTestedAt
+			item.LastTestStatus = existing.LastTestStatus
+			item.LastTestMessage = existing.LastTestMessage
 		}
 	}
 	return item, nil
 }
 
-func (s *StorageTargetService) prepareConfig(ctx context.Context, existing *model.StorageTarget, input StorageTargetUpsertInput) (map[string]any, error) {
+func (s *StorageTargetService) prepareConfig(ctx context.Context, existing *model.StorageTarget, input StorageTargetUpsertInput) (map[string]any, bool, error) {
 	if err := s.validateType(input.Type); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	configMap := cloneMap(input.Config)
+	changed := false
 	if existing != nil {
 		if existing.Type != input.Type {
-			return nil, apperror.BadRequest("STORAGE_TARGET_TYPE_IMMUTABLE", "不支持直接修改存储目标类型", nil)
+			return nil, false, apperror.BadRequest("STORAGE_TARGET_TYPE_IMMUTABLE", "不支持直接修改存储目标类型", nil)
 		}
 		existingMap, err := s.decryptTargetConfig(existing)
 		if err != nil {
-			return nil, apperror.Internal("STORAGE_TARGET_DECRYPT_FAILED", "无法读取现有存储目标配置", err)
+			return nil, false, apperror.Internal("STORAGE_TARGET_DECRYPT_FAILED", "无法读取现有存储目标配置", err)
 		}
 		configMap = codec.MergeMaskedConfig(configMap, existingMap, s.registry.SensitiveFields(storage.ParseProviderType(input.Type)))
+		changed = !reflect.DeepEqual(configMap, existingMap)
 	}
 	if _, err := s.registry.Create(ctx, storage.ParseProviderType(input.Type), configMap); err != nil {
-		return nil, apperror.BadRequest("STORAGE_TARGET_INVALID_CONFIG", sanitizeMessage(err.Error()), err)
+		return nil, false, apperror.BadRequest("STORAGE_TARGET_INVALID_CONFIG", sanitizeMessage(err.Error()), err)
 	}
-	return configMap, nil
+	return configMap, changed, nil
 }
 
 func (s *StorageTargetService) decryptTargetConfig(item *model.StorageTarget) (map[string]any, error) {

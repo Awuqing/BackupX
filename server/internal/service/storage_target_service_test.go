@@ -17,6 +17,39 @@ import (
 	storageRclone "backupx/server/internal/storage/rclone"
 )
 
+func TestStorageUpdateKeepsFavoriteAndResetsStaleTest(t *testing.T) {
+	svc, _, _, _, _, _ := newAgentServicePoolTestHarness(t)
+	ctx := context.Background()
+	targets := NewStorageTargetService(svc.storageRepo, nil, storage.NewRegistry(storageRclone.NewLocalDiskFactory()), svc.cipher)
+	if _, err := targets.ToggleStar(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	id := uint(1)
+	if err := targets.TestConnection(ctx, StorageTargetTestInput{TargetID: &id}); err != nil {
+		t.Fatal(err)
+	}
+	target, err := targets.Get(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := StorageTargetUpsertInput{Name: "renamed", Type: target.Type, Enabled: true, Config: target.Config}
+	updated, err := targets.Update(ctx, 1, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !updated.Starred || updated.LastTestedAt == nil || updated.LastTestStatus != "success" {
+		t.Fatal("renaming lost favorite or connection result")
+	}
+	input.Config["basePath"] = t.TempDir()
+	updated, err = targets.Update(ctx, 1, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !updated.Starred || updated.LastTestedAt != nil || updated.LastTestStatus != "unknown" || updated.LastTestMessage != "" {
+		t.Fatal("connection result from old config retained")
+	}
+}
+
 func TestStorageTargetUsageCountsOnlyAssignedRecords(t *testing.T) {
 	svc, _, records, _, _, _ := newAgentServicePoolTestHarness(t)
 	ctx := context.Background()
