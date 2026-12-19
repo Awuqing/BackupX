@@ -1,0 +1,84 @@
+import type { BackupTaskSummary } from '../../types/backup-tasks'
+
+export const taskViews = [
+  { value: '', label: '全部任务' },
+  { value: 'running', label: '执行中' },
+  { value: 'failed', label: '最近失败' },
+  { value: 'enabled', label: '已启用' },
+  { value: 'disabled', label: '已停用' },
+]
+
+export const protectionFilters = [
+  { value: 'noVerification', label: '未设定时验证' },
+  { value: 'noRpo', label: '未设 RPO' },
+  { value: 'outsideWindow', label: '下次在维护窗口外' },
+]
+
+export function taskTags(task: BackupTaskSummary) {
+  return (task.tags || '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean)
+}
+
+export function matchesTaskView(task: BackupTaskSummary, view: string) {
+  switch (view) {
+    case 'enabled':
+      return task.enabled
+    case 'disabled':
+      return !task.enabled
+    case 'running':
+    case 'failed':
+      return task.lastStatus === view
+    default:
+      return true
+  }
+}
+
+// 保护缺口只统计已启用的任务，仪表盘和任务列表使用同一口径。
+export function matchesProtection(task: BackupTaskSummary, filter: string) {
+  switch (filter) {
+    case 'noVerification':
+      return task.enabled && !(task.verifyEnabled && task.verifyCronExpr)
+    case 'noRpo':
+      return task.enabled && !task.slaHoursRpo
+    case 'outsideWindow':
+      return task.enabled && !!task.nextBackupOutsideWindow
+    default:
+      return true
+  }
+}
+
+export function filterTaskScope(tasks: BackupTaskSummary[], params: URLSearchParams) {
+  const query = params.get('q')?.trim().toLowerCase()
+  const tags = params.getAll('tag')
+  const type = params.get('type')
+  const taskId = params.get('taskId')
+  const targetId = params.get('storageTargetId')
+  const nodeId = params.get('nodeId')
+  const protection = params.get('protection') || ''
+
+  return tasks.filter((task) => {
+    if (taskId && String(task.id) !== taskId) return false
+    if (type && task.type !== type) return false
+    if (nodeId && String(task.nodeId) !== nodeId) return false
+    if (
+      targetId &&
+      String(task.storageTargetId) !== targetId &&
+      !task.storageTargetIds?.includes(Number(targetId))
+    )
+      return false
+    if (!matchesProtection(task, protection)) return false
+    const assigned = taskTags(task)
+    if (!tags.every((tag) => assigned.includes(tag))) return false
+    if (!query) return true
+    return [
+      task.name,
+      task.nodeName,
+      task.nodePoolTag,
+      task.tags,
+      task.storageTargetName,
+      ...(task.storageTargetNames ?? []),
+    ].some((value) => value?.toLowerCase().includes(query))
+  })
+}

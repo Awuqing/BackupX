@@ -2,6 +2,7 @@ import {
   Button,
   Card,
   Empty,
+  Input,
   Message,
   Modal,
   PageHeader,
@@ -13,11 +14,21 @@ import {
   Upload,
 } from '@arco-design/web-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { FilterTabs } from '../../components/common/FilterTabs'
+import { IconSearch } from '../../components/icons'
+import {
+  filterTaskScope,
+  matchesTaskView,
+  taskViews,
+  protectionFilters,
+  taskTags,
+} from './task-filters'
 import { BackupTaskDetailDrawer } from '../../components/backup-tasks/BackupTaskDetailDrawer'
 import { BackupTaskFormDrawer } from '../../components/backup-tasks/BackupTaskFormDrawer'
 import { TaskDependencyGraph } from '../../components/backup-tasks/TaskDependencyGraph'
 import {
+  backupTaskTypeOptions,
   getBackupTaskStatusColor,
   getBackupTaskStatusLabel,
   getBackupTaskTypeLabel,
@@ -71,8 +82,8 @@ export function BackupTasksPage() {
   const [error, setError] = useState('')
   const [localNodeId, setLocalNodeId] = useState<number | undefined>(undefined)
   const [nodes, setNodes] = useState<NodeSummary[]>([])
-  const [tagFilter, setTagFilter] = useState<string[]>([])
-  const [selectedIds, setSelectedIds] = useState<number[]>([])
+  const [filters, setFilters] = useSearchParams()
+  const [selection, setSelectedIds] = useState<number[]>([])
   const [batchLoading, setBatchLoading] = useState(false)
   const [importResults, setImportResults] = useState<TaskImportResult[] | null>(null)
 
@@ -81,32 +92,36 @@ export function BackupTasksPage() {
     [storageTargets],
   )
 
-  // 从全量任务中提取所有用过的标签，作为筛选器选项
-  const availableTags = useMemo(() => {
-    const set = new Set<string>()
-    for (const task of tasks) {
-      if (!task.tags) continue
-      for (const tag of task.tags
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean)) {
-        set.add(tag)
-      }
-    }
-    return Array.from(set).sort()
-  }, [tasks])
+  const availableTags = useMemo(() => Array.from(new Set(tasks.flatMap(taskTags))).sort(), [tasks])
+  const view = taskViews.find((item) => item.value === filters.get('view'))?.value ?? ''
+  const scopedTasks = useMemo(() => filterTaskScope(tasks, filters), [tasks, filters])
+  const filteredTasks = useMemo(
+    () => scopedTasks.filter((task) => matchesTaskView(task, view)),
+    [scopedTasks, view],
+  )
+  const selectedIds = useMemo(() => {
+    const visible = new Set(filteredTasks.map((task) => task.id))
+    return selection.filter((id) => visible.has(id))
+  }, [filteredTasks, selection])
+  const hasFilters = !!filters.toString()
+  const exportIds = selectedIds.length
+    ? selectedIds
+    : hasFilters
+      ? filteredTasks.map((task) => task.id)
+      : undefined
 
-  // 按标签筛选
-  const filteredTasks = useMemo(() => {
-    if (tagFilter.length === 0) return tasks
-    return tasks.filter((task) => {
-      const taskTags = (task.tags ?? '')
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean)
-      return tagFilter.every((filter) => taskTags.includes(filter))
-    })
-  }, [tasks, tagFilter])
+  useEffect(() => {
+    setSelectedIds([])
+  }, [filters])
+
+  function changeFilter(key: string, value?: string | string[]) {
+    const next = new URLSearchParams(filters)
+    next.delete(key)
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item) next.append(key, item)
+    }
+    setFilters(next, { replace: true })
+  }
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -215,13 +230,12 @@ export function BackupTasksPage() {
     }
   }
 
-  // 导出选中或全部任务为 JSON
   async function handleExport() {
+    // 导出接口将空 ID 列表视为“全部”，不能把空筛选结果传过去。
+    if (filteredTasks.length === 0) return
     try {
-      await exportBackupTasks(selectedIds.length > 0 ? selectedIds : undefined)
-      Message.success(
-        selectedIds.length > 0 ? `已导出 ${selectedIds.length} 个任务` : '已导出全部任务',
-      )
+      await exportBackupTasks(exportIds)
+      Message.success(exportIds ? `已导出 ${exportIds.length} 个任务` : '已导出全部任务')
     } catch (e) {
       Message.error(resolveErrorMessage(e, '导出失败'))
     }
@@ -486,8 +500,12 @@ export function BackupTasksPage() {
         subTitle="管理文件目录、MySQL、SQLite 与 PostgreSQL 的备份计划，并支持立即执行"
         extra={
           <Space>
-            <Button size="small" onClick={() => void handleExport()}>
-              导出 JSON
+            <Button
+              size="small"
+              disabled={!filteredTasks.length || loading}
+              onClick={() => void handleExport()}
+            >
+              {selectedIds.length ? '导出选中 JSON' : hasFilters ? '导出筛选 JSON' : '导出 JSON'}
             </Button>
             {writable && (
               <Upload
@@ -527,32 +545,77 @@ export function BackupTasksPage() {
 
       <TaskDependencyGraph tasks={tasks} />
 
-      {availableTags.length > 0 && (
-        <Card size="small">
-          <Space wrap>
-            <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-              按标签筛选:
-            </Typography.Text>
+      <Card size="small">
+        <FilterTabs
+          label="任务状态"
+          value={view}
+          options={taskViews.map((item) => ({
+            ...item,
+            count: scopedTasks.filter((task) => matchesTaskView(task, item.value)).length,
+          }))}
+          onChange={(value) => changeFilter('view', value)}
+        />
+        <Space wrap style={{ marginTop: 12 }}>
+          <Input
+            aria-label="搜索任务"
+            allowClear
+            prefix={<IconSearch />}
+            placeholder="任务、节点、存储或标签"
+            style={{ width: 240 }}
+            value={filters.get('q') ?? ''}
+            onChange={(value) => changeFilter('q', value)}
+          />
+          <Select
+            aria-label="备份类型"
+            allowClear
+            placeholder="全部类型"
+            style={{ width: 148 }}
+            options={[...backupTaskTypeOptions]}
+            value={filters.get('type') || undefined}
+            onChange={(value) => changeFilter('type', value)}
+          />
+          <Select
+            aria-label="保护配置"
+            allowClear
+            placeholder="保护配置"
+            style={{ width: 165 }}
+            options={protectionFilters}
+            value={filters.get('protection') || undefined}
+            onChange={(value) => changeFilter('protection', value)}
+          />
+          {availableTags.length > 0 && (
             <Select
+              aria-label="任务标签"
               mode="multiple"
-              placeholder="选择标签进行过滤（多标签取交集）"
-              style={{ minWidth: 300 }}
-              value={tagFilter}
+              placeholder="同时包含标签"
+              style={{ width: 190 }}
+              value={filters.getAll('tag')}
               options={availableTags.map((tag) => ({ label: tag, value: tag }))}
-              onChange={(values) => setTagFilter(values as string[])}
+              onChange={(values) => changeFilter('tag', values)}
               allowClear
             />
-            {tagFilter.length > 0 && (
-              <Button size="small" type="text" onClick={() => setTagFilter([])}>
-                清空筛选
-              </Button>
-            )}
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              共 {filteredTasks.length} / {tasks.length} 个任务
-            </Typography.Text>
-          </Space>
-        </Card>
-      )}
+          )}
+          {(
+            [
+              ['taskId', '任务'],
+              ['nodeId', '节点'],
+              ['storageTargetId', '存储'],
+            ] as const
+          ).map(
+            ([key, label]) =>
+              filters.has(key) && (
+                <Tag key={key} closable onClose={() => changeFilter(key)}>
+                  {label} #{filters.get(key)}
+                </Tag>
+              ),
+          )}
+          {hasFilters && (
+            <Button type="text" onClick={() => setFilters({}, { replace: true })}>
+              重置筛选
+            </Button>
+          )}
+        </Space>
+      </Card>
 
       {writable && selectedIds.length > 0 && (
         <Card size="small" style={{ backgroundColor: 'var(--color-fill-2)' }}>
@@ -589,19 +652,14 @@ export function BackupTasksPage() {
 
       <Card>
         <Table
+          key={filters.toString()}
           rowKey="id"
           loading={loading}
           columns={columns}
           data={filteredTasks}
           pagination={{ pageSize: 10 }}
           stripe
-          noDataElement={
-            <Empty
-              description={
-                tagFilter.length > 0 ? '当前筛选下无任务' : '暂无备份任务，请先点击右上角创建任务'
-              }
-            />
-          }
+          noDataElement={<Empty description={hasFilters ? '当前筛选下无任务' : '暂无备份任务'} />}
           rowSelection={
             writable
               ? {
