@@ -6,7 +6,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func diffWrite(t *testing.T, p, content string) {
@@ -211,4 +213,38 @@ func TestFileRunnerSkipsOwnArtifactAndCleansFailedRuns(t *testing.T) {
 	if files, err := os.ReadDir(task.TempDir); err != nil || len(files) > 0 {
 		t.Fatalf("failed run left artifacts: %v %v", files, err)
 	}
+}
+
+func TestRestoreRegularFileKeepsOriginalOnReadError(t *testing.T) {
+	dir := t.TempDir()
+	diffWrite(t, filepath.Join(dir, "index.html"), "original")
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := restoreRegularFile(context.Background(), root, "index.html", io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(io.ErrUnexpectedEOF)), 0600); err == nil {
+		t.Fatal("accepted truncated input")
+	}
+	diffAssertContent(t, filepath.Join(dir, "index.html"), "original")
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+		t.Fatalf("restore staging files: %v %v", files, err)
+	}
+}
+func TestRestoreDeletionKeepsUnrelatedFiles(t *testing.T) {
+	dir := t.TempDir()
+	diffWrite(t, filepath.Join(dir, "docs", "stale"), "old")
+	diffWrite(t, filepath.Join(dir, "docs", "local"), "new")
+	diffWrite(t, filepath.Join(dir, "empty", "stale"), "old")
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := applyDeletions(context.Background(), root, []string{"docs", "docs/stale", "empty", "empty/stale"}, NopLogWriter{}); err != nil {
+		t.Fatal(err)
+	}
+	diffAssertContent(t, filepath.Join(dir, "docs", "local"), "new")
+	diffAssertAbsent(t, filepath.Join(dir, "docs", "stale"))
+	diffAssertAbsent(t, filepath.Join(dir, "empty"))
 }
