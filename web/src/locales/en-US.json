@@ -601,5 +601,29 @@
     "transfer": "{{sent}} of {{total}} · {{speed}}/s",
     "last": "Jump to end",
     "utc": "Live timestamps use UTC"
+  },
+  "restoreDialog": {
+    "title": "Restore backup #{{id}}",
+    "start": "Start restore",
+    "remote": "{{name}} · Remote node #{{id}}",
+    "scope": "Scope",
+    "selection": "{{count}} selected, including descendants",
+    "all": "All contents",
+    "location": "Restore location",
+    "default": "Task default",
+    "alternate": "Another directory",
+    "directory": "Restore directory",
+    "root": "Extraction root",
+    "database": "Destination database",
+    "absolute": "Enter an absolute path without parent segments (..).",
+    "missing": "Review the task settings. The restore target is unknown.",
+    "rootHint": "Archive paths are preserved under this directory.",
+    "time": "Point in time (optional, include timezone)",
+    "timeLabel": "MySQL restore time",
+    "range": "UTC range from {{start}} up to {{end}} (exclusive). Leave empty to replay to the end.",
+    "pitrWarning": "Restoring affects the entire MySQL instance. Rehearse in isolation first.",
+    "diffWarning": "The full baseline is applied first, then changes and deletions. Back up the destination first.",
+    "warning": "Matching data at the destination will be overwritten. Keep a copy before continuing. This cannot be undone.",
+    "unavailable": "This task and backup do not match or the backup did not succeed. Reopen the record."
   }
 }

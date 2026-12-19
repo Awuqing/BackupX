@@ -1,199 +1,225 @@
-import { Alert, Descriptions, Input, Modal, Space, Tag, Typography } from '@arco-design/web-react'
+import { Alert, Input, Modal, Radio, Tag } from '@arco-design/web-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { BackupRecordDetail } from '../../types/backup-records'
 import type { BackupTaskDetail } from '../../types/backup-tasks'
+import { formatUtcTime } from '../../utils/format'
+import './restore-confirm.css'
 
 interface RestoreConfirmModalProps {
   visible: boolean
   loading: boolean
   backupRecord: BackupRecordDetail | null
   task: BackupTaskDetail | null
+  selectedPaths?: string[]
   onCancel: () => void
   onConfirm: (targetPath?: string, restoreTime?: string) => void
 }
 
-// RestoreConfirmModal 展示即将恢复的备份摘要与覆盖风险，强制用户二次确认。
-// 恢复是破坏性操作：会覆盖任务配置的源路径/数据库，不可撤销。
-// 文件类型 + 本机恢复时，允许指定「恢复到其他目录」以避免覆盖原位置。
+// 与服务端保持一致，接受带时区的 RFC3339，并按秒恢复。拒绝 Date.parse 自动进位的日期。
+function parseRestoreTime(value: string) {
+  const parts =
+    /^(\d{4})-(\d\d)-(\d\d)T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(
+      value,
+    )
+  if (!parts) return NaN
+  const day = new Date(value.slice(0, 10) + 'T00:00:00Z')
+  if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== value.slice(0, 10))
+    return NaN
+  return Math.floor(Date.parse(value) / 1000) * 1000
+}
+
+function restoreDestination(task: BackupTaskDetail): string {
+  if (task.type === 'file') {
+    // 归档和 CDC 均以第一个源路径的父目录作为解压根目录。
+    const source = (task.sourcePaths?.[0] || task.sourcePath || '').trim().replace(/\/+$/, '')
+    return source.startsWith('/') ? source.slice(0, source.lastIndexOf('/')) || '/' : ''
+  }
+  if (task.type === 'sqlite') return task.dbPath || ''
+  return [task.dbHost && task.dbHost + (task.dbPort ? ':' + task.dbPort : ''), task.dbName]
+    .filter(Boolean)
+    .join(' / ')
+}
+
 export function RestoreConfirmModal({
   visible,
   loading,
-  backupRecord,
+  backupRecord: record,
   task,
+  selectedPaths,
   onCancel,
   onConfirm,
 }: RestoreConfirmModalProps) {
+  const { t } = useTranslation()
+  const [alternate, setAlternate] = useState(false)
   const [targetPath, setTargetPath] = useState('')
   const [restoreTime, setRestoreTime] = useState('')
-
-  if (!backupRecord || !task) {
-    return (
-      <Modal
-        visible={visible}
-        title="确认恢复"
-        onCancel={onCancel}
-        onOk={() => onConfirm()}
-        confirmLoading={loading}
-        unmountOnExit
-      >
-        <Alert type="info" content="正在加载任务与备份信息..." />
-      </Modal>
-    )
-  }
-
-  const checkpoint = backupRecord.mysqlCheckpoint
-  const allowPitr = task.type === 'mysql' && backupRecord.backupKind === 'binlog' && checkpoint
-  const requested = restoreTime.trim() ? Date.parse(restoreTime) : null
-  const invalidTime = Boolean(
-    allowPitr &&
+  const ready = !!record && !!task && record.taskId === task.id && record.status === 'success'
+  const nodeId = record?.nodeId ?? task?.nodeId ?? 0
+  const local = nodeId === 0 || record?.nodeLocal
+  const nodeName = record?.nodeName || (task?.nodeId === nodeId ? task.nodeName : undefined)
+  const allowAlt = local && task?.type === 'file'
+  const useAlt = allowAlt && alternate
+  const target = useAlt ? targetPath.trim() : task && restoreDestination(task)
+  const invalidPath =
+    useAlt &&
+    (!target?.startsWith('/') || target.split('/').includes('..') || target.includes('\0'))
+  const checkpoint =
+    task?.type === 'mysql' && record?.backupKind === 'binlog' ? record.mysqlCheckpoint : undefined
+  const requested = checkpoint && restoreTime.trim() ? parseRestoreTime(restoreTime.trim()) : null
+  const invalidTime =
+    !!checkpoint &&
     requested !== null &&
-    (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(
-      restoreTime.trim(),
-    ) ||
-      !Number.isFinite(requested) ||
-      requested < Date.parse(checkpoint.baselineAt) ||
-      requested >= Date.parse(checkpoint.capturedAt)),
-  )
-  const restoreTarget = renderRestoreTarget(task)
-  const isLocal = !task.nodeId || task.nodeId === 0
-  const allowAltPath = task.type === 'file' && isLocal
-  const nodeLabel =
-    task.nodeId && task.nodeId > 0
-      ? task.nodeName
-        ? `${task.nodeName}（远程节点）`
-        : `节点 #${task.nodeId}`
-      : '本机 Master'
-
+    !(
+      requested >= Date.parse(checkpoint.baselineAt) &&
+      requested < Date.parse(checkpoint.capturedAt)
+    )
+  const invalidSelection = !!selectedPaths && (!allowAlt || !selectedPaths.length)
+  const disabled = !ready || loading || invalidPath || invalidTime || invalidSelection || !target
   return (
     <Modal
       visible={visible}
-      title="确认执行恢复"
-      okText="开始恢复"
-      cancelText="取消"
-      okButtonProps={{ status: 'danger', loading, disabled: invalidTime }}
+      className="bx-restore-modal"
+      style={{ width: 'min(556px, calc(100vw - 24px))' }}
+      title={record ? t('restoreDialog.title', { id: record.id }) : t('records.restore')}
+      okText={t('restoreDialog.start')}
+      cancelText={t('common.cancel')}
+      okButtonProps={{ status: 'danger', disabled }}
+      confirmLoading={loading}
+      cancelButtonProps={{ disabled: loading }}
+      maskClosable={false}
+      escToExit={!loading}
+      closable={!loading}
       onCancel={onCancel}
       onOk={() => {
-        if (!invalidTime) {
+        if (!disabled)
           onConfirm(
-            targetPath.trim() || undefined,
-            allowPitr && requested !== null ? new Date(requested).toISOString() : undefined,
+            useAlt ? targetPath.trim() : undefined,
+            requested === null ? undefined : new Date(requested).toISOString(),
           )
-        }
       }}
       unmountOnExit
       afterClose={() => {
+        setAlternate(false)
         setTargetPath('')
         setRestoreTime('')
       }}
     >
-      <Space direction="vertical" size="medium" style={{ width: '100%' }}>
+      {ready ? (
+        <div className="bx-restore-body">
+          <div className="bx-restore-source">
+            <div className="bx-actions">
+              <Tag color="arcoblue" size="small">
+                {task.type.toUpperCase()}
+              </Tag>
+              <span>{task.name}</span>
+            </div>
+            <div>{record.fileName || record.storagePath}</div>
+            {record.startedAt && (
+              <div className="bx-muted">{formatUtcTime(record.startedAt)} UTC</div>
+            )}
+          </div>
+          <dl className="bx-restore-summary">
+            <dt>{t('backup.node')}</dt>
+            <dd>
+              {local
+                ? t('backup.local')
+                : t('restoreDialog.remote', { id: nodeId, name: nodeName || '' })}
+            </dd>
+            {record.baseRecordId ? (
+              <>
+                <dt>{t('records.base')}</dt>
+                <dd>#{record.baseRecordId}</dd>
+              </>
+            ) : null}
+            <dt>{t('restoreDialog.scope')}</dt>
+            <dd>
+              {selectedPaths
+                ? t('restoreDialog.selection', { count: selectedPaths.length })
+                : t('restoreDialog.all')}
+            </dd>
+          </dl>
+          {selectedPaths && (
+            <ul className="bx-restore-selection">
+              {selectedPaths.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          )}
+          {allowAlt && (
+            <div className="bx-stack">
+              <Radio.Group
+                className="bx-restore-options"
+                aria-label={t('restoreDialog.location')}
+                value={alternate ? 'custom' : 'default'}
+                onChange={(value) => setAlternate(value === 'custom')}
+              >
+                <Radio value="default">{t('restoreDialog.default')}</Radio>
+                <Radio value="custom">{t('restoreDialog.alternate')}</Radio>
+              </Radio.Group>
+              {useAlt && (
+                <Input
+                  value={targetPath}
+                  placeholder="/srv/restore"
+                  aria-label={t('restoreDialog.directory')}
+                  error={!!invalidPath && !!targetPath}
+                  allowClear
+                  onChange={setTargetPath}
+                />
+              )}
+            </div>
+          )}
+          <div className="bx-restore-target">
+            <span className="bx-muted">
+              {task.type === 'file' ? t('restoreDialog.root') : t('restoreDialog.database')}
+            </span>
+            {invalidPath || !target ? (
+              <span className="bx-restore-invalid">
+                {useAlt ? t('restoreDialog.absolute') : t('restoreDialog.missing')}
+              </span>
+            ) : (
+              <code>{target}</code>
+            )}
+            {task.type === 'file' && (
+              <span className="bx-muted">{t('restoreDialog.rootHint')}</span>
+            )}
+          </div>
+          {checkpoint && (
+            <div className="bx-stack">
+              <span>{t('restoreDialog.time')}</span>
+              <Input
+                value={restoreTime}
+                placeholder="2026-11-14T12:30:00+08:00"
+                onChange={setRestoreTime}
+                error={invalidTime}
+                allowClear
+                aria-label={t('restoreDialog.timeLabel')}
+              />
+              <div className={invalidTime ? 'bx-restore-invalid' : 'bx-muted'}>
+                {t('restoreDialog.range', {
+                  start: formatUtcTime(checkpoint.baselineAt),
+                  end: formatUtcTime(checkpoint.capturedAt),
+                })}
+              </div>
+            </div>
+          )}
+          <Alert
+            type="warning"
+            content={t(
+              checkpoint
+                ? 'restoreDialog.pitrWarning'
+                : record.backupKind === 'differential'
+                  ? 'restoreDialog.diffWarning'
+                  : 'restoreDialog.warning',
+            )}
+          />
+        </div>
+      ) : (
         <Alert
-          type="warning"
-          content="恢复是破坏性操作：会覆盖目标位置的现有数据，不可撤销。请先确认恢复目标并在必要时保留当前状态的副本。"
+          type="info"
+          content={record && task ? t('restoreDialog.unavailable') : t('common.loading')}
         />
-        <Descriptions
-          column={1}
-          size="small"
-          data={[
-            { label: '任务', value: <Typography.Text bold>{task.name}</Typography.Text> },
-            {
-              label: '类型',
-              value: (
-                <Tag color="arcoblue" bordered>
-                  {task.type.toUpperCase()}
-                </Tag>
-              ),
-            },
-            { label: '执行节点', value: nodeLabel },
-            { label: '源备份', value: backupRecord.fileName || '-' },
-            {
-              label: '恢复目标',
-              value: targetPath.trim() ? (
-                <Typography.Text code>{targetPath.trim()}</Typography.Text>
-              ) : (
-                restoreTarget
-              ),
-            },
-          ]}
-        />
-        {allowPitr && (
-          <div>
-            <Typography.Text>
-              恢复时间（可选，带时区的 RFC3339；留空恢复至日志截止位置）
-            </Typography.Text>
-            <Input
-              value={restoreTime}
-              placeholder="2026-11-14T12:30:00+08:00"
-              onChange={setRestoreTime}
-              error={invalidTime}
-              allowClear
-              aria-label="MySQL 恢复时间"
-            />
-            <Typography.Paragraph
-              type={invalidTime ? 'error' : 'secondary'}
-              style={{ marginTop: 4 }}
-            >
-              可选范围：{new Date(checkpoint.baselineAt).toLocaleString()} 至{' '}
-              {new Date(checkpoint.capturedAt).toLocaleString()}
-              （不含截止秒）。仅填写带时区的时间；恢复覆盖整个实例，建议先在隔离实例演练。
-            </Typography.Paragraph>
-          </div>
-        )}
-        {allowAltPath && (
-          <div>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              恢复到指定目录（可选，绝对路径；留空则恢复到原始位置）
-            </Typography.Text>
-            <Input
-              style={{ marginTop: 4 }}
-              allowClear
-              value={targetPath}
-              placeholder="/path/to/restore-here"
-              onChange={(value) => setTargetPath(value)}
-            />
-          </div>
-        )}
-      </Space>
+      )}
     </Modal>
   )
-}
-
-function renderRestoreTarget(task: BackupTaskDetail) {
-  if (task.type === 'file') {
-    const paths =
-      task.sourcePaths && task.sourcePaths.length > 0
-        ? task.sourcePaths
-        : task.sourcePath
-          ? [task.sourcePath]
-          : []
-    if (paths.length === 0) {
-      return <Typography.Text type="secondary">未配置源路径</Typography.Text>
-    }
-    return (
-      <Space direction="vertical" size={2}>
-        {paths.map((p) => (
-          <Typography.Text key={p} code>
-            {p}
-          </Typography.Text>
-        ))}
-      </Space>
-    )
-  }
-  if (task.type === 'sqlite') {
-    return <Typography.Text code>{task.dbPath || '-'}</Typography.Text>
-  }
-  if (
-    task.type === 'mysql' ||
-    task.type === 'postgresql' ||
-    task.type === 'saphana' ||
-    task.type === 'mongodb'
-  ) {
-    return (
-      <Typography.Text>
-        {task.dbUser}@{task.dbHost}:{task.dbPort} /{' '}
-        <Typography.Text code>{task.dbName || '-'}</Typography.Text>
-      </Typography.Text>
-    )
-  }
-  return '-'
 }

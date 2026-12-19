@@ -601,5 +601,29 @@
     "transfer": "{{sent}} / {{total}} · {{speed}}/s",
     "last": "跳至末尾",
     "utc": "实时日志时间为 UTC"
+  },
+  "restoreDialog": {
+    "title": "恢复备份 #{{id}}",
+    "start": "开始恢复",
+    "remote": "{{name}} · 远程节点 #{{id}}",
+    "scope": "恢复范围",
+    "selection": "已选 {{count}} 项，包含子目录",
+    "all": "全部内容",
+    "location": "恢复位置",
+    "default": "任务默认目录",
+    "alternate": "指定其他目录",
+    "directory": "恢复目录",
+    "root": "解压根目录",
+    "database": "目标数据库",
+    "absolute": "请输入绝对路径，不可包含上级目录 ..",
+    "missing": "无法确定恢复目标，请检查任务配置。",
+    "rootHint": "在此目录下保留归档中的相对路径。",
+    "time": "恢复时间（可选，须带时区）",
+    "timeLabel": "MySQL 恢复时间",
+    "range": "UTC 范围从 {{start}} 到 {{end}}，不含截止秒。留空恢复至归档末尾。",
+    "pitrWarning": "恢复会覆盖整个 MySQL 实例，请先在隔离环境演练。",
+    "diffWarning": "先应用全量基线，再覆盖变更并移除差异清单中已删除的路径。请先备份目标位置。",
+    "warning": "目标位置的同名数据会被覆盖，无法撤销。请确认已保留副本。",
+    "unavailable": "任务和备份信息不匹配或备份未成功，请重新打开记录。"
   }
 }

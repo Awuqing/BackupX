@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import '../../i18n'
 import { RestoreConfirmModal } from './RestoreConfirmModal'
 import type { BackupRecordDetail } from '../../types/backup-records'
 import type { BackupTaskDetail } from '../../types/backup-tasks'
@@ -8,6 +9,8 @@ afterEach(cleanup)
 
 const record = {
   id: 2,
+  taskId: 1,
+  status: 'success',
   fileName: 'logs.pitr.tar',
   backupKind: 'binlog',
   mysqlCheckpoint: {
@@ -69,4 +72,68 @@ describe('MySQL point-in-time restore', () => {
     fireEvent.change(screen.getByLabelText('MySQL 恢复时间'), { target: { value: '' } })
     expect(screen.getByRole('button', { name: '开始恢复' })).toBeEnabled()
   })
+})
+
+function fileRestore(nodeId: number, nodeLocal: boolean, taskNode: number) {
+  const onConfirm = vi.fn()
+  render(
+    <RestoreConfirmModal
+      visible
+      loading={false}
+      selectedPaths={nodeLocal ? ['docs/readme'] : undefined}
+      backupRecord={{
+        ...record,
+        backupKind: 'full',
+        fileName: 'docs.tar',
+        nodeId,
+        nodeLocal,
+        nodeName: 'Edge',
+      }}
+      task={{ ...task, type: 'file', nodeId: taskNode, sourcePaths: ['/var/data/docs/'] }}
+      onCancel={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  )
+  return onConfirm
+}
+it('keeps a Master backup local after migration and validates custom destinations', () => {
+  const onConfirm = fileRestore(0, true, 9)
+  expect(screen.getByText('/var/data')).toBeInTheDocument()
+  expect(screen.getByText('docs/readme')).toBeInTheDocument()
+  fireEvent.click(screen.getByText('指定其他目录'))
+  const button = screen.getByRole('button', { name: '开始恢复' })
+  const input = screen.getByLabelText('恢复目录')
+  for (const value of ['', 'relative', '/tmp/../docs']) {
+    fireEvent.change(input, { target: { value } })
+    expect(button).toBeDisabled()
+  }
+  fireEvent.change(input, { target: { value: ' /srv/recovered ' } })
+  fireEvent.click(button)
+  expect(onConfirm).toHaveBeenCalledWith('/srv/recovered', undefined)
+})
+it('routes pooled records to the recorded node and hides local-only controls', () => {
+  fileRestore(7, false, 0)
+  expect(screen.getByText(/Edge · 远程节点 #7/)).toBeInTheDocument()
+  expect(screen.queryByText('指定其他目录')).toBeNull()
+})
+it('allows custom destinations on explicitly assigned local nodes', () => {
+  fileRestore(2, true, 2)
+  expect(screen.getByText('指定其他目录')).toBeInTheDocument()
+})
+it('cannot start until the task and successful source are loaded', () => {
+  const confirm = vi.fn()
+  render(
+    <RestoreConfirmModal
+      visible
+      loading={false}
+      backupRecord={record}
+      task={null}
+      onCancel={vi.fn()}
+      onConfirm={confirm}
+    />,
+  )
+  const button = screen.getByRole('button', { name: '开始恢复' })
+  expect(button).toBeDisabled()
+  fireEvent.click(button)
+  expect(confirm).not.toHaveBeenCalled()
 })

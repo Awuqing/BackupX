@@ -1,0 +1,56 @@
+.bx-restore-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  overflow-wrap: anywhere;
+  max-height: min(62vh, 650px);
+  overflow: auto;
+  font-variant-numeric: tabular-nums;
+}
+.bx-restore-source,
+.bx-restore-target {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  background: var(--color-fill-1);
+  border-radius: 3px;
+}
+.bx-restore-summary {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(82px, 25%) minmax(0, 1fr);
+  gap: 8px 12px;
+}
+.bx-restore-summary dt {
+  color: var(--bx-muted);
+}
+.bx-restore-summary dd {
+  margin: 0;
+}
+.bx-restore-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.bx-restore-selection {
+  margin: 0;
+  padding: 8px 12px 8px 28px;
+  max-height: 122px;
+  overflow: auto;
+  border: 1px solid var(--bx-line);
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.bx-restore-invalid {
+  color: rgb(var(--danger-6));
+}
+.bx-restore-target code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .bx-restore-body {
+    gap: 10px;
+    max-height: calc(100dvh - 196px);
+  }
+}
