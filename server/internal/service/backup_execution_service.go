@@ -1090,7 +1090,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 	}
 	fileSize = info.Size()
 	fileName = filepath.Base(finalPath)
-	storagePath = backup.BuildStorageKey(task.Type, startedAt, fileName)
+	storagePath = backup.BuildRecordStorageKey(task.Type, startedAt, recordID, fileName)
 
 	// 收集所有存储目标
 	targetIDs := collectTargetIDs(task)

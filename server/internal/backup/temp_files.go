@@ -55,7 +55,7 @@ func BuildStorageKey(backupType string, startedAt time.Time, fileName string) st
 	return filepath.ToSlash(filepath.Join("BackupX", typeName, startedAt.UTC().Format("060102"), fileName))
 }
 
-// BuildRecordStorageKey gives remote-Agent artifacts a record-owned namespace.
+// BuildRecordStorageKey isolates artifacts even when two jobs produce the same filename.
 // The Master validates this namespace before accepting a relayed upload, so one
 // Agent cannot overwrite another record's object on centrally mounted storage.
 func BuildRecordStorageKey(backupType string, startedAt time.Time, recordID uint, fileName string) string {

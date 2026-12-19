@@ -142,6 +142,34 @@ func newExecutionTestServices(t *testing.T) (*BackupExecutionService, *BackupRec
 	return executionService, recordService, tasks, targets, records, sourceDir, storageDir
 }
 
+func TestBackupExecutionServiceIsolatesArtifactsInSameSecond(t *testing.T) {
+	execution, _, _, _, _, sourceDir, storageDir := newExecutionTestServices(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	execution.now = func() time.Time { return now }
+	objects := make(map[string]string)
+	for i := 0; i < 2; i++ {
+		if err := os.WriteFile(filepath.Join(sourceDir, "sample.txt"), []byte{byte(i)}, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		record, err := execution.RunTaskByIDSync(context.Background(), 1)
+		if err != nil || record.Status != model.BackupRecordStatusSuccess {
+			t.Fatalf("backup #%d: %v", i, err)
+		}
+		if record.StoragePath != backup.BuildRecordStorageKey("file", now, record.ID, record.FileName) {
+			t.Fatalf("path is not scoped to record #%d: %s", record.ID, record.StoragePath)
+		}
+		objects[record.StoragePath] = record.Checksum
+	}
+	if len(objects) != 2 {
+		t.Fatal("same-second records reused an object path")
+	}
+	for key, want := range objects {
+		if sum, err := fileSHA256(filepath.Join(storageDir, filepath.FromSlash(key))); err != nil || sum != want {
+			t.Fatalf("stored bytes no longer match their record: %v", err)
+		}
+	}
+}
+
 func TestBackupExecutionServiceRunTaskByIDSync(t *testing.T) {
 	executionService, _, _, _, records, _, storageDir := newExecutionTestServices(t)
 	bus := NewEventBroadcaster()
