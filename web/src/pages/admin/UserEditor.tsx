@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { AdminRoleSelect } from '../../components/admin/AdminRoleSelect'
 import type { UserSummary, UserUpsertPayload } from '../../services/users'
 import { resolveErrorMessage } from '../../utils/error'
+import { accountError, newPasswordError } from '../../components/account/validation'
 
 interface Props {
   user: UserSummary | null
@@ -47,11 +48,11 @@ export function UserEditor({ user, self, protectedAdmin, submit, close }: Props)
       email: draft.email?.trim(),
       phone: draft.phone?.trim(),
     }
-    if (Array.from(payload.username).length < 3) return setError(t('access.invalidName'))
-    if (!payload.displayName) return setError(t('access.invalidDisplay'))
     const password = payload.password ?? ''
-    if ((!user || password) && (!password.trim() || Array.from(password).length < 8))
-      return setError(t('access.invalidPassword'))
+    const problem =
+      accountError(payload.username, payload.displayName) ||
+      ((!user || password) && newPasswordError(password))
+    if (problem) return setError(t(problem))
     setWorking(true)
     try {
       await submit(payload)
@@ -98,7 +99,6 @@ export function UserEditor({ user, self, protectedAdmin, submit, close }: Props)
             aria-label={t('auth.username')}
             disabled={!!user || working}
             value={draft.username}
-            maxLength={64}
             autoComplete="off"
             placeholder={t('access.nameHint')}
             onChange={(username) => change({ username })}
@@ -108,8 +108,8 @@ export function UserEditor({ user, self, protectedAdmin, submit, close }: Props)
           <div>{t('access.display')} *</div>
           <Input
             aria-label={t('access.display')}
+            disabled={working}
             value={draft.displayName}
-            maxLength={128}
             onChange={(displayName) => change({ displayName })}
           />
         </div>
@@ -117,6 +117,7 @@ export function UserEditor({ user, self, protectedAdmin, submit, close }: Props)
           <div>{t('access.email')}</div>
           <Input
             aria-label={t('access.email')}
+            disabled={working}
             value={draft.email}
             maxLength={255}
             onChange={(email) => change({ email })}
@@ -126,6 +127,7 @@ export function UserEditor({ user, self, protectedAdmin, submit, close }: Props)
           <div>{t('access.phone')}</div>
           <Input
             aria-label={t('access.phone')}
+            disabled={working}
             value={draft.phone}
             maxLength={64}
             onChange={(phone) => change({ phone })}
@@ -143,7 +145,7 @@ export function UserEditor({ user, self, protectedAdmin, submit, close }: Props)
           </div>
           <Input.Password
             aria-label={passwordLabel}
-            maxLength={128}
+            disabled={working}
             autoComplete="new-password"
             value={draft.password}
             placeholder={t('access.passwordHint')}
@@ -153,7 +155,7 @@ export function UserEditor({ user, self, protectedAdmin, submit, close }: Props)
         <div>
           <div>{t('access.role')} *</div>
           <AdminRoleSelect
-            disabled={guard}
+            disabled={guard || working}
             value={draft.role}
             onChange={(role) => change({ role })}
           />
@@ -163,7 +165,7 @@ export function UserEditor({ user, self, protectedAdmin, submit, close }: Props)
           <div className="admin-switch-field">
             <Switch
               aria-label={t('access.accountState')}
-              disabled={guard}
+              disabled={guard || working}
               checked={!draft.disabled}
               onChange={(value) => change({ disabled: !value })}
             />
