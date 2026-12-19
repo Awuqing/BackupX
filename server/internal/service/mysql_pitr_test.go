@@ -11,6 +11,41 @@ import (
 	"backupx/server/internal/model"
 )
 
+func TestMySQLPITRAgentReservesExistingBaseline(t *testing.T) {
+	ctx := context.Background()
+	svc, _, records, _, owner, _ := newAgentServicePoolTestHarness(t)
+	task, err := svc.taskRepo.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.Type, task.DBHost, task.DBPort, task.DBName = "mysql", "db", 3306, "*"
+	task.ExtraConfig = `{"mysqlPitr":true}`
+	if err := svc.taskRepo.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	raw, err := json.Marshal(backup.MySQLCheckpoint{ServerUUID: "uuid", Source: "db:3306", StartFile: "bin.000001", StartPosition: 4, EndFile: "bin.000001", EndPosition: 80, CapturedAt: now, BaselineAt: now, Full: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := &model.BackupRecord{TaskID: 1, NodeID: owner.ID, StorageTargetID: 1, Status: "success", BackupKind: "full", StoragePath: "full.pitr.tar", MySQLCheckpoint: string(raw), StartedAt: now}
+	if err := records.Create(ctx, full); err != nil {
+		t.Fatal(err)
+	}
+	release := records.TryRemove(full.ID)
+	if _, err := svc.GetTaskSpec(ctx, owner, 1, 1); err == nil {
+		t.Fatal("reserved a baseline already being removed")
+	}
+	release()
+	spec, err := svc.GetTaskSpec(ctx, owner, 1, 1)
+	if err != nil || spec.BaseRecordID != full.ID || spec.MySQLBase == nil {
+		t.Fatalf("expected agent baseline #%d: %v", full.ID, err)
+	}
+	if n, err := records.CountDependentDifferentials(ctx, full.ID); err != nil || n != 1 {
+		t.Fatalf("agent baseline not protected: %d, %v", n, err)
+	}
+}
+
 func TestMySQLPITRMetadataPersistenceAndChain(t *testing.T) {
 	ctx := context.Background()
 	execution, _, tasks, _, records, _, _ := newExecutionTestServices(t)

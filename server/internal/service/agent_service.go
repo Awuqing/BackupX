@@ -314,13 +314,12 @@ func (s *AgentService) GetTaskSpec(ctx context.Context, node *model.Node, taskID
 		if record == nil {
 			return nil, apperror.BadRequest("MYSQL_PITR_INVALID", "PITR 需要升级 Agent 并指定备份记录", nil)
 		}
-		record.BackupKind, record.BaseRecordID = model.BackupKindBinlog, baseID
-		updated, err := s.recordRepo.UpdateRunning(ctx, record)
+		updated, err := s.recordRepo.ReserveBase(ctx, record.ID, baseID, model.BackupKindBinlog)
 		if err != nil {
 			return nil, err
 		}
 		if !updated {
-			return nil, apperror.Conflict("BACKUP_RECORD_FINISHED", "备份记录已经结束", nil)
+			return nil, apperror.Conflict("BACKUP_BASE_UNAVAILABLE", "全量基线已不可用或备份记录已结束", nil)
 		}
 	}
 	return &AgentTaskSpec{
