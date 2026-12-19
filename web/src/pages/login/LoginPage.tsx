@@ -212,11 +212,10 @@ export function LoginPage() {
 
   return (
     <div className="login-shell">
-      <div className="login-bg" />
       <div className="login-container">
         <div className="login-banner">
           <div className="login-banner-inner">
-            <BackupServerIllustration style={{ marginBottom: 16 }} />
+            <BackupServerIllustration />
 
             <Typography.Title
               heading={2}
