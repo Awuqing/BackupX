@@ -526,6 +526,11 @@ func (s *BackupTaskService) Toggle(ctx context.Context, id uint, enabled bool) (
 	if item == nil {
 		return nil, apperror.New(http.StatusNotFound, "BACKUP_TASK_NOT_FOUND", "备份任务不存在", fmt.Errorf("backup task %d not found", id))
 	}
+	if enabled {
+		if err := validateTaskSchedule(item.CronExpr, item.VerifyEnabled, item.VerifyCronExpr, item.MaintenanceWindows); err != nil {
+			return nil, err
+		}
+	}
 	item.Enabled = enabled
 	if err := s.tasks.Update(ctx, item); err != nil {
 		return nil, apperror.Internal("BACKUP_TASK_UPDATE_FAILED", "无法更新备份任务状态", err)
@@ -637,21 +642,8 @@ func (s *BackupTaskService) validateInput(ctx context.Context, existing *model.B
 	if input.Compression == "" {
 		input.Compression = "gzip"
 	}
-	if strings.TrimSpace(input.CronExpr) != "" && len(strings.Fields(strings.TrimSpace(input.CronExpr))) < 5 {
-		return apperror.BadRequest("BACKUP_TASK_INVALID", "Cron 表达式格式不正确", nil)
-	}
-	if input.VerifyEnabled {
-		if strings.TrimSpace(input.VerifyCronExpr) == "" {
-			return apperror.BadRequest("BACKUP_TASK_INVALID", "启用验证演练时必须填写验证 Cron 表达式", nil)
-		}
-		if len(strings.Fields(strings.TrimSpace(input.VerifyCronExpr))) < 5 {
-			return apperror.BadRequest("BACKUP_TASK_INVALID", "验证 Cron 表达式格式不正确", nil)
-		}
-	}
-	if strings.TrimSpace(input.MaintenanceWindows) != "" {
-		if err := backup.ValidateMaintenanceWindows(input.MaintenanceWindows); err != nil {
-			return apperror.BadRequest("BACKUP_TASK_INVALID", err.Error(), err)
-		}
+	if err := validateTaskSchedule(input.CronExpr, input.VerifyEnabled, input.VerifyCronExpr, input.MaintenanceWindows); err != nil {
+		return err
 	}
 	// 依赖检查：每个上游任务必须存在 + 不能依赖自己 + 无循环
 	if len(input.DependsOnTaskIDs) > 0 {
