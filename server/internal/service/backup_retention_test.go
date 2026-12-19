@@ -1,0 +1,105 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"backupx/server/internal/model"
+	"backupx/server/internal/storage"
+)
+
+func newDualTargetTask(t *testing.T) (*BackupExecutionService, []string) {
+	t.Helper()
+	ctx := context.Background()
+	s, _, tasks, targets, _, _, primary := newExecutionTestServices(t)
+	second := t.TempDir()
+	config, err := s.cipher.EncryptJSON(map[string]any{"basePath": second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := &model.StorageTarget{Name: "second", Type: storage.TypeLocalDisk, Enabled: true, ConfigCiphertext: config, ConfigVersion: 1}
+	if err := targets.Create(ctx, target); err != nil {
+		t.Fatal(err)
+	}
+	task, err := tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.MaxBackups = 1
+	task.StorageTargets = []model.StorageTarget{{ID: task.StorageTargetID}, {ID: target.ID}}
+	if err := tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	return s, []string{primary, second}
+}
+
+func assertBackupCopies(t *testing.T, paths []string, record *BackupRecordDetail, present bool) {
+	t.Helper()
+	for _, dir := range paths {
+		path := filepath.Join(dir, filepath.FromSlash(record.StoragePath))
+		if present {
+			if sum, err := fileSHA256(path); err != nil || sum != record.Checksum {
+				t.Fatalf("expected intact copy of #%d at %s: %v", record.ID, path, err)
+			}
+		} else if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("expected copy of #%d removed at %s: %v", record.ID, path, err)
+		}
+	}
+}
+
+func TestRetentionWaitsForDurableSuccessAndCleansAllTargets(t *testing.T) {
+	ctx := context.Background()
+	s, paths := newDualTargetTask(t)
+	first, err := s.RunTaskByIDSync(ctx, 1)
+	if err != nil || first.Status != "success" {
+		t.Fatalf("first backup: %+v, %v", first, err)
+	}
+	assertBackupCopies(t, paths, first, true)
+	records := s.records
+	s.records = &backupRecordUpdateObserver{BackupRecordRepository: records, onUpdate: func(record *model.BackupRecord) {
+		if record.Status == model.BackupRecordStatusSuccess {
+			assertBackupCopies(t, paths, first, true)
+		}
+	}}
+	second, err := s.RunTaskByIDSync(ctx, 1)
+	if err != nil || second.Status != "success" {
+		t.Fatalf("second backup: %+v, %v", second, err)
+	}
+	assertBackupCopies(t, paths, second, true)
+	assertBackupCopies(t, paths, first, false)
+	remaining, err := records.ListSuccessfulByTask(ctx, 1)
+	if err != nil || len(remaining) != 1 || remaining[0].ID != second.ID {
+		t.Fatalf("unexpected retention result: %+v, %v", remaining, err)
+	}
+}
+
+func TestRetentionPreservesPreviousCopiesOnPartialUpload(t *testing.T) {
+	ctx := context.Background()
+	s, paths := newDualTargetTask(t)
+	first, err := s.RunTaskByIDSync(ctx, 1)
+	if err != nil || first.Status != "success" {
+		t.Fatalf("first backup: %+v, %v", first, err)
+	}
+	target, err := s.targets.FindByID(ctx, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.QuotaBytes = 1
+	if err := s.targets.Update(ctx, target); err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.RunTaskByIDSync(ctx, 1)
+	if err != nil || second.Status != "success" {
+		t.Fatalf("partial backup: %+v, %v", second, err)
+	}
+	assertBackupCopies(t, paths[:1], second, true)
+	assertBackupCopies(t, paths[1:], second, false)
+	assertBackupCopies(t, paths, first, true)
+	remaining, err := s.records.ListSuccessfulByTask(ctx, 1)
+	if err != nil || len(remaining) != 2 {
+		t.Fatalf("discarded the last complete backup: %+v, %v", remaining, err)
+	}
+}

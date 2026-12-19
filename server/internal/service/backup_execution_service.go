@@ -900,11 +900,14 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 	var baseRecordID uint
 	var manifestJSON string
 	var mysqlCheckpoint string
-	var repositoryProviders map[uint]storage.StorageProvider
+	var retentionProviders map[uint]storage.StorageProvider
 	completeRecord := func() {
 		persistCtx, cancel := finalizationContext(ctx)
 		defer cancel()
-		readyForRepositoryRetention := status == model.BackupRecordStatusSuccess
+		readyForRetention := status == model.BackupRecordStatusSuccess && len(retentionProviders) == len(uploadResults)
+		if status == model.BackupRecordStatusSuccess && !readyForRetention {
+			logger.Warnf("部分存储目标未写入新备份，本次保留所有历史记录")
+		}
 		result := model.BackupRecord{
 			ID: recordID, TaskID: task.ID, NodeID: task.NodeID, StartedAt: startedAt,
 			Status: status, ErrorMessage: errMessage, FileName: fileName, FileSize: fileSize,
@@ -914,7 +917,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			resultsJSON, marshalErr := json.Marshal(uploadResults)
 			if marshalErr != nil {
 				logger.Warnf("序列化多目标上传结果失败：%v", marshalErr)
-				readyForRepositoryRetention = false
+				readyForRetention = false
 			} else {
 				result.StorageUploadResults = string(resultsJSON)
 			}
@@ -928,15 +931,15 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		result.LogContent = logger.String()
 		if finalizeErr := s.finalizeRecord(persistCtx, recordID, startedAt, result); finalizeErr != nil {
 			logger.Errorf("写回备份记录失败：%v", finalizeErr)
-			readyForRepositoryRetention = false
+			readyForRetention = false
 		} else if status == model.BackupRecordStatusSuccess {
 			s.AfterBackupSuccess(persistCtx, task, &result)
 		}
 		// 采集任务执行结果到 Prometheus（耗时 + 产出字节 + 状态计数）
 		s.metrics.ObserveTaskRun(task.Type, status, time.Since(startedAt).Seconds(), fileSize)
-		if ctx.Err() == nil && readyForRepositoryRetention && backupKind == model.BackupKindRepository && s.retention != nil && len(repositoryProviders) > 0 {
-			targetIDs := make([]uint, 0, len(repositoryProviders))
-			for targetID := range repositoryProviders {
+		if ctx.Err() == nil && readyForRetention && s.retention != nil && len(retentionProviders) > 0 {
+			targetIDs := make([]uint, 0, len(retentionProviders))
+			for targetID := range retentionProviders {
 				targetIDs = append(targetIDs, targetID)
 			}
 			sort.Slice(targetIDs, func(i, j int) bool { return targetIDs[i] < targetIDs[j] })
@@ -944,15 +947,15 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			for _, targetID := range targetIDs {
 				unlocks = append(unlocks, s.acquireRepositoryLock(targetID))
 			}
-			cleanupResult, cleanupErr := s.retention.CleanupProviders(ctx, task, repositoryProviders)
+			cleanupResult, cleanupErr := s.retention.CleanupProviders(ctx, task, retentionProviders)
 			for index := len(unlocks) - 1; index >= 0; index-- {
 				unlocks[index]()
 			}
 			if cleanupErr != nil {
-				logger.Warnf("执行 CDC 仓库保留策略失败：%v", cleanupErr)
+				logger.Warnf("执行保留策略失败：%v", cleanupErr)
 			} else {
 				for _, warning := range cleanupResult.Warnings {
-					logger.Warnf("CDC 仓库保留策略警告：%s", warning)
+					logger.Warnf("保留策略警告：%s", warning)
 				}
 			}
 		}
@@ -1009,7 +1012,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		storagePath = repositoryResult.storagePath
 		selectedStorageTargetID = repositoryResult.storageTargetID
 		uploadResults = repositoryResult.uploadResults
-		repositoryProviders = repositoryResult.providers
+		retentionProviders = repositoryResult.providers
 		manifestJSON = repositoryResult.manifestJSON
 		status = model.BackupRecordStatusSuccess
 		logger.Infof("CDC 仓库备份执行完成")
@@ -1153,6 +1156,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 
 	// 并行上传到所有目标
 	uploadResults = make([]StorageUploadResultItem, len(targetIDs))
+	uploaded := make([]storage.StorageProvider, len(targetIDs))
 	var checksumOnce sync.Once
 	var wg sync.WaitGroup
 	for i, tid := range targetIDs {
@@ -1238,17 +1242,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			checksumOnce.Do(func() { checksum = targetChecksum })
 			uploadResults[index] = StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "success", StoragePath: storagePath, FileSize: fileSize}
 			logger.Infof("存储目标 %s 上传成功 (%d bytes, SHA-256=%s)", targetName, fileSize, targetChecksum)
-			// 每个成功目标独立执行保留策略
-			if s.retention != nil {
-				cleanupResult, cleanupErr := s.retention.Cleanup(ctx, task, provider)
-				if cleanupErr != nil {
-					logger.Warnf("存储目标 %s 执行保留策略失败：%v", targetName, cleanupErr)
-				} else {
-					for _, warning := range cleanupResult.Warnings {
-						logger.Warnf("存储目标 %s 保留策略警告：%s", targetName, warning)
-					}
-				}
-			}
+			uploaded[index] = provider
 		}(i, tid)
 	}
 	wg.Wait()
@@ -1256,8 +1250,11 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 	// 汇总结果：任意一个 success → 整体 success
 	anySuccess := false
 	var failedMessages []string
-	for _, r := range uploadResults {
+	// 上传全部结束后再汇总。历史记录只在新记录提交成功后统一清理一次。
+	retentionProviders = make(map[uint]storage.StorageProvider, len(targetIDs))
+	for i, r := range uploadResults {
 		if r.Status == "success" {
+			retentionProviders[r.StorageTargetID] = uploaded[i]
 			// 主目标成功时始终优先使用它，否则使用第一个成功的备用目标。
 			if !anySuccess || r.StorageTargetID == task.StorageTargetID {
 				selectedStorageTargetID = r.StorageTargetID
