@@ -593,6 +593,9 @@ func (s *BackupTaskService) validateInput(ctx context.Context, existing *model.B
 	if input.MaxBackups < 0 {
 		return apperror.BadRequest("BACKUP_TASK_INVALID", "最大保留份数不能小于 0", nil)
 	}
+	if min(input.KeepDaily, input.KeepWeekly, input.KeepMonthly, input.KeepYearly) < 0 {
+		return apperror.BadRequest("BACKUP_TASK_INVALID", "分层保留份数不能小于 0", nil)
+	}
 	if input.Compression == "" {
 		input.Compression = "gzip"
 	}

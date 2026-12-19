@@ -50,6 +50,38 @@ func assertBackupCopies(t *testing.T, paths []string, record *BackupRecordDetail
 	}
 }
 
+func TestRetentionPreviewLeavesPolicyAndFilesIntact(t *testing.T) {
+	ctx := context.Background()
+	s, paths := newDualTargetTask(t)
+	tasks := NewBackupTaskService(s.tasks, s.targets, s.cipher)
+	tasks.SetExecutionService(s)
+	task, err := s.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.MaxBackups = 10
+	if err := s.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.RunTaskByIDSync(ctx, 1)
+	if err != nil || first.Status != "success" {
+		t.Fatalf("first backup: %+v, %v", first, err)
+	}
+	second, err := s.RunTaskByIDSync(ctx, 1)
+	if err != nil || second.Status != "success" {
+		t.Fatalf("second backup: %+v, %v", second, err)
+	}
+	preview, err := tasks.PreviewRetention(ctx, 1, RetentionPreviewInput{MaxBackups: 1})
+	if err != nil || preview.Total != 2 || preview.Candidates != 1 || preview.CandidateSize != first.FileSize || len(preview.OldestIDs) != 1 || preview.OldestIDs[0] != first.ID {
+		t.Fatalf("preview: %+v, %v", preview, err)
+	}
+	if saved, err := s.tasks.FindByID(ctx, 1); err != nil || saved.MaxBackups != 10 {
+		t.Fatalf("preview changed the stored policy: %v", err)
+	}
+	assertBackupCopies(t, paths, first, true)
+	assertBackupCopies(t, paths, second, true)
+}
+
 func TestRetentionWaitsForDurableSuccessAndCleansAllTargets(t *testing.T) {
 	ctx := context.Background()
 	s, paths := newDualTargetTask(t)

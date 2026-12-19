@@ -77,6 +77,25 @@ func (h *BackupTaskHandler) PreviewSchedule(c *gin.Context) {
 	response.Success(c, items)
 }
 
+func (h *BackupTaskHandler) PreviewRetention(c *gin.Context) {
+	id, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+	defaults := service.DefaultBackupTaskInput()
+	input := service.RetentionPreviewInput{RetentionDays: defaults.RetentionDays, MaxBackups: defaults.MaxBackups}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.Error(c, apperror.BadRequest("RETENTION_INVALID", "保留天数和份数必须为非负整数", err))
+		return
+	}
+	result, err := h.service.PreviewRetention(c.Request.Context(), id, input)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
 func (h *BackupTaskHandler) Create(c *gin.Context) {
 	input := service.DefaultBackupTaskInput()
 	input.Enabled = true
