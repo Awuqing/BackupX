@@ -7,6 +7,45 @@ import (
 	"backupx/server/internal/model"
 )
 
+func TestTaskRemovalPreviewProtectsNewHistoryAndOrdersDependencies(t *testing.T) {
+	ctx := context.Background()
+	s, paths := newDualTargetTask(t)
+	tasks := NewBackupTaskService(s.tasks, s.targets, s.cipher)
+	tasks.SetExecutionService(s)
+	before, err := tasks.PreviewRemoval(ctx, []uint{1})
+	if err != nil || len(before) != 1 || before[0].RecordCount != 0 {
+		t.Fatalf("preview: %+v, %v", before, err)
+	}
+	first, err := s.RunTaskByIDSync(ctx, 1)
+	if err != nil || first.Status != "success" {
+		t.Fatalf("backup: %+v, %v", first, err)
+	}
+	if _, err := tasks.DeleteIfUnchanged(ctx, 1, &before[0].Revision); err == nil {
+		t.Fatal("accepted stale preview")
+	}
+	assertBackupCopies(t, paths, first, true)
+	child, err := tasks.Create(ctx, BackupTaskUpsertInput{Name: "downstream", Type: "file", SourcePath: "/data", StorageTargetID: 1, DependsOnTaskIDs: []uint{1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, err := tasks.PreviewRemoval(ctx, []uint{1})
+	if err != nil || len(one) != 1 || len(one[0].BlockedBy) != 1 || one[0].RecordCount != 1 || one[0].TotalSize != first.FileSize {
+		t.Fatalf("blocked preview: %+v, %v", one, err)
+	}
+	both, err := tasks.PreviewRemoval(ctx, []uint{1, child.ID})
+	if err != nil || len(both) != 2 || both[0].ID != child.ID || both[1].ID != 1 || len(both[1].BlockedBy) != 0 {
+		t.Fatalf("ordered preview: %+v, %v", both, err)
+	}
+	assertBackupCopies(t, paths, first, true)
+	ids := []uint{both[0].ID, both[1].ID}
+	revisions := map[uint]string{ids[0]: both[0].Revision, ids[1]: both[1].Revision}
+	results := tasks.BatchDeleteIfUnchanged(ctx, ids, revisions)
+	if len(results) != 2 || !results[0].Success || !results[1].Success {
+		t.Fatalf("delete after preview: %+v", results)
+	}
+	assertBackupCopies(t, paths, first, false)
+}
+
 func TestDeleteTaskPreflightsLocksAndDownloadsAcrossAllRecords(t *testing.T) {
 	ctx := context.Background()
 	s, paths := newDualTargetTask(t)

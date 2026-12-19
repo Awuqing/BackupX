@@ -22,6 +22,10 @@ type DeleteResult struct {
 }
 
 func (s *BackupTaskService) Delete(ctx context.Context, id uint) (*DeleteResult, error) {
+	return s.DeleteIfUnchanged(ctx, id, nil)
+}
+
+func (s *BackupTaskService) DeleteIfUnchanged(ctx context.Context, id uint, expected *string) (*DeleteResult, error) {
 	release := s.tasks.TryRemove(id)
 	if release == nil {
 		return nil, apperror.Conflict("BACKUP_TASK_IN_USE", "该任务正在执行、修改或删除，请稍后重试", nil)
@@ -55,6 +59,15 @@ func (s *BackupTaskService) Delete(ctx context.Context, id uint) (*DeleteResult,
 			return nil, err
 		}
 		defer unlock()
+	}
+	if expected != nil {
+		stats, err := s.tasks.RemovalStats(ctx, []uint{id})
+		if err != nil {
+			return nil, apperror.Internal("BACKUP_RECORD_LIST_FAILED", "无法复查备份历史", err)
+		}
+		if *expected != removalRevision(existing, stats[id]) {
+			return nil, apperror.Conflict("BACKUP_TASK_CHANGED", "任务配置或备份历史已变化，请重新预览后再删除", nil)
+		}
 	}
 	restoreSchedule := func(cause error) error {
 		if s.scheduler == nil {

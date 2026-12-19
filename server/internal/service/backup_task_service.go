@@ -230,12 +230,21 @@ func (s *BackupTaskService) BatchToggle(ctx context.Context, ids []uint, enabled
 
 // BatchDeleteTasks 批量删除任务。
 func (s *BackupTaskService) BatchDeleteTasks(ctx context.Context, ids []uint) []BatchResult {
+	return s.BatchDeleteIfUnchanged(ctx, ids, nil)
+}
+
+func (s *BackupTaskService) BatchDeleteIfUnchanged(ctx context.Context, ids []uint, expected map[uint]string) []BatchResult {
 	results := make([]BatchResult, 0, len(ids))
 	for _, id := range ids {
 		if id == 0 {
 			continue
 		}
-		result, err := s.Delete(ctx, id)
+		var revision *string
+		if expected != nil {
+			value := expected[id]
+			revision = &value
+		}
+		result, err := s.DeleteIfUnchanged(ctx, id, revision)
 		item := BatchResult{ID: id, Success: err == nil}
 		if err != nil {
 			item.Error = appErrorMessage(err)
