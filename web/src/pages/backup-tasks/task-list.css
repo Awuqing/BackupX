@@ -10,6 +10,8 @@
 @media (max-width: 1120px) {
   .bx-task-page-check {
     display: flex;
+    box-sizing: border-box;
+    padding-inline-end: 6px;
     align-items: center;
     justify-content: space-between;
     width: 100%;
