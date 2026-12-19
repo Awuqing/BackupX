@@ -385,51 +385,19 @@ func (s *RestoreService) executeLocally(ctx context.Context, restoreID uint, tas
 		logger.Errorf("%v", chainErr)
 		return
 	}
-	if mysqlRunner, ok := runner.(*backup.MySQLRunner); ok {
-		paths := make([]string, 0, len(chain))
-		for i := range chain {
-			artifact, err := s.downloadRestoreArtifact(ctx, &chain[i], tempDir, logger)
-			if err == nil {
-				artifact, err = mysqlRunner.PrepareRestore(ctx, spec, artifact, logger)
-			}
-			if err != nil {
-				errMessage = err.Error()
-				logger.Errorf("MySQL 恢复预检失败：%v", err)
-				return
-			}
-			paths = append(paths, artifact)
-		}
-		for _, artifact := range paths {
-			if err := runner.Restore(ctx, spec, artifact, logger); err != nil {
-				errMessage = err.Error()
-				logger.Errorf("MySQL 恢复失败：%v", err)
-				return
-			}
-		}
-		status = model.RestoreRecordStatusSuccess
-		logger.Infof("MySQL 恢复执行成功")
-		return
-	}
 	logger.Infof("开始执行 %s 恢复（恢复链含 %d 个备份）", spec.Type, len(chain))
-	for idx := range chain {
-		rec := chain[idx]
-		if len(chain) > 1 {
-			logger.Infof("恢复链 [%d/%d]：应用备份记录 #%d（%s）", idx+1, len(chain), rec.ID, backupKindLabel(rec.BackupKind))
-		}
-		if err := s.restoreArtifact(ctx, &rec, spec, runner, tempDir, logger); err != nil {
-			errMessage = err.Error()
-			logger.Errorf("恢复执行失败：%v", err)
-			return
-		}
+	if err := s.restoreChain(ctx, chain, spec, runner, tempDir, logger); err != nil {
+		errMessage = err.Error()
+		logger.Errorf("恢复执行失败：%v", err)
+		return
 	}
 	status = model.RestoreRecordStatusSuccess
 	logger.Infof("恢复执行成功")
 }
 
-// restoreArtifact 下载、完整性校验、解密解压并通过 runner 应用单个备份记录的归档。
-// 每个记录使用独立子目录，避免恢复链中基线/差异的同名归档相互覆盖。
-func (s *RestoreService) restoreArtifact(ctx context.Context, record *model.BackupRecord, spec backup.TaskSpec, runner backup.BackupRunner, parentTempDir string, logger *backup.ExecutionLogger) error {
-	if record.BackupKind == model.BackupKindRepository {
+// 所有归档先完成下载、校验、解密和解压，避免差异文件损坏时已经用基线覆盖当前数据。
+func (s *RestoreService) restoreChain(ctx context.Context, chain []model.BackupRecord, spec backup.TaskSpec, runner backup.BackupRunner, tempDir string, logger *backup.ExecutionLogger) error {
+	if record := chain[0]; record.BackupKind == model.BackupKindRepository {
 		provider, err := s.resolveProvider(ctx, record.StorageTargetID)
 		if err != nil {
 			return err
@@ -437,11 +405,29 @@ func (s *RestoreService) restoreArtifact(ctx context.Context, record *model.Back
 		logger.Infof("读取 CDC 仓库快照：%s", record.StoragePath)
 		return backup.NewRepositoryStore(s.cipher.Key()).Restore(ctx, provider, record.StoragePath, record.Checksum, spec, logger)
 	}
-	preparedPath, err := s.downloadRestoreArtifact(ctx, record, parentTempDir, logger)
-	if err != nil {
-		return err
+	paths := make([]string, len(chain))
+	for i := range chain {
+		artifact, err := s.downloadRestoreArtifact(ctx, &chain[i], tempDir, logger)
+		if mysqlRunner, ok := runner.(*backup.MySQLRunner); ok && err == nil {
+			artifact, err = mysqlRunner.PrepareRestore(ctx, spec, artifact, logger)
+		}
+		if err != nil {
+			return fmt.Errorf("备份 #%d 恢复预检失败：%w", chain[i].ID, err)
+		}
+		paths[i] = artifact
 	}
-	return runner.Restore(ctx, spec, preparedPath, logger)
+	for i, artifact := range paths {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if len(chain) > 1 {
+			logger.Infof("恢复链 [%d/%d]：应用备份记录 #%d（%s）", i+1, len(chain), chain[i].ID, backupKindLabel(chain[i].BackupKind))
+		}
+		if err := runner.Restore(ctx, spec, artifact, logger); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *RestoreService) buildRestoreChain(ctx context.Context, record *model.BackupRecord) ([]model.BackupRecord, error) {

@@ -737,3 +737,42 @@ func TestRestoreSelectionUsesSnapshotAndAlternateDirectory(t *testing.T) {
 		t.Fatalf("restored %v: %v", files, err)
 	}
 }
+
+func TestRestoreDoesNotApplyBaselineWhenDifferentialIsCorrupt(t *testing.T) {
+	h := newRestoreTestHarness(t, false)
+	ctx := context.Background()
+	task, err := h.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.BackupMode = model.BackupModeDifferential
+	if err := h.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	if full, err := h.execution.RunTaskByIDSync(ctx, 1); err != nil || full.Status != "success" {
+		t.Fatalf("full: %+v %v", full, err)
+	}
+	name := filepath.Join(h.sourceDir, "index.html")
+	if err := os.WriteFile(name, []byte("next"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	diff, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil || diff.BackupKind != model.BackupKindDifferential || diff.Status != "success" {
+		t.Fatalf("diff: %+v %v", diff, err)
+	}
+	if err := os.WriteFile(filepath.Join(h.storageDir, filepath.FromSlash(diff.StoragePath)), []byte("incomplete"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte("active"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h.service.async = func(job func(context.Context)) bool { job(ctx); return true }
+	detail, err := h.service.Start(ctx, diff.ID, "test")
+	if err != nil || detail.Status != "failed" || !strings.Contains(detail.ErrorMessage, "完整性校验失败") {
+		t.Fatalf("restore: %+v %v", detail, err)
+	}
+	got, err := os.ReadFile(name)
+	if err != nil || string(got) != "active" {
+		t.Fatalf("baseline overwrote current data: %q %v", got, err)
+	}
+}
