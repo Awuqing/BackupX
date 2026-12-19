@@ -27,6 +27,7 @@ type NotificationUpsertInput struct {
 }
 
 type NotificationSummary struct {
+	LoginOTP   bool      `json:"loginOtp"`
 	ID         uint      `json:"id"`
 	Name       string    `json:"name"`
 	Type       string    `json:"type"`
@@ -105,6 +106,9 @@ func (s *NotificationService) Update(ctx context.Context, id uint, input Notific
 	if existing == nil {
 		return nil, apperror.New(http.StatusNotFound, "NOTIFICATION_NOT_FOUND", "通知配置不存在", fmt.Errorf("notification %d not found", id))
 	}
+	if existing.LoginOTP {
+		return nil, protectedOTPChannel()
+	}
 	if err := s.validateInput(ctx, existing.ID, input); err != nil {
 		return nil, err
 	}
@@ -127,6 +131,9 @@ func (s *NotificationService) Delete(ctx context.Context, id uint) error {
 	}
 	if item == nil {
 		return apperror.New(http.StatusNotFound, "NOTIFICATION_NOT_FOUND", "通知配置不存在", fmt.Errorf("notification %d not found", id))
+	}
+	if item.LoginOTP {
+		return protectedOTPChannel()
 	}
 	if err := s.notifications.Delete(ctx, id); err != nil {
 		return apperror.Internal("NOTIFICATION_DELETE_FAILED", "无法删除通知配置", err)
@@ -488,6 +495,7 @@ func (s *NotificationService) toDetail(item *model.Notification) (*NotificationD
 
 func toNotificationSummary(item *model.Notification) NotificationSummary {
 	return NotificationSummary{
+		LoginOTP:   item.LoginOTP,
 		ID:         item.ID,
 		Name:       item.Name,
 		Type:       item.Type,
