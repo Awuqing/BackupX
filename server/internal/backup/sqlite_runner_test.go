@@ -3,9 +3,11 @@ package backup
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/glebarez/sqlite"
 )
@@ -98,4 +100,70 @@ func TestSQLiteRunnerIncludesCommittedWALOnly(t *testing.T) {
 	}
 	expectSQLiteRow(t, snapshot.ArtifactPath, "committed")
 	expectSQLiteRow(t, source, "committed")
+}
+
+func TestSQLiteRunnerRestoreValidatesBeforeReplacingAndHandlesWAL(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "destination.db")
+	db := sqliteFixture(t, dbPath)
+	execSQLite(t, db, "PRAGMA journal_mode=WAL")
+	execSQLite(t, db, "CREATE TABLE entries(value TEXT); INSERT INTO entries(rowid,value) VALUES(42,'current')")
+	task := TaskSpec{Name: "test", Type: "sqlite", TempDir: dir, Database: DatabaseSpec{Path: dbPath}}
+	runner := NewSQLiteRunner()
+	prior, err := runner.Run(t.Context(), task, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	execSQLite(t, db, "UPDATE entries SET value='recent'")
+	truncated := filepath.Join(dir, "truncated.db")
+	data, err := os.ReadFile(prior.ArtifactPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(truncated, data[:len(data)/2], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.Restore(t.Context(), task, truncated, NopLogWriter{}); err == nil {
+		t.Fatal("accepted truncated SQLite")
+	}
+	expectSQLiteRow(t, dbPath, "recent")
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(t.Context(), "UPDATE entries SET value='locked'"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	restoreErr := runner.Restore(ctx, task, prior.ArtifactPath, NopLogWriter{})
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(restoreErr, context.DeadlineExceeded) {
+		t.Fatalf("locked restore: %v", restoreErr)
+	}
+	expectSQLiteRow(t, dbPath, "recent")
+	if err := runner.Restore(t.Context(), task, prior.ArtifactPath, NopLogWriter{}); err != nil {
+		t.Fatal(err)
+	}
+	expectSQLiteRow(t, dbPath, "current")
+	task.Database.Path = filepath.Join(dir, "new", "restored.db")
+	if err := runner.Restore(t.Context(), task, prior.ArtifactPath, NopLogWriter{}); err != nil {
+		t.Fatal(err)
+	}
+	expectSQLiteRow(t, task.Database.Path, "current")
+	task.Database.Path = filepath.Join(dir, "orphan.db")
+	if err := os.WriteFile(task.Database.Path+"-wal", []byte("orphan"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.Restore(t.Context(), task, prior.ArtifactPath, NopLogWriter{}); err == nil {
+		t.Fatal("overwrote orphan WAL")
+	}
+	if _, err := os.Stat(task.Database.Path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected destination: %v", err)
+	}
+	if files, err := filepath.Glob(filepath.Join(dir, ".backupx-sqlite-*")); err != nil || len(files) != 0 {
+		t.Fatalf("temporary files: %v %v", files, err)
+	}
 }

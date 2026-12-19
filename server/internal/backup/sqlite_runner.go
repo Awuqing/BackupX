@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,34 +49,72 @@ func (r *SQLiteRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter)
 	return &RunResult{ArtifactPath: artifactPath, FileName: filepath.Base(artifactPath), TempDir: tempDir}, nil
 }
 
-func (r *SQLiteRunner) Restore(_ context.Context, task TaskSpec, artifactPath string, writer LogWriter) error {
-	dbPath := filepath.Clean(strings.TrimSpace(task.Database.Path))
-	if dbPath == "" {
+func (r *SQLiteRunner) Restore(ctx context.Context, task TaskSpec, artifactPath string, writer LogWriter) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if strings.TrimSpace(task.Database.Path) == "" {
 		return fmt.Errorf("sqlite database path is required")
 	}
-	if err := copyFile(artifactPath, dbPath); err != nil {
+	dbPath, err := filepath.Abs(strings.TrimSpace(task.Database.Path))
+	if err != nil {
+		return err
+	}
+	source, err := os.Stat(artifactPath)
+	if err != nil {
+		return fmt.Errorf("stat sqlite artifact: %w", err)
+	}
+	if !source.Mode().IsRegular() {
+		return fmt.Errorf("expected a SQLite database file")
+	}
+	target, err := os.Stat(dbPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("stat SQLite destination: %w", err)
+	}
+	if target != nil && (!target.Mode().IsRegular() || os.SameFile(source, target)) {
+		return fmt.Errorf("invalid SQLite restore destination")
+	}
+	if _, err := VerifySQLiteIntegrity(ctx, artifactPath); err != nil {
+		return fmt.Errorf("validate SQLite before restore: %w", err)
+	}
+	if target != nil {
+		// 由 SQLite 对原库加锁并管理 WAL，禁止直接截断文件或删除关联日志。
+		if err := sqliteSnapshot(ctx, artifactPath, dbPath); err != nil {
+			return err
+		}
+	} else if err := restoreNewSQLite(ctx, artifactPath, dbPath); err != nil {
 		return err
 	}
 	writer.WriteLine("SQLite 数据库已恢复")
 	return nil
 }
 
-func copyFile(sourcePath string, targetPath string) error {
-	source, err := os.Open(sourcePath)
+// 新库先在同一目录写完并关闭，再以不覆盖已有文件的方式发布。
+func restoreNewSQLite(ctx context.Context, source, destination string) (err error) {
+	dir := filepath.Dir(destination)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".backupx-sqlite-*")
 	if err != nil {
-		return fmt.Errorf("open source file: %w", err)
+		return err
 	}
-	defer source.Close()
-	if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
-		return fmt.Errorf("create target directory: %w", err)
+	defer func() { err = errors.Join(err, os.Remove(tmp.Name())) }()
+	if err := tmp.Close(); err != nil {
+		return err
 	}
-	target, err := os.Create(targetPath)
-	if err != nil {
-		return fmt.Errorf("create target file: %w", err)
+	if err := sqliteSnapshot(ctx, source, tmp.Name()); err != nil {
+		return err
 	}
-	defer target.Close()
-	if _, err := io.Copy(target, source); err != nil {
-		return fmt.Errorf("copy file content: %w", err)
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if _, err := os.Lstat(destination + suffix); err == nil {
+			return fmt.Errorf("SQLite destination has an existing %s file", suffix)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
-	return nil
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return os.Link(tmp.Name(), destination)
 }
