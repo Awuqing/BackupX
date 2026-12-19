@@ -24,11 +24,12 @@ import type {
   NotificationSummary,
 } from '../../types/notifications'
 import { resolveErrorMessage } from '../../utils/error'
-import { canWrite } from '../../utils/permissions'
+import { canWrite, isAdmin } from '../../utils/permissions'
 import { RecordPagination } from '../backup-records/RecordControls'
 import { changeRecordFilter, positiveId, recordPageSizes } from '../backup-records/record-filters'
 import { AlertCoverage } from './AlertCoverage'
 import { ChannelTable } from './ChannelTable'
+import { LoginDeliveryDrawer } from './LoginDeliveryDrawer'
 import './notifications.css'
 
 const events = new Set<string>()
@@ -49,7 +50,10 @@ function matches(item: NotificationSummary, view: (typeof views)[number]) {
 
 export function NotificationsPage() {
   const { t } = useTranslation()
-  const write = canWrite(useAuthStore((state) => state.user))
+  const user = useAuthStore((state) => state.user)
+  const write = canWrite(user)
+  const admin = isAdmin(user)
+  const [delivery, setDelivery] = useState<NotificationSummary[]>()
   const [params, setParams] = useSearchParams()
   const { result, refresh, error, loading } = useLiveQuery(
     null,
@@ -104,7 +108,12 @@ export function NotificationsPage() {
     setEditing(id)
     try {
       const source = await getNotification(id, request.signal)
-      if (!request.signal.aborted) setEditor({ source })
+      if (!request.signal.aborted) {
+        if (source.loginOtp) {
+          refresh()
+          Message.warning(t('loginDelivery.protected'))
+        } else setEditor({ source })
+      }
     } catch (reason) {
       if (!request.signal.aborted)
         Message.error(resolveErrorMessage(reason, t('notification.loadFailed')))
@@ -166,6 +175,11 @@ export function NotificationsPage() {
         <Button icon={<IconRefresh />} loading={loading} onClick={refresh}>
           {t('common.refresh')}
         </Button>
+        {admin && (
+          <Button disabled={!result || !!editing || loading} onClick={() => setDelivery(items)}>
+            {t('loginDelivery.title')}
+          </Button>
+        )}
         {write && (
           <Button
             type="primary"
@@ -231,6 +245,16 @@ export function NotificationsPage() {
         )}
         <RecordPagination result={{ page, pageSize, total: filtered.length }} change={change} />
       </section>
+      {admin && delivery && (
+        <LoginDeliveryDrawer
+          channels={delivery}
+          close={() => setDelivery(undefined)}
+          saved={() => {
+            setDelivery(undefined)
+            refresh()
+          }}
+        />
+      )}
       {write && editor && (
         <NotificationFormDrawer
           visible

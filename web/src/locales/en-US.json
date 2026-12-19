@@ -1271,6 +1271,8 @@
     "emptySms": "Create and enable an SMS gateway webhook first.",
     "choose": "Choose a delivery channel",
     "saved": "Sign-in delivery updated",
-    "failed": "Could not update sign-in delivery. Refresh and try again."
+    "failed": "Could not update sign-in delivery. Refresh and try again.",
+    "protected": "This channel handles sign-in codes. Replace or unassign it before editing.",
+    "locked": "Used for sign-in"
   }
 }

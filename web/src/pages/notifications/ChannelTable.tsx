@@ -27,7 +27,7 @@ export function ChannelTable({ items, loading, editing, write, edit, confirm }: 
       render: (_, item) => (
         <div className="bx-stack">
           <div className="bx-actions">
-            {write ? (
+            {write && !item.loginOtp ? (
               <button
                 className="bx-link"
                 type="button"
@@ -42,6 +42,11 @@ export function ChannelTable({ items, loading, editing, write, edit, confirm }: 
             <Tag size="small" color={item.enabled ? 'green' : 'gray'}>
               {t(item.enabled ? 'common.enabled' : 'common.disabled')}
             </Tag>
+            {item.loginOtp && (
+              <Tag size="small" color="blue">
+                {t(item.type === 'email' ? 'loginDelivery.email' : 'loginDelivery.sms')}
+              </Tag>
+            )}
           </div>
           <span className="bx-muted">
             {getNotificationTypeLabel(item.type)} · #{item.id}
@@ -93,15 +98,17 @@ export function ChannelTable({ items, loading, editing, write, edit, confirm }: 
       className: 'bx-row-actions',
       render: (_, item) => (
         <div className="bx-channel-buttons">
-          <Button
-            type="text"
-            size="small"
-            loading={editing === item.id}
-            disabled={!!editing}
-            onClick={() => edit(item.id)}
-          >
-            {t('common.edit')}
-          </Button>
+          {!item.loginOtp && (
+            <Button
+              type="text"
+              size="small"
+              loading={editing === item.id}
+              disabled={!!editing}
+              onClick={() => edit(item.id)}
+            >
+              {t('common.edit')}
+            </Button>
+          )}
           <Button
             type="text"
             size="small"
@@ -110,15 +117,18 @@ export function ChannelTable({ items, loading, editing, write, edit, confirm }: 
           >
             {t('notification.test')}
           </Button>
-          <Button
-            type="text"
-            size="small"
-            status="danger"
-            disabled={!!editing}
-            onClick={() => confirm('delete', item)}
-          >
-            {t('common.delete')}
-          </Button>
+          {!item.loginOtp && (
+            <Button
+              type="text"
+              size="small"
+              status="danger"
+              disabled={!!editing}
+              onClick={() => confirm('delete', item)}
+            >
+              {t('common.delete')}
+            </Button>
+          )}
+          {item.loginOtp && <span className="bx-muted">{t('loginDelivery.locked')}</span>}
         </div>
       ),
     })
