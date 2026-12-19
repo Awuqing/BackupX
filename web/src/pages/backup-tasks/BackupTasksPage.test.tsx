@@ -5,11 +5,18 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { useAuthStore } from '../../stores/auth'
 import { useEventStore } from '../../stores/events'
 import { listStorageTargets } from '../../services/storage-targets'
-import { exportBackupTasks, listBackupTasks } from '../../services/backup-tasks'
+import {
+  batchRunTasks,
+  batchToggleTasks,
+  exportBackupTasks,
+  listBackupTasks,
+} from '../../services/backup-tasks'
 import { BackupTasksPage } from './BackupTasksPage'
 
 vi.mock('../../services/backup-tasks', () => ({
   exportBackupTasks: vi.fn(),
+  batchRunTasks: vi.fn(),
+  batchToggleTasks: vi.fn(),
   getBackupTask: async () => ({
     id: 7,
     name: '订单归档',
@@ -185,4 +192,48 @@ it('shows live triggers, GFS retention, legacy empty rules and related resources
   )
   fireEvent.click(screen.getByRole('link', { name: '异地文件' }))
   await waitFor(() => expect(screen.queryByText('订单归档')).toBeNull())
+})
+
+it('links each accepted run and keeps only the rejected task selected for the next action', async () => {
+  useAuthStore.setState({ user: { id: 1, username: 'ops', displayName: 'Ops', role: 'operator' } })
+  vi.mocked(batchRunTasks).mockResolvedValueOnce([
+    { id: 8, success: false, error: '节点离线' },
+    { id: 7, success: true, recordId: 91 },
+  ])
+  render(
+    <MemoryRouter>
+      <BackupTasksPage />
+    </MemoryRouter>,
+  )
+  await screen.findByText('订单归档')
+  fireEvent.click(screen.getAllByRole('checkbox')[0])
+  fireEvent.click(screen.getByText('批量执行'))
+  expect(await screen.findByText('节点离线')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: '查看记录 #91' })).toHaveAttribute(
+    'href',
+    '/backup/records?taskId=7&recordId=91',
+  )
+  fireEvent.click(screen.getByRole('button', { name: /未通过/ }))
+  expect(screen.queryByText('查看记录 #91')).toBeNull()
+  fireEvent.click(screen.getByText('完成'))
+  expect(screen.getByText('已选 1 个任务')).toBeInTheDocument()
+  fireEvent.click(screen.getByText('导出选中 JSON'))
+  await waitFor(() => expect(exportBackupTasks).toHaveBeenCalledWith([8]))
+})
+
+it('does not reselect or silently retry tasks after losing the response', async () => {
+  useAuthStore.setState({ user: { id: 1, username: 'ops', displayName: 'Ops', role: 'operator' } })
+  vi.mocked(batchToggleTasks).mockRejectedValueOnce(new Error('network offline'))
+  render(
+    <MemoryRouter>
+      <BackupTasksPage />
+    </MemoryRouter>,
+  )
+  await screen.findByText('订单归档')
+  fireEvent.click(screen.getAllByRole('checkbox')[0])
+  fireEvent.click(screen.getByText('批量停用'))
+  expect(await screen.findByText(/请刷新任务列表并核对当前状态/)).toBeInTheDocument()
+  expect(screen.queryByText('批量执行')).toBeNull()
+  expect(batchToggleTasks).toHaveBeenCalledExactlyOnceWith([7, 8], false)
+  expect(screen.getAllByRole('link', { name: '查看任务' })).toHaveLength(2)
 })

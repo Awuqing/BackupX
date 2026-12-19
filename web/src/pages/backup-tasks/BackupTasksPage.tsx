@@ -28,6 +28,8 @@ import {
   protectionFilters,
   taskTags,
 } from './task-filters'
+import { TaskBatchDialog } from './TaskBatchDialog'
+import { taskBatchRows, type BatchAction, type TaskBatch } from './task-batch'
 import { TaskImportDrawer } from './TaskImportDrawer'
 import { TaskRemovalDialog } from './TaskRemovalDialog'
 import { BackupTaskDetailDrawer } from '../../components/backup-tasks/BackupTaskDetailDrawer'
@@ -94,7 +96,9 @@ export function BackupTasksPage() {
   const [filters, setFilters] = useSearchParams()
   const [selection, setSelectedIds] = useState<number[]>([])
   const [showGraph, setShowGraph] = useState(false)
+  const [batchResult, setBatchResult] = useState<TaskBatch>()
   const [batchLoading, setBatchLoading] = useState(false)
+  const batchInFlight = useRef(false)
   const [removalIds, setRemovalIds] = useState<number[]>()
   const [importFile, setImportFile] = useState<File>()
 
@@ -262,40 +266,36 @@ export function BackupTasksPage() {
     }
   }
 
-  // 批量操作辅助
-  async function runBatch(action: 'run' | 'enable' | 'disable') {
-    if (selectedIds.length === 0) {
-      Message.info('请先选择要操作的任务')
-      return
-    }
+  async function runBatch(action: BatchAction) {
+    if (!writable || batchInFlight.current || !selectedIds.length) return
+    batchInFlight.current = true
     setBatchLoading(true)
+    let result: TaskBatch
     try {
-      let results
-      switch (action) {
-        case 'run':
-          results = await batchRunTasks(selectedIds)
-          break
-        case 'enable':
-          results = await batchToggleTasks(selectedIds, true)
-          break
-        case 'disable':
-          results = await batchToggleTasks(selectedIds, false)
-          break
-      }
-      const succ = results.filter((r) => r.success).length
-      const fail = results.length - succ
-      if (fail === 0) {
-        Message.success(`成功处理 ${succ} 个任务`)
-      } else {
-        Message.warning(`成功 ${succ} / 失败 ${fail}，详情见通知`)
-      }
-      setSelectedIds([])
-      await loadData()
+      const results =
+        action === 'run'
+          ? await batchRunTasks(selectedIds)
+          : await batchToggleTasks(selectedIds, action === 'enable')
+      result = { action, rows: taskBatchRows(selectedIds, tasks, results) }
     } catch (e) {
-      Message.error(resolveErrorMessage(e, '批量操作失败'))
-    } finally {
-      setBatchLoading(false)
+      result = {
+        action,
+        rows: taskBatchRows(selectedIds, tasks, []),
+        error: resolveErrorMessage(e, t('batchTasks.failed')),
+      }
     }
+
+    // 只从当前选择中移除已提交且无需重试的任务，保留期间修改的其他勾选。
+    const finished = new Set(
+      result.rows.filter((row) => row.state !== 'rejected').map((row) => row.id),
+    )
+    setSelectedIds((previous) => previous.filter((id) => !finished.has(id)))
+    if (action === 'run' || result.rows.some((row) => row.state !== 'accepted'))
+      setBatchResult(result)
+    else Message.success(t('batchTasks.done', { count: result.rows.length }))
+    batchInFlight.current = false
+    setBatchLoading(false)
+    await loadData()
   }
 
   async function handleCreateStorageTarget(value: StorageTargetPayload) {
@@ -619,20 +619,20 @@ export function BackupTasksPage() {
 
         {writable && selectedIds.length > 0 && (
           <div className="bx-tools" style={{ backgroundColor: 'var(--color-fill-2)' }}>
-            <Typography.Text bold>已选 {selectedIds.length} 个任务：</Typography.Text>
+            <span>{t('batchTasks.selected', { count: selectedIds.length })}</span>
             <Button
               size="small"
               type="primary"
               loading={batchLoading}
               onClick={() => void runBatch('run')}
             >
-              批量执行
+              {t('batchTasks.run')}
             </Button>
             <Button size="small" loading={batchLoading} onClick={() => void runBatch('enable')}>
-              批量启用
+              {t('batchTasks.enable')}
             </Button>
             <Button size="small" loading={batchLoading} onClick={() => void runBatch('disable')}>
-              批量停用
+              {t('batchTasks.disable')}
             </Button>
             <Button
               size="small"
@@ -640,7 +640,7 @@ export function BackupTasksPage() {
               loading={batchLoading}
               onClick={() => setRemovalIds(selectedIds)}
             >
-              批量删除
+              {t('batchTasks.delete')}
             </Button>
             <Button size="small" type="text" onClick={() => setSelectedIds([])}>
               取消
@@ -689,6 +689,9 @@ export function BackupTasksPage() {
         onStorageTargetCreated={reloadStorageTargets}
       />
 
+      {writable && batchResult && (
+        <TaskBatchDialog result={batchResult} close={() => setBatchResult(undefined)} />
+      )}
       {writable && removalIds && (
         <TaskRemovalDialog
           ids={removalIds}
