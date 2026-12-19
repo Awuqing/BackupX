@@ -19,3 +19,29 @@
   display: flex;
   flex-wrap: wrap;
 }
+
+.bx-login-delivery {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--bx-navy);
+  line-height: 1.6;
+}
+.bx-login-route {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--bx-line);
+  cursor: pointer;
+}
+.bx-login-route input {
+  flex: none;
+  margin: 0;
+  width: 16px;
+  height: 16px;
+}
+.bx-login-route span:first-of-type {
+  flex: 1;
+  min-width: 0;
+}
