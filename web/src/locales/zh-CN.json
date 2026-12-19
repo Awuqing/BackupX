@@ -1214,6 +1214,22 @@
     "saveHint": "这些恢复码只显示一次，每个仅可用一次。请将它们保存在安全的离线位置。",
     "copy": "复制恢复码",
     "manualCopy": "无法写入剪贴板，请选中上方恢复码手动复制。",
-    "acknowledge": "我已保存恢复码"
+    "acknowledge": "我已保存恢复码",
+    "passkeys": "通行密钥",
+    "devices": "可信设备",
+    "current": "当前浏览器",
+    "passkeyHint": "登录时可以使用通行密钥或安全密钥完成第二步验证。",
+    "register": "注册本机通行密钥",
+    "noneRegistered": "尚未注册通行密钥。",
+    "deviceHint": "可信设备在 30 天内可跳过第二步验证。移除信任会影响后续登录，当前会话将保留。",
+    "noDevices": "暂无有效的可信设备。",
+    "revoke": "移除信任",
+    "deleteKey": "移除密钥",
+    "removeDevice": "移除“{{name}}”的信任后，下次登录需要再次验证。",
+    "removeCredential": "移除“{{name}}”后，这把密钥将无法用于登录。",
+    "lastUsed": "最近使用 {{time}}",
+    "created": "注册于 {{time}}",
+    "expires": "到期 {{time}}",
+    "loadFailed": "设备列表加载失败。"
   }
 }

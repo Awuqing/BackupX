@@ -1214,6 +1214,22 @@
     "saveHint": "These codes are shown only once. Each works once. Keep a copy in a safe offline location.",
     "copy": "Copy codes",
     "manualCopy": "Clipboard access is unavailable. Select and copy the codes above.",
-    "acknowledge": "I saved my codes"
+    "acknowledge": "I saved my codes",
+    "passkeys": "Passkeys",
+    "devices": "Trusted devices",
+    "current": "This browser",
+    "passkeyHint": "Use a passkey or security key for the second step at sign-in.",
+    "register": "Register a passkey",
+    "noneRegistered": "No passkeys registered.",
+    "deviceHint": "Trusted devices can skip the second step for 30 days. Removing trust affects future sign-ins and keeps current sessions active.",
+    "noDevices": "No trusted devices.",
+    "revoke": "Remove trust",
+    "deleteKey": "Remove key",
+    "removeDevice": "“{{name}}” will require a second step at the next sign-in.",
+    "removeCredential": "Removing “{{name}}” prevents this key from being used at sign-in.",
+    "lastUsed": "Last used {{time}}",
+    "created": "Registered {{time}}",
+    "expires": "Expires {{time}}",
+    "loadFailed": "Could not load this list."
   }
 }
