@@ -17,7 +17,7 @@
 
 .admin-section__header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
@@ -25,6 +25,9 @@
 
 .admin-section__title {
   margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 24px;
 }
 
 .admin-section__description {
@@ -35,18 +38,34 @@
 .admin-summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 24px;
-  padding: 16px 20px;
-  border: 1px solid var(--color-border-2);
+  gap: 1px;
+  border: 1px solid var(--bx-line);
   border-radius: 3px;
-  background: var(--color-bg-2);
+  background: var(--bx-line);
 }
 
 .admin-summary__item {
+  align-items: flex-start;
+  background: var(--color-bg-2);
+  border: 0;
+  padding: 14px 16px;
+  text-align: left;
+  font: inherit;
   display: flex;
   min-width: 0;
   flex-direction: column;
   gap: 4px;
+}
+
+button.admin-summary__item {
+  cursor: pointer;
+}
+button.admin-summary__item:hover,
+button.admin-summary__item[aria-pressed='true'] {
+  background: #edf4ff;
+}
+button.admin-summary__item[aria-pressed='true'] .admin-summary__value {
+  color: #1856cd;
 }
 
 .admin-summary__value {
@@ -154,10 +173,6 @@
 }
 
 @media (max-width: 1440px) {
-  .admin-summary {
-    gap: 16px;
-  }
-
   .admin-toolbar {
     align-items: flex-start;
     flex-direction: column;
@@ -172,7 +187,9 @@
 @media (max-width: 800px) {
   .admin-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: 14px;
+  }
+  .admin-summary__item {
+    padding: 10px 12px;
   }
   .admin-section__header > div:first-child {
     width: 100%;
