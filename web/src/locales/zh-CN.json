@@ -80,12 +80,11 @@
     "setupTitle": "系统初始化",
     "welcomeTitle": "欢迎回来",
     "setupSubtitle": "请创建首个管理员账户以完成初始化。",
-    "welcomeSubtitle": "请输入管理员账户信息登录控制台。",
+    "welcomeSubtitle": "请输入账号信息登录控制台。",
     "displayName": "显示名称",
     "displayNamePlaceholder": "请输入管理员显示名称",
     "usernamePlaceholder": "请输入管理员用户名",
     "passwordPlaceholder": "请输入密码",
-    "setupPasswordPlaceholder": "请输入至少 8 位密码",
     "setupSubmit": "创建管理员并登录",
     "setupSuccess": "初始化完成，正在进入控制台...",
     "loginSuccess": "登录成功",
@@ -127,7 +126,8 @@
     "passwordRenewed": "密码已修改，请重新登录。",
     "mfaRenewed": "多因素认证已重置，请重新登录。",
     "passwordRenewHint": "修改密码会结束该账号在所有设备上的登录。",
-    "mfaResetHint": "重置将清除该账号的多因素认证和可信设备，结束现有登录。下次可仅凭密码登录。"
+    "mfaResetHint": "重置将清除该账号的多因素认证和可信设备，结束现有登录。下次可仅凭密码登录。",
+    "loginNameHint": "请输入用户名"
   },
   "dashboard": {
     "title": "仪表盘",

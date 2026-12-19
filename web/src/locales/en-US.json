@@ -80,12 +80,11 @@
     "setupTitle": "System setup",
     "welcomeTitle": "Welcome back",
     "setupSubtitle": "Create the first administrator account.",
-    "welcomeSubtitle": "Enter an administrator account to open the console.",
+    "welcomeSubtitle": "Sign in with your BackupX account.",
     "displayName": "Display name",
     "displayNamePlaceholder": "Administrator display name",
     "usernamePlaceholder": "Administrator username",
     "passwordPlaceholder": "Password",
-    "setupPasswordPlaceholder": "At least 8 characters",
     "setupSubmit": "Create administrator and sign in",
     "setupSuccess": "Setup complete. Opening the console...",
     "loginSuccess": "Signed in",
@@ -127,7 +126,8 @@
     "passwordRenewed": "Password changed. Sign in again.",
     "mfaRenewed": "MFA reset. Sign in again.",
     "passwordRenewHint": "Changing the password signs this account out on every device.",
-    "mfaResetHint": "Resetting removes MFA and trusted devices and signs the user out. A password alone will be enough to sign in."
+    "mfaResetHint": "Resetting removes MFA and trusted devices and signs the user out. A password alone will be enough to sign in.",
+    "loginNameHint": "Username"
   },
   "dashboard": {
     "title": "Dashboard",

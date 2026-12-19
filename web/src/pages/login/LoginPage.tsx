@@ -381,7 +381,7 @@ export function LoginPage() {
                 >
                   <Input
                     autoComplete="username"
-                    placeholder={t('auth.usernamePlaceholder')}
+                    placeholder={t('auth.loginNameHint')}
                     prefix={<IconUser />}
                     size="large"
                     onChange={resetTwoFactorPrompt}
