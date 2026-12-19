@@ -179,14 +179,15 @@ func newTestHTTPRouter(t *testing.T) (http.Handler, *service.AuthService) {
 	systemService := service.NewSystemService(cfg, "test", time.Now().UTC())
 
 	router := NewRouter(RouterDependencies{
-		Config:           cfg,
-		Version:          "test",
-		Logger:           log,
-		AuthService:      authService,
-		SystemService:    systemService,
-		JWTManager:       jwtManager,
-		UserRepository:   userRepo,
-		SystemConfigRepo: systemConfigRepo,
+		BackupRecordService: service.NewBackupRecordService(repository.NewBackupRecordRepository(db), nil, nil),
+		Config:              cfg,
+		Version:             "test",
+		Logger:              log,
+		AuthService:         authService,
+		SystemService:       systemService,
+		JWTManager:          jwtManager,
+		UserRepository:      userRepo,
+		SystemConfigRepo:    systemConfigRepo,
 	})
 	return router, authService
 }
@@ -198,4 +199,40 @@ func findCookie(cookies []*http.Cookie, name string) *http.Cookie {
 		}
 	}
 	return nil
+}
+
+func TestBackupRecordPageValidationAndLegacyResponse(t *testing.T) {
+	router, auth := newTestHTTPRouter(t)
+	session, err := auth.Setup(context.Background(), service.SetupInput{Username: "admin", Password: "password-123", DisplayName: "Admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := func(path string, authorized bool) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/backup/records"+path, nil)
+		if authorized {
+			req.Header.Set("Authorization", "Bearer "+session.Token)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := request("/page", false); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous request: %d", rec.Code)
+	}
+	for _, query := range []string{"page=0", "page=x", "pageSize=101", "pageSize=-1", "taskId=0", "storageTargetId=x", "status=bogus", "locked=maybe", "backupKind=unknown", "dateFrom=2026-12-20T00:00:00Z&dateTo=2026-12-19T00:00:00Z"} {
+		if rec := request("/page?"+query, true); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d %s", query, rec.Code, rec.Body.String())
+		}
+	}
+	rec := request("/page?status=success&locked=false&backupKind=full&storageTargetId=2&q=test", true)
+	var result struct{ Data service.BackupRecordPage }
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != http.StatusOK || result.Data.Page != 1 || result.Data.PageSize != 20 || result.Data.Items == nil || result.Data.Counts == nil {
+		t.Fatalf("unexpected page: %v %s", err, rec.Body.String())
+	}
+	rec = request("", true)
+	var legacy struct{ Data []service.BackupRecordSummary }
+	if err := json.Unmarshal(rec.Body.Bytes(), &legacy); err != nil || rec.Code != http.StatusOK || legacy.Data == nil {
+		t.Fatalf("legacy list changed: %v %s", err, rec.Body.String())
+	}
 }

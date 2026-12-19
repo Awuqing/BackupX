@@ -10,12 +10,17 @@ import (
 )
 
 type BackupRecordListOptions struct {
-	TaskID   *uint
-	Status   string
-	DateFrom *time.Time
-	DateTo   *time.Time
-	Limit    int
-	Offset   int
+	TaskID          *uint
+	StorageTargetID *uint
+	Locked          *bool
+	BackupKind      string
+	Query           string
+	SummaryOnly     bool
+	Status          string
+	DateFrom        *time.Time
+	DateTo          *time.Time
+	Limit           int
+	Offset          int
 }
 
 type BackupTimelinePoint struct {
@@ -63,6 +68,19 @@ func (r *GormBackupRecordRepository) filteredRecords(ctx context.Context, option
 	if options.TaskID != nil {
 		query = query.Where("task_id = ?", *options.TaskID)
 	}
+	if options.StorageTargetID != nil {
+		query = query.Where("storage_target_id = ?", *options.StorageTargetID)
+	}
+	if options.Locked != nil {
+		query = query.Where("locked = ?", *options.Locked)
+	}
+	if options.BackupKind != "" {
+		query = query.Where("backup_kind = ?", options.BackupKind)
+	}
+	if options.Query != "" {
+		// 按字面量匹配，文件名中的 % 和 _ 不是通配符。
+		query = query.Where("(instr(lower(file_name), lower(?)) > 0 OR instr(lower(checksum), lower(?)) > 0 OR instr(lower(error_message), lower(?)) > 0)", options.Query, options.Query, options.Query)
+	}
 	if options.Status != "" {
 		query = query.Where("status = ?", options.Status)
 	}
@@ -92,7 +110,13 @@ func (r *GormBackupRecordRepository) CountByStatus(ctx context.Context, options 
 
 func (r *GormBackupRecordRepository) List(ctx context.Context, options BackupRecordListOptions) ([]model.BackupRecord, error) {
 	// Omit("Manifest")：列表不需要可能很大的清单 JSON，避免每行拖出该 TEXT 列。
-	query := r.filteredRecords(ctx, options).Omit("Manifest").Preload("Task").Preload("StorageTarget").Preload("Task.StorageTarget").Order("started_at desc, id desc")
+	query := r.filteredRecords(ctx, options).Order("started_at desc, id desc")
+	if options.SummaryOnly {
+		names := func(db *gorm.DB) *gorm.DB { return db.Select("id", "name") }
+		query = query.Omit("Manifest", "LogContent", "MySQLCheckpoint", "StorageUploadResults").Preload("Task", names).Preload("StorageTarget", names)
+	} else {
+		query = query.Omit("Manifest").Preload("Task").Preload("StorageTarget").Preload("Task.StorageTarget")
+	}
 	if options.Limit > 0 {
 		query = query.Limit(options.Limit)
 	}
@@ -149,11 +173,7 @@ func (r *GormBackupRecordRepository) ListRecent(ctx context.Context, limit int) 
 	if limit <= 0 {
 		limit = 10
 	}
-	var items []model.BackupRecord
-	if err := r.db.WithContext(ctx).Omit("Manifest").Preload("Task").Preload("StorageTarget").Preload("Task.StorageTarget").Order("started_at desc").Limit(limit).Find(&items).Error; err != nil {
-		return nil, err
-	}
-	return items, nil
+	return r.List(ctx, BackupRecordListOptions{Limit: limit, SummaryOnly: true})
 }
 
 func (r *GormBackupRecordRepository) ListByTask(ctx context.Context, taskID uint) ([]model.BackupRecord, error) {

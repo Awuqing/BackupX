@@ -10,6 +10,7 @@ import (
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/backup"
+	"backupx/server/internal/model"
 	"backupx/server/internal/service"
 	"backupx/server/pkg/response"
 	"github.com/gin-gonic/gin"
@@ -37,6 +38,72 @@ func (h *BackupRecordHandler) List(c *gin.Context) {
 		return
 	}
 	response.Success(c, items)
+}
+
+// Page 保持原列表接口的数组响应不变，控制台单独使用分页查询。
+func (h *BackupRecordHandler) Page(c *gin.Context) {
+	filter, err := buildRecordFilter(c)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	invalid := func(message string) {
+		response.Error(c, apperror.BadRequest("BACKUP_RECORD_FILTER_INVALID", message, nil))
+	}
+	page, pageErr := strconv.Atoi(c.DefaultQuery("page", "1"))
+	size, sizeErr := strconv.Atoi(c.DefaultQuery("pageSize", "20"))
+	if pageErr != nil || sizeErr != nil {
+		invalid("页码和每页条数必须为整数")
+		return
+	}
+	if filter.TaskID != nil && *filter.TaskID == 0 {
+		invalid("taskId 不合法")
+		return
+	}
+	if filter.DateFrom != nil && filter.DateTo != nil && filter.DateFrom.After(*filter.DateTo) {
+		invalid("开始时间不能晚于结束时间")
+		return
+	}
+	switch filter.Status {
+	case "", model.BackupRecordStatusSuccess, model.BackupRecordStatusFailed, model.BackupRecordStatusRunning:
+	default:
+		invalid("备份状态无效")
+		return
+	}
+	filter.BackupKind = strings.TrimSpace(c.Query("backupKind"))
+	switch filter.BackupKind {
+	case "", model.BackupKindFull, model.BackupKindDifferential, model.BackupKindRepository, model.BackupKindBinlog:
+	default:
+		invalid("备份种类无效")
+		return
+	}
+	if raw := c.Query("storageTargetId"); raw != "" {
+		id, ok := parseUintString(raw)
+		if !ok || id == 0 {
+			invalid("storageTargetId 不合法")
+			return
+		}
+		filter.StorageTargetID = &id
+	}
+	if raw := c.Query("locked"); raw != "" {
+		locked, err := strconv.ParseBool(raw)
+		if err != nil {
+			invalid("locked 必须为布尔值")
+			return
+		}
+		filter.Locked = &locked
+	}
+	filter.Query = strings.TrimSpace(c.Query("q"))
+	if len([]rune(filter.Query)) > 128 {
+		invalid("关键词不能超过 128 个字符")
+		return
+	}
+	result, err := h.service.Page(c.Request.Context(), filter, page, size)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, result)
 }
 
 func (h *BackupRecordHandler) Get(c *gin.Context) {

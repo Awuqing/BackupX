@@ -108,3 +108,49 @@ func TestNotificationServiceCreateAndDispatch(t *testing.T) {
 		t.Fatalf("expected one notification message, got %d", len(fake.messages))
 	}
 }
+
+func TestBackupRecordPageFiltersCountsAndStableOrdering(t *testing.T) {
+	_, _, _, tasks, records, _ := newDashboardNotificationTestDeps(t)
+	ctx := context.Background()
+	task := model.BackupTask{Name: "site", Type: "file", Enabled: true, StorageTargetID: 1}
+	if err := tasks.Create(ctx, &task); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 0, 1).Add(-time.Nanosecond)
+	for i, status := range []string{"success", "failed", "success", "success", "running", "success", "success"} {
+		record := model.BackupRecord{TaskID: task.ID, StorageTargetID: 1, Status: status, Locked: i != 3, FileName: "DB_1%.tar", Checksum: "abcdef", LogContent: "not in summary", StartedAt: start}
+		switch i {
+		case 4:
+			record.FileName = "DBx1B.tar"
+		case 5:
+			record.StartedAt = end.Add(time.Nanosecond)
+		case 6:
+			record.BackupKind = model.BackupKindDifferential
+		}
+		if err := records.Create(ctx, &record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := NewBackupRecordService(records, nil, nil)
+	locked := true
+	target := uint(1)
+	filter := BackupRecordListInput{TaskID: &task.ID, StorageTargetID: &target, Status: "success", Locked: &locked, BackupKind: "full", Query: "db_1%", DateFrom: &start, DateTo: &end}
+	first, err := svc.Page(ctx, filter, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Total != 2 || first.Counts["failed"] != 1 || first.Counts["running"] != 0 || len(first.Items) != 1 || first.Items[0].ID != 3 || first.Items[0].TaskName != "site" || first.Items[0].StorageTargetName != "local" {
+		t.Fatalf("unexpected first page: %#v", first)
+	}
+	last, err := svc.Page(ctx, filter, 999, 1)
+	if err != nil || last.Page != 2 || len(last.Items) != 1 || last.Items[0].ID != 1 {
+		t.Fatalf("last page: %#v, %v", last, err)
+	}
+	locked = false
+	filter.Query = "ABCDEF"
+	unlocked, err := svc.Page(ctx, filter, 1, 10)
+	if err != nil || unlocked.Total != 1 || unlocked.Items[0].ID != 4 {
+		t.Fatalf("unlocked: %#v, %v", unlocked, err)
+	}
+}

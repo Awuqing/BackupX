@@ -168,6 +168,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		backupRecords := api.Group("/backup/records")
 		backupRecords.Use(AuthMiddleware(deps.JWTManager, apiKeyAuth))
 		backupRecords.GET("", backupRecordHandler.List)
+		backupRecords.GET("/page", backupRecordHandler.Page)
 		backupRecords.GET("/:id", backupRecordHandler.Get)
 		backupRecords.GET("/:id/logs/stream", backupRecordHandler.StreamLogs)
 		backupRecords.GET("/:id/download", backupRecordHandler.Download)
