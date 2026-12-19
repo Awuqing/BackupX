@@ -777,5 +777,14 @@
     "otp_disable": "OTP disabled",
     "otp_send": "OTP sent",
     "otp_used": "OTP used"
+  },
+  "audit": {
+    "when": "Time (UTC)",
+    "event": "Action and category",
+    "who": "Actor and IP",
+    "target": "Target",
+    "description": "Details",
+    "detail": "Toggle details",
+    "none": "No matching audit events"
   }
 }

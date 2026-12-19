@@ -777,5 +777,14 @@
     "otp_disable": "关闭 OTP",
     "otp_send": "发送 OTP",
     "otp_used": "使用 OTP"
+  },
+  "audit": {
+    "when": "时间 (UTC)",
+    "event": "操作与分类",
+    "who": "用户与来源 IP",
+    "target": "操作对象",
+    "description": "事件详情",
+    "detail": "展开或收起详情",
+    "none": "没有匹配的审计日志"
   }
 }
