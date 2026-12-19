@@ -8,6 +8,20 @@ import (
 	"backupx/server/internal/service"
 )
 
+func TestProtectCurrentAdminEvenWithOtherAdmins(t *testing.T) {
+	router, auth := newTestHTTPRouter(t)
+	admin, err := auth.Setup(t.Context(), service.SetupInput{Username: "admin", Password: "password-123", DisplayName: "Admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doAccountRequest(t, router, admin.Token, "POST", "/users", `{"username":"another","password":"local-test-only","role":"admin","displayName":"Other"}`, 200)
+	for _, body := range []string{`{"username":"admin","displayName":"Admin","role":"admin","disabled":true}`, `{"username":"admin","displayName":"Admin","role":"operator"}`} {
+		doAccountRequest(t, router, admin.Token, "PUT", "/users/1", body, 400)
+	}
+	doAccountRequest(t, router, admin.Token, "DELETE", "/users/1", "", 400)
+	doAccountRequest(t, router, admin.Token, "GET", "/users", "", 200)
+}
+
 func TestAdminEndsSessionsAndChangesRoles(t *testing.T) {
 	router, auth := newTestHTTPRouter(t)
 	ctx := t.Context()

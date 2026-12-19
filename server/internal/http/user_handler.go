@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"backupx/server/internal/apperror"
+	"backupx/server/internal/model"
 	"backupx/server/internal/service"
 	"backupx/server/pkg/response"
 
@@ -55,6 +56,10 @@ func (h *UserHandler) Update(c *gin.Context) {
 		response.Error(c, apperror.BadRequest("USER_INVALID", "用户参数不合法", err))
 		return
 	}
+	if c.GetString(contextUserSubjectKey) == fmt.Sprint(id) && (input.Disabled || input.Role != model.UserRoleAdmin) {
+		response.Error(c, apperror.BadRequest("USER_SELF_ACCESS", "不能停用当前账号或修改自身角色", nil))
+		return
+	}
 	item, err := h.service.Update(c.Request.Context(), id, input)
 	if err != nil {
 		response.Error(c, err)
@@ -68,6 +73,10 @@ func (h *UserHandler) Update(c *gin.Context) {
 func (h *UserHandler) Delete(c *gin.Context) {
 	id, ok := parseUintParam(c, "id")
 	if !ok {
+		return
+	}
+	if c.GetString(contextUserSubjectKey) == fmt.Sprint(id) {
+		response.Error(c, apperror.BadRequest("USER_SELF_ACCESS", "不能删除当前账号", nil))
 		return
 	}
 	if err := h.service.Delete(c.Request.Context(), id); err != nil {
