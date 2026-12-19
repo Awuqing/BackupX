@@ -967,5 +967,13 @@
     "removeFailed": "Could not delete the template",
     "removeConfirm": "Delete “{{name}}”? Existing tasks and backup records will be kept.",
     "replaceRoots": "File paths replace the entire list."
+  },
+  "access": {
+    "accounts": "Users",
+    "keys": "API keys",
+    "audit": "Audit log",
+    "intro": "Manage users, multi-factor authentication and access for automation.",
+    "sections": "Access sections",
+    "denied": "Only administrators can manage access."
   }
 }

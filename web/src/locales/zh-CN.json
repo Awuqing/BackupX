@@ -967,5 +967,13 @@
     "removeFailed": "删除任务模板失败",
     "removeConfirm": "确定删除模板「{{name}}」？已创建的任务和备份记录都会保留。",
     "replaceRoots": "填写源路径会替换整份路径列表。"
+  },
+  "access": {
+    "accounts": "用户账号",
+    "keys": "API Key",
+    "audit": "访问审计",
+    "intro": "管理登录账号、多因素认证和自动化凭据。",
+    "sections": "访问管理分区",
+    "denied": "当前账号无权进入访问管理（仅管理员）"
   }
 }
