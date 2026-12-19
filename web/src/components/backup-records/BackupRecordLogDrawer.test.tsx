@@ -56,6 +56,20 @@ afterEach(() => {
   useAuthStore.setState({ user: null })
 })
 
+it('lets a viewer follow the source backup across operations without write actions', async () => {
+  useAuthStore.setState({ user: { id: 2, role: 'viewer', username: 'view', displayName: 'View' } })
+  openDrawer()
+  await screen.findByText('CRM')
+  expect(screen.getAllByRole('link').map((item) => item.getAttribute('href'))).toEqual(
+    expect.arrayContaining([
+      '/restore/records?backupRecordId=4',
+      '/verify/records?backupRecordId=4',
+      '/replication/records?backupRecordId=4',
+    ]),
+  )
+  expect(screen.queryByRole('button', { name: /^恢复$|^验证$|^复制到存储$|^删除$/ })).toBeNull()
+})
+
 it('keeps the verification detail URL after triggering a check', async () => {
   openDrawer()
   fireEvent.click(await screen.findByRole('button', { name: '验证' }))

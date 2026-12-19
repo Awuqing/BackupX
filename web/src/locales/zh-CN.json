@@ -543,6 +543,7 @@
     "transferSize": "复制大小",
     "viewReplicas": "同一备份的复制记录",
     "copyDetail": "复制详情 #{{id}}",
-    "auto": "自动复制"
+    "auto": "自动复制",
+    "related": "关联记录"
   }
 }

@@ -10,7 +10,8 @@ import {
   Typography,
 } from '@arco-design/web-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   deleteBackupRecord,
   downloadBackupRecord,
@@ -56,6 +57,7 @@ export function BackupRecordLogDrawer({
   onChanged,
 }: BackupRecordLogDrawerProps) {
   const navigate = useNavigate()
+  const { t } = useTranslation()
   const currentUser = useAuthStore((state) => state.user)
   const writable = canWrite(currentUser)
   const [record, setRecord] = useState<BackupRecordDetail | null>(null)
@@ -377,6 +379,17 @@ export function BackupRecordLogDrawer({
               </Button>
             )}
           </Space>
+          <nav aria-label={t('operations.related')} className="bx-actions">
+            <Link className="bx-link" to={'/restore/records?backupRecordId=' + record.id}>
+              {t('menu.restoreRecords')}
+            </Link>
+            <Link className="bx-link" to={'/verify/records?backupRecordId=' + record.id}>
+              {t('menu.verification')}
+            </Link>
+            <Link className="bx-link" to={'/replication/records?backupRecordId=' + record.id}>
+              {t('menu.replication')}
+            </Link>
+          </nav>
           {record.storageUploadResults &&
             (record.storageUploadResults.length > 1 ||
               record.storageUploadResults.some((result) => result.transferMode)) && (

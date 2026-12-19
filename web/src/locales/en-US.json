@@ -543,6 +543,7 @@
     "transferSize": "Bytes copied",
     "viewReplicas": "All copies of this backup",
     "copyDetail": "Replication #{{id}}",
-    "auto": "Automatic replication"
+    "auto": "Automatic replication",
+    "related": "Related records"
   }
 }
