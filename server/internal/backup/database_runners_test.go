@@ -99,6 +99,22 @@ func TestPostgreSQLRunnerRestoreUsesPsql(t *testing.T) {
 	if executor.lastName != "psql" {
 		t.Fatalf("expected psql, got %s", executor.lastName)
 	}
+	args := executor.lastArgs
+	i := argIndex(args, "-v")
+	if i < 0 || i+1 >= len(args) || args[i+1] != "ON_ERROR_STOP=1" || argIndex(args, "-X") < 0 || argIndex(args, "-w") < 0 {
+		t.Fatal("psql missing noninteractive failure handling")
+	}
+	fail := errors.New("script error")
+	executor.runFunc = func(string, []string, CommandOptions) error { return fail }
+	log := &capturingLogWriter{}
+	if err := runner.Restore(t.Context(), TaskSpec{Type: "postgresql"}, artifact, log); !errors.Is(err, fail) {
+		t.Errorf("psql failure lost: %v", err)
+	}
+	for _, line := range log.lines {
+		if line == "PostgreSQL 恢复完成" {
+			t.Fatal("reported failed script as successful")
+		}
+	}
 }
 
 func TestMySQLRunnerReturnsLookupError(t *testing.T) {

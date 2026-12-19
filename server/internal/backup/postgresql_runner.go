@@ -73,8 +73,9 @@ func (r *PostgreSQLRunner) Restore(ctx context.Context, task TaskSpec, artifactP
 		return fmt.Errorf("未找到 psql 命令 (请确保服务器已安装 postgresql-client)")
 	}
 	writer.WriteLine("开始执行 psql 恢复")
-	args := []string{"-h", task.Database.Host, "-p", strconv.Itoa(task.Database.Port), "-U", task.Database.User, "-d", "postgres", "-f", artifactPath}
-	if err := r.executor.Run(ctx, "psql", args, CommandOptions{Env: append(os.Environ(), "PGPASSWORD="+task.Database.Password)}); err != nil {
+	// 不加载执行账号的 psqlrc。脚本首个 SQL 错误必须让本次恢复失败。
+	args := []string{"-X", "-w", "-v", "ON_ERROR_STOP=1", "-h", task.Database.Host, "-p", strconv.Itoa(task.Database.Port), "-U", task.Database.User, "-d", "postgres", "-f", artifactPath}
+	if err := r.executor.Run(ctx, "psql", args, CommandOptions{Env: []string{"PGPASSWORD=" + task.Database.Password}}); err != nil {
 		return fmt.Errorf("run psql restore: %w", err)
 	}
 	writer.WriteLine("PostgreSQL 恢复完成")

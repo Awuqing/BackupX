@@ -83,6 +83,7 @@ func discoverPostgreSQLDatabases(ctx context.Context, executor CommandExecutor, 
 	defer cancel()
 	var stdout bytes.Buffer
 	args := []string{
+		"-X", "-w", "-v", "ON_ERROR_STOP=1",
 		"-h", req.Host,
 		"-p", fmt.Sprintf("%d", req.Port),
 		"-U", req.User,
