@@ -1,6 +1,8 @@
-import { Button, Checkbox, Input, Message, Space, Spin, Typography } from '@arco-design/web-react'
-import { useState } from 'react'
+import { Button, Checkbox, Input, Space, Spin, Typography } from '@arco-design/web-react'
+import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { discoverDatabases } from '../../services/database'
+import { hasDatabasePassword } from '../backup-tasks/database-login'
 
 interface DatabasePickerProps {
   dbType: 'mysql' | 'postgresql'
@@ -24,42 +26,60 @@ export function DatabasePicker({
   value,
   onChange,
 }: DatabasePickerProps) {
+  const { t } = useTranslation()
+  const request = useRef<AbortController>()
   const [databases, setDatabases] = useState<string[]>([])
-  const [loading, setLoading] = useState(false)
-  const [discovered, setDiscovered] = useState(false)
-  const [error, setError] = useState('')
+  const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
+  const loading = status === 'loading'
+
+  useEffect(() => {
+    setDatabases([])
+    setStatus('idle')
+    return () => {
+      request.current?.abort()
+      request.current = undefined
+    }
+  }, [nodeId, dbType, dbHost, dbPort, dbUser, dbPassword])
 
   const selectedDbs = value
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
 
-  const canDiscover = dbHost.trim() && dbPort > 0 && dbUser.trim() && dbPassword.trim()
+  const canDiscover =
+    dbHost.trim() &&
+    Number.isInteger(dbPort) &&
+    dbPort > 0 &&
+    dbPort <= 65535 &&
+    dbUser.trim() &&
+    hasDatabasePassword(dbPassword)
 
   async function handleDiscover() {
-    setLoading(true)
-    setError('')
+    if (!canDiscover) return
+    request.current?.abort()
+    const controller = new AbortController()
+    request.current = controller
+    setStatus('loading')
+    setDatabases([])
     try {
-      const result = await discoverDatabases({
-        type: dbType,
-        host: dbHost.trim(),
-        port: dbPort,
-        user: dbUser.trim(),
-        password: dbPassword.trim(),
-        nodeId: nodeId && nodeId > 0 ? nodeId : undefined,
-      })
-      setDatabases(result)
-      setDiscovered(true)
-      if (result.length === 0) {
-        setError('未发现用户数据库')
-      }
-    } catch (discoverError: any) {
-      const msg =
-        discoverError?.response?.data?.message ?? discoverError?.message ?? '发现数据库失败'
-      setError(msg)
-      Message.error(msg)
+      const result = await discoverDatabases(
+        {
+          type: dbType,
+          host: dbHost.trim(),
+          port: dbPort,
+          user: dbUser.trim(),
+          password: dbPassword,
+          nodeId: nodeId && nodeId > 0 ? nodeId : undefined,
+        },
+        controller.signal,
+      )
+      if (controller.signal.aborted) return
+      setDatabases([...new Set(result)])
+      setStatus('ready')
+    } catch {
+      if (!controller.signal.aborted) setStatus('failed')
     } finally {
-      setLoading(false)
+      if (request.current === controller) request.current = undefined
     }
   }
 
@@ -87,7 +107,8 @@ export function DatabasePicker({
         <Input
           style={{ flex: 1 }}
           value={value}
-          placeholder="数据库名称（多个以逗号分隔）"
+          aria-label={t('backup.dbName')}
+          placeholder={t('databasePicker.placeholder')}
           onChange={onChange}
         />
         <Button
@@ -97,15 +118,25 @@ export function DatabasePicker({
           disabled={!canDiscover}
           onClick={handleDiscover}
         >
-          发现数据库
+          {t('databasePicker.discover')}
         </Button>
       </Space>
 
-      {error && <Typography.Text type="error">{error}</Typography.Text>}
+      {!canDiscover && (
+        <Typography.Text type="secondary">{t('databasePicker.required')}</Typography.Text>
+      )}
+      {status === 'failed' && (
+        <div className="bx-form-error" role="alert">
+          {t('databasePicker.failed')}
+        </div>
+      )}
+      {status === 'ready' && !databases.length && (
+        <div role="status">{t('databasePicker.empty')}</div>
+      )}
 
       {loading && <Spin size={16} />}
 
-      {discovered && databases.length > 0 && (
+      {databases.length > 0 && (
         <div
           style={{
             border: '1px solid var(--color-border-2)',
@@ -117,10 +148,10 @@ export function DatabasePicker({
         >
           <Space size="mini" style={{ marginBottom: 8 }}>
             <Button type="text" size="mini" onClick={handleSelectAll}>
-              全选
+              {t('databasePicker.selectAll')}
             </Button>
             <Button type="text" size="mini" onClick={handleDeselectAll}>
-              清空
+              {t('databasePicker.clear')}
             </Button>
           </Space>
           <Space direction="vertical" size={4}>

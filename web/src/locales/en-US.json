@@ -1488,5 +1488,14 @@
     "basics": "Basics",
     "source": "Source",
     "policy": "Storage & policy"
+  },
+  "databasePicker": {
+    "placeholder": "Database names, separated by commas",
+    "discover": "Find databases",
+    "required": "Enter the host, port, user and password to find databases, or type the names directly.",
+    "failed": "Could not list databases. Check the client, network and permissions on the selected node and try again.",
+    "empty": "No user databases found",
+    "selectAll": "Select all",
+    "clear": "Clear"
   }
 }
