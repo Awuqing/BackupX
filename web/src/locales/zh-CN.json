@@ -1330,5 +1330,20 @@
     "changed": "配置已被其他管理员更新，本次输入已清空。请重新加载后确认。",
     "reload": "重新加载",
     "action": "审计推送"
+  },
+  "restoreSource": {
+    "label": "恢复来源",
+    "default": "各归档原存储",
+    "original": "原始存储",
+    "choose": "选择副本",
+    "back": "改用原存储",
+    "empty": "没有具备可核验记录的其他存储。",
+    "failed": "无法读取副本记录。",
+    "disabled": "存储已停用",
+    "incomplete": "缺少归档",
+    "coverage": "匹配 {{matched}} / {{required}} 份",
+    "notice": "依据写入记录筛选。恢复前会逐份下载校验，失败后停止，不会自动换源。",
+    "retry": "刷新副本",
+    "selected": "指定副本"
   }
 }

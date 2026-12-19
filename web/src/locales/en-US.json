@@ -1330,5 +1330,20 @@
     "changed": "Another administrator changed these settings. Your entries have been cleared. Reload to review the latest configuration.",
     "reload": "Reload",
     "action": "Delivery"
+  },
+  "restoreSource": {
+    "label": "Read from",
+    "default": "Original storage per archive",
+    "original": "Original storage",
+    "choose": "Choose a copy",
+    "back": "Use original storage",
+    "empty": "No other storage has a verifiable copy on record.",
+    "failed": "Could not load copies.",
+    "disabled": "Storage disabled",
+    "incomplete": "Incomplete",
+    "coverage": "{{matched}} of {{required}} archives",
+    "notice": "Based on recorded writes. Each archive is downloaded and checked before restore. Failure stops the operation without switching storage.",
+    "retry": "Refresh copies",
+    "selected": "Selected copy"
   }
 }
