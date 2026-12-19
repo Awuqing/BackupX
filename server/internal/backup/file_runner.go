@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -22,7 +23,10 @@ func (r *FileRunner) Type() string {
 	return "file"
 }
 
-func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*RunResult, error) {
+func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (result *RunResult, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	// 解析源路径列表：优先 SourcePaths，回退 SourcePath
 	sourcePaths := task.SourcePaths
 	if len(sourcePaths) == 0 && strings.TrimSpace(task.SourcePath) != "" {
@@ -44,13 +48,18 @@ func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*R
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if err != nil {
+			result = nil
+			err = errors.Join(err, os.RemoveAll(tempDir))
+		}
+	}()
 	artifactFile, err := os.Create(artifactPath)
 	if err != nil {
 		return nil, fmt.Errorf("create tar artifact: %w", err)
 	}
-	defer artifactFile.Close()
 	tw := tar.NewWriter(artifactFile)
-	defer tw.Close()
+	defer func() { err = errors.Join(err, tw.Close(), artifactFile.Close()) }()
 
 	excludes := normalizeExcludePatterns(task.ExcludePatterns)
 
@@ -85,9 +94,14 @@ func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*R
 		dirCount := 0
 
 		walkErr := filepath.Walk(sourcePath, func(currentPath string, currentInfo os.FileInfo, walkErr error) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if walkErr != nil {
-				writer.WriteLine(fmt.Sprintf("[WARN] 无法访问 %s: %v", currentPath, walkErr))
-				return nil
+				return fmt.Errorf("read source entry %s: %w", currentPath, walkErr)
+			}
+			if currentInfo.IsDir() && filepath.Clean(currentPath) == filepath.Clean(tempDir) {
+				return filepath.SkipDir
 			}
 			relPath, err := filepath.Rel(baseParent, currentPath)
 			if err != nil {
@@ -100,6 +114,9 @@ func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*R
 					return filepath.SkipDir
 				}
 				return nil
+			}
+			if archiveName == deletionsEntryName {
+				return fmt.Errorf("归档路径 %s 与差异备份元数据同名，请调整源目录或排除该路径", archiveName)
 			}
 			if currentPath == sourcePath && currentInfo.IsDir() {
 				return nil
@@ -137,11 +154,8 @@ func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*R
 					if err != nil {
 						return err
 					}
-					defer file.Close()
-					if _, err := io.CopyN(tw, file, currentInfo.Size()); err != nil && err != io.EOF {
-						return err
-					}
-					return nil
+					_, copyErr := io.CopyN(tw, file, currentInfo.Size())
+					return errors.Join(copyErr, file.Close())
 				}(); copyErr != nil {
 					return copyErr
 				}
@@ -164,6 +178,9 @@ func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*R
 		totalDirCount += dirCount
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if differential {
 		deletions := deletedPaths(baseIndex, seen)
 		delta.Deleted = deletions

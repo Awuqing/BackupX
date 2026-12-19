@@ -188,3 +188,27 @@ func TestFileRunnerDifferentialWithoutBaseIsFull(t *testing.T) {
 		t.Fatalf("fallback-full archive unexpected: %v", names)
 	}
 }
+
+func TestFileRunnerSkipsOwnArtifactAndCleansFailedRuns(t *testing.T) {
+	root := t.TempDir()
+	diffWrite(t, filepath.Join(root, "one.txt"), "only source")
+	task := TaskSpec{Name: "site", Type: "file", SourcePath: root, TempDir: root}
+	result, err := NewFileRunner().Run(context.Background(), task, NopLogWriter{})
+	if err != nil || len(result.Manifest.Entries) != 1 {
+		t.Fatalf("backup included its own temporary output: %+v %v", result, err)
+	}
+	task.TempDir = t.TempDir()
+	task.SourcePath = filepath.Join(t.TempDir(), ".backupx")
+	diffWrite(t, filepath.Join(task.SourcePath, "deletions.json"), "user data")
+	if _, err := NewFileRunner().Run(context.Background(), task, NopLogWriter{}); err == nil {
+		t.Fatal("accepted reserved archive entry")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := NewFileRunner().Run(ctx, task, NopLogWriter{}); err != context.Canceled {
+		t.Fatalf("canceled run: %v", err)
+	}
+	if files, err := os.ReadDir(task.TempDir); err != nil || len(files) > 0 {
+		t.Fatalf("failed run left artifacts: %v %v", files, err)
+	}
+}
