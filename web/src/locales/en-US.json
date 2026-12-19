@@ -453,7 +453,16 @@
     "connection": "Connection details",
     "send": "Send test",
     "savedTest": "Send a real test message to the saved destination for “{{name}}”? Unsaved changes will be ignored.",
-    "draftTest": "Send a real test message using the current settings for “{{name}}”?"
+    "draftTest": "Send a real test message using the current settings for “{{name}}”?",
+    "coverage": "Alert coverage",
+    "fill": "Add channel for missing alerts",
+    "missing": "No enabled channel subscribes to these alerts. Coverage reflects configuration only. Send a test to check delivery.",
+    "covered": "Every alert has an enabled subscriber. Send a test to confirm delivery.",
+    "subscribed": "Subscribed events",
+    "emptyEvents": "No subscriptions",
+    "history": "View audit",
+    "test": "Test",
+    "empty": "No matching channels"
   },
   "settings": {
     "title": "Settings",
@@ -776,7 +785,8 @@
     "install_token": "Install token",
     "user": "User account",
     "api_key": "API key",
-    "settings": "Settings"
+    "settings": "Settings",
+    "notification": "Notification"
   },
   "auditAction": {
     "login_success": "Signed in",
@@ -823,7 +833,8 @@
     "otp_enable": "OTP enabled",
     "otp_disable": "OTP disabled",
     "otp_send": "OTP sent",
-    "otp_used": "OTP used"
+    "otp_used": "OTP used",
+    "test": "Test sent"
   },
   "audit": {
     "when": "Time (UTC)",

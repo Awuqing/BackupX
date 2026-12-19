@@ -1,0 +1,19 @@
+.bx-coverage {
+  display: grid;
+  gap: 10px;
+  padding: 0 18px 16px;
+}
+
+.bx-notifications .bx-search-field {
+  flex: 1 1 220px;
+  max-width: 360px;
+}
+
+@media (max-width: 640px) {
+  .bx-notifications .bx-search-field {
+    max-width: none;
+  }
+  .bx-notifications .bx-data-table tbody td:last-child:has(button) {
+    grid-column: 1 / -1;
+  }
+}

@@ -453,7 +453,16 @@
     "connection": "连接配置",
     "send": "确认发送",
     "savedTest": "将向「{{name}}」已保存的接收方发送一条真实测试消息。未保存的改动不会用于本次测试。",
-    "draftTest": "将使用「{{name}}」当前填写的配置发送一条真实测试消息。"
+    "draftTest": "将使用「{{name}}」当前填写的配置发送一条真实测试消息。",
+    "coverage": "告警订阅覆盖",
+    "fill": "为缺失告警新建渠道",
+    "missing": "以下告警没有启用的接收渠道。仅统计订阅配置，实际送达情况请发送测试确认。",
+    "covered": "每种告警都已配置启用的接收渠道。请通过测试消息确认实际送达。",
+    "subscribed": "订阅事件",
+    "emptyEvents": "未订阅事件",
+    "history": "查看审计",
+    "test": "测试",
+    "empty": "暂无匹配的通知渠道"
   },
   "settings": {
     "title": "系统设置",
@@ -776,7 +785,8 @@
     "install_token": "安装令牌",
     "user": "用户账号",
     "api_key": "API 密钥",
-    "settings": "系统设置"
+    "settings": "系统设置",
+    "notification": "通知渠道"
   },
   "auditAction": {
     "login_success": "登录成功",
@@ -823,7 +833,8 @@
     "otp_enable": "启用 OTP",
     "otp_disable": "关闭 OTP",
     "otp_send": "发送 OTP",
-    "otp_used": "使用 OTP"
+    "otp_used": "使用 OTP",
+    "test": "发送测试"
   },
   "audit": {
     "when": "时间 (UTC)",
