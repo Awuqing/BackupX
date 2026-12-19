@@ -46,8 +46,39 @@ export async function updateBackupTask(id: number, payload: BackupTaskPayload) {
   return unwrapApiEnvelope(response.data)
 }
 
-export async function deleteBackupTask(id: number) {
-  const response = await http.delete<ApiEnvelope<{ deleted: boolean }>>(`/backup/tasks/${id}`)
+export interface TaskRemovalPreview {
+  id: number
+  name: string
+  revision: string
+  recordCount: number
+  lockedCount: number
+  runningCount: number
+  totalSize: number
+  blockedBy?: string[]
+}
+
+export async function previewTaskRemoval(ids: number[], signal: AbortSignal) {
+  const response = await http.post<ApiEnvelope<TaskRemovalPreview[]>>(
+    '/backup/tasks/batch/delete-preview',
+    { ids },
+    { signal },
+  )
+  const items = unwrapApiEnvelope(response.data)
+  const scope = new Set(ids)
+  if (
+    !items?.length ||
+    items.length !== ids.length ||
+    !items.every((item) => item.revision && scope.delete(item.id))
+  ) {
+    throw new Error('Incomplete task removal preview')
+  }
+  return items
+}
+
+export async function deleteBackupTask(id: number, expectedRevision?: string) {
+  const response = await http.delete<ApiEnvelope<{ deleted: boolean }>>(`/backup/tasks/${id}`, {
+    params: { expectedRevision },
+  })
   return unwrapApiEnvelope(response.data)
 }
 
@@ -85,9 +116,10 @@ export async function batchToggleTasks(ids: number[], enabled: boolean) {
   return unwrapApiEnvelope(response.data) ?? []
 }
 
-export async function batchDeleteTasks(ids: number[]) {
+export async function batchDeleteTasks(ids: number[], expectedRevisions?: Record<number, string>) {
   const response = await http.post<ApiEnvelope<BatchResult[]>>('/backup/tasks/batch/delete', {
     ids,
+    expectedRevisions,
   })
   return unwrapApiEnvelope(response.data) ?? []
 }
