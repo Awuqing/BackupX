@@ -38,7 +38,10 @@ func TestNotificationAuditExcludesChannelDetails(t *testing.T) {
 	request(http.MethodPost, "notifications", `{"name":"ops","type":"webhook","enabled":false,"eventTypes":["restore_failed"],"config":{"url":"https://example.invalid/private-marker","secret":"private-marker"}}`)
 	request(http.MethodPut, "notifications/1", `{"name":"alerts","type":"webhook","enabled":false,"config":{"url":"********","secret":"********"}}`)
 	request(http.MethodDelete, "notifications/1", "")
-	logs := request(http.MethodGet, "audit-logs?category=notification&targetId=1", "")
+	logs := request(http.MethodGet, "audit-logs?category=notification&targetId=1&username=admin", "")
+	if !strings.Contains(logs, `"userId":1`) || !strings.Contains(logs, `"username":"admin"`) {
+		t.Fatal("audit actor must include the username and the numeric account ID")
+	}
 	for _, action := range []string{"create", "update", "delete"} {
 		if !strings.Contains(logs, `"action":"`+action+`"`) {
 			t.Fatalf("missing %s event", action)
