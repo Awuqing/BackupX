@@ -38,7 +38,6 @@ func (r *SAPHANARunner) Type() string {
 // 支持以下增强（通过 task.Database 字段配置）：
 //   - BackupLevel: full / incremental / differential
 //   - BackupType:  data / log
-//   - BackupChannels: 并行通道数（>1 时生成多路径 SQL）
 //   - MaxRetries: hdbsql 执行失败的重试次数
 func (r *SAPHANARunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (result *RunResult, err error) {
 	tenantDB, err := singleDatabaseName(r.Type(), task.Database.Names, "SYSTEMDB")
@@ -90,17 +89,14 @@ func (r *SAPHANARunner) Run(ctx context.Context, task TaskSpec, writer LogWriter
 
 	// Build backup prefix — HANA will create files like <prefix>_databackup_<N>_1.
 	timestamp := startedAt.UTC().Format("20060102_150405")
-	prefixes, err := buildBackupPrefixes(backupDir, tenantDB, timestamp, channels)
-	if err != nil {
-		return nil, err
-	}
+	prefix := filepath.Join(backupDir, fmt.Sprintf("hana_%s_%s", strings.ToLower(tenantDB), timestamp))
 
 	// 只有在显式选择系统库连接时才携带 FOR 子句。旧任务继续使用原租户的登录信息。
 	connectionDB, target := tenantDB, ""
 	if options.ViaSystemDB {
 		connectionDB, target = "SYSTEMDB", tenantDB
 	}
-	backupSQL := buildBackupSQL(target, prefixes, backupType, backupLevel)
+	backupSQL := buildBackupSQL(target, prefix, backupType, backupLevel)
 	writer.WriteLine(fmt.Sprintf("生成 SQL: %s", backupSQL))
 
 	// Construct hdbsql connection arguments.
@@ -228,25 +224,6 @@ func normalizeBackupType(t string) string {
 	}
 }
 
-// buildBackupPrefixes 为每个并行通道生成独立子目录和路径前缀。
-// 当 channels=1 时返回单个直接位于 backupDir 下的前缀；
-// 当 channels>1 时为每个通道创建 chan_N/ 子目录。
-func buildBackupPrefixes(backupDir, tenantDB, timestamp string, channels int) ([]string, error) {
-	tenantLower := strings.ToLower(tenantDB)
-	if channels <= 1 {
-		return []string{filepath.Join(backupDir, fmt.Sprintf("hana_%s_%s", tenantLower, timestamp))}, nil
-	}
-	prefixes := make([]string, 0, channels)
-	for i := 0; i < channels; i++ {
-		chanDir := filepath.Join(backupDir, fmt.Sprintf("chan_%d", i))
-		if err := os.MkdirAll(chanDir, 0o755); err != nil {
-			return nil, fmt.Errorf("create channel %d dir: %w", i, err)
-		}
-		prefixes = append(prefixes, filepath.Join(chanDir, fmt.Sprintf("hana_%s_%s", tenantLower, timestamp)))
-	}
-	return prefixes, nil
-}
-
 func hanaFileLiteral(path string) string {
 	return "'" + strings.ReplaceAll(path, "'", "''") + "'"
 }
@@ -255,22 +232,18 @@ func hanaFileLiteral(path string) string {
 //
 // 支持的语法：
 //
-//	全量数据备份:    BACKUP DATA [FOR <tenant>] USING FILE ('p1' [, 'p2', ...])
+//	全量数据备份:    BACKUP DATA [FOR <tenant>] USING FILE ('...')
 //	增量数据备份:    BACKUP DATA INCREMENTAL [FOR <tenant>] USING FILE ('...')
 //	差异数据备份:    BACKUP DATA DIFFERENTIAL [FOR <tenant>] USING FILE ('...')
 //	日志备份:        BACKUP LOG [FOR <tenant>] USING FILE ('...')
-func buildBackupSQL(tenantDB string, prefixes []string, backupType, backupLevel string) string {
+func buildBackupSQL(tenantDB, prefix, backupType, backupLevel string) string {
 	tenantClause := ""
 	if tenantDB != "" && !strings.EqualFold(tenantDB, "SYSTEMDB") {
 		tenantClause = fmt.Sprintf(" FOR %s", tenantDB)
 	}
 
-	// 多路径以 'p1', 'p2', ... 拼接（HANA 多通道并行语法）
-	quoted := make([]string, len(prefixes))
-	for i, p := range prefixes {
-		quoted[i] = hanaFileLiteral(p)
-	}
-	pathClause := strings.Join(quoted, ", ")
+	// USING FILE 的两个参数分别表示目录和前缀。此处传入一个完整的路径前缀。
+	pathClause := hanaFileLiteral(prefix)
 
 	if backupType == "log" {
 		// LOG 备份不支持 INCREMENTAL/DIFFERENTIAL 关键字

@@ -17,7 +17,7 @@ type DatabaseSpec struct {
 	InstanceNumber string // 实例编号（从端口推断或手动指定）
 	BackupLevel    string // "full"(默认) / "incremental" / "differential"
 	BackupType     string // "data"(默认) / "log"
-	BackupChannels int    // 并行通道数（默认 1）
+	BackupChannels int    // hdbsql 文件备份使用单个前缀（1）
 	MaxRetries     int    // 最大重试次数（默认 3）
 }
 

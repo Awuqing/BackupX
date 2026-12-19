@@ -276,14 +276,14 @@ func TestSAPHANARunnerRestore_TenantRecoverCommand(t *testing.T) {
 }
 
 func TestBuildBackupSQL_FullSystemDB(t *testing.T) {
-	sql := buildBackupSQL("SYSTEMDB", []string{"/tmp/p1"}, "data", "full")
+	sql := buildBackupSQL("SYSTEMDB", "/tmp/p1", "data", "full")
 	if sql != "BACKUP DATA USING FILE ('/tmp/p1')" {
 		t.Fatalf("unexpected SQL: %s", sql)
 	}
 }
 
 func TestBuildBackupSQL_IncrementalTenant(t *testing.T) {
-	sql := buildBackupSQL("HDB", []string{"/tmp/p1"}, "data", "incremental")
+	sql := buildBackupSQL("HDB", "/tmp/p1", "data", "incremental")
 	expected := "BACKUP DATA INCREMENTAL FOR HDB USING FILE ('/tmp/p1')"
 	if sql != expected {
 		t.Fatalf("expected %q, got %q", expected, sql)
@@ -291,7 +291,7 @@ func TestBuildBackupSQL_IncrementalTenant(t *testing.T) {
 }
 
 func TestBuildBackupSQL_DifferentialTenant(t *testing.T) {
-	sql := buildBackupSQL("HDB", []string{"/tmp/p1"}, "data", "differential")
+	sql := buildBackupSQL("HDB", "/tmp/p1", "data", "differential")
 	expected := "BACKUP DATA DIFFERENTIAL FOR HDB USING FILE ('/tmp/p1')"
 	if sql != expected {
 		t.Fatalf("expected %q, got %q", expected, sql)
@@ -299,16 +299,8 @@ func TestBuildBackupSQL_DifferentialTenant(t *testing.T) {
 }
 
 func TestBuildBackupSQL_LogBackup(t *testing.T) {
-	sql := buildBackupSQL("HDB", []string{"/tmp/log"}, "log", "full")
+	sql := buildBackupSQL("HDB", "/tmp/log", "log", "full")
 	expected := "BACKUP LOG FOR HDB USING FILE ('/tmp/log')"
-	if sql != expected {
-		t.Fatalf("expected %q, got %q", expected, sql)
-	}
-}
-
-func TestBuildBackupSQL_ParallelChannels(t *testing.T) {
-	sql := buildBackupSQL("SYSTEMDB", []string{"/tmp/c0/p", "/tmp/c1/p", "/tmp/c2/p"}, "data", "full")
-	expected := "BACKUP DATA USING FILE ('/tmp/c0/p', '/tmp/c1/p', '/tmp/c2/p')"
 	if sql != expected {
 		t.Fatalf("expected %q, got %q", expected, sql)
 	}
@@ -423,51 +415,14 @@ func TestSAPHANARunnerRun_LogBackup(t *testing.T) {
 	}
 }
 
-func TestSAPHANARunnerRun_ParallelChannels(t *testing.T) {
-	var capturedSQL string
-	executor := &fakeCommandExecutor{
-		runFunc: func(name string, args []string, options CommandOptions) error {
-			capturedSQL = args[len(args)-1]
-			// 模拟为每个通道生成备份文件
-			parts := strings.Split(capturedSQL, "',")
-			for _, p := range parts {
-				p = strings.TrimSpace(p)
-				if idx := strings.Index(p, "'"); idx >= 0 {
-					prefix := p[idx+1:]
-					prefix = strings.TrimSuffix(prefix, "')")
-					prefix = strings.TrimSuffix(prefix, "'")
-					if prefix != "" {
-						_ = os.MkdirAll(filepath.Dir(prefix), 0o755)
-						_ = os.WriteFile(prefix+"_databackup_0_1", []byte("data"), 0o644)
-					}
-				}
-			}
-			return nil
-		},
-	}
-
-	runner := NewSAPHANARunner(executor)
-	result, err := runner.Run(context.Background(), TaskSpec{
-		Name: "hana-parallel",
-		Type: "saphana",
-		Database: DatabaseSpec{
-			Host: "10.0.0.1", Port: 30015, User: "SYSTEM", Password: "secret",
-			Names:          []string{"SYSTEMDB"},
-			BackupChannels: 3,
-		},
-	}, NopLogWriter{})
-
-	if err != nil {
-		t.Fatalf("Run returned error: %v", err)
-	}
-	defer os.RemoveAll(result.TempDir)
-
-	// 应该包含 3 个路径
-	if strings.Count(capturedSQL, "'") != 6 { // 3 路径 × 2 引号
-		t.Fatalf("expected 3 channels (6 quotes), got SQL: %s", capturedSQL)
-	}
-	if !strings.Contains(capturedSQL, "chan_0") || !strings.Contains(capturedSQL, "chan_2") {
-		t.Fatalf("expected channel directories in SQL, got: %s", capturedSQL)
+func TestSAPHANARunnerRejectsMultipleFilePrefixes(t *testing.T) {
+	for _, channels := range []int{2, 3, 32} {
+		executor := &fakeCommandExecutor{}
+		runner := NewSAPHANARunner(executor)
+		spec := TaskSpec{TempDir: t.TempDir(), Database: DatabaseSpec{BackupChannels: channels}}
+		if result, err := runner.Run(t.Context(), spec, NopLogWriter{}); err == nil || result != nil || executor.lastName != "" {
+			t.Errorf("accepted %d file prefixes", channels)
+		}
 	}
 }
 

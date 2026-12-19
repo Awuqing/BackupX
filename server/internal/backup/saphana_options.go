@@ -30,8 +30,8 @@ func ValidateSAPHANAOptions(db DatabaseSpec) (SAPHANAOptions, error) {
 		}
 	}
 	opts.InstanceNumber = strings.TrimSpace(opts.InstanceNumber)
-	if opts.BackupChannels < 1 || opts.BackupChannels > 32 {
-		return SAPHANAOptions{}, errors.New("SAP HANA 并行通道数应在 1 到 32 之间")
+	if opts.BackupChannels != 1 {
+		return SAPHANAOptions{}, errors.New("SAP HANA 的 hdbsql 文件备份只接受单个路径前缀，请将通道数设为 1。并行传输可使用 Backint。")
 	}
 	if opts.MaxAttempts < 1 || opts.MaxAttempts > 10 {
 		return SAPHANAOptions{}, errors.New("SAP HANA 最大尝试次数应在 1 到 10 之间")

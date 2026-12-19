@@ -14,18 +14,18 @@ func TestSAPHANATenantAndBackupPaths(t *testing.T) {
 	if err := ValidateDatabaseScope("saphana", "DATA_02"); err != nil {
 		t.Fatal(err)
 	}
-	if got := buildBackupSQL("DATA_02", []string{"/srv/O'Brien/prefix"}, "data", "full"); got != "BACKUP DATA FOR DATA_02 USING FILE ('/srv/O''Brien/prefix')" {
+	if got := buildBackupSQL("DATA_02", "/srv/O'Brien/prefix", "data", "full"); got != "BACKUP DATA FOR DATA_02 USING FILE ('/srv/O''Brien/prefix')" {
 		t.Error(got)
 	}
 }
 
 func TestSAPHANAOptionsRemoteMatchLocal(t *testing.T) {
-	local, err := ValidateSAPHANAOptions(DatabaseSpec{InstanceNumber: "03", BackupType: "data", BackupLevel: "differential", BackupChannels: 3, MaxRetries: 1})
+	local, err := ValidateSAPHANAOptions(DatabaseSpec{InstanceNumber: "03", BackupType: "data", BackupLevel: "differential", BackupChannels: 1, MaxRetries: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	remote, err := ValidateSAPHANAOptions(DatabaseSpec{ExtraConfig: `{"instanceNumber":" 03 ","backupLevel":"Differential","backupType":"DATA","backupChannels":3,"maxRetries":1,"other":true}`})
-	if err != nil || remote != local || remote.MaxAttempts != 1 || remote.BackupChannels != 3 {
+	remote, err := ValidateSAPHANAOptions(DatabaseSpec{ExtraConfig: `{"instanceNumber":" 03 ","backupLevel":"Differential","backupType":"DATA","backupChannels":1,"maxRetries":1,"other":true}`})
+	if err != nil || remote != local || remote.MaxAttempts != 1 || remote.BackupChannels != 1 {
 		t.Fatalf("different options: %+v %v", remote, err)
 	}
 	defaults, err := ValidateSAPHANAOptions(DatabaseSpec{})
@@ -37,7 +37,7 @@ func TestSAPHANAOptionsRemoteMatchLocal(t *testing.T) {
 func TestSAPHANAOptionsInvalidNeverReachClient(t *testing.T) {
 	executor := &fakeCommandExecutor{}
 	runner := NewSAPHANARunner(executor)
-	for _, extra := range []string{`{"backupChannels":0}`, `{"backupChannels":33}`, `{"maxRetries":11}`, `{"maxRetries":1.5}`, `{"backupLevel":"other"}`, `{"backupType":"other"}`, `{"maxRetries":`} {
+	for _, extra := range []string{`{"backupChannels":0}`, `{"backupChannels":2}`, `{"backupChannels":33}`, `{"maxRetries":11}`, `{"maxRetries":1.5}`, `{"backupLevel":"other"}`, `{"backupType":"other"}`, `{"maxRetries":`} {
 		task := TaskSpec{Type: "saphana", Database: DatabaseSpec{Names: []string{"DEMO"}, ExtraConfig: extra}, TempDir: t.TempDir()}
 		if _, err := runner.Run(t.Context(), task, NopLogWriter{}); err == nil || !strings.Contains(err.Error(), "SAP HANA") {
 			t.Fatalf("backup %s: %v", extra, err)

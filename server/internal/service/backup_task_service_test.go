@@ -399,13 +399,13 @@ func TestDatabaseTaskPortValidation(t *testing.T) {
 
 func TestSAPHANATaskValidation(t *testing.T) {
 	input := BackupTaskUpsertInput{Type: "saphana", DBHost: "db", DBPort: 30015, DBName: "SYSTEMDB", DBUser: "operator", DBPassword: "fixture"}
-	for _, extra := range []map[string]any{nil, {"backupLevel": "full", "backupChannels": 32, "maxRetries": 10}, {"backupType": "log", "maxRetries": 1}} {
+	for _, extra := range []map[string]any{nil, {"backupLevel": "full", "backupChannels": 1, "maxRetries": 10}, {"backupType": "log", "maxRetries": 1}} {
 		input.ExtraConfig = extra
 		if err := validateTaskTypeSpecificFields(input, true); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, extra := range []map[string]any{{"backupChannels": 33}, {"backupChannels": 1.5}, {"maxRetries": 0}, {"backupType": "other"}} {
+	for _, extra := range []map[string]any{{"backupChannels": 2}, {"backupChannels": 33}, {"backupChannels": 1.5}, {"maxRetries": 0}, {"backupType": "other"}} {
 		input.ExtraConfig = extra
 		if err := validateTaskTypeSpecificFields(input, true); err == nil {
 			t.Errorf("invalid settings accepted: %v", extra)
