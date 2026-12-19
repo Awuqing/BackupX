@@ -67,7 +67,9 @@ export function filterTaskScope(
     if (taskId && String(task.id) !== taskId) return false
     if (type && task.type !== type) return false
     if (pool && task.nodePoolTag !== pool) return false
-    if (nodeId && (task.nodePoolTag || String(task.nodeId || localNodeId) !== nodeId)) return false
+    // 节点清单不可用时，概览用原始 ID 0 链接未显式绑定的本机任务。
+    const assigned = nodeId === '0' ? task.nodeId : task.nodeId || localNodeId
+    if (nodeId && (task.nodePoolTag || String(assigned) !== nodeId)) return false
     if (
       targetId &&
       String(task.storageTargetId) !== targetId &&
@@ -75,8 +77,8 @@ export function filterTaskScope(
     )
       return false
     if (!matchesProtection(task, protection)) return false
-    const assigned = taskTags(task)
-    if (!tags.every((tag) => assigned.includes(tag))) return false
+    const assignedTags = taskTags(task)
+    if (!tags.every((tag) => assignedTags.includes(tag))) return false
     if (!query) return true
     return [
       task.name,

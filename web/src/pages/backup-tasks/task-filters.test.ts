@@ -13,6 +13,7 @@ it('keeps fixed, implicit local and dynamically assigned tasks in the right grou
     filterTaskScope(tasks, new URLSearchParams(params), local).map((task) => task.id)
   expect(matches('nodeId=3', 3)).toEqual([1, 2])
   expect(matches('nodeId=0')).toEqual([1])
+  expect(matches('nodeId=0', 3)).toEqual([1])
   expect(matches('nodeId=7', 3)).toEqual([4])
   expect(matches('nodePool=db%20%26%20file', 3)).toEqual([3])
 })
