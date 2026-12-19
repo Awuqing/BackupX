@@ -910,6 +910,21 @@
     "saveFailed": "保存模板失败",
     "edit": "编辑任务模板",
     "create": "新建任务模板",
-    "nameRequired": "请输入模板名称"
+    "nameRequired": "请输入模板名称",
+    "paths": "源路径（每行一条）",
+    "sqlite": "SQLite 文件路径",
+    "host": "数据库主机",
+    "database": "数据库名称",
+    "taskHint": "例如，主站文件备份",
+    "inherit": "沿用模板 · {{value}}",
+    "offline": "（离线）",
+    "tagsHint": "多个标签用逗号分隔",
+    "paste": "从表格粘贴",
+    "pasteSize": "每批可创建 1 至 100 个任务。",
+    "pasteColumns": "列数超出范围，请核对表格列。",
+    "invalidName": "第 {{row}} 行的任务名称须为 1 至 100 个字符。",
+    "duplicate": "第 {{row}} 行的任务名称与前面重复。",
+    "pasteHint": "每行一个任务，列之间用制表符分隔。只填第一列会沿用模板配置。",
+    "append": "加入 {{count}} 行"
   }
 }

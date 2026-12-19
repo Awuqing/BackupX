@@ -910,6 +910,21 @@
     "saveFailed": "Could not save the template",
     "edit": "Edit task template",
     "create": "New task template",
-    "nameRequired": "Enter a template name"
+    "nameRequired": "Enter a template name",
+    "paths": "Source paths (one per line)",
+    "sqlite": "SQLite file path",
+    "host": "Database host",
+    "database": "Database name",
+    "taskHint": "Main website files",
+    "inherit": "Use template · {{value}}",
+    "offline": " (offline)",
+    "tagsHint": "Separate tags with commas",
+    "paste": "Paste from spreadsheet",
+    "pasteSize": "Use 1–100 tasks per batch.",
+    "pasteColumns": "Too many columns. Check the pasted fields.",
+    "invalidName": "Row {{row}} needs a name of 1–100 characters.",
+    "duplicate": "Row {{row}} repeats an earlier task name.",
+    "pasteHint": "Paste one task per line, with tab-separated columns. Use just the first column to inherit all defaults.",
+    "append": "Add {{count}} rows"
   }
 }
