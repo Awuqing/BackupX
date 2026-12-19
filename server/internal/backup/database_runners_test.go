@@ -37,7 +37,7 @@ func (f *fakeCommandExecutor) Run(_ context.Context, name string, args []string,
 
 func TestFailedDatabaseDumpsRemovePartialFiles(t *testing.T) {
 	executor := &fakeCommandExecutor{}
-	for _, runner := range []BackupRunner{NewMySQLRunner(executor), NewMongoDBRunner(executor)} {
+	for _, runner := range []BackupRunner{NewMySQLRunner(executor), NewMongoDBRunner(executor), NewPostgreSQLRunner(executor)} {
 		t.Run(runner.Type(), func(t *testing.T) {
 			dir := t.TempDir()
 			task := TaskSpec{TempDir: dir, Name: "site", Database: DatabaseSpec{Names: []string{"app"}}}
@@ -134,6 +134,24 @@ func filepathJoinTempFile(t *testing.T, name string, content string) string {
 	return filePath
 }
 
+func TestPostgreSQLRunnerRejectsEmptySecondDatabase(t *testing.T) {
+	dir := t.TempDir()
+	executor := &fakeCommandExecutor{runFunc: func(_ string, args []string, opts CommandOptions) error {
+		if args[len(args)-1] == "app" {
+			_, err := io.WriteString(opts.Stdout, "first dump")
+			return err
+		}
+		return nil
+	}}
+	task := TaskSpec{Type: "postgresql", TempDir: dir, Database: DatabaseSpec{Names: []string{"app", "missing"}}}
+	if result, err := NewPostgreSQLRunner(executor).Run(t.Context(), task, NopLogWriter{}); err == nil || result != nil {
+		t.Fatal("empty database counted as complete")
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Fatal("left partial dump on disk")
+	}
+}
+
 func TestPostgreSQLRunnerRunAppendsMultipleDatabaseDumps(t *testing.T) {
 	executor := &fakeCommandExecutor{runFunc: func(name string, args []string, options CommandOptions) error {
 		_, _ = io.Copy(options.Stdout, bytes.NewBufferString(args[len(args)-1]))
@@ -147,6 +165,9 @@ func TestPostgreSQLRunnerRunAppendsMultipleDatabaseDumps(t *testing.T) {
 	content, err := os.ReadFile(result.ArtifactPath)
 	if err != nil {
 		t.Fatalf("ReadFile returned error: %v", err)
+	}
+	if result.Size != int64(len(content)) || result.StorageKey == "" {
+		t.Fatal("missing final artifact metadata")
 	}
 	if !bytes.Contains(content, []byte("app")) || !bytes.Contains(content, []byte("audit")) {
 		t.Fatalf("unexpected pg dump content: %s", string(content))
