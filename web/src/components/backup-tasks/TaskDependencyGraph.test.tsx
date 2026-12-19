@@ -3,9 +3,25 @@ import { afterEach, expect, it, vi } from 'vitest'
 import '../../i18n'
 import type { BackupTaskSummary } from '../../types/backup-tasks'
 import { TaskDependencyGraph } from './TaskDependencyGraph'
+import { dependencyLayout } from './dependency-layout'
 
 vi.mock('echarts-for-react/lib/core', () => ({ default: () => null }))
 afterEach(cleanup)
+
+it('keeps parents left of their children across reordered and partially cyclic data', () => {
+  const edges = [
+    { source: '1', target: '3' },
+    { source: '2', target: '3' },
+    { source: '1', target: '2' },
+  ]
+  const ordered = dependencyLayout(edges)
+  expect(ordered.map((n) => n.id)).toEqual(['1', '2', '3'])
+  expect(ordered[0].x).toBeLessThan(ordered[1].x)
+  expect(ordered[1].x).toBeLessThan(ordered[2].x)
+  expect(dependencyLayout([...edges].reverse())).toEqual(ordered)
+  const cycle = dependencyLayout([...edges, { source: '3', target: '2' }])
+  expect(cycle.map((n) => n.id)).toEqual(['1', '2', '3'])
+})
 
 it('lists each dependency once, shows unavailable tasks and opens either end from the keyboard list', () => {
   const tasks = [

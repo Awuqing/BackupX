@@ -2,13 +2,15 @@ import ReactEChartsCore from 'echarts-for-react/lib/core'
 import { GraphChart } from 'echarts/charts'
 import * as echarts from 'echarts/core'
 import { TooltipComponent } from 'echarts/components'
+import { LabelLayout } from 'echarts/features'
 import { CanvasRenderer } from 'echarts/renderers'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { BackupTaskSummary } from '../../types/backup-tasks'
+import { dependencyLayout } from './dependency-layout'
 import './task-dependency-graph.css'
 
-echarts.use([GraphChart, TooltipComponent, CanvasRenderer])
+echarts.use([GraphChart, TooltipComponent, CanvasRenderer, LabelLayout])
 
 interface Props {
   tasks: BackupTaskSummary[]
@@ -25,18 +27,18 @@ export function TaskDependencyGraph({ tasks, onSelect }: Props) {
   const { t } = useTranslation()
   const { taskMap, links, nodes } = useMemo(() => {
     const taskMap = new Map(tasks.map((task) => [task.id, task]))
-    const ids = new Set<number>()
     const links = tasks.flatMap((task) =>
-      Array.from(new Set(task.dependsOnTaskIds ?? [])).map((source) => {
-        ids.add(source)
-        ids.add(task.id)
-        return { source: String(source), target: String(task.id) }
-      }),
+      Array.from(new Set(task.dependsOnTaskIds ?? [])).map((source) => ({
+        source: String(source),
+        target: String(task.id),
+      })),
     )
-    const nodes = Array.from(ids).map((id) => {
-      const task = taskMap.get(id)
+    const nodes = dependencyLayout(links).map(({ id, x, y }) => {
+      const task = taskMap.get(Number(id))
       return {
-        id: String(id),
+        id,
+        x,
+        y,
         name: task?.name ?? '#' + id,
         itemStyle: { color: statuses[task?.lastStatus ?? 'idle']?.color ?? statuses.idle.color },
       }
@@ -51,24 +53,22 @@ export function TaskDependencyGraph({ tasks, onSelect }: Props) {
       series: [
         {
           type: 'graph',
-          layout: 'force',
+          layout: 'none',
+          left: 58,
+          right: 58,
+          top: 32,
+          bottom: 56,
           roam: true,
           draggable: true,
-          force: {
-            initLayout: 'circular',
-            repulsion: 225,
-            gravity: 0.12,
-            edgeLength: 125,
-            layoutAnimation: false,
-          },
-          symbolSize: 26,
+          symbolSize: 24,
+          labelLayout: { hideOverlap: true },
           label: {
             show: true,
             color: '#243754',
             position: 'bottom',
             distance: 9,
             fontSize: 12,
-            width: 124,
+            width: 104,
             overflow: 'truncate',
           },
           emphasis: { focus: 'adjacency' },
