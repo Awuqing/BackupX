@@ -363,7 +363,7 @@
     "restoreStarted": "恢复已启动，正在打开日志",
     "restoreError": "启动恢复失败",
     "deleteError": "删除备份记录失败",
-    "deleteConfirm": "将删除此记录和上方存储对象，操作无法撤销。其他存储上的独立副本将保留。",
+    "deleteConfirm": "将永久删除这条记录和上方列出的所有备份文件。通过「备份复制」另建的副本会保留。",
     "manual": "操作",
     "deleteTitle": "删除备份 #{{id}}",
     "remove": "确认删除",

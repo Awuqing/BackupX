@@ -69,6 +69,11 @@ export function BackupRecordLogDrawer({
   const [copyVisible, setCopyVisible] = useState(false)
 
   const success = record?.status === 'success'
+  const removalObjects = record?.storageUploadResults?.length
+    ? record.storageUploadResults.filter((item) => item.status === 'success')
+    : record?.storagePath
+      ? [record]
+      : []
   const remote = !!record?.nodeId && !record.nodeLocal
   const remoteDisk =
     remote &&
@@ -452,16 +457,21 @@ export function BackupRecordLogDrawer({
           onOk={() => void handleDelete()}
         >
           <div className="bx-stack bx-remove-source">
-            <span>
-              {record.taskName} · {record.storageTargetName}
-            </span>
-            {record.storagePath && <code>{record.storagePath}</code>}
+            <span>{record.taskName}</span>
+            {removalObjects.map((object) => (
+              <div className="bx-stack" key={object.storageTargetId}>
+                <span className="bx-muted">
+                  {object.storageTargetName || '#' + object.storageTargetId}
+                </span>
+                <code>{object.storagePath || record.storagePath}</code>
+              </div>
+            ))}
             <Alert
               type="warning"
               content={t(
                 record.backupKind === 'repository'
                   ? 'records.deleteRepository'
-                  : !record.storagePath
+                  : !removalObjects.length
                     ? 'records.deleteMetadata'
                     : remoteDisk
                       ? 'records.deleteRemote'

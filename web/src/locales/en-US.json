@@ -363,7 +363,7 @@
     "restoreStarted": "Restore started",
     "restoreError": "Could not start restore",
     "deleteError": "Could not delete backup",
-    "deleteConfirm": "This permanently deletes the record and the object above. Independent copies on other storage targets will remain.",
+    "deleteConfirm": "This permanently deletes the record and all the backup files listed above. Copies made by replication are kept.",
     "manual": "Actions",
     "deleteTitle": "Delete backup #{{id}}",
     "remove": "Confirm deletion",

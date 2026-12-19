@@ -35,8 +35,9 @@ vi.mock('../../services/backup-records', () => ({
     storageTargetName: 'Source',
     storagePath: 'example/orders.tar',
     storageUploadResults: [
-      { storageTargetId: 2, status: 'success' },
-      { storageTargetId: 4, status: 'failed' },
+      { storageTargetId: 1, storageTargetName: 'Source', status: 'success' },
+      { storageTargetId: 2, status: 'success', storagePath: 'archive/orders.tar' },
+      { storageTargetId: 4, status: 'failed', storagePath: 'failed/orders.tar' },
     ],
     backupKind: 'differential',
     baseRecordId: 3,
@@ -205,6 +206,8 @@ it('shows the exact object before deletion and does nothing when canceled', asyn
   fireEvent.click(button)
   await screen.findByText('删除备份 #4')
   expect(screen.getAllByText('example/orders.tar').length).toBeGreaterThan(1)
+  expect(screen.getByText('archive/orders.tar')).toBeInTheDocument()
+  expect(screen.queryByText('failed/orders.tar')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
   expect(deleteBackupRecord).not.toHaveBeenCalled()
   fireEvent.click(button)
