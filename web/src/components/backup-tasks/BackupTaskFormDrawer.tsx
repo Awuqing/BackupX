@@ -932,13 +932,14 @@ export function BackupTaskFormDrawer({
         </div>
         {isFileBackupTask(draft.type) && (
           <div>
-            <Typography.Text>备份模式</Typography.Text>
+            <Typography.Text>{t('backup.mode')}</Typography.Text>
             <Select
+              aria-label={t('backup.mode')}
               value={draft.backupMode}
               options={[
-                { label: '全量备份', value: 'full' },
-                { label: '差异备份（仅文件、本机）', value: 'differential', disabled: usesAgent },
-                { label: 'CDC 去重仓库（仅文件、本机）', value: 'repository', disabled: usesAgent },
+                { label: t('taskForm.full'), value: 'full' },
+                { label: t('taskForm.diff'), value: 'differential', disabled: usesAgent },
+                { label: t('taskForm.cdc'), value: 'repository', disabled: usesAgent },
               ]}
               onChange={(value) =>
                 updateDraft(
@@ -954,13 +955,14 @@ export function BackupTaskFormDrawer({
             {draft.backupMode === 'differential' && (
               <div style={{ marginTop: 8 }}>
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  差异备份仅打包自上次全量以来的变更，显著减小体积；超过下列天数将自动重做一次全量以控制差异链长度。恢复时自动按「全量
-                  + 差异」链还原。
+                  {t('taskForm.diffHint')}
                 </Typography.Text>
                 <InputNumber
                   style={{ width: '100%', marginTop: 4 }}
-                  placeholder="强制全量间隔（天）"
-                  prefix="全量间隔(天)"
+                  aria-label={t('taskForm.daysFull')}
+                  precision={0}
+                  placeholder={t('taskForm.daysFull')}
+                  prefix={t('taskForm.fullInterval')}
                   min={1}
                   value={draft.diffFullIntervalDays}
                   onChange={(value) => updateDraft({ diffFullIntervalDays: Number(value ?? 7) })}
@@ -969,9 +971,7 @@ export function BackupTaskFormDrawer({
             )}
             {draft.backupMode === 'repository' && (
               <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 8 }}>
-                文件按内容边界切块并写入全局分块池；相同数据跨文件、跨快照只上传一次。新块会合并为
-                pack，恢复时通过索引按需读取。当前版本采用单写者索引，因此固定在 Master
-                本机执行；需要多副本时请直接多选上方存储目标。
+                {t('taskForm.cdcHint')}
               </Typography.Paragraph>
             )}
           </div>

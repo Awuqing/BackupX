@@ -1558,7 +1558,14 @@
     "targetDisabled": "Enable the new storage target before selecting it.",
     "testUnavailable": "Connection test unavailable",
     "chooseTargets": "Select one or more targets",
-    "quickCreate": "New target"
+    "quickCreate": "New target",
+    "full": "Full backup",
+    "diff": "Differential (local files only)",
+    "cdc": "CDC repository (local files only)",
+    "daysFull": "Full backup interval in days",
+    "fullInterval": "Full every (days)",
+    "diffHint": "Save changes since the last full backup. Both archives are needed to restore.",
+    "cdcHint": "Snapshots share data blocks and an index. Runs on the Master only. Choose multiple targets to keep complete copies of the repository."
   },
   "databasePicker": {
     "placeholder": "Database names, separated by commas",

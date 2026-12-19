@@ -1558,7 +1558,14 @@
     "targetDisabled": "新建存储已停用，请先启用再关联。",
     "testUnavailable": "测试不可用",
     "chooseTargets": "请选择存储目标（可多选）",
-    "quickCreate": "快速新建"
+    "quickCreate": "快速新建",
+    "full": "全量备份",
+    "diff": "差异备份（仅文件、本机）",
+    "cdc": "CDC 去重仓库（仅文件、本机）",
+    "daysFull": "强制全量间隔（天）",
+    "fullInterval": "全量间隔(天)",
+    "diffHint": "仅备份相对上次全量的变更。恢复时需要对应的全量和差异归档。",
+    "cdcHint": "相同内容只存储一次，快照共享数据块和索引。仅支持 Master 本机执行，多选存储目标可创建完整仓库副本。"
   },
   "databasePicker": {
     "placeholder": "数据库名称（多个以逗号分隔）",
