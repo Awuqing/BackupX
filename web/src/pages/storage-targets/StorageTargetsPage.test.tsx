@@ -68,6 +68,10 @@ describe('storage usage', () => {
       'href',
       '/backup/tasks?storageTargetId=1',
     )
+    expect(screen.getByRole('link', { name: '副本记录' })).toHaveAttribute(
+      'href',
+      '/replication/records?destTargetId=1',
+    )
     expect(
       screen.queryByRole('button', { name: /新建存储目标|测试连接|编辑|更多操作|收藏 MinIO/ }),
     ).not.toBeInTheDocument()

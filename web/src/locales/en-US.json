@@ -425,7 +425,8 @@
     "primary": "Primary records",
     "tasks": "Tasks",
     "querying": "Checking {{count}} targets",
-    "updatedTime": "Updated {{time}}"
+    "updatedTime": "Updated {{time}}",
+    "incomingCopies": "Incoming copies"
   },
   "notification": {
     "title": "Notifications",

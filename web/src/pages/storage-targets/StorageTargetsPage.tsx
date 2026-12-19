@@ -267,6 +267,9 @@ export function StorageTargetsPage() {
               {t('storage.primary')}
               {usage[item.id] && ' (' + usage[item.id]?.recordCount + ')'}
             </Link>
+            <Link className="bx-link" to={'/replication/records?destTargetId=' + item.id}>
+              {t('storage.incomingCopies')}
+            </Link>
           </div>
           {writable && (
             <div className="bx-actions">

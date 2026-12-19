@@ -425,7 +425,8 @@
     "primary": "主存储记录",
     "tasks": "关联任务",
     "querying": "正在查询 {{count}} 个目标的容量",
-    "updatedTime": "更新于 {{time}}"
+    "updatedTime": "更新于 {{time}}",
+    "incomingCopies": "副本记录"
   },
   "notification": {
     "title": "通知配置",
