@@ -259,11 +259,8 @@ func (s *AgentService) GetTaskSpec(ctx context.Context, node *model.Node, taskID
 	if task == nil {
 		return nil, apperror.New(404, "BACKUP_TASK_NOT_FOUND", "任务不存在", nil)
 	}
-	if err := s.ensureTaskSpecAccess(ctx, node, task); err != nil {
-		return nil, err
-	}
-	if err := validateDatabaseScope(task.Type, task.DBName); err != nil {
-		return nil, err
+	if node == nil || node.ID == 0 || node.IsLocal || !taskAllowsExecutionNode(task, node) {
+		return nil, apperror.Unauthorized("BACKUP_TASK_FORBIDDEN", "当前节点已不属于任务的执行范围", nil)
 	}
 	var record *model.BackupRecord
 	var recordStartedAt *time.Time
@@ -272,10 +269,22 @@ func (s *AgentService) GetTaskSpec(ctx context.Context, node *model.Node, taskID
 		if err != nil {
 			return nil, err
 		}
-		if record == nil || record.TaskID != taskID || !recordBelongsToNode(record, task, node.ID) || record.Status != model.BackupRecordStatusRunning {
+		if record == nil || record.TaskID != taskID || !recordBelongsToNode(record, node.ID) || record.Status != model.BackupRecordStatusRunning {
 			return nil, apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "备份记录不属于当前节点的运行任务", nil)
 		}
 		recordStartedAt = &record.StartedAt
+	} else {
+		// 旧版 Agent 不传记录号，也必须存在分配给它的运行中记录。
+		active, lookupErr := s.recordRepo.FindRunningByTaskAndNode(ctx, task.ID, node.ID)
+		if lookupErr != nil {
+			return nil, lookupErr
+		}
+		if active == nil {
+			return nil, apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "当前节点没有该任务的运行记录", nil)
+		}
+	}
+	if err := validateDatabaseScope(task.Type, task.DBName); err != nil {
+		return nil, err
 	}
 	encryptionKey := ""
 	if task.Encrypt {
@@ -388,7 +397,7 @@ func (s *AgentService) UploadArtifact(ctx context.Context, node *model.Node, rec
 	if err != nil {
 		return err
 	}
-	if task == nil || !recordBelongsToNode(record, task, node.ID) {
+	if task == nil || !recordBelongsToNode(record, node.ID) {
 		return apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "记录不属于当前节点", nil)
 	}
 	if isBackupRecordTerminal(record.Status) {
@@ -466,18 +475,15 @@ func (s *AgentService) UploadArtifact(ctx context.Context, node *model.Node, rec
 	return nil
 }
 
-func (s *AgentService) ensureTaskSpecAccess(ctx context.Context, node *model.Node, task *model.BackupTask) error {
-	if task.NodeID == node.ID {
-		return nil
+// 当前节点必须仍是固定执行节点或仍属于任务选用的节点池。nil 表示默认的本机 Master。
+func taskAllowsExecutionNode(task *model.BackupTask, node *model.Node) bool {
+	if tag := strings.TrimSpace(task.NodePoolTag); tag != "" {
+		return task.NodeID == 0 && node.HasLabel(tag)
 	}
-	record, err := s.recordRepo.FindRunningByTaskAndNode(ctx, task.ID, node.ID)
-	if err != nil {
-		return err
+	if task.NodeID == 0 {
+		return node == nil || node.IsLocal
 	}
-	if record == nil {
-		return apperror.Unauthorized("BACKUP_TASK_FORBIDDEN", "任务不属于当前节点", nil)
-	}
-	return nil
+	return node != nil && task.NodeID == node.ID
 }
 
 // AgentRecordUpdate Agent 上报备份记录的最终状态。
@@ -509,7 +515,7 @@ func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recor
 	if err != nil {
 		return err
 	}
-	if task == nil || !recordBelongsToNode(record, task, node.ID) {
+	if task == nil || !recordBelongsToNode(record, node.ID) {
 		return apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "记录不属于当前节点", nil)
 	}
 	if isBackupRecordTerminal(record.Status) {
@@ -728,11 +734,9 @@ func (s *AgentService) validateArtifactKey(record *model.BackupRecord, task *mod
 	return cleanKey, nil
 }
 
-func recordBelongsToNode(record *model.BackupRecord, task *model.BackupTask, nodeID uint) bool {
-	if record.NodeID != 0 {
-		return record.NodeID == nodeID
-	}
-	return task.NodeID == nodeID
+func recordBelongsToNode(record *model.BackupRecord, nodeID uint) bool {
+	// node_id=0 是本机记录，不随任务改绑而转交给新 Agent。
+	return nodeID != 0 && record.NodeID == nodeID
 }
 
 func isBackupRecordTerminal(status string) bool {

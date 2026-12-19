@@ -51,7 +51,7 @@ func newAgentServicePoolTestHarness(t *testing.T) (*AgentService, *gorm.DB, repo
 	storageRepo := repository.NewStorageTargetRepository(db)
 	cmdRepo := repository.NewAgentCommandRepository(db)
 
-	owner := &model.Node{Name: "edge-owner", Token: "owner-token", Status: model.NodeStatusOnline, IsLocal: false, LastSeen: time.Now().UTC()}
+	owner := &model.Node{Name: "edge-owner", Labels: "db", Token: "owner-token", Status: model.NodeStatusOnline, IsLocal: false, LastSeen: time.Now().UTC()}
 	other := &model.Node{Name: "edge-other", Token: "other-token", Status: model.NodeStatusOnline, IsLocal: false, LastSeen: time.Now().UTC()}
 	if err := nodeRepo.Create(context.Background(), owner); err != nil {
 		t.Fatalf("create owner node: %v", err)
@@ -111,6 +111,40 @@ func TestAgentServiceFailLinkedRecordPropagatesTerminalUpdateError(t *testing.T)
 	})
 	if err == nil || !errors.Is(err, wantErr) {
 		t.Fatalf("failLinkedRecord error = %v, want wrapped update error", err)
+	}
+}
+
+func TestAgentServiceRechecksAssignmentBeforeReturningSpec(t *testing.T) {
+	svc, db, _, _, owner, other := newAgentServicePoolTestHarness(t)
+	ctx := t.Context()
+	reject := func(n *model.Node) {
+		t.Helper()
+		for _, ids := range [][]uint{nil, {1}} {
+			if spec, err := svc.GetTaskSpec(ctx, n, 1, ids...); err == nil || spec != nil {
+				t.Fatal("unexpected specification")
+			}
+		}
+	}
+	owner.Labels = "retired"
+	reject(owner)
+	owner.Labels = "db"
+	if err := db.Model(&model.BackupTask{}).Where("id = ?", 1).Updates(map[string]any{"node_pool_tag": "", "node_id": other.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
+	reject(owner)
+	reject(other)
+	if err := db.Model(&model.BackupTask{}).Where("id = ?", 1).Update("node_id", owner.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.GetTaskSpec(ctx, owner, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.BackupRecord{}).Where("id = ?", 1).Update("node_id", 0).Error; err != nil {
+		t.Fatal(err)
+	}
+	reject(owner)
+	if err := svc.UpdateRecord(ctx, owner, 1, AgentRecordUpdate{LogAppend: "foreign"}); err == nil {
+		t.Fatal("agent changed a Master record")
 	}
 }
 
