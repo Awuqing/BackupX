@@ -4,6 +4,8 @@ import type {
   BackupRecordContents,
   BackupRecordDetail,
   BackupRecordListFilter,
+  BackupRecordPage,
+  BackupRecordPageQuery,
   BackupRecordSummary,
 } from '../types/backup-records'
 import { streamLogEvents, type LogStreamHandlers } from './log-stream'
@@ -36,6 +38,14 @@ function parseContentDisposition(value?: string) {
 export async function listBackupRecords(filter: BackupRecordListFilter = {}) {
   const response = await http.get<ApiEnvelope<BackupRecordSummary[]>>('/backup/records', {
     params: buildRecordQuery(filter),
+  })
+  return unwrapApiEnvelope(response.data)
+}
+
+export async function getBackupRecordPage(params: BackupRecordPageQuery, signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<BackupRecordPage>>('/backup/records/page', {
+    params,
+    signal,
   })
   return unwrapApiEnvelope(response.data)
 }

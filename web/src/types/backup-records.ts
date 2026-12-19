@@ -67,3 +67,20 @@ export interface BackupRecordListFilter {
   dateFrom?: string
   dateTo?: string
 }
+
+export interface BackupRecordPageQuery extends BackupRecordListFilter {
+  page: number
+  pageSize: number
+  storageTargetId?: number
+  locked?: boolean
+  backupKind?: BackupRecordSummary['backupKind']
+  q?: string
+}
+
+export interface BackupRecordPage {
+  items: BackupRecordSummary[]
+  counts: Partial<Record<BackupRecordStatus, number>>
+  total: number
+  page: number
+  pageSize: number
+}
