@@ -10,8 +10,9 @@ import (
 )
 
 type BackupTaskListOptions struct {
-	Type    string
-	Enabled *bool
+	Type       string
+	Enabled    *bool
+	SearchOnly bool
 }
 
 type TaskSLASnapshot struct {
@@ -76,7 +77,12 @@ func (r *GormBackupTaskRepository) ListSLASnapshots(ctx context.Context) ([]Task
 }
 
 func (r *GormBackupTaskRepository) List(ctx context.Context, options BackupTaskListOptions) ([]model.BackupTask, error) {
-	query := r.db.WithContext(ctx).Model(&model.BackupTask{}).Preload("StorageTarget").Preload("StorageTargets").Preload("Node").Order("updated_at desc")
+	query := r.db.WithContext(ctx).Model(&model.BackupTask{}).Order("updated_at desc, id desc")
+	if options.SearchOnly {
+		query = query.Select("id", "name", "type", "tags", "source_path", "db_host", "db_name", "node_pool_tag")
+	} else {
+		query = query.Preload("StorageTarget").Preload("StorageTargets").Preload("Node")
+	}
 	if options.Type != "" {
 		query = query.Where("type = ?", options.Type)
 	}

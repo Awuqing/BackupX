@@ -75,7 +75,7 @@ func (s *SearchService) Search(ctx context.Context, query string) (*SearchResult
 
 	// 搜任务
 	if s.tasks != nil {
-		if items, err := s.tasks.List(ctx, repository.BackupTaskListOptions{}); err == nil {
+		if items, err := s.tasks.List(ctx, repository.BackupTaskListOptions{SearchOnly: true}); err == nil {
 			for _, item := range items {
 				if !matches(item.ID, item.Name, item.Type, item.Tags, item.SourcePath, item.DBHost, item.DBName, item.NodePoolTag) {
 					continue

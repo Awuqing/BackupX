@@ -270,3 +270,20 @@ func TestSetEnabledRejectsStaleTaskConfig(t *testing.T) {
 		t.Fatalf("stale toggle modified new config: %v", err)
 	}
 }
+
+func TestTaskSearchProjectionSkipsConfigurationAndCredentials(t *testing.T) {
+	repo := newBackupTaskTestRepository(t)
+	ctx := context.Background()
+	task := &model.BackupTask{Name: "orders", Type: "mysql", DBName: "daily", DBHost: "db", DBPasswordCiphertext: "unused", StorageTargetID: 1, NodePoolTag: "prod", Tags: "daily", ExtraConfig: "{}"}
+	if err := repo.Create(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	items, err := repo.List(ctx, BackupTaskListOptions{SearchOnly: true})
+	if err != nil || len(items) != 1 {
+		t.Fatalf("search: %v", err)
+	}
+	item := items[0]
+	if item.ID != task.ID || item.DBName != "daily" || item.NodePoolTag != "prod" || item.Tags != "daily" || item.DBPasswordCiphertext != "" || item.ExtraConfig != "" || item.StorageTarget.ID != 0 || len(item.StorageTargets) > 0 {
+		t.Fatal("unexpected search projection")
+	}
+}
