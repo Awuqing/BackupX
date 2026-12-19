@@ -452,7 +452,22 @@
     "current": "No newer release is available for {{current}}.",
     "notes": "Release notes",
     "binary": "Download for this platform",
-    "release": "View release"
+    "release": "View release",
+    "master": "Master",
+    "production": "Production",
+    "started": "Started",
+    "path": "Database path",
+    "agents": "Review outdated nodes",
+    "disk": "Master disk",
+    "lowDisk": "Low disk space",
+    "unknownDisk": "Capacity for this partition is unavailable.",
+    "scope": "Usage covers the partition containing the master database. Backup storage is reported separately.",
+    "targets": "Review storage alerts",
+    "total": "Total",
+    "used": "Used",
+    "free": "Available",
+    "intro": "Monitor the master, disk space and software releases.",
+    "failed": "Could not load system information"
   },
   "nodes": {
     "add": "Add node",

@@ -1,205 +1,143 @@
-import {
-  Badge,
-  Button,
-  Card,
-  Descriptions,
-  Grid,
-  Link,
-  PageHeader,
-  Space,
-  Tag,
-  Typography,
-} from '@arco-design/web-react'
-import { useEffect, useState } from 'react'
-import {
-  fetchSystemInfo,
-  checkUpdate,
-  type SystemInfo,
-  type UpdateCheckResult,
-} from '../../services/system'
-import { resolveErrorMessage } from '../../utils/error'
-import { formatDuration } from '../../utils/format'
+import { Alert, Button, Progress, Tag, Typography } from '@arco-design/web-react'
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
+import { PageHeading } from '../../components/common/PageHeading'
+import { IconDesktop, IconRefresh, IconStorage } from '../../components/icons'
+import { useLiveQuery } from '../../hooks/useLiveQuery'
+import { fetchSystemInfo, type SystemInfo } from '../../services/system'
+import { displayRate, formatBytes, formatDuration, formatUtcTime } from '../../utils/format'
+import { AuditRetention } from '../audit/AuditRetention'
+import { ReleaseCheck } from './ReleaseCheck'
+import './settings.css'
 
-const { Row, Col } = Grid
+const events = new Set<string>()
+function load(_query: null, signal: AbortSignal) {
+  return fetchSystemInfo(signal)
+}
 
-function formatBytes(bytes: number | undefined): string {
-  if (!bytes || bytes <= 0) return '-'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  let i = 0
-  let size = bytes
-  while (size >= 1024 && i < units.length - 1) {
-    size /= 1024
-    i++
-  }
-  return `${size.toFixed(1)} ${units[i]}`
+function SystemDetails({ info }: { info: SystemInfo }) {
+  const { t, i18n } = useTranslation()
+  return (
+    <section className="bx-panel">
+      <div className="bx-panel-heading">
+        <h2>
+          <IconDesktop /> {t('settings.master')}
+        </h2>
+        <Tag color={info.mode === 'release' ? 'green' : 'orange'}>
+          {info.mode === 'release' ? t('settings.production') : info.mode || '—'}
+        </Tag>
+      </div>
+      <div className="bx-settings-body">
+        <dl className="bx-system-values">
+          <dt>{t('settings.version')}</dt>
+          <dd>
+            <Typography.Text copyable={!!info.version}>{info.version || '—'}</Typography.Text>
+          </dd>
+          <dt>{t('settings.uptime')}</dt>
+          <dd>{formatDuration(info.uptimeSeconds, i18n.language)}</dd>
+          <dt>{t('settings.started')}</dt>
+          <dd>
+            <time dateTime={info.startedAt}>{formatUtcTime(info.startedAt)} UTC</time>
+          </dd>
+          <dt>{t('settings.path')}</dt>
+          <dd>
+            <Typography.Text copyable={!!info.databasePath}>
+              {info.databasePath || '—'}
+            </Typography.Text>
+          </dd>
+        </dl>
+        <Link className="bx-link" to="/nodes?view=outdated">
+          {t('settings.agents')}
+        </Link>
+      </div>
+    </section>
+  )
+}
+
+function SystemDisk({ info }: { info: SystemInfo }) {
+  const { t } = useTranslation()
+  const { diskTotal, diskUsed, diskFree } = info
+  const known = diskTotal > 0 && diskUsed >= 0 && diskFree >= 0
+  const used = known ? diskUsed / diskTotal : 0
+  const warning = known && (used >= 0.85 || diskFree === 0)
+  return (
+    <section className="bx-panel">
+      <div className="bx-panel-heading">
+        <h2>
+          <IconStorage /> {t('settings.disk')}
+        </h2>
+        {warning && <Tag color="red">{t('settings.lowDisk')}</Tag>}
+      </div>
+      <div className="bx-settings-body">
+        {known ? (
+          <>
+            <div className="bx-disk-usage">
+              <span>{t('settings.diskUsage')}</span>
+              <span>{displayRate(used)}</span>
+            </div>
+            <Progress
+              percent={Math.min(100, used * 100)}
+              color={warning ? '#cc443b' : '#306be5'}
+              showText={false}
+              size="small"
+            />
+            <dl className="bx-disk-values">
+              {(
+                [
+                  ['total', diskTotal],
+                  ['used', diskUsed],
+                  ['free', diskFree],
+                ] as const
+              ).map(([label, value]) => (
+                <div key={label}>
+                  <dt>{t('settings.' + label)}</dt>
+                  <dd>{formatBytes(value)}</dd>
+                </div>
+              ))}
+            </dl>
+          </>
+        ) : (
+          <Alert type="warning" content={t('settings.unknownDisk')} />
+        )}
+        <span className="bx-muted">{t('settings.scope')}</span>
+        <Link className="bx-link" to="/storage-targets?view=attention">
+          {t('settings.targets')}
+        </Link>
+      </div>
+    </section>
+  )
 }
 
 export function SettingsPage() {
-  const [info, setInfo] = useState<SystemInfo | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null)
-  const [checking, setChecking] = useState(false)
-
-  useEffect(() => {
-    let active = true
-    void (async () => {
-      try {
-        const result = await fetchSystemInfo()
-        if (active) {
-          setInfo(result)
-          setError('')
-        }
-      } catch (loadError) {
-        if (active) setError(resolveErrorMessage(loadError, '加载系统信息失败'))
-      } finally {
-        if (active) setLoading(false)
-      }
-    })()
-    return () => {
-      active = false
-    }
-  }, [])
-
-  async function handleCheckUpdate() {
-    setChecking(true)
-    try {
-      const result = await checkUpdate()
-      setUpdateResult(result)
-    } catch (e) {
-      setUpdateResult({
-        currentVersion: info?.version || '-',
-        latestVersion: '-',
-        hasUpdate: false,
-        error: resolveErrorMessage(e, '检查更新失败'),
-      })
-    } finally {
-      setChecking(false)
-    }
-  }
-
+  const { t } = useTranslation()
+  const { result, loading, error, refresh } = useLiveQuery(null, load, events, t('settings.failed'))
   return (
-    <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <PageHeader
-        style={{ paddingBottom: 16 }}
-        title="系统设置"
-        subTitle="运行信息、磁盘状态与版本更新"
-      >
-        {error ? <Typography.Text type="error">{error}</Typography.Text> : null}
-      </PageHeader>
-
-      <Row gutter={16}>
-        <Col span={12}>
-          <Card loading={loading} title="运行信息">
-            <Descriptions
-              column={1}
-              border
-              data={[
-                {
-                  label: '版本',
-                  value: (
-                    <Space>
-                      {info?.version ?? '-'}
-                      <Button
-                        size="mini"
-                        type="text"
-                        loading={checking}
-                        onClick={handleCheckUpdate}
-                      >
-                        检查更新
-                      </Button>
-                    </Space>
-                  ),
-                },
-                {
-                  label: '运行模式',
-                  value:
-                    info?.mode === 'release' ? (
-                      <Tag color="green">生产</Tag>
-                    ) : (
-                      <Tag color="orange">{info?.mode ?? '-'}</Tag>
-                    ),
-                },
-                { label: '运行时长', value: formatDuration(info?.uptimeSeconds) },
-                { label: '启动时间', value: info?.startedAt ?? '-' },
-                {
-                  label: '数据库路径',
-                  value: <Typography.Text copyable>{info?.databasePath ?? '-'}</Typography.Text>,
-                },
-              ]}
-            />
-          </Card>
-        </Col>
-        <Col span={12}>
-          <Card loading={loading} title="磁盘状态">
-            <Descriptions
-              column={1}
-              border
-              data={[
-                { label: '总空间', value: formatBytes(info?.diskTotal) },
-                { label: '已用空间', value: formatBytes(info?.diskUsed) },
-                { label: '可用空间', value: formatBytes(info?.diskFree) },
-                {
-                  label: '使用率',
-                  value: info?.diskTotal
-                    ? `${((info.diskUsed / info.diskTotal) * 100).toFixed(1)}%`
-                    : '-',
-                },
-              ]}
-            />
-          </Card>
-        </Col>
-      </Row>
-
-      {/* 更新检查结果 */}
-      {updateResult && (
-        <Card title="版本更新">
-          {updateResult.error ? (
-            <Typography.Text type="warning">{updateResult.error}</Typography.Text>
-          ) : updateResult.hasUpdate ? (
-            <Space direction="vertical" size="medium" style={{ width: '100%' }}>
-              <Space>
-                <Badge status="processing" />
-                <Typography.Text style={{ fontWeight: 600 }}>
-                  有新版本可用：{updateResult.latestVersion}
-                </Typography.Text>
-                <Typography.Text type="secondary">
-                  （当前：{updateResult.currentVersion}）
-                </Typography.Text>
-              </Space>
-              {updateResult.publishedAt && (
-                <Typography.Text type="secondary">
-                  发布时间：{new Date(updateResult.publishedAt).toLocaleString()}
-                </Typography.Text>
-              )}
-              {updateResult.releaseNotes && (
-                <Card size="small" title="更新说明" style={{ maxHeight: 200, overflow: 'auto' }}>
-                  <Typography.Paragraph style={{ whiteSpace: 'pre-wrap', marginBottom: 0 }}>
-                    {updateResult.releaseNotes}
-                  </Typography.Paragraph>
-                </Card>
-              )}
-              <Space>
-                {updateResult.downloadUrl && (
-                  <Link href={updateResult.downloadUrl} target="_blank">
-                    <Button type="outline">下载二进制包</Button>
-                  </Link>
-                )}
-                {updateResult.releaseUrl && (
-                  <Link href={updateResult.releaseUrl} target="_blank">
-                    <Button type="text">Release 详情</Button>
-                  </Link>
-                )}
-              </Space>
-            </Space>
-          ) : (
-            <Space>
-              <Badge status="success" />
-              <Typography.Text>当前已是最新版本 ({updateResult.currentVersion})</Typography.Text>
-            </Space>
-          )}
-        </Card>
+    <div className="bx-page">
+      <PageHeading title={t('menu.settings')} description={t('settings.intro')}>
+        <Button icon={<IconRefresh />} loading={loading} onClick={refresh}>
+          {t('common.refresh')}
+        </Button>
+        <AuditRetention />
+      </PageHeading>
+      {error && (
+        <Alert
+          type="error"
+          content={error}
+          action={<Button onClick={refresh}>{t('common.retry')}</Button>}
+        />
       )}
-    </Space>
+      {loading && !result && (
+        <span className="bx-muted" role="status">
+          {t('common.loading')}
+        </span>
+      )}
+      {result && (
+        <div className="bx-settings-grid">
+          <SystemDetails info={result} />
+          <SystemDisk info={result} />
+        </div>
+      )}
+      <ReleaseCheck />
+    </div>
   )
 }
