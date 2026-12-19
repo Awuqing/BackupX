@@ -66,6 +66,16 @@ type DownloadedArtifact struct {
 	Reader   io.ReadCloser
 }
 
+type activeDownload struct {
+	io.ReadCloser
+	release func()
+}
+
+func (r *activeDownload) Close() error {
+	defer r.release()
+	return r.ReadCloser.Close()
+}
+
 type temporaryArtifactReader struct {
 	*os.File
 	directory string
@@ -271,6 +281,20 @@ func (s *BackupExecutionService) RunTaskByIDSync(ctx context.Context, id uint) (
 }
 
 func (s *BackupExecutionService) DownloadRecord(ctx context.Context, recordID uint) (*DownloadedArtifact, error) {
+	release, err := acquireBackupUse(s.records, recordID)
+	if err != nil {
+		return nil, err
+	}
+	artifact, err := s.openDownload(ctx, recordID)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	artifact.Reader = &activeDownload{ReadCloser: artifact.Reader, release: release}
+	return artifact, nil
+}
+
+func (s *BackupExecutionService) openDownload(ctx context.Context, recordID uint) (*DownloadedArtifact, error) {
 	record, err := s.records.FindByID(ctx, recordID)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_RECORD_GET_FAILED", "无法获取备份记录详情", err)
@@ -317,6 +341,11 @@ func (s *BackupExecutionService) DownloadRecord(ctx context.Context, recordID ui
 }
 
 func (s *BackupExecutionService) DeleteRecord(ctx context.Context, recordID uint) error {
+	release := s.records.TryRemove(recordID)
+	if release == nil {
+		return apperror.Conflict("BACKUP_RECORD_IN_USE", "备份正被使用或删除，请稍后重试", nil)
+	}
+	defer release()
 	record, err := s.records.FindByID(ctx, recordID)
 	if err != nil {
 		return apperror.Internal("BACKUP_RECORD_GET_FAILED", "无法获取备份记录详情", err)

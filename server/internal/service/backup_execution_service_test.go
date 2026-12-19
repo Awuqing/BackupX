@@ -513,6 +513,48 @@ func TestBackupExecutionServiceDoesNotAccessUnknownNodesDisk(t *testing.T) {
 	}
 }
 
+func TestBackupAccessKeepsDownloadsAndRetentionLocksSafe(t *testing.T) {
+	execution, records, _, _, repo, _, _ := newExecutionTestServices(t)
+	ctx := context.Background()
+	backup, err := execution.RunTaskByIDSync(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock := repo.TryRemove(backup.ID)
+	if unlock == nil {
+		t.Fatal("cannot reserve deletion")
+	}
+	if _, err := records.SetLock(ctx, backup.ID, true); err == nil {
+		t.Fatal("locked a record already being deleted")
+	}
+	if _, err := records.Download(ctx, backup.ID); err == nil {
+		t.Fatal("downloaded a record already being deleted")
+	}
+	unlock()
+	download, err := records.Download(ctx, backup.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := records.Delete(ctx, backup.ID); err == nil {
+		t.Fatal("deleted active download")
+	}
+	n, readErr := io.Copy(io.Discard, download.Reader)
+	if err := errors.Join(readErr, download.Reader.Close()); err != nil || n != backup.FileSize {
+		t.Fatalf("download: %d, %v", n, err)
+	}
+	if err := records.Delete(ctx, backup.ID); err != nil {
+		t.Fatalf("delete after close: %v", err)
+	}
+	if _, err := records.Download(ctx, backup.ID); err == nil {
+		t.Fatal("missing download returned data")
+	}
+	if release := repo.TryRemove(backup.ID); release == nil {
+		t.Fatal("failed download leaked claim")
+	} else {
+		release()
+	}
+}
+
 func TestBackupExecutionServiceDeleteRecordDispatchesRemoteLocalDiskCleanup(t *testing.T) {
 	executionService, _, tasks, _, records, _, _ := newExecutionTestServices(t)
 	ctx := context.Background()

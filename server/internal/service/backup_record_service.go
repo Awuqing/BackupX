@@ -199,9 +199,22 @@ func (s *BackupRecordService) Delete(ctx context.Context, id uint) error {
 	return s.execution.DeleteRecord(ctx, id)
 }
 
+func acquireBackupUse(records repository.BackupRecordRepository, id uint) (func(), error) {
+	release := records.TryUse(id)
+	if release == nil {
+		return nil, apperror.Conflict("BACKUP_RECORD_REMOVING", "正在删除该备份，请刷新记录", nil)
+	}
+	return release, nil
+}
+
 // SetLock 设置或解除备份记录的保留锁定（法律保留）。
 // 锁定后该记录免于保留期/数量自动清理，且禁止手动删除，直至显式解锁。
 func (s *BackupRecordService) SetLock(ctx context.Context, id uint, locked bool) (*BackupRecordDetail, error) {
+	release, err := acquireBackupUse(s.records, id)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	found, err := s.records.SetLocked(ctx, id, locked)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_RECORD_LOCK_FAILED", "无法更新备份锁定状态", err)
