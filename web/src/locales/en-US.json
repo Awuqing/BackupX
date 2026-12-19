@@ -946,6 +946,7 @@
     "add": "Add row",
     "untitled": "Untitled task",
     "duplicateRow": "Copy settings",
-    "removeRow": "Remove"
+    "removeRow": "Remove",
+    "saved": "Template saved. No tasks have been created."
   }
 }

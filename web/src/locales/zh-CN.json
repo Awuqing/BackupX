@@ -946,6 +946,7 @@
     "add": "新增一行",
     "untitled": "未命名任务",
     "duplicateRow": "复制参数",
-    "removeRow": "移除"
+    "removeRow": "移除",
+    "saved": "已保存模板，尚未创建任务"
   }
 }
