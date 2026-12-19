@@ -48,9 +48,15 @@ Create separate named users instead of sharing the initial administrator. Enable
 
 The Master checks the current user, role, enabled state and session version on authenticated JWT requests. A password, username or role change, disabling an account or an administrator resetting MFA invalidates previous login sessions. Open event and log streams recheck access periodically. Keep at least one enabled administrator.
 
-Signing out clears the local login. To end all logins for one account, an administrator can use the **End sessions** action in Users. This also clears trusted devices. The password, MFA configuration and independently issued API keys remain in place. Disable or revoke affected keys separately. Set `security.jwt_expire` to a practical short lifetime.
+Signing out clears the local login. To end all logins for one account, an administrator can use the **Sign out** action in Users. This also clears trusted devices. The password, MFA configuration and independently issued API keys remain in place. Disable or revoke affected keys separately. Set `security.jwt_expire` to a practical short lifetime.
 
 API keys use the same role checks as interactive users. Their plaintext is shown only once; the database stores a keyed hash. Give automation the lowest role it needs, set an expiry, keep the key in a secret manager, and revoke unused keys. Avoid administrator API keys for monitoring.
+
+### Sign-in methods
+
+Open the account menu and choose **Multi-factor authentication**. Pair an authenticator, register a passkey, manage email and SMS codes, or review trusted devices. Save the recovery codes offline when they appear. Each code works once. Replacing the set invalidates the old one. Removing a trusted device affects future sign-ins and leaves open sessions active.
+
+Admins choose [sign-in delivery channels](../features/notifications) separately from alerts. Verify the destination and keep another sign-in method available before enabling email or SMS.
 
 ## Upgrading existing installations
 

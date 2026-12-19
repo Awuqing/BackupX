@@ -35,6 +35,12 @@ Before an upgrade, host migration, or security-key change:
 - Optionally export task definitions for human review. Task export excludes database passwords and storage credentials, so it is not a replacement for the database snapshot.
 - Define the rollback decision and maintenance-window deadline before starting.
 
+### Check sign-in delivery before switching versions
+
+Run [`backupx otp-channels --check`](../reference/cli#backupx-otp-channels) with the new binary against a protected copy of the current database. Older alert channels start unassigned. Before switching versions, verify an administrator can sign in independently of email and SMS. Confirm the SMTP address or the full trusted SMS gateway URL with the channel owner.
+
+After schema migration, an administrator can select **Sign-in delivery** under Notifications. If no administrator can sign in, use the [offline assignment procedure](../reference/cli#backupx-otp-channels). Verify fresh sign-in while you still have your fallback. Resetting a password keeps MFA enabled.
+
 ## Snapshot a Docker deployment
 
 This example creates a consistent file-level copy without requiring access to Docker's volume directory:
