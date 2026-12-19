@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"backupx/server/internal/config"
 	"backupx/server/internal/database"
@@ -161,5 +162,79 @@ func TestBackupTaskRepositoryUpdateCanClearNodeIDAfterPreload(t *testing.T) {
 	}
 	if stored.NodePoolTag != "db" {
 		t.Fatalf("expected NodePoolTag db, got %q", stored.NodePoolTag)
+	}
+}
+
+func TestTaskEditPreservesRunStatusAndDoesNotRecreateDeletedTask(t *testing.T) {
+	repo := newBackupTaskTestRepository(t)
+	ctx := context.Background()
+	task := &model.BackupTask{Name: "web", Type: "file", Enabled: true, StorageTargetID: 1}
+	if err := repo.Create(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	draft, err := repo.FindByID(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := &model.BackupRecord{TaskID: task.ID, Status: "running", StartedAt: time.Now().UTC(), StorageTargetID: 1}
+	if err := repo.db.Create(record).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.UpdateRunStatus(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	draft.Enabled = false
+	draft.Name = "new"
+	if err := repo.Update(ctx, draft); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := repo.FindByID(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.LastRunAt == nil || !updated.LastRunAt.Equal(record.StartedAt) || updated.LastStatus != "running" || updated.Enabled || updated.Name != "new" {
+		t.Fatalf("lost run or edit: at=%v status=%s enabled=%v name=%s", updated.LastRunAt, updated.LastStatus, updated.Enabled, updated.Name)
+	}
+	if err := repo.Delete(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Update(ctx, draft); err == nil {
+		t.Fatal("stale edit unexpectedly succeeded")
+	}
+	record.Status = "failed"
+	if err := repo.UpdateRunStatus(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := repo.FindByID(ctx, task.ID); err != nil || found != nil {
+		t.Fatalf("deleted task reappeared: %v", err)
+	}
+}
+
+func TestTaskEditRollsBackWithStorageAssociations(t *testing.T) {
+	repo := newBackupTaskTestRepository(t)
+	ctx := context.Background()
+	task := &model.BackupTask{Name: "before", Type: "file", Enabled: true, StorageTargetID: 1}
+	if err := repo.Create(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	target := &model.StorageTarget{Name: "backup", Type: "local_disk", Enabled: true, ConfigCiphertext: "{}"}
+	if err := repo.db.Create(target).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.db.Exec("CREATE TRIGGER reject_replacement BEFORE INSERT ON backup_task_storage_targets BEGIN SELECT RAISE(ABORT, 'injected join failure'); END").Error; err != nil {
+		t.Fatal(err)
+	}
+	task.Name = "after"
+	task.StorageTargetID = target.ID
+	task.StorageTargets = []model.StorageTarget{*target}
+	if err := repo.Update(ctx, task); err == nil {
+		t.Fatal("expected association error")
+	}
+	stored, err := repo.FindByID(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Name != "before" || stored.StorageTargetID != 1 || len(stored.StorageTargets) != 1 || stored.StorageTargets[0].ID != 1 {
+		t.Fatal("task and storage associations were only partially rolled back")
 	}
 }

@@ -308,13 +308,22 @@ func (r *GormBackupTaskRepository) UpdateRunStatus(ctx context.Context, record *
 }
 
 func (r *GormBackupTaskRepository) Update(ctx context.Context, item *model.BackupTask) error {
-	if err := r.db.WithContext(ctx).Omit("StorageTarget", "StorageTargets", "Node").Save(item).Error; err != nil {
-		return err
-	}
-	if len(item.StorageTargets) > 0 {
-		return r.db.WithContext(ctx).Model(item).Association("StorageTargets").Replace(item.StorageTargets)
-	}
-	return nil
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 配置编辑与备份执行分开写入。保留零值，禁止 Save 对已删除的任务执行插入。
+		result := tx.Model(item).Select("*").
+			Omit("ID", "CreatedAt", "LastRunAt", "LastStatus", "StorageTarget", "StorageTargets", "Node").
+			Updates(item)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		if len(item.StorageTargets) > 0 {
+			return tx.Model(item).Omit("StorageTargets.*").Association("StorageTargets").Replace(item.StorageTargets)
+		}
+		return nil
+	})
 }
 
 // syncStorageTargets 确保中间表数据一致：优先使用 StorageTargets，回退到 StorageTargetID
