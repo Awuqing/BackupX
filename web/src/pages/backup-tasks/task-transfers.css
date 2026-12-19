@@ -37,3 +37,23 @@
 .bx-task-actions {
   justify-content: flex-end;
 }
+
+.bx-import-body {
+  display: grid;
+  gap: 14px;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.bx-import-body > * {
+  min-width: 0;
+}
+
+.bx-import-body .bx-task-review-list {
+  max-height: none;
+}
+
+.bx-import-body .bx-task-review-list li {
+  gap: 6px;
+  padding: 14px;
+}

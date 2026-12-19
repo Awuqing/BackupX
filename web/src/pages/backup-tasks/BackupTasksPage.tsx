@@ -6,7 +6,6 @@ import {
   Empty,
   Input,
   Message,
-  Modal,
   Select,
   Table,
   Tag,
@@ -29,6 +28,7 @@ import {
   protectionFilters,
   taskTags,
 } from './task-filters'
+import { TaskImportDrawer } from './TaskImportDrawer'
 import { TaskRemovalDialog } from './TaskRemovalDialog'
 import { BackupTaskDetailDrawer } from '../../components/backup-tasks/BackupTaskDetailDrawer'
 import { BackupTaskFormDrawer } from '../../components/backup-tasks/BackupTaskFormDrawer'
@@ -45,12 +45,10 @@ import {
   createBackupTask,
   exportBackupTasks,
   getBackupTask,
-  importBackupTasks,
   listBackupTasks,
   runBackupTask,
   toggleBackupTask,
   updateBackupTask,
-  type TaskImportResult,
 } from '../../services/backup-tasks'
 import { listNodes } from '../../services/nodes'
 import {
@@ -98,7 +96,7 @@ export function BackupTasksPage() {
   const [showGraph, setShowGraph] = useState(false)
   const [batchLoading, setBatchLoading] = useState(false)
   const [removalIds, setRemovalIds] = useState<number[]>()
-  const [importResults, setImportResults] = useState<TaskImportResult[] | null>(null)
+  const [importFile, setImportFile] = useState<File>()
 
   const enabledStorageTargets = useMemo(
     () => storageTargets.filter((item) => item.enabled),
@@ -262,25 +260,6 @@ export function BackupTasksPage() {
     } catch (e) {
       Message.error(resolveErrorMessage(e, '导出失败'))
     }
-  }
-
-  // 上传 JSON 并导入任务
-  async function handleImport(file: File): Promise<boolean> {
-    try {
-      const text = await file.text()
-      const payload = JSON.parse(text)
-      const results = await importBackupTasks(payload)
-      setImportResults(results)
-      const succ = results.filter((r) => r.success && !r.skipped).length
-      const skipped = results.filter((r) => r.skipped).length
-      Message.success(
-        `导入完成：创建 ${succ} / 跳过 ${skipped} / 失败 ${results.length - succ - skipped}`,
-      )
-      await loadData()
-    } catch (e) {
-      Message.error(resolveErrorMessage(e, '导入失败'))
-    }
-    return false // 阻止 Arco Upload 自动上传
   }
 
   // 批量操作辅助
@@ -518,8 +497,15 @@ export function BackupTasksPage() {
           {selectedIds.length ? '导出选中 JSON' : hasFilters ? '导出筛选 JSON' : '导出 JSON'}
         </Button>
         {writable && (
-          <Upload accept=".json" showUploadList={false} beforeUpload={(file) => handleImport(file)}>
-            <Button>导入 JSON</Button>
+          <Upload
+            accept=".json"
+            showUploadList={false}
+            beforeUpload={(file) => {
+              setImportFile(file)
+              return false
+            }}
+          >
+            <Button>{t('transfer.open')}</Button>
           </Upload>
         )}
         {writable && (
@@ -727,44 +713,13 @@ export function BackupTasksPage() {
         }}
       />
 
-      <Modal
-        visible={importResults !== null}
-        title="导入结果"
-        footer={null}
-        onCancel={() => setImportResults(null)}
-        style={{ width: 640 }}
-      >
-        {importResults && (
-          <Table
-            rowKey="name"
-            pagination={false}
-            data={importResults}
-            size="small"
-            columns={[
-              { title: '任务名', dataIndex: 'name' },
-              {
-                title: '状态',
-                render: (_: unknown, r: TaskImportResult) =>
-                  r.skipped ? (
-                    <Tag color="gray" bordered>
-                      跳过
-                    </Tag>
-                  ) : r.success ? (
-                    <Tag color="green" bordered>
-                      创建
-                    </Tag>
-                  ) : (
-                    <Tag color="red" bordered>
-                      失败
-                    </Tag>
-                  ),
-              },
-              { title: 'ID', dataIndex: 'taskId', render: (v?: number) => (v ? `#${v}` : '-') },
-              { title: '说明', dataIndex: 'error', render: (v?: string) => v || '-' },
-            ]}
-          />
-        )}
-      </Modal>
+      {writable && importFile && (
+        <TaskImportDrawer
+          file={importFile}
+          close={() => setImportFile(undefined)}
+          changed={() => void loadData()}
+        />
+      )}
     </div>
   )
 }
