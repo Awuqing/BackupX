@@ -13,13 +13,14 @@ import {
   Typography,
   Upload,
 } from '@arco-design/web-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { retentionLabel } from '../../components/backup-tasks/retention-label'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { FilterTabs } from '../../components/common/FilterTabs'
 import { PageHeading } from '../../components/common/PageHeading'
 import { IconSearch, IconMore, IconPlus, IconRefresh } from '../../components/icons'
+import { backupEvents, useEventRefresh } from '../../hooks/useEventRefresh'
 import {
   filterTaskScope,
   matchesTaskView,
@@ -131,30 +132,55 @@ export function BackupTasksPage() {
     setFilters(next, { replace: true })
   }
 
-  const loadData = useCallback(async () => {
-    setLoading(true)
+  const currentLoad = useRef<AbortController>()
+  const loadData = useCallback(async (tasksOnly = false) => {
+    if (tasksOnly && currentLoad.current) return
+    currentLoad.current?.abort()
+    const controller = new AbortController()
+    currentLoad.current = controller
+    const { signal } = controller
+    if (!tasksOnly) setLoading(true)
     try {
       const [taskList, targetList, nodeList] = await Promise.all([
-        listBackupTasks(),
-        listStorageTargets(),
-        listNodes(),
+        listBackupTasks(signal),
+        tasksOnly ? undefined : listStorageTargets(signal),
+        tasksOnly ? undefined : listNodes(signal),
       ])
+      if (signal.aborted) return
       setTasks(taskList)
-      setStorageTargets(targetList)
-      setNodes(nodeList)
-      const localNode = nodeList.find((n) => n.isLocal)
-      setLocalNodeId(localNode?.id)
+      setDetailTask((current) => {
+        if (!current) return null
+        const latest = taskList.find((task) => task.id === current.id)
+        return latest ? { ...current, ...latest } : current
+      })
+      if (targetList && nodeList) {
+        setStorageTargets(targetList)
+        setNodes(nodeList)
+        setLocalNodeId(nodeList.find((n) => n.isLocal)?.id)
+      }
       setError('')
     } catch (loadError) {
-      setError(resolveErrorMessage(loadError, '加载备份任务失败'))
+      if (!signal.aborted) setError(resolveErrorMessage(loadError, '加载备份任务失败'))
     } finally {
-      setLoading(false)
+      if (currentLoad.current === controller) {
+        currentLoad.current = undefined
+        setLoading(false)
+      }
     }
   }, [])
 
   useEffect(() => {
     void loadData()
+    return () => {
+      currentLoad.current?.abort()
+      currentLoad.current = undefined
+    }
   }, [loadData])
+  useEventRefresh(
+    backupEvents,
+    () => void loadData(!error),
+    tasks.some((task) => task.lastStatus === 'running') ? 15_000 : 60_000,
+  )
 
   async function openEdit(id: number) {
     setSubmitting(true)

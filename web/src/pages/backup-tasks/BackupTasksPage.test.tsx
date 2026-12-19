@@ -1,9 +1,11 @@
 import '../../i18n'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useAuthStore } from '../../stores/auth'
-import { exportBackupTasks } from '../../services/backup-tasks'
+import { useEventStore } from '../../stores/events'
+import { listStorageTargets } from '../../services/storage-targets'
+import { exportBackupTasks, listBackupTasks } from '../../services/backup-tasks'
 import { BackupTasksPage } from './BackupTasksPage'
 
 vi.mock('../../services/backup-tasks', () => ({
@@ -30,7 +32,7 @@ vi.mock('../../services/backup-tasks', () => ({
     keepWeekly: 2,
     compression: 'gzip',
   }),
-  listBackupTasks: async () => [
+  listBackupTasks: vi.fn(async () => [
     {
       id: 7,
       tags: 'live,finance',
@@ -60,11 +62,11 @@ vi.mock('../../services/backup-tasks', () => ({
       storageTargetName: 'mirror',
       slaHoursRpo: 24,
     },
-  ],
+  ]),
 }))
 vi.mock('../../services/nodes', () => ({ listNodes: async () => [] }))
 vi.mock('../../services/storage-targets', () => ({
-  listStorageTargets: async () => [{ id: 1, name: 'Archive', enabled: true }],
+  listStorageTargets: vi.fn(async () => [{ id: 1, name: 'Archive', enabled: true }]),
 }))
 vi.mock('../../components/backup-tasks/BackupTaskFormDrawer', () => ({
   BackupTaskFormDrawer: () => null,
@@ -72,8 +74,31 @@ vi.mock('../../components/backup-tasks/BackupTaskFormDrawer', () => ({
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
+  useEventStore.getState().clear()
   vi.clearAllMocks()
   useAuthStore.setState({ user: null })
+})
+
+it('reloads only task summaries after backup completion and cancels in-flight refreshes', async () => {
+  const { unmount } = render(
+    <MemoryRouter>
+      <BackupTasksPage />
+    </MemoryRouter>,
+  )
+  expect(await screen.findByText('订单归档')).toBeInTheDocument()
+  vi.useFakeTimers()
+  vi.mocked(listBackupTasks).mockImplementationOnce(() => new Promise(() => {}))
+  await act(async () => {
+    useEventStore
+      .getState()
+      .addEvent({ type: 'backup_failed', title: '', body: '', timestamp: 'now' })
+    await vi.advanceTimersByTimeAsync(500)
+  })
+  expect(listBackupTasks).toHaveBeenCalledTimes(2)
+  expect(listStorageTargets).toHaveBeenCalledTimes(1)
+  unmount()
+  expect(vi.mocked(listBackupTasks).mock.calls[1][0]?.aborted).toBe(true)
 })
 
 it('shows the actual last run and verification even without an RPO target', async () => {
