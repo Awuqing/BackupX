@@ -1502,7 +1502,7 @@
     "poolOptional": "Pool label (optional)",
     "pool": "Pool label",
     "poolExample": "Match an online server by label",
-    "remoteHint": "The agent on {{name}} creates and uploads the backup.",
+    "remoteHint": "Agents can upload to S3 and WebDAV directly. Enable Master relay for local disks. Use HTTPS over public networks.",
     "poolManual": "The server is selected at runtime. Enter the source manually and make sure every server in the pool can access it.",
     "addPath": "Add source path",
     "sqliteFile": "SQLite database file",
@@ -1553,7 +1553,12 @@
     "hanaEndpoint": "The instance number appears in logs only. The host and port determine the connection.",
     "hanaViaSystem": "Connect through SYSTEMDB",
     "hanaViaHint": "Enter the SYSTEMDB port and account. To restore a tenant, connect through SYSTEMDB and take the target tenant offline first.",
-    "hanaDirectHint": "Back up directly using the target database port and account. Use SAP’s offline recovery tools to restore SYSTEMDB."
+    "hanaDirectHint": "Back up directly using the target database port and account. Use SAP’s offline recovery tools to restore SYSTEMDB.",
+    "targetRefreshError": "The target was created. Reload the list to select it.",
+    "targetDisabled": "Enable the new storage target before selecting it.",
+    "testUnavailable": "Connection test unavailable",
+    "chooseTargets": "Select one or more targets",
+    "quickCreate": "New target"
   },
   "databasePicker": {
     "placeholder": "Database names, separated by commas",

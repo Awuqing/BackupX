@@ -850,12 +850,12 @@ export function BackupTaskFormDrawer({
         try {
           await onStorageTargetCreated()
         } catch {
-          setError('存储已创建，但刷新目标列表失败。请重新加载后选择。')
+          setError(t('taskForm.targetRefreshError'))
           return
         }
       }
       if (!created.enabled) {
-        setError('新建存储已停用，请先启用再关联。')
+        setError(t('taskForm.targetDisabled'))
         return
       }
       setDraft((current) => {
@@ -872,7 +872,7 @@ export function BackupTaskFormDrawer({
     value: StorageTargetPayload,
     targetId?: number,
   ): Promise<StorageConnectionTestResult> {
-    if (!onTestStorageTarget) return { success: false, message: '测试不可用' }
+    if (!onTestStorageTarget) return { success: false, message: t('taskForm.testUnavailable') }
     setQuickCreateTesting(true)
     try {
       return await onTestStorageTarget(value, targetId)
@@ -885,13 +885,13 @@ export function BackupTaskFormDrawer({
     return (
       <Space direction="vertical" size={18} className="bx-task-fields">
         <div>
-          <Typography.Text>存储目标</Typography.Text>
+          <Typography.Text>{t('backup.storageTarget')}</Typography.Text>
           <div className="bx-task-targets">
             <Select
-              aria-label="存储目标"
+              aria-label={t('backup.storageTarget')}
               mode="multiple"
               value={draft.storageTargetIds?.length > 0 ? draft.storageTargetIds : undefined}
-              placeholder="请选择存储目标（可多选）"
+              placeholder={t('taskForm.chooseTargets')}
               options={storageTargetOptions}
               onChange={(values: number[]) =>
                 updateDraft({
@@ -909,14 +909,13 @@ export function BackupTaskFormDrawer({
                 icon={<IconPlus />}
                 onClick={() => setQuickCreateVisible(true)}
               >
-                快速新建
+                {t('taskForm.quickCreate')}
               </Button>
             )}
           </div>
           {usesAgent ? (
             <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-              远程服务器直传 S3 和 WebDAV。写入本地磁盘时请启用 Master 中转。跨公网请为 Master 配置
-              HTTPS。
+              {t('taskForm.remoteHint')}
             </Typography.Paragraph>
           ) : null}
         </div>

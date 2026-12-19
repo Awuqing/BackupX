@@ -1502,7 +1502,7 @@
     "poolOptional": "服务器池标签（可选）",
     "pool": "服务器池标签",
     "poolExample": "按标签从在线源服务器中选择",
-    "remoteHint": "由 {{name}} 上的 Agent 就地备份并上传。",
+    "remoteHint": "远程服务器可直传 S3 和 WebDAV。写入本地磁盘需启用 Master 中转，跨公网请配置 HTTPS。",
     "poolManual": "任务运行时才会选定服务器。请手动填写源配置，并确认池内各节点均可访问。",
     "addPath": "添加源路径",
     "sqliteFile": "SQLite 数据库文件",
@@ -1553,7 +1553,12 @@
     "hanaEndpoint": "实例编号仅用于日志，实际连接由主机和端口决定。",
     "hanaViaSystem": "通过 SYSTEMDB 连接",
     "hanaViaHint": "请使用系统库端口和账号。恢复租户需要系统库连接，并且目标租户必须已离线。",
-    "hanaDirectHint": "使用目标库的端口和账号直连备份。恢复 SYSTEMDB 需使用 SAP 的离线恢复工具。"
+    "hanaDirectHint": "使用目标库的端口和账号直连备份。恢复 SYSTEMDB 需使用 SAP 的离线恢复工具。",
+    "targetRefreshError": "存储已创建，但刷新目标列表失败。请重新加载后选择。",
+    "targetDisabled": "新建存储已停用，请先启用再关联。",
+    "testUnavailable": "测试不可用",
+    "chooseTargets": "请选择存储目标（可多选）",
+    "quickCreate": "快速新建"
   },
   "databasePicker": {
     "placeholder": "数据库名称（多个以逗号分隔）",
