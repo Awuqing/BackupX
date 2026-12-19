@@ -1,17 +1,13 @@
-import {
-  Button,
-  Card,
-  Empty,
-  Message,
-  PageHeader,
-  Space,
-  Table,
-  Tag,
-  Typography,
-} from '@arco-design/web-react'
-import { useCallback, useEffect, useState } from 'react'
+import { Alert, Button, Input, Message, Modal, Select } from '@arco-design/web-react'
+import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router-dom'
+import { FilterTabs } from '../../components/common/FilterTabs'
+import { PageHeading } from '../../components/common/PageHeading'
+import { IconPlus, IconRefresh, IconSearch } from '../../components/icons'
 import { NotificationFormDrawer } from '../../components/notifications/NotificationFormDrawer'
-import { getNotificationTypeLabel } from '../../components/notifications/field-config'
+import { channelEvents, subscriptions } from '../../components/notifications/subscriptions'
+import { useLiveQuery } from '../../hooks/useLiveQuery'
 import {
   createNotification,
   deleteNotification,
@@ -21,225 +17,255 @@ import {
   testSavedNotification,
   updateNotification,
 } from '../../services/notifications'
+import { useAuthStore } from '../../stores/auth'
 import type {
   NotificationDetail,
   NotificationPayload,
   NotificationSummary,
 } from '../../types/notifications'
 import { resolveErrorMessage } from '../../utils/error'
-import { formatDateTime } from '../../utils/format'
+import { canWrite } from '../../utils/permissions'
+import { RecordPagination } from '../backup-records/RecordControls'
+import { changeRecordFilter, positiveId, recordPageSizes } from '../backup-records/record-filters'
+import { AlertCoverage } from './AlertCoverage'
+import { ChannelTable } from './ChannelTable'
+import './notifications.css'
+
+const events = new Set<string>()
+const load = (_: null, signal: AbortSignal) => listNotifications(signal)
+const views = ['all', 'enabled', 'disabled', 'unsubscribed'] as const
+function matches(item: NotificationSummary, view: (typeof views)[number]) {
+  switch (view) {
+    case 'enabled':
+      return item.enabled
+    case 'disabled':
+      return !item.enabled
+    case 'unsubscribed':
+      return !subscriptions(item).length
+    default:
+      return true
+  }
+}
 
 export function NotificationsPage() {
-  const [items, setItems] = useState<NotificationSummary[]>([])
-  const [loading, setLoading] = useState(true)
-  const [submitting, setSubmitting] = useState(false)
+  const { t } = useTranslation()
+  const write = canWrite(useAuthStore((state) => state.user))
+  const [params, setParams] = useSearchParams()
+  const { result, refresh, error, loading } = useLiveQuery(
+    null,
+    load,
+    events,
+    t('notification.loadFailed'),
+  )
+  const items = result ?? []
+  const [editor, setEditor] = useState<{
+    source: NotificationDetail | null
+    initialEvents?: string[]
+  }>()
+  const [editing, setEditing] = useState<number>()
+  const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
-  const [drawerVisible, setDrawerVisible] = useState(false)
-  const [editingItem, setEditingItem] = useState<NotificationDetail | null>(null)
-  const [error, setError] = useState('')
+  const [action, setAction] = useState<{ type: 'test' | 'delete'; item: NotificationSummary }>()
+  const [working, setWorking] = useState(false)
+  const detail = useRef<AbortController>()
+  useEffect(() => () => detail.current?.abort(), [])
 
-  const loadData = useCallback(async () => {
-    setLoading(true)
-    try {
-      const result = await listNotifications()
-      setItems(result)
-      setError('')
-    } catch (loadError) {
-      setError(resolveErrorMessage(loadError, '加载通知配置失败'))
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    void loadData()
-  }, [loadData])
-
+  const keyword = params.get('q') ?? ''
+  const view = views.find((value) => value === params.get('view')) ?? 'all'
+  const event = channelEvents.find((value) => value === params.get('event'))
+  const id = positiveId(params.get('notificationId'))
+  const scoped = items.filter(
+    (item) =>
+      (!id || item.id === id) &&
+      (!event || subscriptions(item).includes(event)) &&
+      [item.name, item.type, '#' + item.id].some((value) =>
+        value.toLowerCase().includes(keyword.trim().toLowerCase()),
+      ),
+  )
+  const filtered = scoped.filter((item) => matches(item, view))
+  const size = Number(params.get('pageSize'))
+  const pageSize = recordPageSizes.includes(size) ? size : 20
+  const page = Math.min(
+    positiveId(params.get('page')) ?? 1,
+    Math.max(1, Math.ceil(filtered.length / pageSize)),
+  )
+  function change(values: Record<string, string | number | undefined>) {
+    setParams(changeRecordFilter(params, values), { replace: true })
+  }
+  function create(initialEvents?: string[]) {
+    detail.current?.abort()
+    setEditing(undefined)
+    setEditor({ source: null, initialEvents })
+  }
   async function openEdit(id: number) {
-    setSubmitting(true)
+    detail.current?.abort()
+    const request = new AbortController()
+    detail.current = request
+    setEditing(id)
     try {
-      const detail = await getNotification(id)
-      setEditingItem(detail)
-      setDrawerVisible(true)
-    } catch (loadError) {
-      Message.error(resolveErrorMessage(loadError, '加载通知详情失败'))
+      const source = await getNotification(id, request.signal)
+      if (!request.signal.aborted) setEditor({ source })
+    } catch (reason) {
+      if (!request.signal.aborted)
+        Message.error(resolveErrorMessage(reason, t('notification.loadFailed')))
     } finally {
-      setSubmitting(false)
+      if (!request.signal.aborted) setEditing(undefined)
     }
   }
-
-  async function handleSubmit(value: NotificationPayload, notificationId?: number) {
-    setSubmitting(true)
+  async function save(payload: NotificationPayload, id?: number) {
+    if (!write || saving) return
+    setSaving(true)
     try {
-      if (notificationId) {
-        await updateNotification(notificationId, value)
-        Message.success('通知配置已更新')
-      } else {
-        await createNotification(value)
-        Message.success('通知配置已创建')
-      }
-      setDrawerVisible(false)
-      setEditingItem(null)
-      await loadData()
-    } catch (submitError) {
-      Message.error(resolveErrorMessage(submitError, '保存通知配置失败'))
-      throw submitError
+      if (id) await updateNotification(id, payload)
+      else await createNotification(payload)
+      Message.success(t('notification.saved'))
+      setEditor(undefined)
+      refresh()
     } finally {
-      setSubmitting(false)
+      setSaving(false)
     }
   }
-
-  async function handleTest(value: NotificationPayload, notificationId?: number) {
+  async function test(payload: NotificationPayload, id?: number) {
+    if (!write || testing) return
     setTesting(true)
     try {
-      if (notificationId) {
-        await testSavedNotification(notificationId)
-      } else {
-        await testNotification(value)
-      }
-      Message.success('测试通知已发出，请查收')
-    } catch (testError) {
-      Message.error(resolveErrorMessage(testError, '发送测试通知失败'))
-      throw testError
+      if (id) await testSavedNotification(id)
+      else await testNotification(payload)
+      Message.success(t('notification.sent'))
     } finally {
       setTesting(false)
     }
   }
-
-  async function handleDelete(item: NotificationSummary) {
-    if (!window.confirm(`确定删除通知配置“${item.name}”吗？`)) {
-      return
-    }
+  async function perform() {
+    if (!action || !write || working) return
+    setWorking(true)
     try {
-      await deleteNotification(item.id)
-      Message.success('通知配置已删除')
-      await loadData()
-    } catch (deleteError) {
-      Message.error(resolveErrorMessage(deleteError, '删除通知配置失败'))
+      if (action.type === 'delete') {
+        await deleteNotification(action.item.id)
+        Message.success(t('notification.deleted'))
+        refresh()
+      } else {
+        await testSavedNotification(action.item.id)
+        Message.success(t('notification.sent'))
+      }
+      setAction(undefined)
+    } catch (reason) {
+      Message.error(
+        resolveErrorMessage(
+          reason,
+          t(action.type === 'delete' ? 'notification.deleteFailed' : 'notification.testFailed'),
+        ),
+      )
+    } finally {
+      setWorking(false)
     }
   }
-
-  const columns = [
-    {
-      title: '名称',
-      dataIndex: 'name',
-      render: (_: unknown, record: NotificationSummary) => (
-        <Space direction="vertical" size={2}>
-          <Typography.Text bold>{record.name}</Typography.Text>
-          <Space>
-            {getNotificationTypeLabel(record.type) && (
-              <Tag color="arcoblue" bordered>
-                {getNotificationTypeLabel(record.type)}
-              </Tag>
-            )}
-            {record.enabled !== undefined && (
-              <Tag color={record.enabled ? 'green' : 'gray'} bordered>
-                {record.enabled ? '已启用' : '已停用'}
-              </Tag>
-            )}
-          </Space>
-        </Space>
-      ),
-    },
-    {
-      title: '触发条件',
-      dataIndex: 'events',
-      render: (_: unknown, record: NotificationSummary) => (
-        <Space>
-          {record.onSuccess ? (
-            <Tag color="green" bordered>
-              成功
-            </Tag>
-          ) : null}
-          {record.onFailure ? (
-            <Tag color="red" bordered>
-              失败
-            </Tag>
-          ) : null}
-          {!record.onSuccess && !record.onFailure ? (
-            <Tag color="gray" bordered>
-              未配置
-            </Tag>
-          ) : null}
-        </Space>
-      ),
-    },
-    {
-      title: '更新时间',
-      dataIndex: 'updatedAt',
-      render: (value: string) => formatDateTime(value),
-    },
-    {
-      title: '操作',
-      dataIndex: 'actions',
-      width: 180,
-      render: (_: unknown, record: NotificationSummary) => (
-        <Space>
-          <Button size="small" type="text" onClick={() => void openEdit(record.id)}>
-            编辑
-          </Button>
-          <Button
-            size="small"
-            type="text"
-            status="danger"
-            onClick={() => void handleDelete(record)}
-          >
-            删除
-          </Button>
-        </Space>
-      ),
-    },
-  ]
-
   return (
-    <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <PageHeader
-        style={{ paddingBottom: 16 }}
-        title="通知配置"
-        subTitle="配置 Email、Webhook 与 Telegram 渠道，并控制成功/失败事件的发送策略"
-        extra={
+    <div className="bx-page bx-notifications">
+      <PageHeading title={t('menu.notifications')} description={t('notification.intro')}>
+        <Button icon={<IconRefresh />} loading={loading} onClick={refresh}>
+          {t('common.refresh')}
+        </Button>
+        {write && (
           <Button
             type="primary"
-            onClick={() => {
-              setEditingItem(null)
-              setDrawerVisible(true)
-            }}
+            icon={<IconPlus />}
+            onClick={() => create(event ? [event] : undefined)}
           >
-            新建通知
+            {t('notification.addNotification')}
           </Button>
-        }
-      />
-
-      {error ? (
-        <Card>
-          <Typography.Text type="error">{error}</Typography.Text>
-        </Card>
-      ) : null}
-
-      <Card>
-        <Table
-          rowKey="id"
-          loading={loading}
-          columns={columns}
-          data={items}
-          pagination={{ pageSize: 10 }}
-          stripe
-          noDataElement={<Empty description="暂无通知配置，请先创建" />}
+        )}
+      </PageHeading>
+      {result && <AlertCoverage items={items} create={write ? create : undefined} />}
+      <section className="bx-panel">
+        <FilterTabs
+          label={t('common.status')}
+          value={view}
+          onChange={(view) => change({ view: view === 'all' ? undefined : view })}
+          options={views.map((value) => ({
+            value,
+            label: t('notification.' + value),
+            count: result && scoped.filter((item) => matches(item, value)).length,
+          }))}
         />
-      </Card>
-
-      <NotificationFormDrawer
-        visible={drawerVisible}
-        loading={submitting}
-        testing={testing}
-        initialValue={editingItem}
-        onCancel={() => {
-          setDrawerVisible(false)
-          setEditingItem(null)
-        }}
-        onSubmit={handleSubmit}
-        onTest={handleTest}
-      />
-    </Space>
+        <div className="bx-tools">
+          <div className="bx-search-field">
+            <Input
+              allowClear
+              aria-label={t('notification.search')}
+              prefix={<IconSearch />}
+              placeholder={t('notification.search')}
+              value={keyword}
+              onChange={(q) => change({ q })}
+            />
+          </div>
+          <Select
+            style={{ width: 190 }}
+            aria-label={t('notification.anyEvent')}
+            allowClear
+            placeholder={t('notification.anyEvent')}
+            value={event}
+            onChange={(event) => change({ event })}
+            options={channelEvents.map((value) => ({ value, label: t('events.' + value) }))}
+          />
+          {id && <span className="bx-muted">#{id}</span>}
+          {(id || keyword || event || view !== 'all') && (
+            <Button onClick={() => setParams({}, { replace: true })}>{t('common.reset')}</Button>
+          )}
+        </div>
+        {error ? (
+          <Alert
+            type="error"
+            content={error}
+            action={<Button onClick={refresh}>{t('common.retry')}</Button>}
+          />
+        ) : (
+          <ChannelTable
+            items={filtered.slice((page - 1) * pageSize, page * pageSize)}
+            loading={loading && !result}
+            editing={editing}
+            write={write}
+            edit={openEdit}
+            confirm={(type, item) => setAction({ type, item })}
+          />
+        )}
+        <RecordPagination result={{ page, pageSize, total: filtered.length }} change={change} />
+      </section>
+      {write && editor && (
+        <NotificationFormDrawer
+          visible
+          loading={saving}
+          testing={testing}
+          initialValue={editor.source}
+          initialEvents={editor.initialEvents}
+          onCancel={() => setEditor(undefined)}
+          onSubmit={save}
+          onTest={test}
+        />
+      )}
+      {write && action && (
+        <Modal
+          visible
+          title={t(
+            action.type === 'delete' ? 'notification.remove' : 'notification.testNotification',
+          )}
+          style={{ width: 'min(430px, calc(100vw - 24px))' }}
+          confirmLoading={working}
+          escToExit={!working}
+          maskClosable={false}
+          closable={!working}
+          onCancel={() => setAction(undefined)}
+          onOk={perform}
+          okButtonProps={{ status: action.type === 'delete' ? 'danger' : undefined }}
+          cancelButtonProps={{ disabled: working }}
+          okText={t(action.type === 'delete' ? 'common.delete' : 'notification.send')}
+          cancelText={t('common.cancel')}
+        >
+          {t(action.type === 'delete' ? 'notification.removeHint' : 'notification.savedTest', {
+            name: action.item.name,
+          })}
+        </Modal>
+      )}
+    </div>
   )
 }

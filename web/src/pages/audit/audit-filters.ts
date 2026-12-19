@@ -81,5 +81,7 @@ export function auditTarget({
       return '/nodes?nodeId=' + id
     case 'storage_target':
       return '/storage-targets?storageTargetId=' + id
+    case 'notification':
+      return '/settings/notifications?notificationId=' + id
   }
 }

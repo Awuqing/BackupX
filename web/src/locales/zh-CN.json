@@ -462,7 +462,21 @@
     "emptyEvents": "未订阅事件",
     "history": "查看审计",
     "test": "测试",
-    "empty": "暂无匹配的通知渠道"
+    "empty": "暂无匹配的通知渠道",
+    "intro": "管理邮件、Webhook 和 Telegram 的订阅与发送目标。",
+    "loadFailed": "无法读取通知配置",
+    "saved": "通知配置已保存",
+    "sent": "已发送测试通知",
+    "deleted": "已删除通知渠道",
+    "deleteFailed": "删除通知渠道失败",
+    "remove": "删除通知渠道",
+    "removeHint": "确定删除「{{name}}」？此渠道的订阅将一并移除。若用于登录验证码，请先确认有其他可用渠道。",
+    "search": "搜索渠道名称、类型或 #编号",
+    "anyEvent": "全部订阅事件",
+    "all": "全部渠道",
+    "enabled": "已启用",
+    "disabled": "已停用",
+    "unsubscribed": "无订阅"
   },
   "settings": {
     "title": "系统设置",

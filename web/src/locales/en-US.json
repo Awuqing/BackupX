@@ -462,7 +462,21 @@
     "emptyEvents": "No subscriptions",
     "history": "View audit",
     "test": "Test",
-    "empty": "No matching channels"
+    "empty": "No matching channels",
+    "intro": "Manage delivery and subscriptions for email, Webhook and Telegram.",
+    "loadFailed": "Could not load notification settings",
+    "saved": "Channel saved",
+    "sent": "Test notification sent",
+    "deleted": "Channel deleted",
+    "deleteFailed": "Could not delete the channel",
+    "remove": "Delete channel",
+    "removeHint": "Delete “{{name}}” and its subscriptions? If it handles sign-in codes, verify another channel is available first.",
+    "search": "Search name, type or #ID",
+    "anyEvent": "All events",
+    "all": "All channels",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "unsubscribed": "No events"
   },
   "settings": {
     "title": "Settings",
