@@ -682,6 +682,9 @@ func validateTaskTypeSpecificFields(input BackupTaskUpsertInput, passwordRequire
 			return err
 		}
 		if normalizeBackupTaskType(input.Type) == model.BackupTaskTypeSAPHANA {
+			if err := backup.ValidateHANAPassword(input.DBPassword); err != nil {
+				return apperror.BadRequest("BACKUP_TASK_INVALID", err.Error(), err)
+			}
 			raw, err := encodeExtraConfig(input.ExtraConfig)
 			if err != nil {
 				return apperror.BadRequest("BACKUP_TASK_INVALID", "SAP HANA 配置不合法", err)

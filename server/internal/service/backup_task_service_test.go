@@ -399,6 +399,11 @@ func TestDatabaseTaskPortValidation(t *testing.T) {
 
 func TestSAPHANATaskValidation(t *testing.T) {
 	input := BackupTaskUpsertInput{Type: "saphana", DBHost: "db", DBPort: 30015, DBName: "SYSTEMDB", DBUser: "operator", DBPassword: "fixture"}
+	invalid := input
+	invalid.DBPassword = "fixture\noption"
+	if err := validateTaskTypeSpecificFields(invalid, true); err == nil || strings.Contains(err.Error(), "fixture") {
+		t.Fatal("multi-line password was accepted or exposed")
+	}
 	for _, extra := range []map[string]any{nil, {"backupLevel": "full", "backupChannels": 1, "maxRetries": 10}, {"backupType": "log", "maxRetries": 1}} {
 		input.ExtraConfig = extra
 		if err := validateTaskTypeSpecificFields(input, true); err != nil {
