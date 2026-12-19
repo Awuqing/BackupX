@@ -47,6 +47,25 @@ async function fill() {
   })
   fireEvent.click(screen.getByRole('button', { name: '下一步' }))
 }
+it('uses the template editor without creating or scheduling a task', async () => {
+  const props = setup()
+  const onDescriptionChange = vi.fn()
+  render(<BackupTaskFormDrawer {...props} template={{ description: '', onDescriptionChange }} />)
+  expect(await screen.findByText('新建任务模板')).toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText('模板名称'), { target: { value: '站点预设' } })
+  fireEvent.change(screen.getByLabelText('模板说明（可选）'), { target: { value: '用于备用机' } })
+  expect(onDescriptionChange).toHaveBeenCalledWith('用于备用机', expect.anything())
+  fireEvent.click(screen.getByLabelText('创建后启用任务'))
+  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  fireEvent.change(await screen.findByPlaceholderText(/源路径 1/), { target: { value: '/srv' } })
+  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  fireEvent.click(screen.getByRole('button', { name: '保存模板' }))
+  expect(props.onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({ name: '站点预设', enabled: false, sourcePaths: ['/srv'] }),
+    undefined,
+  )
+})
+
 it('preserves the current step and draft when a second storage target is created', async () => {
   const props = {
     ...setup(),

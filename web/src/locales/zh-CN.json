@@ -899,5 +899,17 @@
     "secret": "共享密钥",
     "botToken": "机器人令牌",
     "chatId": "会话 ID"
+  },
+  "template": {
+    "name": "模板名称",
+    "nameHint": "例如，站点每日备份",
+    "description": "模板说明（可选）",
+    "descriptionHint": "适用的服务器、目录或保留策略",
+    "enableOnApply": "创建后启用任务",
+    "save": "保存模板",
+    "saveFailed": "保存模板失败",
+    "edit": "编辑任务模板",
+    "create": "新建任务模板",
+    "nameRequired": "请输入模板名称"
   }
 }

@@ -60,7 +60,9 @@ import {
 interface BackupTaskFormDrawerProps {
   visible: boolean
   loading: boolean
-  initialValue: BackupTaskDetail | null
+  initialValue:
+    BackupTaskDetail | (BackupTaskPayload & { id?: undefined; maskedFields?: string[] }) | null
+  template?: { description: string; onDescriptionChange: (value: string) => void }
   storageTargets: StorageTargetSummary[]
   localNodeId?: number
   nodes?: NodeSummary[]
@@ -127,6 +129,7 @@ export function BackupTaskFormDrawer({
   visible,
   loading,
   initialValue,
+  template,
   storageTargets,
   localNodeId,
   nodes,
@@ -148,6 +151,7 @@ export function BackupTaskFormDrawer({
   const draftId = useRef<number>()
   const stepHeader = useRef<HTMLDivElement>(null)
   const { t } = useTranslation()
+  const nameLabel = template ? t('template.name') : '任务名称'
   const hasPool = Boolean(draft.nodePoolTag?.trim())
   const usesAgent = (draft.nodeId > 0 && draft.nodeId !== localNodeId) || hasPool
   const browseNodeId = hasPool ? undefined : draft.nodeId || localNodeId
@@ -302,7 +306,7 @@ export function BackupTaskFormDrawer({
 
   function validateStep(step: number, value: BackupTaskPayload) {
     if (step === 0) {
-      if (!value.name.trim()) return '请输入任务名称'
+      if (!value.name.trim()) return template ? t('template.nameRequired') : '请输入任务名称'
       if (hasPool && (value.type === 'sqlserver' || mysqlPitrEnabled))
         return '请为当前备份方式选择固定源服务器'
       return ''
@@ -391,7 +395,7 @@ export function BackupTaskFormDrawer({
     try {
       await onSubmit(nextValue, initialValue?.id)
     } catch (cause) {
-      setError(resolveErrorMessage(cause, '保存备份任务失败'))
+      setError(resolveErrorMessage(cause, template ? t('template.saveFailed') : '保存备份任务失败'))
     }
   }
 
@@ -400,12 +404,12 @@ export function BackupTaskFormDrawer({
       <Space direction="vertical" size={18} className="bx-task-fields">
         <div className="bx-task-pair">
           <div>
-            <Typography.Text>任务名称</Typography.Text>
+            <Typography.Text>{nameLabel}</Typography.Text>
             <Input
-              aria-label="任务名称"
-              maxLength={100}
+              aria-label={nameLabel}
+              maxLength={template ? 128 : 100}
               value={draft.name}
-              placeholder="例如：生产站点每日备份"
+              placeholder={template ? t('template.nameHint') : '例如：生产站点每日备份'}
               onChange={(value) => updateDraft({ name: value })}
             />
           </div>
@@ -419,6 +423,20 @@ export function BackupTaskFormDrawer({
             />
           </div>
         </div>
+        {template && (
+          <div>
+            <Typography.Text>{t('template.description')}</Typography.Text>
+            <Input.TextArea
+              aria-label={t('template.description')}
+              value={template.description}
+              onChange={template.onDescriptionChange}
+              placeholder={t('template.descriptionHint')}
+              autoSize={{ minRows: 2, maxRows: 4 }}
+              maxLength={500}
+              showWordLimit
+            />
+          </div>
+        )}
         <SourceServerSelector
           nodeId={draft.nodeId ?? 0}
           nodePoolTag={draft.nodePoolTag ?? ''}
@@ -454,9 +472,9 @@ export function BackupTaskFormDrawer({
           {visible && <SchedulePreview expr={draft.cronExpr} windows={draft.maintenanceWindows} />}
         </div>
         <Space align="center" size="medium">
-          <Typography.Text>启用任务</Typography.Text>
+          <Typography.Text>{template ? t('template.enableOnApply') : '启用任务'}</Typography.Text>
           <Switch
-            aria-label="启用任务"
+            aria-label={template ? t('template.enableOnApply') : '启用任务'}
             checked={draft.enabled}
             onChange={(checked) => updateDraft({ enabled: checked })}
           />
@@ -1125,9 +1143,17 @@ export function BackupTaskFormDrawer({
     <Drawer
       className="bx-edit-drawer bx-task-editor"
       width="min(640px, 100vw)"
-      title={initialValue ? '编辑备份任务' : '新建备份任务'}
+      title={
+        template
+          ? t(initialValue ? 'template.edit' : 'template.create')
+          : initialValue
+            ? '编辑备份任务'
+            : '新建备份任务'
+      }
       visible={visible}
-      onCancel={onCancel}
+      onCancel={() => {
+        if (!loading) onCancel()
+      }}
       maskClosable={false}
       unmountOnExit
       footer={
@@ -1152,7 +1178,7 @@ export function BackupTaskFormDrawer({
               </Button>
             ) : (
               <Button type="primary" loading={loading} onClick={handleSubmit}>
-                保存任务
+                {template ? t('template.save') : '保存任务'}
               </Button>
             )}
           </div>

@@ -899,5 +899,17 @@
     "secret": "Shared secret",
     "botToken": "Bot token",
     "chatId": "Chat ID"
+  },
+  "template": {
+    "name": "Template name",
+    "nameHint": "Daily website backups",
+    "description": "Description (optional)",
+    "descriptionHint": "Intended servers, directories or retention policy",
+    "enableOnApply": "Enable tasks on creation",
+    "save": "Save template",
+    "saveFailed": "Could not save the template",
+    "edit": "Edit task template",
+    "create": "New task template",
+    "nameRequired": "Enter a template name"
   }
 }
