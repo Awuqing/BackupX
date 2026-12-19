@@ -13,6 +13,7 @@ import (
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
+	"go.uber.org/zap"
 )
 
 // ApiKeyPrefix 所有 API Key 的明文前缀，用于中间件快速识别。
@@ -63,6 +64,9 @@ func (s *ApiKeyService) Create(ctx context.Context, createdBy string, input ApiK
 	}
 	if !model.IsValidRole(input.Role) {
 		return nil, apperror.BadRequest("API_KEY_INVALID", "非法的角色", nil)
+	}
+	if input.TTLHours < 0 || input.TTLHours > 87600 {
+		return nil, apperror.BadRequest("API_KEY_INVALID", "有效期需要在 0 到 87600 小时之间", nil)
 	}
 	rawToken, err := generateApiKeyPlain()
 	if err != nil {
@@ -127,8 +131,14 @@ func (s *ApiKeyService) ToggleDisabled(ctx context.Context, id uint, disabled bo
 	if key == nil {
 		return apperror.New(404, "API_KEY_NOT_FOUND", "API Key 不存在", nil)
 	}
+	if !disabled && key.ExpiresAt != nil && !time.Now().Before(*key.ExpiresAt) {
+		return apperror.BadRequest("API_KEY_EXPIRED", "已过期的 API Key 不能重新启用", nil)
+	}
 	key.Disabled = disabled
-	return s.repo.Update(ctx, key)
+	if err := s.repo.Update(ctx, key); err != nil {
+		return apperror.Internal("API_KEY_UPDATE_FAILED", "无法更新 API Key", err)
+	}
+	return nil
 }
 
 // Authenticate 实现 http.ApiKeyAuthenticator 接口。
@@ -149,11 +159,13 @@ func (s *ApiKeyService) Authenticate(ctx context.Context, rawKey string) (string
 	if key.Disabled {
 		return "", "", apperror.Unauthorized("AUTH_KEY_DISABLED", "API Key 已被停用", nil)
 	}
-	if key.ExpiresAt != nil && time.Now().UTC().After(*key.ExpiresAt) {
+	now := time.Now().UTC()
+	if key.ExpiresAt != nil && !now.Before(*key.ExpiresAt) {
 		return "", "", apperror.Unauthorized("AUTH_KEY_EXPIRED", "API Key 已过期", nil)
 	}
-	// 更新 last_used_at，失败忽略
-	_ = s.repo.MarkUsed(ctx, key.ID, time.Now().UTC())
+	if err := s.repo.MarkUsed(ctx, key.ID, now); err != nil {
+		zap.L().Warn("failed to record API key usage", zap.Uint("id", key.ID), zap.Error(err))
+	}
 	subject := fmt.Sprintf("api_key:%d:%s", key.ID, key.Name)
 	return subject, key.Role, nil
 }

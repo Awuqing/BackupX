@@ -86,7 +86,10 @@ func TestApiKeyService_AuthenticateRejectsExpired(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 	// 手动把 expiresAt 设到过去
-	key, _ := svc.repo.FindByID(ctx, result.ApiKey.ID)
+	key, err := svc.repo.FindByID(ctx, result.ApiKey.ID)
+	if err != nil || key == nil {
+		t.Fatalf("read key: %v", err)
+	}
 	past := time.Now().UTC().Add(-time.Hour)
 	key.ExpiresAt = &past
 	if err := svc.repo.Update(ctx, key); err != nil {
@@ -94,6 +97,49 @@ func TestApiKeyService_AuthenticateRejectsExpired(t *testing.T) {
 	}
 	if _, _, err := svc.Authenticate(ctx, result.PlainKey); err == nil {
 		t.Fatalf("expected error for expired key")
+	}
+	if err := svc.ToggleDisabled(ctx, key.ID, false); err == nil {
+		t.Fatal("enabled expired key")
+	}
+}
+
+func TestApiKeyServicePreservesLifecycle(t *testing.T) {
+	svc := newApiKeyTestService(t)
+	ctx := t.Context()
+	for _, hours := range []int{-1, 87601} {
+		if _, err := svc.Create(ctx, "admin", ApiKeyCreateInput{Name: "worker", Role: "viewer", TTLHours: hours}); err == nil {
+			t.Fatal("invalid duration accepted")
+		}
+	}
+	item, err := svc.Create(ctx, "admin", ApiKeyCreateInput{Name: "worker", Role: "viewer", TTLHours: 87600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := item.ApiKey.ID
+	stale, err := svc.repo.FindByID(ctx, id)
+	if err != nil || stale == nil {
+		t.Fatalf("read key: %v", err)
+	}
+	now := time.Now().UTC()
+	for _, at := range []time.Time{now, now.Add(-time.Minute)} {
+		if err := svc.repo.MarkUsed(ctx, id, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stale.Disabled = true
+	if err := svc.repo.Update(ctx, stale); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := svc.repo.List(ctx)
+	if err != nil || len(keys) != 1 || keys[0].KeyHash != "" || !keys[0].Disabled || keys[0].LastUsedAt == nil || !keys[0].LastUsedAt.Equal(now) {
+		t.Fatalf("metadata not preserved: %v", err)
+	}
+	if err := svc.Revoke(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	stale.Disabled = false
+	if err := svc.repo.Update(ctx, stale); err == nil {
+		t.Fatal("revived revoked key")
 	}
 }
 
