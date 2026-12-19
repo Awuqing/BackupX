@@ -376,6 +376,14 @@ func TestBackupTaskListNextTriggersAndMaintenanceWindow(t *testing.T) {
 	if got := list(); got.NextBackupAt == nil || !got.NextBackupAt.Equal(at) || !got.NextBackupOutsideWindow || got.NextVerifyAt == nil || !got.NextVerifyAt.Equal(at.Add(2*time.Hour)) {
 		t.Fatalf("missing trigger or maintenance warning: %#v", got)
 	}
+	detail, err := svc.Get(ctx, task.ID)
+	if err != nil || detail.NextBackupAt == nil || !detail.NextBackupAt.Equal(at) || !detail.NextBackupOutsideWindow || detail.NextVerifyAt == nil {
+		t.Fatalf("task detail and list disagree about schedule: %v", err)
+	}
+	toggled, err := svc.Toggle(ctx, task.ID, true)
+	if err != nil || toggled.NextBackupAt == nil || !toggled.NextBackupAt.Equal(at) {
+		t.Fatalf("missing trigger in toggle response: %v", err)
+	}
 	times[task.ID] = TaskTriggers{Backup: at.Add(12 * time.Hour)}
 	if got := list(); got.NextBackupOutsideWindow || got.NextVerifyAt != nil {
 		t.Fatalf("unexpected warning or verification: %#v", got)

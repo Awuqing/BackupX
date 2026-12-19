@@ -175,27 +175,22 @@ func (s *BackupTaskService) SetScheduler(scheduler BackupTaskScheduler) {
 	s.scheduler = scheduler
 }
 
+func (s *BackupTaskService) taskTriggers() map[uint]TaskTriggers {
+	if s.scheduler == nil {
+		return nil
+	}
+	return s.scheduler.NextTriggers()
+}
+
 func (s *BackupTaskService) List(ctx context.Context) ([]BackupTaskSummary, error) {
 	items, err := s.tasks.List(ctx, repository.BackupTaskListOptions{})
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_TASK_LIST_FAILED", "无法获取备份任务列表", err)
 	}
-	var triggers map[uint]TaskTriggers
-	if s.scheduler != nil {
-		triggers = s.scheduler.NextTriggers()
-	}
+	triggers := s.taskTriggers()
 	result := make([]BackupTaskSummary, 0, len(items))
-	for _, item := range items {
-		summary := toBackupTaskSummary(&item)
-		next := triggers[item.ID]
-		if item.Enabled && item.CronExpr != "" && !next.Backup.IsZero() {
-			summary.NextBackupAt = &next.Backup
-			summary.NextBackupOutsideWindow = !backup.IsWithinWindow(next.Backup.Local(), backup.ParseMaintenanceWindows(item.MaintenanceWindows))
-		}
-		if item.Enabled && item.VerifyEnabled && item.VerifyCronExpr != "" && !next.Verify.IsZero() {
-			summary.NextVerifyAt = &next.Verify
-		}
-		result = append(result, summary)
+	for i := range items {
+		result = append(result, toBackupTaskSummary(&items[i], triggers[items[i].ID]))
 	}
 	return result, nil
 }
@@ -529,7 +524,7 @@ func (s *BackupTaskService) Toggle(ctx context.Context, id uint, enabled bool) (
 	if item == nil {
 		return nil, apperror.New(http.StatusNotFound, "BACKUP_TASK_NOT_FOUND", "备份任务不存在", nil)
 	}
-	summary := toBackupTaskSummary(item)
+	summary := toBackupTaskSummary(item, s.taskTriggers()[item.ID])
 	return &summary, nil
 }
 
@@ -847,7 +842,7 @@ func (s *BackupTaskService) toDetail(item *model.BackupTask) (*BackupTaskDetail,
 		return nil, apperror.Internal("BACKUP_TASK_DECODE_FAILED", "无法解析扩展配置", err)
 	}
 	detail := &BackupTaskDetail{
-		BackupTaskSummary: toBackupTaskSummary(item),
+		BackupTaskSummary: toBackupTaskSummary(item, s.taskTriggers()[item.ID]),
 		SourcePath:        item.SourcePath,
 		SourcePaths:       sourcePaths,
 		ExcludePatterns:   excludePatterns,
@@ -865,7 +860,7 @@ func (s *BackupTaskService) toDetail(item *model.BackupTask) (*BackupTaskDetail,
 	return detail, nil
 }
 
-func toBackupTaskSummary(item *model.BackupTask) BackupTaskSummary {
+func toBackupTaskSummary(item *model.BackupTask, next TaskTriggers) BackupTaskSummary {
 	// 从多对多关联提取 IDs 和 Names
 	var targetIDs []uint
 	var targetNames []string
@@ -888,7 +883,7 @@ func toBackupTaskSummary(item *model.BackupTask) BackupTaskSummary {
 	if len(targetNames) > 0 {
 		primaryName = targetNames[0]
 	}
-	return BackupTaskSummary{
+	summary := BackupTaskSummary{
 		ID:                      item.ID,
 		Name:                    item.Name,
 		Type:                    normalizeBackupTaskType(item.Type),
@@ -924,6 +919,14 @@ func toBackupTaskSummary(item *model.BackupTask) BackupTaskSummary {
 		DependsOnTaskIDs:        parseUintCSV(item.DependsOnTaskIDs),
 		UpdatedAt:               item.UpdatedAt,
 	}
+	if item.Enabled && item.CronExpr != "" && !next.Backup.IsZero() {
+		summary.NextBackupAt = &next.Backup
+		summary.NextBackupOutsideWindow = !backup.IsWithinWindow(next.Backup.Local(), backup.ParseMaintenanceWindows(item.MaintenanceWindows))
+	}
+	if item.Enabled && item.VerifyEnabled && item.VerifyCronExpr != "" && !next.Verify.IsZero() {
+		summary.NextVerifyAt = &next.Verify
+	}
+	return summary
 }
 
 // encodeUintCSV 把 uint 切片编码为 CSV 字符串（去重保序）。
