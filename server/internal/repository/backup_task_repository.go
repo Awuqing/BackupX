@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
 	"backupx/server/internal/model"
 	"gorm.io/gorm"
@@ -13,8 +14,19 @@ type BackupTaskListOptions struct {
 	Enabled *bool
 }
 
+type TaskSLASnapshot struct {
+	ID            uint
+	Name          string
+	NodeID        uint
+	NodeName      string
+	SLAHoursRPO   int `gorm:"column:sla_hours_rpo"`
+	CreatedAt     time.Time
+	LastSuccessAt *time.Time
+}
+
 type BackupTaskRepository interface {
 	List(context.Context, BackupTaskListOptions) ([]model.BackupTask, error)
+	ListSLASnapshots(context.Context) ([]TaskSLASnapshot, error)
 	FindByID(context.Context, uint) (*model.BackupTask, error)
 	FindByName(context.Context, string) (*model.BackupTask, error)
 	ListSchedulable(context.Context) ([]model.BackupTask, error)
@@ -36,6 +48,28 @@ type GormBackupTaskRepository struct {
 
 func NewBackupTaskRepository(db *gorm.DB) *GormBackupTaskRepository {
 	return &GormBackupTaskRepository{db: db}
+}
+
+// ListSLASnapshots 一次查询启用 RPO 的任务及最近一次成功完成时间。
+// 保留没有成功记录的任务，不读取备份日志、文件清单或存储配置。
+func (r *GormBackupTaskRepository) ListSLASnapshots(ctx context.Context) ([]TaskSLASnapshot, error) {
+	var items []TaskSLASnapshot
+	const query = `
+		SELECT t.id, t.name, t.node_id, n.name AS node_name, t.sla_hours_rpo, t.created_at,
+		       last.completed_at AS last_success_at
+		FROM backup_tasks AS t
+		LEFT JOIN nodes AS n ON n.id = t.node_id
+		LEFT JOIN backup_records AS last ON last.id = (
+			SELECT id FROM backup_records
+			WHERE task_id = t.id AND status = ? AND completed_at IS NOT NULL
+			ORDER BY completed_at DESC, id DESC LIMIT 1
+		)
+		WHERE t.enabled = ? AND t.sla_hours_rpo > 0
+		ORDER BY t.updated_at DESC, t.id DESC`
+	if err := r.db.WithContext(ctx).Raw(query, model.BackupRecordStatusSuccess, true).Scan(&items).Error; err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 func (r *GormBackupTaskRepository) List(ctx context.Context, options BackupTaskListOptions) ([]model.BackupTask, error) {

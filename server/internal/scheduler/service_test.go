@@ -29,6 +29,9 @@ func (r *fakeTaskRepository) ListSchedulable(context.Context) ([]model.BackupTas
 func (r *fakeTaskRepository) ListVerifySchedulable(context.Context) ([]model.BackupTask, error) {
 	return nil, nil
 }
+func (r *fakeTaskRepository) ListSLASnapshots(context.Context) ([]repository.TaskSLASnapshot, error) {
+	return nil, nil
+}
 func (r *fakeTaskRepository) DistinctTags(context.Context) ([]string, error) {
 	return nil, nil
 }

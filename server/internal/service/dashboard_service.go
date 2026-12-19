@@ -176,27 +176,14 @@ type SLAComplianceReport struct {
 // SLACompliance 计算所有启用任务的 SLA 合规情况。
 // 只考虑 Enabled=true 且 SLAHoursRPO>0 的任务。
 func (s *DashboardService) SLACompliance(ctx context.Context) (*SLAComplianceReport, error) {
-	items, err := s.tasks.List(ctx, repository.BackupTaskListOptions{})
+	items, err := s.tasks.ListSLASnapshots(ctx)
 	if err != nil {
 		return nil, apperror.Internal("DASHBOARD_SLA_FAILED", "无法获取任务列表", err)
 	}
 	now := time.Now().UTC()
-	report := &SLAComplianceReport{Violations: []SLAViolation{}}
-	for i := range items {
-		task := items[i]
-		if !task.Enabled || task.SLAHoursRPO <= 0 {
-			continue
-		}
-		report.TotalTasksWithSLA++
-		// 查最近的成功记录作为 lastSuccessAt
-		successes, err := s.records.ListSuccessfulByTask(ctx, task.ID)
-		if err != nil {
-			return nil, apperror.Internal("DASHBOARD_SLA_FAILED", "无法获取任务成功记录", err)
-		}
-		var lastSuccessAt *time.Time
-		if len(successes) > 0 && successes[0].CompletedAt != nil {
-			lastSuccessAt = successes[0].CompletedAt
-		}
+	report := &SLAComplianceReport{TotalTasksWithSLA: len(items), Violations: []SLAViolation{}}
+	for _, task := range items {
+		lastSuccessAt := task.LastSuccessAt
 		hoursSince := 0.0
 		neverSucceeded := lastSuccessAt == nil
 		if neverSucceeded {
@@ -210,7 +197,7 @@ func (s *DashboardService) SLACompliance(ctx context.Context) (*SLAComplianceRep
 				TaskID:                task.ID,
 				TaskName:              task.Name,
 				NodeID:                task.NodeID,
-				NodeName:              task.Node.Name,
+				NodeName:              task.NodeName,
 				SLAHoursRPO:           task.SLAHoursRPO,
 				LastSuccessAt:         lastSuccessAt,
 				HoursSinceLastSuccess: roundHours(hoursSince),

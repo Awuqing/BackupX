@@ -61,6 +61,59 @@ func newDashboardNotificationTestDeps(t *testing.T) (*DashboardService, *Notific
 	return dashboardService, notificationService, fake, tasks, records, notifications
 }
 
+func TestSLAComplianceUsesLastCompletedSuccessAndCreationTime(t *testing.T) {
+	svc, _, _, tasks, records, _ := newDashboardNotificationTestDeps(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	old, recent := now.Add(-36*time.Hour), now.Add(-time.Hour)
+	for _, name := range []string{"healthy", "late", "never", "new", "disabled", "no-rpo"} {
+		task := &model.BackupTask{Name: name, Type: "file", Enabled: true, StorageTargetID: 1, CreatedAt: old, SLAHoursRPO: 24}
+		if name == "new" {
+			task.CreatedAt = recent
+		}
+		if name == "no-rpo" {
+			task.SLAHoursRPO = 0
+		}
+		if err := tasks.Create(ctx, task); err != nil {
+			t.Fatal(err)
+		}
+		if name == "disabled" {
+			task.Enabled = false
+			if err := tasks.Update(ctx, task); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, record := range []model.BackupRecord{
+		{TaskID: 1, Status: "success", CompletedAt: &recent},
+		{TaskID: 1, Status: "success", CompletedAt: &old},
+		{TaskID: 2, Status: "success", CompletedAt: &old},
+		{TaskID: 2, Status: "failed", CompletedAt: &recent},
+		{TaskID: 3, Status: "success"},
+	} {
+		record.StorageTargetID = 1
+		record.StartedAt = old
+		if err := records.Create(ctx, &record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := svc.SLACompliance(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.TotalTasksWithSLA != 4 || result.Compliant != 2 || result.Violated != 2 || result.CoverageRate != 0.5 {
+		t.Fatalf("unexpected compliance: %+v", result)
+	}
+	violations := map[string]SLAViolation{}
+	for _, item := range result.Violations {
+		violations[item.TaskName] = item
+	}
+	last := violations["late"].LastSuccessAt
+	if last == nil || !last.Equal(old) || !violations["never"].NeverSucceeded || violations["never"].HoursSinceLastSuccess < 35 {
+		t.Fatalf("unexpected SLA details: %+v", violations)
+	}
+}
+
 func TestDashboardServiceStats(t *testing.T) {
 	dashboardService, _, _, tasks, records, _ := newDashboardNotificationTestDeps(t)
 	ctx := context.Background()
