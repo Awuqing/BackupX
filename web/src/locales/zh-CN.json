@@ -1058,6 +1058,13 @@
     "days": "{{count}} 天",
     "custom": "自定义小时数",
     "hours": "有效小时数（1–87600）",
-    "unlimitedHint": "此密钥没有到期时间，请在不再使用时主动撤销。"
+    "unlimitedHint": "此密钥没有到期时间，请在不再使用时主动撤销。",
+    "keyAndRole": "密钥与角色",
+    "lastUsed": "最近使用",
+    "expires": "到期时间",
+    "enable": "启用",
+    "disable": "停用",
+    "revoke": "撤销",
+    "noKeys": "暂无符合条件的 API Key"
   }
 }

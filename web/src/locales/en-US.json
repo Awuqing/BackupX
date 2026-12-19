@@ -1058,6 +1058,13 @@
     "days": "{{count}} days",
     "custom": "Custom hours",
     "hours": "Hours (1–87600)",
-    "unlimitedHint": "This key has no expiry date. Revoke it when it is no longer needed."
+    "unlimitedHint": "This key has no expiry date. Revoke it when it is no longer needed.",
+    "keyAndRole": "Key and role",
+    "lastUsed": "Last used",
+    "expires": "Expires",
+    "enable": "Enable",
+    "disable": "Disable",
+    "revoke": "Revoke",
+    "noKeys": "No matching API keys"
   }
 }
