@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import { LanguageSwitcher } from '../../components/common/LanguageSwitcher'
+import { accountError, newPasswordError } from '../../components/account/validation'
 import { beginWebAuthnLogin, fetchSetupStatus, sendLoginOtp } from '../../services/auth'
 import { useAuthStore } from '../../stores/auth'
 import { getWebAuthnAssertion } from '../../utils/webauthn'
@@ -50,6 +51,7 @@ export function LoginPage() {
   const [mfaActionLoading, setMfaActionLoading] = useState('')
   const [twoFactorRequired, setTwoFactorRequired] = useState(false)
   const [setupStatusFailed, setSetupStatusFailed] = useState(false)
+  const [setupError, setSetupError] = useState('')
   const setupStatusRequest = useRef(0)
 
   function resolveErrorMessage(error: unknown) {
@@ -112,11 +114,20 @@ export function LoginPage() {
   }, [invalidateSetupStatusRequest, loadSetupStatus])
 
   const handleSetup = async (values: SetupFormValues) => {
+    if (loading) return
+    const username = values.username.trim()
+    const displayName = values.displayName.trim()
+    const problem = accountError(username, displayName) || newPasswordError(values.password)
+    if (problem) return setSetupError(problem)
+    setSetupError('')
     setLoading(true)
     try {
-      await doSetup(values)
+      await doSetup({ username, displayName, password: values.password })
       Message.success(t('auth.setupSuccess'))
     } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.data?.code === 'AUTH_SETUP_DISABLED') {
+        setInitialized(true)
+      }
       Message.error(resolveErrorMessage(error))
     } finally {
       setLoading(false)
@@ -283,7 +294,12 @@ export function LoginPage() {
                 <Typography.Text type="secondary">{t('auth.checkingStatus')}</Typography.Text>
               )
             ) : initialized === false ? (
-              <Form<SetupFormValues> layout="vertical" onSubmit={handleSetup}>
+              <Form<SetupFormValues>
+                key="setup"
+                layout="vertical"
+                onSubmit={handleSetup}
+                onValuesChange={() => setSetupError('')}
+              >
                 <Form.Item
                   field="displayName"
                   label={t('auth.displayName')}
@@ -327,11 +343,16 @@ export function LoginPage() {
                 >
                   <Input.Password
                     autoComplete="new-password"
-                    placeholder={t('auth.setupPasswordPlaceholder')}
+                    placeholder={t('access.passwordHint')}
                     prefix={<IconLock />}
                     size="large"
                   />
                 </Form.Item>
+                {setupError && (
+                  <div className="bx-form-error" role="alert">
+                    {t(setupError)}
+                  </div>
+                )}
                 <Button
                   long
                   type="primary"
@@ -344,7 +365,12 @@ export function LoginPage() {
                 </Button>
               </Form>
             ) : (
-              <Form<LoginFormValues> form={loginForm} layout="vertical" onSubmit={handleLogin}>
+              <Form<LoginFormValues>
+                key="login"
+                form={loginForm}
+                layout="vertical"
+                onSubmit={handleLogin}
+              >
                 <Form.Item
                   field="username"
                   label={t('auth.username')}
