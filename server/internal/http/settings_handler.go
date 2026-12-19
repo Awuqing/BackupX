@@ -29,6 +29,49 @@ func (h *SettingsHandler) Get(c *gin.Context) {
 	response.Success(c, settings)
 }
 
+func (h *SettingsHandler) AuditWebhook(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	status, err := h.settingsService.AuditWebhookStatus(c.Request.Context())
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, status)
+}
+
+func (h *SettingsHandler) UpdateAuditWebhook(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	fields, ok := decodeSettings(c.Request.Body)
+	for key := range fields {
+		switch key {
+		case "expectedRevision", "mode", "url", "secret":
+		default:
+			ok = false
+		}
+	}
+	if !ok {
+		response.Error(c, apperror.BadRequest("SETTINGS_WEBHOOK_INVALID", "审计推送参数不合法", nil))
+		return
+	}
+	input := service.AuditWebhookUpdate{
+		ExpectedRevision: fields["expectedRevision"], Mode: fields["mode"],
+		URL: fields["url"], Secret: fields["secret"],
+	}
+	if err := h.settingsService.UpdateAuditWebhook(c.Request.Context(), input); err != nil {
+		response.Error(c, err)
+		return
+	}
+	detail := "停用审计推送并清空凭据"
+	if input.Mode == "signed" {
+		detail = "配置审计推送并启用签名"
+	}
+	if input.Mode == "unsigned" {
+		detail = "配置审计推送，未启用签名"
+	}
+	recordAudit(c, h.auditService, "settings", "update", "settings", "", "", detail)
+	response.Success(c, gin.H{"saved": true})
+}
+
 func (h *SettingsHandler) Update(c *gin.Context) {
 	input, ok := decodeSettings(c.Request.Body)
 	if !ok {

@@ -265,6 +265,8 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		settings.Use(requireAuth)
 		settings.GET("", settingsHandler.Get)
 		settings.PUT("", RequireRole("admin"), settingsHandler.Update)
+		settings.GET("/audit-webhook", RequireRole("admin"), settingsHandler.AuditWebhook)
+		settings.PUT("/audit-webhook", RequireRole("admin"), settingsHandler.UpdateAuditWebhook)
 
 		// 用户管理（admin 专属）
 		if deps.UserService != nil {
