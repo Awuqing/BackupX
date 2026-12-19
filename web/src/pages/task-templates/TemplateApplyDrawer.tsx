@@ -12,7 +12,14 @@ import {
 import type { NodeSummary } from '../../types/nodes'
 import type { StorageTargetSummary } from '../../types/storage-targets'
 import { resolveErrorMessage } from '../../utils/error'
-import { rowIssue, taskVariables, templateLimit, type TaskRow } from './template-rows'
+import {
+  needsRowPassword,
+  rowIssue,
+  taskVariables,
+  templateLimit,
+  updateTaskRow,
+  type TaskRow,
+} from './template-rows'
 import { TemplatePaste } from './TemplatePaste'
 import { TemplatePreview } from './TemplatePreview'
 import { TemplateRowFields } from './TemplateRowFields'
@@ -56,7 +63,7 @@ export function TemplateApplyDrawer({ detail, nodes, targets, close }: Props) {
   }
   async function apply() {
     if (working || results || paste) return
-    const issue = rowIssue(rows)
+    const issue = rowIssue(rows, detail)
     if (issue) {
       setActive(issue.row - 1)
       setError(t('template.' + issue.key, { row: issue.row }))
@@ -79,6 +86,7 @@ export function TemplateApplyDrawer({ detail, nodes, targets, close }: Props) {
     } catch (reason) {
       setError(resolveErrorMessage(reason, t('template.uncertain')))
     } finally {
+      setRows((current) => current.map((row) => ({ ...row, dbPassword: undefined })))
       setWorking(false)
     }
   }
@@ -215,7 +223,12 @@ export function TemplateApplyDrawer({ detail, nodes, targets, close }: Props) {
                             type="text"
                             size="mini"
                             disabled={rows.length >= templateLimit}
-                            onClick={() => edit([...rows, { ...row, name: '' }], rows.length)}
+                            onClick={() =>
+                              edit(
+                                [...rows, { ...row, name: '', dbPassword: undefined }],
+                                rows.length,
+                              )
+                            }
                           >
                             {t('template.duplicateRow')}
                           </Button>
@@ -246,9 +259,12 @@ export function TemplateApplyDrawer({ detail, nodes, targets, close }: Props) {
                         payload={detail.payload}
                         nodes={nodes}
                         row={row}
+                        needsPassword={needsRowPassword(row, detail)}
                         change={(patch) =>
                           edit(
-                            rows.map((value, i) => (i === index ? { ...value, ...patch } : value)),
+                            rows.map((value, i) =>
+                              i === index ? updateTaskRow(value, patch) : value,
+                            ),
                             index,
                           )
                         }

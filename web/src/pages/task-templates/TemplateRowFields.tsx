@@ -9,10 +9,11 @@ type Props = {
   payload: BackupTaskPayload
   nodes: NodeSummary[]
   row: TaskRow
+  needsPassword: boolean
   change: (patch: Partial<TaskRow>) => void
 }
 
-export function TemplateRowFields({ payload, nodes, row, change }: Props) {
+export function TemplateRowFields({ payload, nodes, row, change, needsPassword }: Props) {
   const { t } = useTranslation()
   const kind = payload.type
   const file = kind === 'file'
@@ -87,6 +88,19 @@ export function TemplateRowFields({ payload, nodes, row, change }: Props) {
             placeholder={payload.dbName}
             onChange={(database) => change({ database })}
           />
+        </div>
+      )}
+      {needsPassword && (
+        <div className="bx-template-wide">
+          <div>{t('backup.dbPassword')} *</div>
+          <Input.Password
+            aria-label={t('backup.dbPassword')}
+            autoComplete="new-password"
+            maxLength={255}
+            value={row.dbPassword ?? ''}
+            onChange={(dbPassword) => change({ dbPassword })}
+          />
+          <div className="bx-muted">{t('template.rowPassword')}</div>
         </div>
       )}
       <div className="bx-template-wide">

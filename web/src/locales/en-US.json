@@ -957,9 +957,9 @@
     "append": "Add {{count}} rows",
     "active": "Enabled on creation",
     "paused": "Paused on creation",
-    "defaults": "Only the task name is required. Leave fields blank to use the template.",
+    "defaults": "Enter a task name. Leave other settings blank to use the template.",
     "instance": "Entire instance",
-    "credentials": "New tasks use the database password saved in this template.",
+    "credentials": "Only the original connection can reuse the saved password. Enter the password for each changed host or execution location.",
     "unavailable": "Review disabled or missing targets before applying. {{names}}",
     "applyTitle": "Create tasks from template",
     "result": "Batch results",
@@ -990,7 +990,9 @@
     "removed": "Template deleted",
     "removeFailed": "Could not delete the template",
     "removeConfirm": "Delete “{{name}}”? Existing tasks and backup records will be kept.",
-    "replaceRoots": "File paths replace the entire list."
+    "replaceRoots": "File paths replace the entire list.",
+    "rowPassword": "This password applies to one row. Enter it again for a copy or retry.",
+    "needsPassword": "Enter the database password for row {{row}}."
   },
   "access": {
     "accounts": "Users",
