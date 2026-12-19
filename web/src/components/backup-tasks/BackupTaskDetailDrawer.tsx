@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import type { BackupTaskDetail, BackupTaskSummary } from '../../types/backup-tasks'
 import type { StorageTargetSummary } from '../../types/storage-targets'
 import { formatDateTime } from '../../utils/format'
+import { canScheduleVerification } from '../../utils/verification'
 import { RecordStatus } from '../backup-records/RecordStatus'
 import { IconHistory } from '../icons'
 import { getBackupTaskTypeLabel, getCompressionLabel, isDatabaseBackupTask } from './field-config'
@@ -116,7 +117,13 @@ export function BackupTaskDetailDrawer({
         )}
         <dt>{t('backup.verify')}</dt>
         <dd className="bx-stack">
-          {task.verifyEnabled ? <code>{task.verifyCronExpr}</code> : booleanLabel(false)}
+          {!canScheduleVerification(task) ? (
+            t('records.verifyUnsupported')
+          ) : task.verifyEnabled && task.verifyCronExpr?.trim() ? (
+            <code>{task.verifyCronExpr}</code>
+          ) : (
+            booleanLabel(false)
+          )}
           {task.nextVerifyAt && (
             <span>
               {t('backup.verifyNext')} · {formatDateTime(task.nextVerifyAt)}

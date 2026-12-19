@@ -2,6 +2,20 @@ import { expect, it } from 'vitest'
 import type { BackupTaskSummary } from '../../types/backup-tasks'
 import { filterTaskScope } from './task-filters'
 
+it('only flags active tasks that support scheduling but lack a verification schedule', () => {
+  const tasks = [
+    { id: 1, enabled: true, type: 'mysql', verificationSupported: false },
+    { id: 2, enabled: true, type: 'mysql', verificationSupported: true },
+    { id: 3, enabled: true, type: 'mongodb' },
+    { id: 4, enabled: true, type: 'sqlserver' },
+    { id: 5, enabled: false, type: 'file' },
+    { id: 6, enabled: true, type: 'file', verifyEnabled: true, verifyCronExpr: '  ' },
+    { id: 7, enabled: true, type: 'sqlite', verifyEnabled: true, verifyCronExpr: '@daily' },
+  ] as BackupTaskSummary[]
+  const matches = filterTaskScope(tasks, new URLSearchParams('protection=noVerification'))
+  expect(matches.map((task) => task.id)).toEqual([2, 6])
+})
+
 it('includes replica-only references in the storage target task link', () => {
   const tasks: Partial<BackupTaskSummary>[] = [
     { id: 1, storageTargetId: 4 },

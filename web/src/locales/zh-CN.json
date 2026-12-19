@@ -289,7 +289,8 @@
     "dependencyCount": "{{tasks}} 个任务，{{links}} 条依赖关系",
     "missingTask": "未找到任务 #{{id}}",
     "notRun": "未运行",
-    "dependencyHelp": "选择任务可查看详情，拖动节点可调整布局。"
+    "dependencyHelp": "选择任务可查看详情，拖动节点可调整布局。",
+    "isolatedCheck": "需隔离演练"
   },
   "records": {
     "title": "备份记录",

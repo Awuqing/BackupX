@@ -1,4 +1,5 @@
 import type { BackupTaskSummary } from '../../types/backup-tasks'
+import { canScheduleVerification } from '../../utils/verification'
 
 export const taskViews = [
   { value: '', label: '全部任务' },
@@ -39,7 +40,11 @@ export function matchesTaskView(task: BackupTaskSummary, view: string) {
 export function matchesProtection(task: BackupTaskSummary, filter: string) {
   switch (filter) {
     case 'noVerification':
-      return task.enabled && !(task.verifyEnabled && task.verifyCronExpr)
+      return (
+        task.enabled &&
+        canScheduleVerification(task) &&
+        !(task.verifyEnabled && task.verifyCronExpr?.trim())
+      )
     case 'noRpo':
       return task.enabled && !task.slaHoursRpo
     case 'outsideWindow':

@@ -16,6 +16,7 @@ import {
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { retentionLabel } from '../../components/backup-tasks/retention-label'
+import { canScheduleVerification } from '../../utils/verification'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { FilterTabs } from '../../components/common/FilterTabs'
 import { PageHeading } from '../../components/common/PageHeading'
@@ -437,17 +438,22 @@ export function BackupTasksPage() {
               RPO {task.slaHoursRpo}h
             </Tag>
           )}
-          {task.verifyEnabled && (
+          {!canScheduleVerification(task) ? (
+            <span className="bx-muted" title={t('records.verifyUnsupported')}>
+              {t('backup.isolatedCheck')}
+            </span>
+          ) : task.verifyEnabled && task.verifyCronExpr?.trim() ? (
             <Tag size="small" color="green">
               定时验证
             </Tag>
+          ) : (
+            !task.slaHoursRpo && <span className="bx-muted">未配置</span>
           )}
           {task.nextVerifyAt && (
             <time className="bx-muted" dateTime={task.nextVerifyAt}>
               {formatDateTime(task.nextVerifyAt)}
             </time>
           )}
-          {!task.slaHoursRpo && !task.verifyEnabled && <span className="bx-muted">未配置</span>}
         </div>
       ),
     },

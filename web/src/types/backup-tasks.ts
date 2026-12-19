@@ -34,6 +34,7 @@ export interface BackupTaskSummary {
   nextVerifyAt?: string
   nextBackupOutsideWindow?: boolean
   lastStatus: BackupTaskStatus
+  verificationSupported?: boolean
   verifyEnabled: boolean
   verifyCronExpr: string
   verifyMode: 'quick' | 'deep'
