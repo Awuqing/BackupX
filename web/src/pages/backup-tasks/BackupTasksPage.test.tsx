@@ -18,6 +18,9 @@ vi.mock('../../services/backup-tasks', () => ({
       lastStatus: 'failed',
       verifyEnabled: true,
       verifyCronExpr: '0 4 * * *',
+      nextBackupAt: '2026-12-20T02:00:00Z',
+      nextVerifyAt: '2026-12-20T04:00:00Z',
+      nextBackupOutsideWindow: true,
       slaHoursRpo: 0,
       retentionDays: 7,
       maxBackups: 10,
@@ -59,6 +62,16 @@ it('shows the actual last run and verification even without an RPO target', asyn
   expect(await screen.findByText('订单归档')).toBeInTheDocument()
   expect(screen.getByText('失败')).toBeInTheDocument()
   expect(screen.getByText('定时验证')).toBeInTheDocument()
+  expect(screen.getByText('维护窗口外')).toBeInTheDocument()
+  expect(screen.getAllByRole('time').map((item) => item.getAttribute('datetime'))).toEqual([
+    '2026-12-20T02:00:00Z',
+    '2026-12-20T04:00:00Z',
+  ])
+  expect(screen.getAllByRole('link', { name: '记录' })[0]).toHaveAttribute(
+    'href',
+    '/backup/records?taskId=7',
+  )
+  expect(screen.queryByText('任务依赖图')).not.toBeInTheDocument()
 })
 
 it('combines tag intersection, secondary storage and protection filters for export', async () => {

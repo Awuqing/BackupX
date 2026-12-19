@@ -1,22 +1,23 @@
 import {
   Button,
-  Card,
+  Alert,
+  Dropdown,
+  Menu,
   Empty,
   Input,
   Message,
   Modal,
-  PageHeader,
   Select,
-  Space,
   Table,
   Tag,
   Typography,
   Upload,
 } from '@arco-design/web-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { FilterTabs } from '../../components/common/FilterTabs'
-import { IconSearch } from '../../components/icons'
+import { PageHeading } from '../../components/common/PageHeading'
+import { IconSearch, IconMore, IconPlus, IconRefresh } from '../../components/icons'
 import {
   filterTaskScope,
   matchesTaskView,
@@ -84,6 +85,7 @@ export function BackupTasksPage() {
   const [nodes, setNodes] = useState<NodeSummary[]>([])
   const [filters, setFilters] = useSearchParams()
   const [selection, setSelectedIds] = useState<number[]>([])
+  const [showGraph, setShowGraph] = useState(false)
   const [batchLoading, setBatchLoading] = useState(false)
   const [importResults, setImportResults] = useState<TaskImportResult[] | null>(null)
 
@@ -329,223 +331,223 @@ export function BackupTasksPage() {
 
   const columns = [
     {
-      title: '任务名称',
+      title: '任务 / 节点',
       dataIndex: 'name',
-      render: (_: unknown, record: BackupTaskSummary) => (
-        <Space direction="vertical" size={2}>
-          <Typography.Text bold>{record.name}</Typography.Text>
-          <Space>
-            {getBackupTaskTypeLabel(record.type) && (
-              <Tag color="arcoblue" bordered>
-                {getBackupTaskTypeLabel(record.type)}
-              </Tag>
-            )}
-            {record.enabled !== undefined && (
-              <Tag color={record.enabled ? 'green' : 'gray'} bordered>
-                {record.enabled ? '已启用' : '已停用'}
-              </Tag>
-            )}
-          </Space>
-        </Space>
-      ),
-    },
-    {
-      title: '调度',
-      dataIndex: 'cronExpr',
-      render: (value: string) => value || '仅手动执行',
-    },
-    {
-      title: '存储目标',
-      dataIndex: 'storageTargetNames',
-      render: (_: unknown, record: BackupTaskSummary) => {
-        const names =
-          record.storageTargetNames?.length > 0
-            ? record.storageTargetNames
-            : record.storageTargetName
-              ? [record.storageTargetName]
-              : []
-        if (names.length === 0) return '-'
-        return (
-          <Space size={4} wrap>
-            {names.map((name, i) => (
-              <Tag key={i} color="arcoblue" bordered>
-                {name}
-              </Tag>
-            ))}
-          </Space>
-        )
-      },
-    },
-    {
-      title: '策略',
-      dataIndex: 'retentionDays',
-      render: (_: unknown, record: BackupTaskSummary) =>
-        `${record.retentionDays} 天 / ${record.maxBackups} 份`,
-    },
-    {
-      title: '标签',
-      dataIndex: 'tags',
-      render: (value: string) => {
-        const items = (value ?? '')
-          .split(',')
-          .map((t) => t.trim())
-          .filter(Boolean)
-        if (items.length === 0) return <span style={{ color: 'var(--color-text-3)' }}>-</span>
-        return (
-          <Space size={4} wrap>
-            {items.map((tag) => (
-              <Tag key={tag} color="gray" bordered size="small">
+      className: 'bx-row-main',
+      render: (_: unknown, task: BackupTaskSummary) => (
+        <div className="bx-stack">
+          <button type="button" className="bx-link" onClick={() => void openDetail(task.id)}>
+            {task.name}
+          </button>
+          <div className="bx-muted">
+            {getBackupTaskTypeLabel(task.type)} ·{' '}
+            {task.nodePoolTag ? '节点池 ' + task.nodePoolTag : task.nodeName || '本机'}
+          </div>
+          <div className="bx-actions">
+            {!task.enabled && <Tag size="small">已停用</Tag>}
+            {taskTags(task).map((tag) => (
+              <Tag key={tag} size="small">
                 {tag}
               </Tag>
             ))}
-          </Space>
+          </div>
+        </div>
+      ),
+    },
+    {
+      title: '下次备份 / 调度',
+      dataIndex: 'cronExpr',
+      render: (_: unknown, task: BackupTaskSummary) => (
+        <div className="bx-stack">
+          <span className="bx-mobile-label">下次备份</span>
+          {task.nextBackupAt ? (
+            <time dateTime={task.nextBackupAt}>{formatDateTime(task.nextBackupAt)}</time>
+          ) : !task.enabled ? (
+            '已停用'
+          ) : task.cronExpr ? (
+            '暂无触发时间'
+          ) : task.dependsOnTaskIds?.length ? (
+            '依赖触发'
+          ) : (
+            '手动执行'
+          )}
+          {task.cronExpr && <code className="bx-muted">{task.cronExpr}</code>}
+          {task.nextBackupOutsideWindow && (
+            <Tag size="small" color="orange">
+              维护窗口外
+            </Tag>
+          )}
+        </div>
+      ),
+    },
+    {
+      title: '存储 / 保留',
+      dataIndex: 'storageTargetNames',
+      render: (_: unknown, task: BackupTaskSummary) => {
+        const tiers = [task.keepDaily, task.keepWeekly, task.keepMonthly, task.keepYearly]
+        return (
+          <div className="bx-stack">
+            <span className="bx-mobile-label">存储 / 保留</span>
+            {task.storageTargetNames?.join('、') || task.storageTargetName || '—'}
+            <span className="bx-muted">
+              {tiers.some(Boolean)
+                ? tiers
+                    .map((count, index) =>
+                      count ? ['日', '周', '月', '年'][index] + ' ' + count : '',
+                    )
+                    .filter(Boolean)
+                    .join(' / ')
+                : `${task.retentionDays} 天 / ${task.maxBackups} 份`}
+            </span>
+          </div>
         )
       },
     },
     {
       title: '保护策略',
       dataIndex: 'slaHoursRpo',
-      render: (value: number, record: BackupTaskSummary) => {
-        if (!value && !record.verifyEnabled)
-          return <Typography.Text type="secondary">未配置</Typography.Text>
-        return (
-          <Space size={4} wrap>
-            {value > 0 && (
-              <Tag color="arcoblue" bordered size="small">
-                RPO {value}h
-              </Tag>
-            )}
-            {record.verifyEnabled && (
-              <Tag color="green" bordered size="small">
-                定时验证
-              </Tag>
-            )}
-          </Space>
-        )
-      },
-    },
-    {
-      title: '最近状态',
-      dataIndex: 'lastStatus',
-      render: (value: BackupTaskSummary['lastStatus']) => {
-        const label = getBackupTaskStatusLabel(value)
-        return label ? (
-          <Tag color={getBackupTaskStatusColor(value)} bordered>
-            {label}
-          </Tag>
-        ) : (
-          <span style={{ color: 'var(--color-text-3)' }}>-</span>
-        )
-      },
+      render: (_: unknown, task: BackupTaskSummary) => (
+        <div className="bx-stack">
+          <span className="bx-mobile-label">保护策略</span>
+          {task.slaHoursRpo > 0 && (
+            <Tag size="small" color="arcoblue">
+              RPO {task.slaHoursRpo}h
+            </Tag>
+          )}
+          {task.verifyEnabled && (
+            <Tag size="small" color="green">
+              定时验证
+            </Tag>
+          )}
+          {task.nextVerifyAt && (
+            <time className="bx-muted" dateTime={task.nextVerifyAt}>
+              {formatDateTime(task.nextVerifyAt)}
+            </time>
+          )}
+          {!task.slaHoursRpo && !task.verifyEnabled && <span className="bx-muted">未配置</span>}
+        </div>
+      ),
     },
     {
       title: '最近执行',
-      dataIndex: 'lastRunAt',
-      render: (value?: string) => formatDateTime(value),
+      dataIndex: 'lastStatus',
+      render: (_: unknown, task: BackupTaskSummary) => (
+        <div className="bx-stack">
+          <span className="bx-mobile-label">最近执行</span>
+          <Tag color={getBackupTaskStatusColor(task.lastStatus)} size="small">
+            {getBackupTaskStatusLabel(task.lastStatus) || '未执行'}
+          </Tag>
+          {task.lastRunAt && (
+            <time className="bx-muted" dateTime={task.lastRunAt}>
+              {formatDateTime(task.lastRunAt)}
+            </time>
+          )}
+        </div>
+      ),
     },
     {
       title: '操作',
       dataIndex: 'actions',
-      width: 280,
-      render: (_: unknown, record: BackupTaskSummary) => (
-        <Space wrap size="mini">
-          <Button size="small" type="text" onClick={() => void openDetail(record.id)}>
-            详情
-          </Button>
+      width: writable ? 192 : 82,
+      className: 'bx-row-actions',
+      render: (_: unknown, task: BackupTaskSummary) => (
+        <div className="bx-actions">
+          <Link className="bx-link" to={`/backup/records?taskId=${task.id}`}>
+            记录
+          </Link>
           {writable && (
-            <Button
-              size="small"
-              type="text"
-              onClick={() => void openEdit(record.id)}
-              loading={submitting && editingTask?.id === record.id}
-            >
-              编辑
-            </Button>
+            <>
+              <Button
+                size="small"
+                type="text"
+                disabled={task.lastStatus === 'running'}
+                onClick={() => void handleRun(task)}
+              >
+                立即执行
+              </Button>
+              <Dropdown
+                trigger="click"
+                position="br"
+                droplist={
+                  <Menu
+                    onClickMenuItem={(key) => {
+                      if (key === 'edit') void openEdit(task.id)
+                      if (key === 'toggle') void handleToggle(task)
+                      if (key === 'delete') void handleDelete(task)
+                    }}
+                  >
+                    <Menu.Item key="edit">编辑</Menu.Item>
+                    <Menu.Item key="toggle">{task.enabled ? '停用' : '启用'}</Menu.Item>
+                    <Menu.Item key="delete">
+                      <Typography.Text type="error">删除</Typography.Text>
+                    </Menu.Item>
+                  </Menu>
+                }
+              >
+                <Button size="small" aria-label={task.name + ' 更多操作'} icon={<IconMore />} />
+              </Dropdown>
+            </>
           )}
-          {writable && (
-            <Button
-              size="small"
-              type="text"
-              status="success"
-              onClick={() => void handleRun(record)}
-            >
-              立即执行
-            </Button>
-          )}
-          {writable && (
-            <Button size="small" type="text" onClick={() => void handleToggle(record)}>
-              {record.enabled ? '停用' : '启用'}
-            </Button>
-          )}
-          {writable && (
-            <Button
-              size="small"
-              type="text"
-              status="danger"
-              onClick={() => void handleDelete(record)}
-            >
-              删除
-            </Button>
-          )}
-        </Space>
+        </div>
       ),
     },
   ]
 
   return (
-    <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <PageHeader
-        style={{ paddingBottom: 16 }}
-        title="备份任务"
-        subTitle="管理文件目录、MySQL、SQLite 与 PostgreSQL 的备份计划，并支持立即执行"
-        extra={
-          <Space>
-            <Button
-              size="small"
-              disabled={!filteredTasks.length || loading}
-              onClick={() => void handleExport()}
-            >
-              {selectedIds.length ? '导出选中 JSON' : hasFilters ? '导出筛选 JSON' : '导出 JSON'}
-            </Button>
-            {writable && (
-              <Upload
-                accept=".json"
-                showUploadList={false}
-                beforeUpload={(file) => handleImport(file)}
-              >
-                <Button size="small">导入 JSON</Button>
-              </Upload>
-            )}
-            {writable && (
-              <Button
-                type="primary"
-                disabled={enabledStorageTargets.length === 0}
-                onClick={() => {
-                  setEditingTask(null)
-                  setDrawerVisible(true)
-                }}
-              >
-                新建任务
-              </Button>
-            )}
-          </Space>
-        }
-      />
+    <div className="bx-page">
+      <PageHeading title="备份任务" description="按本地时间显示。维护窗口外的备份将跳过本轮。">
+        <Button
+          aria-label="刷新任务"
+          icon={<IconRefresh />}
+          loading={loading}
+          onClick={() => void loadData()}
+        />
+        {tasks.some((task) => task.dependsOnTaskIds?.length) && (
+          <Button aria-expanded={showGraph} onClick={() => setShowGraph(!showGraph)}>
+            {showGraph ? '收起依赖图' : '任务依赖图'}
+          </Button>
+        )}
+        <Button disabled={!filteredTasks.length || loading} onClick={() => void handleExport()}>
+          {selectedIds.length ? '导出选中 JSON' : hasFilters ? '导出筛选 JSON' : '导出 JSON'}
+        </Button>
+        {writable && (
+          <Upload accept=".json" showUploadList={false} beforeUpload={(file) => handleImport(file)}>
+            <Button>导入 JSON</Button>
+          </Upload>
+        )}
+        {writable && (
+          <Button
+            type="primary"
+            icon={<IconPlus />}
+            disabled={enabledStorageTargets.length === 0}
+            onClick={() => {
+              setEditingTask(null)
+              setDrawerVisible(true)
+            }}
+          >
+            新建任务
+          </Button>
+        )}
+      </PageHeading>
 
-      {error ? (
-        <Card>
-          <Typography.Text type="error">{error}</Typography.Text>
-        </Card>
-      ) : null}
-      {enabledStorageTargets.length === 0 ? (
-        <Card>
-          <Empty description="请先启用至少一个存储目标，再创建备份任务。" />
-        </Card>
-      ) : null}
+      {error && <Alert type="error" content={error} />}
+      {!error && !loading && writable && enabledStorageTargets.length === 0 && (
+        <Alert
+          type="info"
+          content={
+            <>
+              创建任务前，请先添加或启用一个{' '}
+              <Link className="bx-link" to="/storage-targets">
+                存储目标
+              </Link>
+              。
+            </>
+          }
+        />
+      )}
+      {showGraph && <TaskDependencyGraph tasks={tasks} />}
 
-      <TaskDependencyGraph tasks={tasks} />
-
-      <Card size="small">
+      <section className="bx-panel">
         <FilterTabs
           label="任务状态"
           value={view}
@@ -555,16 +557,17 @@ export function BackupTasksPage() {
           }))}
           onChange={(value) => changeFilter('view', value)}
         />
-        <Space wrap style={{ marginTop: 12 }}>
-          <Input
-            aria-label="搜索任务"
-            allowClear
-            prefix={<IconSearch />}
-            placeholder="任务、节点、存储或标签"
-            style={{ width: 240 }}
-            value={filters.get('q') ?? ''}
-            onChange={(value) => changeFilter('q', value)}
-          />
+        <div className="bx-tools">
+          <div className="bx-search-field">
+            <Input
+              aria-label="搜索任务"
+              allowClear
+              prefix={<IconSearch />}
+              placeholder="任务、节点、存储或标签"
+              value={filters.get('q') ?? ''}
+              onChange={(value) => changeFilter('q', value)}
+            />
+          </div>
           <Select
             aria-label="备份类型"
             allowClear
@@ -614,12 +617,10 @@ export function BackupTasksPage() {
               重置筛选
             </Button>
           )}
-        </Space>
-      </Card>
+        </div>
 
-      {writable && selectedIds.length > 0 && (
-        <Card size="small" style={{ backgroundColor: 'var(--color-fill-2)' }}>
-          <Space wrap>
+        {writable && selectedIds.length > 0 && (
+          <div className="bx-tools" style={{ backgroundColor: 'var(--color-fill-2)' }}>
             <Typography.Text bold>已选 {selectedIds.length} 个任务：</Typography.Text>
             <Button
               size="small"
@@ -646,19 +647,18 @@ export function BackupTasksPage() {
             <Button size="small" type="text" onClick={() => setSelectedIds([])}>
               取消
             </Button>
-          </Space>
-        </Card>
-      )}
+          </div>
+        )}
 
-      <Card>
         <Table
+          className="bx-data-table"
+          border={false}
           key={filters.toString()}
           rowKey="id"
           loading={loading}
           columns={columns}
           data={filteredTasks}
-          pagination={{ pageSize: 10 }}
-          stripe
+          pagination={{ pageSize: 10, hideOnSinglePage: true, size: 'small' }}
           noDataElement={<Empty description={hasFilters ? '当前筛选下无任务' : '暂无备份任务'} />}
           rowSelection={
             writable
@@ -670,7 +670,7 @@ export function BackupTasksPage() {
               : undefined
           }
         />
-      </Card>
+      </section>
 
       <BackupTaskFormDrawer
         visible={drawerVisible}
@@ -738,6 +738,6 @@ export function BackupTasksPage() {
           />
         )}
       </Modal>
-    </Space>
+    </div>
   )
 }
