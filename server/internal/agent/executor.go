@@ -284,7 +284,7 @@ func buildBackupTaskSpec(spec *TaskSpec, startedAt time.Time, tempDir string) ba
 			User:        spec.DBUser,
 			Password:    spec.DBPassword,
 			Path:        spec.DBPath,
-			Names:       taskDatabaseNames(spec.Type, spec.DBName),
+			Names:       []string{spec.DBName},
 			ExtraConfig: spec.ExtraConfig,
 		},
 		Compression: spec.Compression,
@@ -499,7 +499,7 @@ func buildRestoreBackupTaskSpec(spec *RestoreSpec, startedAt time.Time, tempDir 
 			User:        spec.DBUser,
 			Password:    spec.DBPassword,
 			Path:        spec.DBPath,
-			Names:       taskDatabaseNames(spec.Type, spec.DBName),
+			Names:       []string{spec.DBName},
 			ExtraConfig: spec.ExtraConfig,
 		},
 		Compression: spec.Compression,
@@ -538,26 +538,6 @@ func computeFileSHA256(path string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// 单库执行器需要检查原始输入。不能将一串分隔符转换为 nil，从而触发全库或默认库行为。
-func taskDatabaseNames(kind, raw string) []string {
-	if kind == "mongodb" || kind == "saphana" {
-		return []string{raw}
-	}
-	return splitCommaOrNewline(raw)
-}
-
-func splitCommaOrNewline(s string) []string {
-	var result []string
-	for _, part := range strings.FieldsFunc(s, func(r rune) bool {
-		return r == ',' || r == '\n' || r == ';'
-	}) {
-		if p := strings.TrimSpace(part); p != "" {
-			result = append(result, p)
-		}
-	}
-	return result
 }
 
 func (e *Executor) prepareRestoreArtifact(ctx context.Context, restoreRecordID uint, spec *RestoreSpec, tmpDir string) (string, error) {

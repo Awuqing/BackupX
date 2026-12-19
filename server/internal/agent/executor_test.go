@@ -412,9 +412,9 @@ func writeAgentEnvelope(t *testing.T, w http.ResponseWriter, data any) {
 	}
 }
 
-func TestAgentDatabaseNamesPreserveScopeForSingleDatabaseRunners(t *testing.T) {
-	for _, kind := range []string{"mongodb", "saphana"} {
-		for _, raw := range []string{"", "one,", "one;two", ",,", "db"} {
+func TestAgentDatabaseNamesPreserveRawScopeForRunnerValidation(t *testing.T) {
+	for _, kind := range []string{"mongodb", "saphana", "sqlserver", "mysql", "postgresql"} {
+		for _, raw := range []string{"", "one,", "one;two", ",,", "db", "a,b,c", "a\nb\nc", "a; b ,\nc\n"} {
 			task := buildBackupTaskSpec(&TaskSpec{Type: kind, DBName: raw}, time.Now(), t.TempDir())
 			restore := buildRestoreBackupTaskSpec(&RestoreSpec{Type: kind, DBName: raw}, time.Now(), t.TempDir())
 			if !reflect.DeepEqual(task.Database.Names, []string{raw}) || !reflect.DeepEqual(restore.Database.Names, []string{raw}) {
@@ -422,9 +422,7 @@ func TestAgentDatabaseNamesPreserveScopeForSingleDatabaseRunners(t *testing.T) {
 			}
 		}
 	}
-	if got := taskDatabaseNames("mysql", "orders,logs"); !reflect.DeepEqual(got, []string{"orders", "logs"}) {
-		t.Fatalf("mysql: %v", got)
-	}
+
 }
 
 func TestSQLServerSpecsPreserveInstanceAndTLS(t *testing.T) {
