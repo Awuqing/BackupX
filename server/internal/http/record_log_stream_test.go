@@ -20,6 +20,7 @@ func TestRecordLogStreamReplaysOnceAndCloses(t *testing.T) {
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodGet, "/", nil)
 	c.Params = gin.Params{{Key: "id", Value: "7"}}
+	c.Set(streamAccessKey, &streamAccess{check: func(context.Context) (bool, error) { return true, nil }})
 	cancelled := false
 	streamRecordLogs(c, func(_ context.Context, id uint, buffer int) (<-chan backup.LogEvent, func(), error) {
 		ch, cancel := hub.Subscribe(id, buffer)

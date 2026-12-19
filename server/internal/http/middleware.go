@@ -74,6 +74,7 @@ func CORSMiddleware() gin.HandlerFunc {
 // 实现方：service.ApiKeyService。未注入时 AuthMiddleware 仍然支持 JWT。
 type ApiKeyAuthenticator interface {
 	Authenticate(ctx context.Context, rawKey string) (subject string, role string, err error)
+	StreamActive(ctx context.Context, subject, role string) (bool, error)
 }
 
 // AuthMiddleware 支持两种认证方式：
@@ -101,6 +102,9 @@ func AuthMiddleware(jwtManager *security.JWTManager, apiKeyAuth ApiKeyAuthentica
 			c.Set(contextUserRoleKey, role)
 			c.Set(contextUserSubjectKey, subject)
 			c.Set(contextUsernameKey, subject)
+			c.Set(streamAccessKey, &streamAccess{check: func(ctx context.Context) (bool, error) {
+				return apiKeyAuth.StreamActive(ctx, subject, role)
+			}})
 			c.Next()
 			return
 		}
@@ -116,7 +120,10 @@ func AuthMiddleware(jwtManager *security.JWTManager, apiKeyAuth ApiKeyAuthentica
 			c.Abort()
 			return
 		}
-		active, err := users.SessionActive(c.Request.Context(), uint(id), claims.Username, claims.Role, claims.SessionVersion)
+		check := func(ctx context.Context) (bool, error) {
+			return users.SessionActive(ctx, uint(id), claims.Username, claims.Role, claims.SessionVersion)
+		}
+		active, err := check(c.Request.Context())
 		if err != nil {
 			response.Error(c, apperror.Internal("AUTH_LOOKUP_FAILED", "无法检查当前账号", err))
 			c.Abort()
@@ -131,6 +138,7 @@ func AuthMiddleware(jwtManager *security.JWTManager, apiKeyAuth ApiKeyAuthentica
 		c.Set(contextUserRoleKey, claims.Role)
 		c.Set(contextUsernameKey, claims.Username)
 		c.Set(contextAuthSubjectKey, "user:"+claims.Subject)
+		c.Set(streamAccessKey, &streamAccess{check: check, expires: claims.ExpiresAt.Time})
 		c.Next()
 	}
 }

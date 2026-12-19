@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"backupx/server/internal/backup"
 	"backupx/server/pkg/response"
@@ -19,6 +20,10 @@ func streamRecordLogs(c *gin.Context, subscribe subscribeLogs) {
 		return
 	}
 	ctx := c.Request.Context()
+	access := startStream(c)
+	if access == nil {
+		return
+	}
 	events, cancel, err := subscribe(ctx, id, 64)
 	if err != nil {
 		response.Error(c, err)
@@ -29,12 +34,18 @@ func streamRecordLogs(c *gin.Context, subscribe subscribeLogs) {
 	c.Header("Cache-Control", "no-cache")
 	c.Header("X-Accel-Buffering", "no")
 	c.Writer.Flush()
+	tick := time.NewTicker(streamCheckInterval)
+	defer tick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-tick.C:
+			if !access.allowed(ctx, true) {
+				return
+			}
 		case event, ok := <-events:
-			if !ok {
+			if !ok || !access.allowed(ctx, false) {
 				return
 			}
 			payload, err := json.Marshal(event)
