@@ -26,6 +26,8 @@ type AgentCommandRepository interface {
 	// TimeoutActive 只在命令仍处于 pending/dispatched 时写入 timeout。
 	// 返回 false 表示命令已被 Agent 回写为终态，调用方不应覆盖。
 	TimeoutActive(ctx context.Context, cmd *model.AgentCommand) (bool, error)
+	// EndRead 结束等待中的目录浏览、数据库发现，忽略已结束的请求和后台作业。
+	EndRead(ctx context.Context, id uint, timedOut bool) error
 	// ListStaleDispatched 列出 dispatched 但已超时、尚未被标记的命令。
 	// 调用方需要把它们逐一标记 timeout 并联动关联记录状态。
 	ListStaleDispatched(ctx context.Context, threshold time.Time) ([]model.AgentCommand, error)
@@ -181,6 +183,20 @@ func (r *GormAgentCommandRepository) TimeoutActive(ctx context.Context, cmd *mod
 		return false, result.Error
 	}
 	return result.RowsAffected > 0, nil
+}
+
+func (r *GormAgentCommandRepository) EndRead(ctx context.Context, id uint, timedOut bool) error {
+	status, message := model.AgentCommandStatusCanceled, ""
+	if timedOut {
+		status, message = model.AgentCommandStatusTimeout, "等待 Agent 响应超时"
+	}
+	return r.db.WithContext(ctx).Model(&model.AgentCommand{}).
+		Where("id = ? AND type IN ? AND status IN ?", id,
+			[]string{model.AgentCommandTypeDiscoverDB, model.AgentCommandTypeListDir},
+			[]string{model.AgentCommandStatusPending, model.AgentCommandStatusDispatched}).
+		Updates(map[string]any{
+			"status": status, "error_message": message, "completed_at": time.Now().UTC(), "payload": "",
+		}).Error
 }
 
 // ListStaleDispatched 列出 dispatched 但 dispatched_at 早于 threshold 的命令。

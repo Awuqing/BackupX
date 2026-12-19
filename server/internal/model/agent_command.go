@@ -12,6 +12,7 @@ const (
 	AgentCommandStatusSucceeded  = "succeeded"  // 执行成功
 	AgentCommandStatusFailed     = "failed"     // 执行失败
 	AgentCommandStatusTimeout    = "timeout"    // 超时未完成
+	AgentCommandStatusCanceled   = "canceled"   // 请求方不再等待读取结果
 )
 
 // AgentCommand 类型常量

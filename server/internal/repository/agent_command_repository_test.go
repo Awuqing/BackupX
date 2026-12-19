@@ -98,6 +98,42 @@ func TestPrivateAgentLegacyDispatchedPayloadClearedOnCompletion(t *testing.T) {
 	}
 }
 
+func TestAgentCommandEndReadOnlyAffectsActiveRequests(t *testing.T) {
+	repo := NewAgentCommandRepository(newTestDB(t))
+	ctx := t.Context()
+	active := []string{model.AgentCommandStatusPending, model.AgentCommandStatusDispatched}
+	for _, kind := range []string{model.AgentCommandTypeDiscoverDB, model.AgentCommandTypeListDir, model.AgentCommandTypeRunTask, model.AgentCommandTypeRestoreRecord, model.AgentCommandTypeDeleteStorageObject} {
+		for _, status := range append(active, model.AgentCommandStatusSucceeded) {
+			cmd := &model.AgentCommand{Type: kind, Status: status, NodeID: 1, Payload: "fixture"}
+			if err := repo.Create(ctx, cmd); err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.EndRead(ctx, cmd.ID, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.EndRead(ctx, cmd.ID, true); err != nil {
+				t.Fatal(err)
+			}
+			got, err := repo.FindByID(ctx, cmd.ID)
+			if err != nil || got == nil {
+				t.Fatalf("readback: %v", err)
+			}
+			read := kind == model.AgentCommandTypeDiscoverDB || kind == model.AgentCommandTypeListDir
+			if read && status != model.AgentCommandStatusSucceeded {
+				if got.Status != model.AgentCommandStatusCanceled || got.CompletedAt == nil || got.Payload != "" {
+					t.Errorf("did not cancel %s %s", kind, status)
+				}
+			} else if got.Status != status || got.Payload != "fixture" {
+				t.Errorf("unexpected change to %s %s", kind, status)
+			}
+		}
+	}
+	summaries, err := repo.NodeQueueSummaries(ctx)
+	if err != nil || summaries[1].RecentFailures != 0 || summaries[1].Timeouts != 0 {
+		t.Errorf("cancellation counted as node failure: %v", err)
+	}
+}
+
 func TestAgentCommandQueueIndexes(t *testing.T) {
 	db := newTestDB(t)
 	for _, name := range []string{
