@@ -142,6 +142,7 @@ Send `{"ids":[7,9]}` to `batch/delete-preview` and inspect each task's `recordCo
 | --- | --- | --- | --- |
 | `GET` | `/api/backup/records` | Auth | List and filter backup records |
 | `POST` | `/api/backup/records/batch-delete` | Operator | Delete records in bulk |
+| `GET` | `/api/backup/records/page` | Auth | Page through backup records with status counts |
 | `GET` | `/api/backup/records/:id` | Auth | Read a backup record |
 | `GET` | `/api/backup/records/:id/logs/stream` | Auth | Stream logs with server-sent events |
 | `GET` | `/api/backup/records/:id/download` | Auth | Download an artifact |
@@ -152,13 +153,35 @@ Send `{"ids":[7,9]}` to `batch/delete-preview` and inspect each task's `recordCo
 | `PUT` | `/api/backup/records/:id/lock` | Operator | Set retention lock state |
 | `DELETE` | `/api/backup/records/:id` | Operator | Delete a record and its managed artifact |
 | `GET` | `/api/restore/records` | Auth | List restore records |
+| `GET` | `/api/restore/records/page` | Auth | Page through restore records with status counts |
 | `GET` | `/api/restore/records/:id` | Auth | Read a restore record |
 | `GET` | `/api/restore/records/:id/logs/stream` | Auth | Stream restore logs |
 | `GET` | `/api/replication/records` | Auth | List replication records |
+| `GET` | `/api/replication/records/page` | Auth | Page through replication records with status counts |
 | `GET` | `/api/replication/records/:id` | Auth | Read a replication record |
 | `GET` | `/api/verify/records` | Auth | List verification records |
+| `GET` | `/api/verify/records/page` | Auth | Page through verification records with status counts |
 | `GET` | `/api/verify/records/:id` | Auth | Read a verification record |
 | `GET` | `/api/verify/records/:id/logs/stream` | Auth | Stream verification logs |
+
+### Paged records
+
+The four `/records/page` endpoints return `data.items`, `counts`, `total`, `page` and `pageSize` inside the normal envelope. The original list routes still return arrays. Records sort by start time, then ID, newest first. Use the returned page number if the requested page was past the end.
+
+- `page` starts at 1. `pageSize` defaults to 20 and accepts 1–100.
+- Filter by `taskId`, `status` (`running`, `success`, `failed`) and inclusive RFC 3339 start times `dateFrom` and `dateTo`. Counts ignore only the status filter.
+- Backups accept `locked`, `storageTargetId`, `backupKind` (`full`, `differential`, `repository`, `binlog`) and literal `q` up to 128 characters for filename, checksum or error text.
+- The other three lists accept `backupRecordId`. Restores also accept `nodeId` (0 for Master). Replications accept `destTargetId`.
+
+### Recovery operations
+
+Send `{"mode":"quick"}` or `{"mode":"deep"}` for verification. Deep verification supports files and SQLite. Use `{"destTargetId":12}` to replicate an artifact.
+
+For a file backup on the Master, review `contents` and use exact archive paths such as `{"selectedPaths":["site/index.html"],"targetPath":"/srv/recovery"}`. For local SQLite, use an unused absolute filename as `targetPath`. For a MySQL binlog backup, supply an RFC 3339 `restoreTime` from the baseline time up to, but excluding, the capture time.
+
+:::warning
+An empty body or `{}` requests a full restore to the configured location. Omit unused parameters. Unknown or repeated fields, nulls, empty selections and blank destinations are rejected.
+:::
 
 ## Templates, reports, and dashboard
 

@@ -142,6 +142,7 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 | --- | --- | --- | --- |
 | `GET` | `/api/backup/records` | 已认证 | 列出并筛选备份记录 |
 | `POST` | `/api/backup/records/batch-delete` | 运维 | 批量删除记录 |
+| `GET` | `/api/backup/records/page` | 已认证 | 分页查询备份记录与各状态计数 |
 | `GET` | `/api/backup/records/:id` | 已认证 | 读取备份记录 |
 | `GET` | `/api/backup/records/:id/logs/stream` | 已认证 | 通过 SSE 输出日志 |
 | `GET` | `/api/backup/records/:id/download` | 已认证 | 下载产物 |
@@ -152,13 +153,35 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 | `PUT` | `/api/backup/records/:id/lock` | 运维 | 设置保留锁 |
 | `DELETE` | `/api/backup/records/:id` | 运维 | 删除记录及受管产物 |
 | `GET` | `/api/restore/records` | 已认证 | 恢复记录列表 |
+| `GET` | `/api/restore/records/page` | 已认证 | 分页查询恢复记录与各状态计数 |
 | `GET` | `/api/restore/records/:id` | 已认证 | 恢复记录详情 |
 | `GET` | `/api/restore/records/:id/logs/stream` | 已认证 | 恢复日志 SSE |
 | `GET` | `/api/replication/records` | 已认证 | 复制记录列表 |
+| `GET` | `/api/replication/records/page` | 已认证 | 分页查询复制记录与各状态计数 |
 | `GET` | `/api/replication/records/:id` | 已认证 | 复制记录详情 |
 | `GET` | `/api/verify/records` | 已认证 | 验证记录列表 |
+| `GET` | `/api/verify/records/page` | 已认证 | 分页查询验证记录与各状态计数 |
 | `GET` | `/api/verify/records/:id` | 已认证 | 验证记录详情 |
 | `GET` | `/api/verify/records/:id/logs/stream` | 已认证 | 验证日志 SSE |
+
+### 记录分页
+
+四个 `/records/page` 接口均在响应的 `data` 中返回 `items`、`counts`、`total`、`page` 和 `pageSize`。原列表接口仍返回数组。按开始时间和 ID 倒序排列。请求超出末页时，以实际返回的页码为准。
+
+- `page` 从 1 开始。`pageSize` 默认 20，范围 1 至 100。
+- 支持 `taskId`、`status`（`running`、`success`、`failed`）和 RFC 3339 格式的开始时间范围 `dateFrom`、`dateTo`，含两端。各状态计数仅忽略状态筛选。
+- 备份还支持 `locked`、`storageTargetId`、`backupKind`（`full`、`differential`、`repository`、`binlog`），以及最多 128 字的 `q`，按字面匹配文件名、校验值或错误信息。
+- 其他三类记录可按 `backupRecordId` 查询。恢复支持 `nodeId`，0 表示 Master。复制支持 `destTargetId`。
+
+### 恢复相关操作
+
+验证请求可传 `{"mode":"quick"}` 或 `{"mode":"deep"}`。文件与 SQLite 支持深度验证。复制请求使用 `{"destTargetId":12}` 指定目标。
+
+Master 本机的文件备份可先查看 `contents`，再按归档内的实际路径提交 `{"selectedPaths":["site/index.html"],"targetPath":"/srv/recovery"}`。本机 SQLite 的 `targetPath` 需为尚未占用的新文件绝对路径。MySQL binlog 备份可用 RFC 3339 格式的 `restoreTime` 指定恢复时间，范围从基线完成到日志归档截止，不含截止秒。
+
+:::warning
+空请求体或 `{}` 会触发向配置位置的完整恢复。未使用的字段请直接省略。未知字段、重复字段、空值、空选择列表和空白路径都会被拒绝。
+:::
 
 ## 模板、报表与仪表盘
 
