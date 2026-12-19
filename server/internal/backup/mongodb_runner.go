@@ -1,8 +1,8 @@
 package backup
 
 import (
-	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -63,12 +63,12 @@ func (r *MongoDBRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter
 	args = append(args, "--archive") // 归档流式写入 stdout
 
 	writer.WriteLine(fmt.Sprintf("连接到 MongoDB: %s:%d", task.Database.Host, task.Database.Port))
-	stderrWriter := newLogLineWriter(writer, "mongodump")
 	writer.WriteLine("开始执行 mongodump")
-	runErr := r.executor.Run(ctx, "mongodump", args, CommandOptions{Stdout: file, Stderr: stderrWriter})
-	stderrWriter.Flush()
-	if runErr != nil {
-		return nil, fmt.Errorf("run mongodump: %w: %s", runErr, stderrWriter.collected())
+	progress := newLogLineWriter(writer, "mongodump")
+	runErr := r.runTool(ctx, "mongodump", args, task, tempDir, CommandOptions{Stdout: file, Stderr: progress})
+	progress.Flush()
+	if err := runErr; err != nil {
+		return nil, err
 	}
 	info, err := file.Stat()
 	if err != nil {
@@ -81,7 +81,7 @@ func (r *MongoDBRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter
 	return &RunResult{ArtifactPath: artifactPath, FileName: fileName, TempDir: tempDir, Size: info.Size(), StorageKey: BuildStorageKey("mongodb", startedAt, fileName)}, nil
 }
 
-func (r *MongoDBRunner) Restore(ctx context.Context, task TaskSpec, artifactPath string, writer LogWriter) error {
+func (r *MongoDBRunner) Restore(ctx context.Context, task TaskSpec, artifactPath string, writer LogWriter) (err error) {
 	name, err := singleDatabaseName(r.Type(), task.Database.Names, "")
 	if err != nil {
 		return err
@@ -93,7 +93,7 @@ func (r *MongoDBRunner) Restore(ctx context.Context, task TaskSpec, artifactPath
 	if err != nil {
 		return fmt.Errorf("open mongodb restore archive: %w", err)
 	}
-	defer input.Close()
+	defer func() { err = errors.Join(err, input.Close()) }()
 
 	args := mongoConnArgs(task.Database)
 	// --drop：恢复前删除同名集合，保证恢复后与归档一致（与 mysql 恢复的整库覆盖语义对齐）。
@@ -102,17 +102,16 @@ func (r *MongoDBRunner) Restore(ctx context.Context, task TaskSpec, artifactPath
 	if name != "" {
 		args = append(args, "--nsInclude", name+".*")
 	}
-	stderr := &bytes.Buffer{}
 	writer.WriteLine("开始执行 mongorestore")
-	if err := r.executor.Run(ctx, "mongorestore", args, CommandOptions{Stdin: input, Stderr: stderr}); err != nil {
-		return fmt.Errorf("run mongorestore: %w: %s", err, strings.TrimSpace(stderr.String()))
+	if err := r.runTool(ctx, "mongorestore", args, task, task.TempDir, CommandOptions{Stdin: input}); err != nil {
+		return err
 	}
 	writer.WriteLine("MongoDB 恢复完成")
 	return nil
 }
 
 // mongoConnArgs 构造 mongodump/mongorestore 的连接与认证参数。
-// 注意：mongodb-database-tools 无类似 MYSQL_PWD 的密码环境变量，密码只能经 --password 传入；
+// 密码由 runTool 单独传递。
 // 认证库默认 admin（绝大多数部署的管理账号所在库）。
 func mongoConnArgs(db DatabaseSpec) []string {
 	args := make([]string, 0, 8)
@@ -124,9 +123,6 @@ func mongoConnArgs(db DatabaseSpec) []string {
 	}
 	if strings.TrimSpace(db.User) != "" {
 		args = append(args, "--username", db.User, "--authenticationDatabase", "admin")
-		if strings.TrimSpace(db.Password) != "" {
-			args = append(args, "--password", db.Password)
-		}
 	}
 	return args
 }

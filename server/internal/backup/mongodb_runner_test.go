@@ -43,7 +43,7 @@ func TestMongoDBRunnerRunUsesMongodump(t *testing.T) {
 	if i := argIndex(args, "--username"); i < 0 || args[i+1] != "admin" {
 		t.Fatalf("expected --username admin, got %#v", args)
 	}
-	if argIndex(args, "--authenticationDatabase") < 0 || argIndex(args, "--password") < 0 {
+	if argIndex(args, "--authenticationDatabase") < 0 || argIndex(args, "--password") >= 0 || argIndex(args, "--config") < 0 {
 		t.Fatalf("expected auth args, got %#v", args)
 	}
 	if _, err := os.Stat(result.ArtifactPath); err != nil {
