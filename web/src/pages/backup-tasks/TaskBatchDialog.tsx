@@ -51,6 +51,7 @@ export function TaskBatchDialog({ result: { rows, action, error }, close }: Prop
         {run && !!accepted && <span className="bx-muted">{t('batchTasks.runHint')}</span>}
         {!!rejected && <span className="bx-muted">{t('batchTasks.retryHint')}</span>}
         <FilterTabs
+          wrap
           label={t('batchTasks.status')}
           value={filter}
           onChange={setFilter}

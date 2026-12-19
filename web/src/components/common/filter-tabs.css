@@ -24,6 +24,22 @@
   outline-offset: -3px;
 }
 
+.bx-filter-tabs-wrap {
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+@media (max-width: 520px) {
+  .bx-filter-tabs-wrap {
+    column-gap: 8px;
+  }
+
+  .bx-filter-tabs-wrap button {
+    gap: 4px;
+    padding-inline: 1px;
+  }
+}
+
 .bx-filter-tabs button:hover,
 .bx-filter-tabs button[aria-pressed='true'] {
   color: #1655ce;

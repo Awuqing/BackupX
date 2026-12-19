@@ -204,6 +204,7 @@ export function TaskImportDrawer({ file, close, changed }: Props) {
               </>
             )}
             <FilterTabs
+              wrap
               label={t('transfer.status')}
               value={filter}
               onChange={changeFilter}
