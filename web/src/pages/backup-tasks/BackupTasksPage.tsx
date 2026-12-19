@@ -729,6 +729,9 @@ export function BackupTasksPage() {
             writable
               ? {
                   type: 'checkbox',
+                  checkboxProps: (task: BackupTaskSummary) => ({
+                    'aria-label': t('taskList.selectTask', { name: task.name }),
+                  }),
                   selectedRowKeys: selectedIds,
                   onChange: (keys) => setSelectedIds(keys.map((k) => Number(k))),
                 }

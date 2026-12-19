@@ -195,7 +195,8 @@ it('drops batch selection when narrowing the list and prevents an empty export',
     </MemoryRouter>,
   )
   await screen.findByText('订单归档')
-  fireEvent.click(screen.getAllByRole('checkbox')[0])
+  fireEvent.click(screen.getByRole('checkbox', { name: '选择任务 订单归档' }))
+  expect(screen.getByRole('checkbox', { name: '选择任务 异地文件' })).not.toBeChecked()
   expect(screen.getByText('批量删除')).toBeInTheDocument()
   fireEvent.change(screen.getByPlaceholderText('任务、节点、存储或标签'), {
     target: { value: 'MIRROR' },

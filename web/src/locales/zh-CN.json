@@ -1393,6 +1393,7 @@
     "exportedAll": "已导出全部任务",
     "exportFailed": "导出失败",
     "listFailed": "加载备份任务失败",
-    "exported": "已导出 {{count}} 个任务"
+    "exported": "已导出 {{count}} 个任务",
+    "selectTask": "选择任务 {{name}}"
   }
 }

@@ -1393,6 +1393,7 @@
     "exportedAll": "All tasks exported",
     "exportFailed": "Could not export tasks",
     "listFailed": "Could not load backup tasks",
-    "exported": "Tasks exported · {{count}}"
+    "exported": "Tasks exported · {{count}}",
+    "selectTask": "Select task {{name}}"
   }
 }
