@@ -63,6 +63,19 @@ export function OperationLogDrawer({ id, title, load, subscribe, onCancel, onSet
                 t('backup.local')
               )}
             </dd>
+            {'sourceTargetId' in record && !!record.sourceTargetId && (
+              <>
+                <dt>{t('restoreSource.selected')}</dt>
+                <dd>
+                  <Link
+                    className="bx-link"
+                    to={'/storage-targets?storageTargetId=' + record.sourceTargetId}
+                  >
+                    {record.sourceTargetName} #{record.sourceTargetId}
+                  </Link>
+                </dd>
+              </>
+            )}
             {'targetPath' in record && record.targetPath && (
               <>
                 <dt>{t('operations.restoreDirectory')}</dt>
