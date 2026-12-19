@@ -209,11 +209,7 @@ export function BackupTaskDetailDrawer({
         <dt>{t('backup.retention')}</dt>
         <dd>{retentionLabel(task, t)}</dd>
         <dt>{t('backup.compression')}</dt>
-        <dd>
-          {task.compression === 'none'
-            ? t('backup.noCompression')
-            : getCompressionLabel(task.compression)}
-        </dd>
+        <dd>{getCompressionLabel(task.compression, t)}</dd>
         <dt>{t('backup.encrypt')}</dt>
         <dd>{booleanLabel(task.encrypt)}</dd>
         {task.tags && (

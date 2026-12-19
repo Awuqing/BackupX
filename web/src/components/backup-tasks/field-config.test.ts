@@ -1,6 +1,7 @@
 import i18n from '../../i18n'
 import { describe, expect, it } from 'vitest'
 import {
+  backupCompressionOptions,
   getBackupTaskStatusColor,
   getBackupTaskStatusLabel,
   getBackupTaskTypeLabel,
@@ -19,6 +20,15 @@ describe('backup task field config', () => {
     expect(getBackupTaskTypeLabel('file', en)).toBe('Files and folders')
     expect(getBackupTaskTypeLabel('sqlserver', en)).toBe('SQL Server (VDI)')
     expect(getBackupTaskStatusLabel('running', en)).toBe('Running')
+  })
+  it('shares compression choices with the task summary', () => {
+    expect(backupCompressionOptions(t).map((item) => item.label)).toEqual([
+      'Gzip',
+      'Zstd',
+      '不压缩',
+    ])
+    expect(backupCompressionOptions(en).map((item) => item.value)).toEqual(['gzip', 'zstd', 'none'])
+    expect(backupCompressionOptions(en)[2].label).toBe(en('backup.noCompression'))
   })
   it('returns readable task labels', () => {
     expect(getBackupTaskTypeLabel('file', t)).toBe('文件目录')

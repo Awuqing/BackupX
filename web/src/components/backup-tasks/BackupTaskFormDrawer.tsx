@@ -921,10 +921,11 @@ export function BackupTaskFormDrawer({
           ) : null}
         </div>
         <div>
-          <Typography.Text>压缩策略</Typography.Text>
+          <Typography.Text>{t('backup.compression')}</Typography.Text>
           <Select
+            aria-label={t('backup.compression')}
             value={draft.compression}
-            options={backupCompressionOptions as unknown as { label: string; value: string }[]}
+            options={backupCompressionOptions(t)}
             onChange={(value) =>
               updateDraft({ compression: value as BackupTaskPayload['compression'] })
             }

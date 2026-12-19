@@ -14,11 +14,12 @@ export function backupTaskTypeOptions(t: TFunction) {
   return [{ label: t('backup.typeFile'), value: 'file' as const }, ...databaseOptions]
 }
 
-export const backupCompressionOptions = [
-  { label: 'Gzip 压缩', value: 'gzip' },
-  { label: 'Zstd 压缩（更快/更小）', value: 'zstd' },
-  { label: '不压缩', value: 'none' },
-] as const
+export function backupCompressionOptions(t: TFunction) {
+  return (['gzip', 'zstd', 'none'] as const).map((value) => ({
+    label: getCompressionLabel(value, t),
+    value,
+  }))
+}
 
 export function getBackupTaskTypeLabel(type: string, t: TFunction) {
   return type === 'file'
@@ -89,14 +90,14 @@ export function getDefaultPort(type: BackupTaskType) {
   }
 }
 
-export function getCompressionLabel(compression: BackupCompression) {
+export function getCompressionLabel(compression: BackupCompression, t: TFunction) {
   switch (compression) {
     case 'gzip':
       return 'Gzip'
     case 'zstd':
       return 'Zstd'
     default:
-      return '无'
+      return t('backup.noCompression')
   }
 }
 
