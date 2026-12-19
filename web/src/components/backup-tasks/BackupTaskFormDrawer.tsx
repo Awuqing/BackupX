@@ -16,6 +16,8 @@ import { IconDelete, IconPlus } from '../icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { resolveErrorMessage } from '../../utils/error'
 import { CronInput } from '../CronInput'
+import '../common/edit-drawer.css'
+import './task-editor.css'
 import { SchedulePreview } from './SchedulePreview'
 import type {
   StorageTargetDetail,
@@ -138,6 +140,7 @@ export function BackupTaskFormDrawer({
   const [quickCreateLoading, setQuickCreateLoading] = useState(false)
   const [quickCreateTesting, setQuickCreateTesting] = useState(false)
   const draftId = useRef<number>()
+  const stepHeader = useRef<HTMLDivElement>(null)
   const hasPool = Boolean(draft.nodePoolTag?.trim())
   const usesAgent = (draft.nodeId > 0 && draft.nodeId !== localNodeId) || hasPool
   const browseNodeId = hasPool ? undefined : draft.nodeId || localNodeId
@@ -219,6 +222,12 @@ export function BackupTaskFormDrawer({
     setCurrentStep(0)
     setError('')
   }, [initialValue, storageTargets, visible])
+
+  useEffect(() => {
+    if (!visible) return
+    const content = stepHeader.current?.closest('.arco-drawer-content')
+    if (content) content.scrollTop = 0
+  }, [currentStep, visible])
 
   const storageTargetOptions = useMemo(() => {
     const sorted = [...storageTargets].sort((a, b) => {
@@ -375,7 +384,7 @@ export function BackupTaskFormDrawer({
 
   function renderBasicStep() {
     return (
-      <Space direction="vertical" size="large" style={{ width: '100%' }}>
+      <Space direction="vertical" size={18} className="bx-task-fields">
         <div>
           <Typography.Text>任务名称</Typography.Text>
           <Input
@@ -467,7 +476,7 @@ export function BackupTaskFormDrawer({
   function renderSourceStep() {
     const paths = draft.sourcePaths?.length > 0 ? draft.sourcePaths : ['']
     return (
-      <Space direction="vertical" size="large" style={{ width: '100%' }}>
+      <Space direction="vertical" size={18} className="bx-task-fields">
         {hasPool && (
           <Alert
             type="info"
@@ -481,7 +490,7 @@ export function BackupTaskFormDrawer({
               <Space direction="vertical" size="medium" style={{ width: '100%' }}>
                 {paths.map((p, index) => (
                   <Grid.Row key={index} gutter={8} align="center">
-                    <Grid.Col flex="auto">
+                    <Grid.Col flex="1" style={{ minWidth: 0 }}>
                       <DirectoryPicker
                         value={p}
                         placeholder={`源路径 ${index + 1}，例如：/var/www/html`}
@@ -493,6 +502,7 @@ export function BackupTaskFormDrawer({
                     <Grid.Col flex="none">
                       <Button
                         type="text"
+                        aria-label={`移除源路径 ${index + 1}`}
                         icon={<IconDelete />}
                         status="danger"
                         disabled={paths.length <= 1}
@@ -510,7 +520,7 @@ export function BackupTaskFormDrawer({
               <Typography.Text>排除规则</Typography.Text>
               <Input.TextArea
                 value={excludePatternsText}
-                placeholder="每行一条，例如：node_modules\n*.log"
+                placeholder={'每行一条，例如\nnode_modules\n*.log'}
                 autoSize={{ minRows: 4, maxRows: 8 }}
                 onChange={(value) => setExcludePatternsText(value)}
               />
@@ -788,12 +798,12 @@ export function BackupTaskFormDrawer({
 
   function renderPolicyStep() {
     return (
-      <Space direction="vertical" size="large" style={{ width: '100%' }}>
+      <Space direction="vertical" size={18} className="bx-task-fields">
         <div>
           <Typography.Text>存储目标</Typography.Text>
-          <Space style={{ width: '100%' }} align="start">
+          <div className="bx-task-targets">
             <Select
-              style={{ flex: 1 }}
+              aria-label="存储目标"
               mode="multiple"
               value={draft.storageTargetIds?.length > 0 ? draft.storageTargetIds : undefined}
               placeholder="请选择存储目标（可多选）"
@@ -809,15 +819,19 @@ export function BackupTaskFormDrawer({
               }
             />
             {onCreateStorageTarget && (
-              <Button type="outline" size="small" onClick={() => setQuickCreateVisible(true)}>
-                + 快速新建
+              <Button
+                type="outline"
+                icon={<IconPlus />}
+                onClick={() => setQuickCreateVisible(true)}
+              >
+                快速新建
               </Button>
             )}
-          </Space>
+          </div>
           {usesAgent ? (
             <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-              远程源服务器会直传 S3、WebDAV 等网络存储；本地磁盘目标启用 Master 中转后，文件经 Agent
-              认证 API 流式写入中央目录。跨公网部署请为 Master 配置 HTTPS。
+              远程服务器直传 S3 和 WebDAV。写入本地磁盘时请启用 Master 中转。跨公网请为 Master 配置
+              HTTPS。
             </Typography.Paragraph>
           ) : null}
         </div>
@@ -899,8 +913,8 @@ export function BackupTaskFormDrawer({
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             GFS 分层保留（任一 &gt; 0 即启用，覆盖上面的天数/份数；每天/周/月/年仅保留最新一份）
           </Typography.Text>
-          <Grid.Row gutter={8} style={{ marginTop: 4 }}>
-            <Grid.Col span={6}>
+          <Grid.Row gutter={[8, 8]} style={{ marginTop: 4 }}>
+            <Grid.Col xs={12} sm={6}>
               <InputNumber
                 style={{ width: '100%' }}
                 placeholder="日"
@@ -910,7 +924,7 @@ export function BackupTaskFormDrawer({
                 onChange={(value) => updateDraft({ keepDaily: Number(value ?? 0) })}
               />
             </Grid.Col>
-            <Grid.Col span={6}>
+            <Grid.Col xs={12} sm={6}>
               <InputNumber
                 style={{ width: '100%' }}
                 placeholder="周"
@@ -920,7 +934,7 @@ export function BackupTaskFormDrawer({
                 onChange={(value) => updateDraft({ keepWeekly: Number(value ?? 0) })}
               />
             </Grid.Col>
-            <Grid.Col span={6}>
+            <Grid.Col xs={12} sm={6}>
               <InputNumber
                 style={{ width: '100%' }}
                 placeholder="月"
@@ -930,7 +944,7 @@ export function BackupTaskFormDrawer({
                 onChange={(value) => updateDraft({ keepMonthly: Number(value ?? 0) })}
               />
             </Grid.Col>
-            <Grid.Col span={6}>
+            <Grid.Col xs={12} sm={6}>
               <InputNumber
                 style={{ width: '100%' }}
                 placeholder="年"
@@ -945,6 +959,7 @@ export function BackupTaskFormDrawer({
         <div>
           <Typography.Text>标签（逗号分隔，用于分组与筛选）</Typography.Text>
           <Input
+            maxLength={500}
             value={draft.tags}
             placeholder="例如：prod,mysql,critical"
             onChange={(value) => updateDraft({ tags: value })}
@@ -1093,38 +1108,52 @@ export function BackupTaskFormDrawer({
 
   return (
     <Drawer
-      width={640}
+      className="bx-edit-drawer bx-task-editor"
+      width="min(640px, 100vw)"
       title={initialValue ? '编辑备份任务' : '新建备份任务'}
       visible={visible}
       onCancel={onCancel}
-      unmountOnExit={false}
+      maskClosable={false}
+      unmountOnExit
+      footer={
+        <>
+          {error && (
+            <div className="bx-form-error" role="alert">
+              {error}
+            </div>
+          )}
+          <div className="bx-edit-actions">
+            <Button disabled={loading} onClick={onCancel}>
+              取消
+            </Button>
+            {currentStep > 0 && (
+              <Button disabled={loading} onClick={() => changeStep(currentStep - 1)}>
+                上一步
+              </Button>
+            )}
+            {currentStep < 2 ? (
+              <Button type="primary" onClick={() => changeStep(currentStep + 1)}>
+                下一步
+              </Button>
+            ) : (
+              <Button type="primary" loading={loading} onClick={handleSubmit}>
+                保存任务
+              </Button>
+            )}
+          </div>
+        </>
+      }
     >
-      <Space direction="vertical" size="large" style={{ width: '100%' }}>
-        {error && <Alert type="error" content={error} />}
-        <Steps current={currentStep} size="small">
+      <div ref={stepHeader} className="bx-task-steps">
+        <Steps current={currentStep + 1} size="small">
           <Steps.Step title="基础信息" />
           <Steps.Step title="源配置" />
           <Steps.Step title="存储与策略" />
         </Steps>
-        <Divider style={{ margin: 0 }} />
-        {currentStep === 0 ? renderBasicStep() : null}
-        {currentStep === 1 ? renderSourceStep() : null}
-        {currentStep === 2 ? renderPolicyStep() : null}
-        <Space>
-          <Button disabled={currentStep === 0} onClick={() => changeStep(currentStep - 1)}>
-            上一步
-          </Button>
-          {currentStep < 2 ? (
-            <Button type="outline" onClick={() => changeStep(currentStep + 1)}>
-              下一步
-            </Button>
-          ) : (
-            <Button type="primary" loading={loading} onClick={handleSubmit}>
-              保存任务
-            </Button>
-          )}
-        </Space>
-      </Space>
+      </div>
+      {currentStep === 0 ? renderBasicStep() : null}
+      {currentStep === 1 ? renderSourceStep() : null}
+      {currentStep === 2 ? renderPolicyStep() : null}
 
       {onCreateStorageTarget && (
         <StorageTargetFormDrawer

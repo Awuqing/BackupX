@@ -1,0 +1,39 @@
+.bx-task-steps {
+  padding-bottom: 18px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--color-border-2);
+}
+.bx-task-fields {
+  width: 100%;
+}
+.bx-task-fields > .arco-space-item > div > .arco-typography:first-child {
+  display: block;
+  margin: 0 0 6px;
+}
+.bx-task-targets {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.bx-task-targets .arco-select {
+  flex: 1;
+  min-width: 0;
+}
+.bx-task-editor .arco-drawer-footer .bx-edit-actions > :first-child {
+  margin-right: auto;
+}
+@media (max-width: 540px) {
+  .bx-task-steps .arco-steps-item-title {
+    font-size: 12px;
+  }
+  .bx-task-steps .arco-steps-item {
+    padding-left: 4px;
+  }
+  .bx-task-steps .arco-steps-item:first-child {
+    padding-left: 0;
+  }
+  .bx-task-editor .arco-divider-text {
+    font-size: 13px;
+    white-space: normal;
+  }
+}
