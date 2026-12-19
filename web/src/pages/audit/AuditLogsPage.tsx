@@ -9,6 +9,7 @@ import { exportAuditLogs, listAuditLogs } from '../../services/audit'
 import { resolveErrorMessage } from '../../utils/error'
 import { RecordPagination } from '../backup-records/RecordControls'
 import { changeRecordFilter } from '../backup-records/record-filters'
+import { AuditDelivery } from './AuditDelivery'
 import { AuditFiltersForm } from './AuditFiltersForm'
 import { AuditRetention } from './AuditRetention'
 import { AuditTable } from './AuditTable'
@@ -69,6 +70,7 @@ export function AuditLogsPage() {
         <Button icon={<IconRefresh />} onClick={refresh} loading={loading} disabled={!query}>
           {t('common.refresh')}
         </Button>
+        <AuditDelivery />
         <AuditRetention />
       </PageHeading>
       <section className="bx-panel">
