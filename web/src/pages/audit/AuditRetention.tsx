@@ -14,8 +14,13 @@ export function AuditRetention() {
   if (!admin) return null
   return (
     <>
-      <Button icon={<IconSettings />} onClick={() => setOpen(true)}>
-        {t('retention.title')}
+      <Button
+        aria-label={t('retention.title')}
+        icon={<IconSettings />}
+        onClick={() => setOpen(true)}
+      >
+        <span className="bx-audit-wide">{t('retention.title')}</span>
+        <span className="bx-audit-short">{t('retention.action')}</span>
       </Button>
       {open && <PolicyDialog close={() => setOpen(false)} />}
     </>

@@ -813,7 +813,8 @@
     "saved": "Audit retention updated",
     "failed": "Could not load audit retention",
     "invalidCurrent": "The stored retention value is invalid. Check the server settings.",
-    "saveFailed": "Could not save audit retention"
+    "saveFailed": "Could not save audit retention",
+    "action": "Retention"
   },
   "auditCategory": {
     "auth": "Authentication",
@@ -1326,6 +1327,7 @@
     "failed": "Could not load audit delivery status",
     "saveFailed": "Could not save audit delivery settings",
     "changed": "Another administrator changed these settings. Your entries have been cleared. Reload to review the latest configuration.",
-    "reload": "Reload"
+    "reload": "Reload",
+    "action": "Delivery"
   }
 }

@@ -67,8 +67,15 @@ export function AuditLogsPage() {
   return (
     <div className="bx-page">
       <PageHeading title={t('menu.audit')} description={t('audit.intro')}>
-        <Button icon={<IconRefresh />} onClick={refresh} loading={loading} disabled={!query}>
-          {t('common.refresh')}
+        <Button
+          aria-label={t('common.refresh')}
+          title={t('common.refresh')}
+          icon={<IconRefresh />}
+          onClick={refresh}
+          loading={loading}
+          disabled={!query}
+        >
+          <span className="bx-audit-wide">{t('common.refresh')}</span>
         </Button>
         <AuditDelivery />
         <AuditRetention />

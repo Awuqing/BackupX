@@ -1,3 +1,16 @@
+.bx-audit-short {
+  display: none;
+}
+
+@media (max-width: 460px) {
+  .bx-audit-wide {
+    display: none;
+  }
+  .bx-audit-short {
+    display: inline;
+  }
+}
+
 .bx-audit-events button.bx-link {
   color: #264975;
 }

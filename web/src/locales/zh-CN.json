@@ -813,7 +813,8 @@
     "saved": "已更新审计保留策略",
     "failed": "读取保留策略失败",
     "invalidCurrent": "当前保留期配置无效，请检查服务端配置。",
-    "saveFailed": "保存保留策略失败"
+    "saveFailed": "保存保留策略失败",
+    "action": "保留策略"
   },
   "auditCategory": {
     "auth": "认证",
@@ -1326,6 +1327,7 @@
     "failed": "无法读取审计推送状态",
     "saveFailed": "无法保存审计推送配置",
     "changed": "配置已被其他管理员更新，本次输入已清空。请重新加载后确认。",
-    "reload": "重新加载"
+    "reload": "重新加载",
+    "action": "审计推送"
   }
 }

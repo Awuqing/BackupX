@@ -34,8 +34,13 @@ export function AuditDelivery() {
   if (!admin) return null
   return (
     <>
-      <Button icon={<IconNotification />} onClick={() => setSession(token)}>
-        {t('auditDelivery.title')}
+      <Button
+        aria-label={t('auditDelivery.title')}
+        icon={<IconNotification />}
+        onClick={() => setSession(token)}
+      >
+        <span className="bx-audit-wide">{t('auditDelivery.title')}</span>
+        <span className="bx-audit-short">{t('auditDelivery.action')}</span>
       </Button>
       {session === token && (
         <DeliveryDrawer session={session} close={() => setSession(undefined)} />
