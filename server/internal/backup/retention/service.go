@@ -10,7 +10,6 @@ import (
 
 	"backupx/server/internal/backup"
 	"backupx/server/internal/model"
-	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
 )
 
@@ -53,13 +52,21 @@ type storedUploadResult struct {
 	StoragePath     string `json:"storagePath"`
 }
 
+// recordStore 仅描述执行保留策略所需的查询与删除操作。
+type recordStore interface {
+	ListSuccessfulByTask(context.Context, uint) ([]model.BackupRecord, error)
+	CanRemove(context.Context, uint) (bool, error)
+	CountDependentDifferentials(context.Context, uint) (int64, error)
+	Delete(context.Context, uint) error
+}
+
 type Service struct {
-	records       repository.BackupRecordRepository
+	records       recordStore
 	repositoryKey []byte
 	now           func() time.Time
 }
 
-func NewService(records repository.BackupRecordRepository, repositoryKey ...[]byte) *Service {
+func NewService(records recordStore, repositoryKey ...[]byte) *Service {
 	var key []byte
 	if len(repositoryKey) > 0 {
 		key = append([]byte(nil), repositoryKey[0]...)

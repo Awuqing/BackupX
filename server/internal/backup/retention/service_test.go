@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"backupx/server/internal/model"
-	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
 )
 
@@ -19,21 +18,6 @@ type fakeRecordRepository struct {
 	deleteErrs map[uint]error
 }
 
-func (r *fakeRecordRepository) List(context.Context, repository.BackupRecordListOptions) ([]model.BackupRecord, error) {
-	return nil, nil
-}
-func (r *fakeRecordRepository) FindByID(context.Context, uint) (*model.BackupRecord, error) {
-	return nil, nil
-}
-func (r *fakeRecordRepository) FindRunningByTaskAndNode(context.Context, uint, uint) (*model.BackupRecord, error) {
-	return nil, nil
-}
-func (r *fakeRecordRepository) Create(context.Context, *model.BackupRecord) error   { return nil }
-func (r *fakeRecordRepository) Update(context.Context, *model.BackupRecord) error   { return nil }
-func (r *fakeRecordRepository) SetLocked(context.Context, uint, bool) (bool, error) { return true, nil }
-func (r *fakeRecordRepository) UpdateRunning(context.Context, *model.BackupRecord) (bool, error) {
-	return true, nil
-}
 func (r *fakeRecordRepository) CanRemove(_ context.Context, id uint) (bool, error) {
 	return r.busy == 0 || r.busy != id, nil
 }
@@ -44,12 +28,6 @@ func (r *fakeRecordRepository) Delete(_ context.Context, id uint) error {
 	}
 	r.deleted = append(r.deleted, id)
 	return nil
-}
-func (r *fakeRecordRepository) ListRecent(context.Context, int) ([]model.BackupRecord, error) {
-	return nil, nil
-}
-func (r *fakeRecordRepository) ListByTask(_ context.Context, _ uint) ([]model.BackupRecord, error) {
-	return r.records, nil
 }
 func (r *fakeRecordRepository) ListSuccessfulByTask(_ context.Context, _ uint) ([]model.BackupRecord, error) {
 	return r.records, nil
@@ -72,30 +50,6 @@ func (r *fakeRecordRepository) CountDependentDifferentials(_ context.Context, id
 		}
 	}
 	return count, nil
-}
-func (r *fakeRecordRepository) Count(context.Context) (int64, error) { return 0, nil }
-func (r *fakeRecordRepository) CountByStatus(context.Context, repository.BackupRecordListOptions) (map[string]int64, error) {
-	return nil, nil
-}
-func (r *fakeRecordRepository) RunningNodeCounts(context.Context) (map[uint]int64, error) {
-	return nil, nil
-}
-func (r *fakeRecordRepository) NodeRunsSince(context.Context, time.Time) ([]repository.NodeRunTotals, error) {
-	return nil, nil
-}
-func (r *fakeRecordRepository) CountSince(context.Context, time.Time) (int64, error) { return 0, nil }
-func (r *fakeRecordRepository) CountSuccessSince(context.Context, time.Time) (int64, error) {
-	return 0, nil
-}
-func (r *fakeRecordRepository) SumFileSize(context.Context) (int64, error) { return 0, nil }
-func (r *fakeRecordRepository) TimelineSince(context.Context, time.Time) ([]repository.BackupTimelinePoint, error) {
-	return nil, nil
-}
-func (r *fakeRecordRepository) StorageUsage(context.Context) ([]repository.BackupStorageUsageItem, error) {
-	return nil, nil
-}
-func (r *fakeRecordRepository) TargetRecordUsage(context.Context, uint) (int64, int64, error) {
-	return 0, 0, nil
 }
 
 type fakeProvider struct {
