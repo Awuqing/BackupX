@@ -265,7 +265,7 @@ export function TemplateApplyDrawer({ detail, nodes, targets, close }: Props) {
                         change={(patch) =>
                           edit(
                             rows.map((value, i) =>
-                              i === index ? updateTaskRow(value, patch) : value,
+                              i === index ? updateTaskRow(value, patch, detail.payload) : value,
                             ),
                             index,
                           )

@@ -27,10 +27,27 @@ it('requires a new password per changed login and excludes it from pasted rows',
   const changed = { ...row, source: 'other.invalid', dbPassword: ' test-only ' }
   expect(rowIssue([changed], detail)).toBeUndefined()
   expect(taskVariables(changed, detail.payload).dbPassword).toBe(' test-only ')
-  expect(updateTaskRow(changed, { nodeId: 3 }).dbPassword).toBeUndefined()
-  expect(updateTaskRow(changed, { source: 'other2.invalid' }).dbPassword).toBeUndefined()
-  expect(updateTaskRow(changed, { database: 'orders' }).dbPassword).toBe(' test-only ')
+  expect(updateTaskRow(changed, { nodeId: 3 }, detail.payload).dbPassword).toBeUndefined()
+  expect(
+    updateTaskRow(changed, { source: 'other2.invalid' }, detail.payload).dbPassword,
+  ).toBeUndefined()
+  expect(updateTaskRow(changed, { database: 'orders' }, detail.payload).dbPassword).toBe(
+    ' test-only ',
+  )
   expect(parseTaskRows('A\thost\torders\tsecret', true)).toEqual({ issue: 'pasteColumns' })
+})
+it('checks the tenant of a direct SAP HANA login in each row', () => {
+  const detail = {
+    payload: { type: 'saphana', dbHost: 'db.invalid', dbName: 'TENANT_A' },
+    maskedFields: ['dbPassword'],
+  } as TaskTemplateDetail
+  const row = { name: 'DB', database: 'TENANT_B' }
+  expect(rowIssue([row], detail)).toEqual({ key: 'needsPassword', row: 1 })
+  const typed = { ...row, dbPassword: 'typed' }
+  expect(updateTaskRow(typed, { database: 'TENANT_C' }, detail.payload).dbPassword).toBeUndefined()
+  detail.payload.extraConfig = { viaSystemDB: true }
+  expect(rowIssue([row], detail)).toBeUndefined()
+  expect(updateTaskRow(typed, { database: 'TENANT_C' }, detail.payload).dbPassword).toBe('typed')
 })
 it('omits inherited values and explicitly replaces all file roots', () => {
   expect(defaultSource(file)).toBe('/a\n/b')

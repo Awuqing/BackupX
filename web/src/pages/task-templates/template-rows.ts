@@ -19,15 +19,34 @@ export function needsRowPassword(row: TaskRow, { payload, maskedFields }: TaskTe
   if (!maskedFields?.includes('dbPassword')) return true
   const host = row.source?.trim()
   if (host && host !== payload.dbHost.trim()) return true
+  if (
+    isDirectHana(payload) &&
+    row.database?.trim() &&
+    row.database.trim() !== payload.dbName.trim()
+  )
+    return true
   return (
     row.nodeId !== undefined &&
     (row.nodeId !== (payload.nodeId ?? 0) || !!payload.nodePoolTag?.trim())
   )
 }
 
-export function updateTaskRow(row: TaskRow, patch: Partial<TaskRow>): TaskRow {
+function isDirectHana(payload: BackupTaskPayload) {
+  return payload.type === 'saphana' && payload.extraConfig?.viaSystemDB !== true
+}
+
+export function updateTaskRow(
+  row: TaskRow,
+  patch: Partial<TaskRow>,
+  payload: BackupTaskPayload,
+): TaskRow {
   const next = { ...row, ...patch }
-  if (next.nodeId !== row.nodeId || next.source !== row.source) next.dbPassword = undefined
+  if (
+    next.nodeId !== row.nodeId ||
+    next.source !== row.source ||
+    (isDirectHana(payload) && next.database !== row.database)
+  )
+    next.dbPassword = undefined
   return next
 }
 
