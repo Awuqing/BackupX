@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"slices"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
@@ -25,16 +26,12 @@ func NewSettingsService(configs repository.SystemConfigRepository) *SettingsServ
 
 // SetAuditWebhookConfigurer 注入 audit webhook 配置接收方。
 // 启动时立即用当前 DB 中的设置调用一次，后续每次 Update 变更 webhook key 时同步推送。
-func (s *SettingsService) SetAuditWebhookConfigurer(ctx context.Context, configurer AuditWebhookConfigurer) {
+func (s *SettingsService) SetAuditWebhookConfigurer(ctx context.Context, configurer AuditWebhookConfigurer) error {
 	if s == nil || configurer == nil {
-		return
+		return nil
 	}
 	s.auditWebhook = configurer
-	// 启动时同步一次，保证重启后配置不丢失
-	all, err := s.GetAll(ctx)
-	if err == nil {
-		configurer.SetWebhook(all[SettingKeyAuditWebhookURL], all[SettingKeyAuditWebhookSecret])
-	}
+	return s.syncWebhook(ctx)
 }
 
 // 可被前端写入的系统设置键。新增键必须同步加入此清单，
@@ -51,51 +48,68 @@ const (
 	SettingKeyAuditRetentionDays = "audit_retention_days"
 )
 
-var settingsKeys = []string{
+// 浏览器可读取的配置。系统密钥、Webhook 地址和密钥均不在响应中返回。
+var visibleSettings = []string{
 	SettingKeySiteName,
 	SettingKeyLanguage,
 	SettingKeyTimezone,
 	SettingKeyBackupNotificationEnabled,
 	SettingKeyBandwidthLimit,
-	SettingKeyAuditWebhookURL,
-	SettingKeyAuditWebhookSecret,
 	SettingKeyAuditRetentionDays,
 }
 
+func (s *SettingsService) syncWebhook(ctx context.Context) error {
+	items, err := s.configs.ListByKeys(ctx, []string{SettingKeyAuditWebhookURL, SettingKeyAuditWebhookSecret})
+	if err != nil {
+		return apperror.Internal("SETTINGS_WEBHOOK_FAILED", "无法加载审计推送配置", err)
+	}
+	var url, secret string
+	for _, item := range items {
+		switch item.Key {
+		case SettingKeyAuditWebhookURL:
+			url = item.Value
+		case SettingKeyAuditWebhookSecret:
+			secret = item.Value
+		}
+	}
+	s.auditWebhook.SetWebhook(url, secret)
+	return nil
+}
+
 func (s *SettingsService) GetAll(ctx context.Context) (map[string]string, error) {
-	items, err := s.configs.List(ctx)
+	items, err := s.configs.ListByKeys(ctx, visibleSettings)
 	if err != nil {
 		return nil, apperror.Internal("SETTINGS_LIST_FAILED", "无法获取系统设置", err)
 	}
 	result := make(map[string]string, len(items))
 	for _, item := range items {
-		result[item.Key] = item.Value
+		if !item.Encrypted && slices.Contains(visibleSettings, item.Key) {
+			result[item.Key] = item.Value
+		}
 	}
 	return result, nil
 }
 
 func (s *SettingsService) Update(ctx context.Context, settings map[string]string) (map[string]string, error) {
-	allowed := make(map[string]bool, len(settingsKeys))
-	for _, key := range settingsKeys {
-		allowed[key] = true
-	}
 	auditWebhookTouched := false
 	for key, value := range settings {
-		if !allowed[key] {
+		isWebhook := key == SettingKeyAuditWebhookURL || key == SettingKeyAuditWebhookSecret
+		if !isWebhook && !slices.Contains(visibleSettings, key) {
 			continue
 		}
 		item := &model.SystemConfig{Key: key, Value: value}
 		if err := s.configs.Upsert(ctx, item); err != nil {
 			return nil, apperror.Internal("SETTINGS_UPDATE_FAILED", "无法更新系统设置", err)
 		}
-		if key == SettingKeyAuditWebhookURL || key == SettingKeyAuditWebhookSecret {
+		if isWebhook {
 			auditWebhookTouched = true
 		}
 	}
 	// audit webhook 配置变化：立即同步到 AuditService，避免重启才生效
 	if auditWebhookTouched && s.auditWebhook != nil {
-		all, _ := s.GetAll(ctx)
-		s.auditWebhook.SetWebhook(all[SettingKeyAuditWebhookURL], all[SettingKeyAuditWebhookSecret])
+		if err := s.syncWebhook(ctx); err != nil {
+			return nil, err
+		}
 	}
 	return s.GetAll(ctx)
 }

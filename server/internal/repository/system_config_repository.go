@@ -11,7 +11,7 @@ import (
 
 type SystemConfigRepository interface {
 	GetByKey(context.Context, string) (*model.SystemConfig, error)
-	List(context.Context) ([]model.SystemConfig, error)
+	ListByKeys(context.Context, []string) ([]model.SystemConfig, error)
 	Upsert(context.Context, *model.SystemConfig) error
 }
 
@@ -34,9 +34,12 @@ func (r *GormSystemConfigRepository) GetByKey(ctx context.Context, key string) (
 	return &item, nil
 }
 
-func (r *GormSystemConfigRepository) List(ctx context.Context) ([]model.SystemConfig, error) {
+func (r *GormSystemConfigRepository) ListByKeys(ctx context.Context, keys []string) ([]model.SystemConfig, error) {
 	var items []model.SystemConfig
-	if err := r.db.WithContext(ctx).Order("key ASC").Find(&items).Error; err != nil {
+	if len(keys) == 0 {
+		return items, nil
+	}
+	if err := r.db.WithContext(ctx).Where("key IN ?", keys).Order("key ASC").Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return items, nil

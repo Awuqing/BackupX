@@ -88,7 +88,7 @@ func (r *fakeSystemConfigRepository) GetByKey(context.Context, string) (*model.S
 	return nil, nil
 }
 
-func (r *fakeSystemConfigRepository) List(context.Context) ([]model.SystemConfig, error) {
+func (r *fakeSystemConfigRepository) ListByKeys(context.Context, []string) ([]model.SystemConfig, error) {
 	return nil, nil
 }
 
