@@ -3,12 +3,15 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
+	"gorm.io/gorm"
 )
 
 // TaskTemplateService 管理任务模板 + 一键批量创建任务。
@@ -40,9 +43,10 @@ type TaskTemplateDetail struct {
 // TaskTemplateUpsertInput 创建/更新模板时的输入。
 // Payload 字段与 BackupTaskUpsertInput 复用同一结构。
 type TaskTemplateUpsertInput struct {
-	Name        string                `json:"name" binding:"required,min=1,max=128"`
-	Description string                `json:"description" binding:"max=500"`
-	Payload     BackupTaskUpsertInput `json:"payload" binding:"required"`
+	ExpectedUpdatedAt string                `json:"expectedUpdatedAt,omitempty" binding:"max=64"`
+	Name              string                `json:"name" binding:"required,min=1,max=128"`
+	Description       string                `json:"description" binding:"max=500"`
+	Payload           BackupTaskUpsertInput `json:"payload" binding:"required"`
 }
 
 // TaskTemplateApplyInput 应用模板批量创建任务。
@@ -50,7 +54,8 @@ type TaskTemplateUpsertInput struct {
 //   - name 必填（覆盖模板 Name，任务命名）
 //   - sourcePath / sourcePaths / dbHost / dbName / dbPath 若提供则覆盖
 type TaskTemplateApplyInput struct {
-	Variables []TaskTemplateVariables `json:"variables" binding:"required,min=1,max=100"`
+	ExpectedUpdatedAt string                  `json:"expectedUpdatedAt,omitempty" binding:"max=64"`
+	Variables         []TaskTemplateVariables `json:"variables" binding:"required,min=1,max=100"`
 }
 
 type TaskTemplateVariables struct {
@@ -197,6 +202,9 @@ func (s *TaskTemplateService) Update(ctx context.Context, id uint, input TaskTem
 	if item == nil {
 		return nil, apperror.New(404, "TASK_TEMPLATE_NOT_FOUND", "任务模板不存在", nil)
 	}
+	if input.ExpectedUpdatedAt != "" && input.ExpectedUpdatedAt != item.UpdatedAt.Format(time.RFC3339Nano) {
+		return nil, staleTemplate()
+	}
 	if strings.TrimSpace(input.Name) == "" {
 		return nil, apperror.BadRequest("TASK_TEMPLATE_INVALID", "名称不能为空", nil)
 	}
@@ -218,9 +226,16 @@ func (s *TaskTemplateService) Update(ctx context.Context, id uint, input TaskTem
 	item.TaskType = strings.TrimSpace(input.Payload.Type)
 	item.Payload = encoded
 	if err := s.templates.Update(ctx, item); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, staleTemplate()
+		}
 		return nil, apperror.Internal("TASK_TEMPLATE_UPDATE_FAILED", "无法更新任务模板", err)
 	}
 	return s.Get(ctx, item.ID)
+}
+
+func staleTemplate() error {
+	return apperror.Conflict("TASK_TEMPLATE_CHANGED", "模板已变更，请重新打开核对参数", nil)
 }
 
 func (s *TaskTemplateService) Delete(ctx context.Context, id uint) error {
@@ -243,6 +258,9 @@ func (s *TaskTemplateService) Apply(ctx context.Context, id uint, input TaskTemp
 	template, err := s.loadTemplate(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if input.ExpectedUpdatedAt != "" && input.ExpectedUpdatedAt != template.UpdatedAt {
+		return nil, staleTemplate()
 	}
 	if s.tasks == nil {
 		return nil, apperror.Internal("TASK_TEMPLATE_APPLY_UNAVAILABLE", "任务创建服务未注入", nil)
@@ -334,6 +352,6 @@ func toTemplateSummary(item *model.TaskTemplate) TaskTemplateSummary {
 		TaskType:    item.TaskType,
 		CreatedBy:   item.CreatedBy,
 		CreatedAt:   item.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
-		UpdatedAt:   item.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		UpdatedAt:   item.UpdatedAt.Format(time.RFC3339Nano),
 	}
 }

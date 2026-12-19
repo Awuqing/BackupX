@@ -30,7 +30,16 @@ func (r *GormTaskTemplateRepository) Create(ctx context.Context, t *model.TaskTe
 }
 
 func (r *GormTaskTemplateRepository) Update(ctx context.Context, t *model.TaskTemplate) error {
-	return r.db.WithContext(ctx).Save(t).Error
+	// 保存编辑前读取的那一版；并发删除时不能回退为插入。
+	result := r.db.WithContext(ctx).Model(t).Where("updated_at = ?", t.UpdatedAt).
+		Select("*").Omit("ID", "CreatedAt", "CreatedBy").Updates(t)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 func (r *GormTaskTemplateRepository) Delete(ctx context.Context, id uint) error {
@@ -61,7 +70,7 @@ func (r *GormTaskTemplateRepository) FindByName(ctx context.Context, name string
 
 func (r *GormTaskTemplateRepository) List(ctx context.Context) ([]model.TaskTemplate, error) {
 	var items []model.TaskTemplate
-	if err := r.db.WithContext(ctx).Order("name asc").Find(&items).Error; err != nil {
+	if err := r.db.WithContext(ctx).Omit("Payload").Order("name asc").Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return items, nil

@@ -108,6 +108,46 @@ func TestTaskTemplateApplyPartialErrors(t *testing.T) {
 	}
 }
 
+func TestTaskTemplateRejectStaleEditAndApply(t *testing.T) {
+	ctx := t.Context()
+	s := templateHarness(t)
+	input := TaskTemplateUpsertInput{Name: "original", Description: "initial", Payload: BackupTaskUpsertInput{Type: "file", Name: "site", StorageTargetID: 1, SourcePath: "/a"}}
+	tpl, err := s.Create(ctx, "operator", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.templates.List(ctx)
+	if err != nil || len(list) != 1 || list[0].Payload != "" {
+		t.Fatal("list must only load metadata")
+	}
+	stale, err := s.templates.FindByID(ctx, tpl.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.ExpectedUpdatedAt = tpl.UpdatedAt
+	input.Description = ""
+	input.Payload.SourcePath = "/b"
+	newer, err := s.Update(ctx, tpl.ID, input)
+	if err != nil || newer.Description != "" || newer.CreatedBy != "operator" {
+		t.Fatalf("update: %+v %v", newer, err)
+	}
+	if _, err := s.Update(ctx, tpl.ID, input); err == nil {
+		t.Fatal("accepted stale edit")
+	}
+	if err := s.templates.Update(ctx, stale); err == nil {
+		t.Fatal("overwrote concurrent edit")
+	}
+	if _, err := s.Apply(ctx, tpl.ID, TaskTemplateApplyInput{ExpectedUpdatedAt: tpl.UpdatedAt, Variables: []TaskTemplateVariables{{Name: "old"}}}); err == nil {
+		t.Fatal("applied unseen parameters")
+	}
+	if err := s.Delete(ctx, tpl.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.templates.Update(ctx, stale); err == nil {
+		t.Fatal("revived deleted template")
+	}
+}
+
 func TestTaskTemplateCredentials(t *testing.T) {
 	ctx := t.Context()
 	s := templateHarness(t)
