@@ -20,6 +20,7 @@ import { DistributionPanels } from './DistributionPanels'
 import { ClusterPanel, CompliancePanel, PerformancePanel } from './HealthPanels'
 import { displayRate, recordRange, summarizeTimeline } from './overview'
 import { useDashboardData } from './useDashboardData'
+import '../../components/common/metrics.css'
 import './dashboard.css'
 
 const ranges = [7, 14, 30]
