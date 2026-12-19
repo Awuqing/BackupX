@@ -52,6 +52,9 @@ func TestSetupLoginAndProfileFlow(t *testing.T) {
 	if setupResponse.Data.Token == "" {
 		t.Fatalf("expected token in setup response")
 	}
+	if setupRecorder.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("setup response must not be cached")
+	}
 
 	profileRequest := httptest.NewRequest(http.MethodGet, "/api/auth/profile", nil)
 	profileRequest.Header.Set("Authorization", "Bearer "+setupResponse.Data.Token)

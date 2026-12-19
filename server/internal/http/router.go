@@ -94,6 +94,11 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 	auditHandler := NewAuditHandler(deps.AuditService)
 
 	api := engine.Group("/api")
+	// 登录、凭据和管理接口含账号专属数据，不能被浏览器或反向代理作为公共资源复用。
+	api.Use(func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		c.Next()
+	})
 	{
 		auth := api.Group("/auth")
 		{

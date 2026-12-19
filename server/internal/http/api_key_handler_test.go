@@ -40,6 +40,9 @@ func TestAPIKeyToggleNeedsExplicitState(t *testing.T) {
 	if key == "" {
 		t.Fatal("expected a key on creation")
 	}
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("API key response must not be cached")
+	}
 	doAccountRequest(t, router, key, "GET", "/api-keys", "", 403)
 	doAccountRequest(t, router, key, "GET", "/backup/tasks", "", 200)
 	route := "/api-keys/1/toggle"
