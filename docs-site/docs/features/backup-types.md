@@ -1,7 +1,7 @@
 ---
 sidebar_position: 1
 title: Backup Types
-description: File, MySQL, PostgreSQL, SQLite, SQL Server and SAP HANA — what they back up and what to configure.
+description: Choosing a backup type, verifying recovery, and retaining backups safely.
 ---
 
 # Backup Types
@@ -26,7 +26,7 @@ Common file-task options:
 
 - **Source** accepts multiple paths — one per line in the UI
 - **Exclude patterns** accept gitignore-style globs
-- Supports following symlinks, preserving permissions
+- Check the contents manifest before restoring. Include the actual directories you need when paths contain symbolic links.
 - Full and differential modes output `.tar`, `.tar.gz`, or `.tar.zst` artifacts
 
 ## MySQL
@@ -43,11 +43,27 @@ Uses `pg_dump`. Same connection fields as MySQL plus database name.
 
 ## SQLite
 
-Copies the database file directly (with a consistency snapshot). No external tool required.
+BackupX uses the [SQLite Online Backup API](https://www.sqlite.org/backup.html) to produce a consistent snapshot, including committed changes still in the write-ahead log (WAL). The runner uses the embedded SQLite engine and requires read access to the live database and its journal files. It does not invoke a separate SQLite CLI.
+
+For a recovery drill on the Master, choose a new absolute filename such as `/srv/recovery/orders-check.db`. Use a directory that supports hard links. BackupX refuses occupied names and leftover `-wal`, `-shm` or `-journal` files. If a name is in use, choose another file. Keep the original database and its journals together.
+
+Before an in-place restore, stop application writes and keep a separate backup. The runner checks the downloaded database and uses SQLite transactions to restore an existing database. Check application data after restoring.
+
+## MongoDB
+
+Install `mongodump` and `mongorestore` on the execution host. The restore command uses `--drop`, which replaces matching collections. Rehearse in an isolated environment first.
 
 ## SAP HANA
 
 Two modes are supported — see the dedicated [SAP HANA](./sap-hana) page.
+
+## Verification and recovery drills
+
+Quick verification checks the artifact format for files, SQLite, standard MySQL dumps, PostgreSQL and SAP HANA. Deep verification restores files to an isolated directory and checks the resulting entries, or runs `PRAGMA integrity_check(1)` on a read-only SQLite copy. Allow enough temporary space for the uncompressed data. For MySQL PITR, SQL Server and MongoDB, perform a separate restore drill.
+
+For a successful file backup on the Master, open its contents and select the entries to recover. Choose an empty destination directory and check the resolved paths before starting. Differential recovery requires the matching full backup. Older manifests may describe only the changes. Check the baseline information in the drawer.
+
+Historical restores follow the node recorded on the backup. Moving the task does not move its history. Selective recovery and alternate destinations are available on the Master only.
 
 ## Retention and deletion
 
