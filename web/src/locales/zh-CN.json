@@ -1513,7 +1513,12 @@
     "pitrHours": "全量间隔（小时）",
     "pitrAll": "*（整个实例）",
     "pitrDescription": "按下方间隔备份整个实例。其余计划执行时归档自全量备份以来的 binlog，恢复时会依次应用全量备份与日志。",
-    "pitrRequirements": "需要 MySQL 8.0 或更新版客户端、binlog 和复制读取权限。仅保证 InnoDB 一致性，备份时请避免 DDL 操作。"
+    "pitrRequirements": "需要 MySQL 8.0 或更新版客户端、binlog 和复制读取权限。仅保证 InnoDB 一致性，备份时请避免 DDL 操作。",
+    "sqlInstance": "Windows 实例名称（可选）",
+    "sqlTrust": "信任服务器证书（仅用于自签名证书）",
+    "sqlInfo": "将源服务器固定为已安装 VDI 组件的 SQL Server 主机。主机填 localhost 或回环 IP，账号需要 sysadmin 权限。每项任务只能对一个数据库进行 COPY_ONLY 完整备份。请在隔离环境手动验证恢复。",
+    "instanceHint": "例如 SQLEXPRESS",
+    "sqlPort": "默认实例留空。端口填写该实例的实际 TCP 端口。"
   },
   "databasePicker": {
     "placeholder": "数据库名称（多个以逗号分隔）",

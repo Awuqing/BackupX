@@ -1513,7 +1513,12 @@
     "pitrHours": "Full backup interval (hours)",
     "pitrAll": "* (entire instance)",
     "pitrDescription": "Back up the entire instance at the interval below. Other scheduled runs archive binary logs since the last full backup. Recovery applies the full backup followed by the logs.",
-    "pitrRequirements": "Requires MySQL 8.0 or newer client tools, binary logging and replication read privileges. Only InnoDB is covered by the consistency guarantee. Avoid DDL during backups."
+    "pitrRequirements": "Requires MySQL 8.0 or newer client tools, binary logging and replication read privileges. Only InnoDB is covered by the consistency guarantee. Avoid DDL during backups.",
+    "sqlInstance": "Windows instance name (optional)",
+    "sqlTrust": "Trust the server certificate (self-signed only)",
+    "sqlInfo": "Select the SQL Server host with VDI installed as the fixed source. Enter localhost or a loopback IP and use an account with sysadmin privileges. Each task creates a COPY_ONLY full backup of one database. Test recovery manually in an isolated environment.",
+    "instanceHint": "e.g. SQLEXPRESS",
+    "sqlPort": "Leave blank for the default instance. Use the actual TCP port for this instance."
   },
   "databasePicker": {
     "placeholder": "Database names, separated by commas",

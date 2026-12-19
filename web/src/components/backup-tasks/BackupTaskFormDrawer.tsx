@@ -697,23 +697,23 @@ export function BackupTaskFormDrawer({
             </div>
             {draft.type === 'sqlserver' ? (
               <>
-                <Alert
-                  type="info"
-                  content="VDI 组件须安装在 SQL Server 所在主机。请选择该固定节点，主机填 localhost 或回环 IP，账号需要 sysadmin。每个任务备份一个数据库，使用 COPY_ONLY 完整备份；暂不支持自动验证演练，请在隔离环境恢复验证。"
-                />
+                <Alert type="info" content={t('taskForm.sqlInfo')} />
                 <div>
-                  <Typography.Text>Windows 实例名称（可选）</Typography.Text>
+                  <Typography.Text>{t('taskForm.sqlInstance')}</Typography.Text>
                   <Input
+                    aria-label={t('taskForm.sqlInstance')}
                     value={String(draft.extraConfig?.instanceName ?? '')}
-                    placeholder="默认实例留空，例如 SQLEXPRESS；端口填写该实例实际 TCP 端口"
+                    placeholder={t('taskForm.instanceHint')}
                     onChange={(instanceName) =>
                       updateDraft({ extraConfig: { ...draft.extraConfig, instanceName } })
                     }
                   />
+                  <div className="bx-muted">{t('taskForm.sqlPort')}</div>
                 </div>
                 <Space>
-                  <Typography.Text>信任服务器证书（仅用于自签名证书）</Typography.Text>
+                  <Typography.Text>{t('taskForm.sqlTrust')}</Typography.Text>
                   <Switch
+                    aria-label={t('backup.trustCertificate')}
                     checked={draft.extraConfig?.trustServerCertificate === true}
                     onChange={(trustServerCertificate) =>
                       updateDraft({ extraConfig: { ...draft.extraConfig, trustServerCertificate } })
