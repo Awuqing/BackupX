@@ -514,5 +514,22 @@
     "storage_capacity_warning": "存储容量预警",
     "replication_failed": "复制失败",
     "agent_outdated": "Agent 版本落后"
+  },
+  "operations": {
+    "restoreHint": "按 UTC 日期查看恢复进度。选择源备份可核对原文件和校验信息。",
+    "verifyHint": "按 UTC 日期查看快速验证和深度演练的结果，打开日志可定位失败原因。",
+    "replicationHint": "按 UTC 日期跟踪备份从源存储到副本目标的复制结果。",
+    "source": "源备份",
+    "target": "恢复位置",
+    "mode": "验证方式",
+    "quick": "快速验证",
+    "deep": "深度验证",
+    "route": "源存储 → 复制目标",
+    "restorePoint": "恢复时间点（UTC）",
+    "loadFailed": "记录加载失败，请稍后重试。",
+    "task": "任务 #{{id}}",
+    "trigger": "触发者",
+    "logs": "查看日志",
+    "successfulBackups": "查看成功的备份"
   }
 }

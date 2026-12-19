@@ -514,5 +514,22 @@
     "storage_capacity_warning": "Storage capacity warning",
     "replication_failed": "Replication failed",
     "agent_outdated": "Agent out of date"
+  },
+  "operations": {
+    "restoreHint": "Review restores by UTC date. Open the source backup for file and checksum details.",
+    "verifyHint": "Review quick and deep verification results by UTC date. Open a log to investigate failures.",
+    "replicationHint": "Track copies from the source to the replica destination by UTC date.",
+    "source": "Source backup",
+    "target": "Restore location",
+    "mode": "Verification mode",
+    "quick": "Quick verification",
+    "deep": "Deep verification",
+    "route": "Source → destination",
+    "restorePoint": "Restore point (UTC)",
+    "loadFailed": "Unable to load records. Try again.",
+    "task": "Task #{{id}}",
+    "trigger": "Triggered by",
+    "logs": "View log",
+    "successfulBackups": "View successful backups"
   }
 }
