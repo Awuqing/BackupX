@@ -3,6 +3,7 @@ import type {
   BackupRecordStatus,
   BackupRecordSummary,
 } from '../../types/backup-records'
+import type { OperationKind, OperationQuery } from '../../services/operation-records'
 
 export const recordStatuses: BackupRecordStatus[] = ['running', 'success', 'failed']
 export const backupKinds: BackupRecordSummary['backupKind'][] = [
@@ -14,6 +15,7 @@ export const backupKinds: BackupRecordSummary['backupKind'][] = [
 export const recordPageSizes = [10, 20, 50, 100]
 
 export function positiveId(value: string | null) {
+  if (!value || !/^\d+$/.test(value)) return undefined
   const id = Number(value)
   return Number.isSafeInteger(id) && id > 0 ? id : undefined
 }
@@ -38,12 +40,31 @@ export function recordPageQuery(params: URLSearchParams): BackupRecordPageQuery 
   }
 }
 
+export function operationPageQuery(kind: OperationKind, params: URLSearchParams): OperationQuery {
+  const { taskId, status, dateFrom, dateTo, page, pageSize } = recordPageQuery(params)
+  const query: OperationQuery = {
+    kind,
+    taskId,
+    status,
+    dateFrom,
+    dateTo,
+    page,
+    pageSize,
+    backupRecordId: positiveId(params.get('backupRecordId')),
+  }
+  if (kind === 'restore')
+    query.nodeId = params.get('nodeId') === '0' ? 0 : positiveId(params.get('nodeId'))
+  if (kind === 'replication') query.destTargetId = positiveId(params.get('destTargetId'))
+  return query
+}
+
 export function changeRecordFilter(
   params: URLSearchParams,
   changes: Record<string, string | number | undefined>,
 ) {
   const next = new URLSearchParams(params)
-  if (!('recordId' in changes) && !('page' in changes)) next.delete('page')
+  if (!['recordId', 'restoreId', 'verifyId', 'replicationId', 'page'].some((key) => key in changes))
+    next.delete('page')
   for (const [key, value] of Object.entries(changes)) {
     if (value == null || value === '' || (key === 'page' && value === 1)) next.delete(key)
     else next.set(key, String(value))

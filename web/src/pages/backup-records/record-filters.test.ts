@@ -1,7 +1,31 @@
 import { describe, expect, it } from 'vitest'
-import { changeRecordFilter, recordPageQuery } from './record-filters'
+import { changeRecordFilter, operationPageQuery, recordPageQuery } from './record-filters'
 
 describe('record page filters', () => {
+  it('preserves operation pages on detail navigation and scopes filters to each endpoint', () => {
+    const params = new URLSearchParams(
+      'taskId=6&backupRecordId=4&nodeId=0&destTargetId=2&page=3&pageSize=50&status=failed',
+    )
+    for (const kind of ['restore', 'verify', 'replication'] as const) {
+      const opened = changeRecordFilter(params, { [kind + 'Id']: 9 })
+      const query = operationPageQuery(kind, opened)
+      expect(query).toMatchObject({
+        taskId: 6,
+        backupRecordId: 4,
+        page: 3,
+        pageSize: 50,
+        status: 'failed',
+      })
+      expect(query.nodeId).toBe(kind === 'restore' ? 0 : undefined)
+      expect(query.destTargetId).toBe(kind === 'replication' ? 2 : undefined)
+      expect(changeRecordFilter(opened, { [kind + 'Id']: undefined })).toEqual(params)
+      expect(changeRecordFilter(params, { backupRecordId: 10 }).has('page')).toBe(false)
+    }
+    expect(
+      operationPageQuery('verify', new URLSearchParams('backupRecordId=1e2')).backupRecordId,
+    ).toBeUndefined()
+  })
+
   it('includes the complete UTC day without rounding away sub-millisecond runs', () => {
     const filter = recordPageQuery(
       new URLSearchParams(
