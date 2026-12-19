@@ -111,7 +111,7 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	restoreLogHub := backup.NewLogHub()
 	dashboardService := service.NewDashboardService(backupTaskRepo, backupRecordRepo, storageTargetRepo)
 	dashboardService.SetBackgroundRunner(background)
-	reportService := service.NewReportService(backupTaskRepo, backupRecordRepo)
+	reportService := service.NewReportService(backupTaskRepo)
 	settingsService := service.NewSettingsService(systemConfigRepo)
 
 	// Audit
