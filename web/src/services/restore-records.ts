@@ -34,8 +34,10 @@ export async function listRestoreRecords(filter: RestoreRecordListFilter = {}) {
   return unwrapApiEnvelope(response.data)
 }
 
-export async function getRestoreRecord(id: number) {
-  const response = await http.get<ApiEnvelope<RestoreRecordDetail>>(`/restore/records/${id}`)
+export async function getRestoreRecord(id: number, signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<RestoreRecordDetail>>(`/restore/records/${id}`, {
+    signal,
+  })
   return unwrapApiEnvelope(response.data)
 }
 

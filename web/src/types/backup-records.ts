@@ -62,6 +62,13 @@ export interface StorageUploadResultItem {
 }
 
 export interface BackupRecordDetail extends BackupRecordSummary {
+  nodeId?: number
+  nodeName?: string
+  nodeLocal?: boolean
+  taskType?: string
+  storageTargetType?: string
+  baseRecordId?: number
+  hasManifest?: boolean
   mysqlCheckpoint?: { baselineAt: string; capturedAt: string; full: boolean }
   logContent: string
   logEvents?: BackupLogEvent[]

@@ -50,8 +50,10 @@ export async function getBackupRecordPage(params: BackupRecordPageQuery, signal?
   return unwrapApiEnvelope(response.data)
 }
 
-export async function getBackupRecord(id: number) {
-  const response = await http.get<ApiEnvelope<BackupRecordDetail>>(`/backup/records/${id}`)
+export async function getBackupRecord(id: number, signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<BackupRecordDetail>>(`/backup/records/${id}`, {
+    signal,
+  })
   return unwrapApiEnvelope(response.data)
 }
 
