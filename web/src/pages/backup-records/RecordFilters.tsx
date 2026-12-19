@@ -6,7 +6,7 @@ import { listBackupTasks } from '../../services/backup-tasks'
 import { listStorageTargets } from '../../services/storage-targets'
 import type { BackupRecordPageQuery } from '../../types/backup-records'
 import { backupKinds } from './record-filters'
-import './record-filters.css'
+import { RecordDates } from './RecordControls'
 
 interface Props {
   query: BackupRecordPageQuery
@@ -35,9 +35,6 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
     query.dateFrom,
     query.dateTo,
   ].filter((value) => value != null).length
-  const from = query.dateFrom?.slice(0, 10) || ''
-  const to = query.dateTo?.slice(0, 10) || ''
-
   useEffect(() => setKeyword(query.q || ''), [query.q])
 
   useEffect(() => {
@@ -54,13 +51,6 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
       active = false
     }
   }, [attempt])
-
-  function recentDays(days: number) {
-    const now = new Date()
-    const end = now.toISOString().slice(0, 10)
-    now.setUTCDate(now.getUTCDate() - days + 1)
-    onChange({ from: now.toISOString().slice(0, 10), to: end })
-  }
 
   return (
     <div className="bx-record-options" data-expanded={expanded || optionsFailed}>
@@ -136,22 +126,7 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
         />
       </div>
       <div className="bx-tools bx-record-dates">
-        <input
-          type="date"
-          aria-label={t('records.from')}
-          value={from}
-          max={to || undefined}
-          onChange={(event) => onChange({ from: event.target.value })}
-        />
-        <input
-          type="date"
-          aria-label={t('records.to')}
-          value={to}
-          min={from || undefined}
-          onChange={(event) => onChange({ to: event.target.value })}
-        />
-        <Button onClick={() => recentDays(1)}>{t('records.today')}</Button>
-        <Button onClick={() => recentDays(7)}>{t('records.week')}</Button>
+        <RecordDates query={query} onChange={onChange} />
         <Button
           type="text"
           onClick={() => {

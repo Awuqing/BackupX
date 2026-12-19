@@ -3,9 +3,7 @@ import {
   Button,
   Empty,
   Message,
-  Pagination,
   Popconfirm,
-  Select,
   Table,
   Tag,
   Typography,
@@ -15,7 +13,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BackupRecordLogDrawer } from '../../components/backup-records/BackupRecordLogDrawer'
 import { RecordStatus } from '../../components/backup-records/RecordStatus'
-import { FilterTabs } from '../../components/common/FilterTabs'
+import { RecordStatusTabs, RecordPagination } from './RecordControls'
 import { PageHeading } from '../../components/common/PageHeading'
 import { IconRefresh } from '../../components/icons'
 import { backupEvents } from '../../hooks/useEventRefresh'
@@ -25,7 +23,7 @@ import type { BackupRecordSummary } from '../../types/backup-records'
 import { resolveErrorMessage } from '../../utils/error'
 import { formatBytes } from '../../utils/format'
 import { canWrite } from '../../utils/permissions'
-import { changeRecordFilter, positiveId, recordPageQuery, recordPageSizes } from './record-filters'
+import { changeRecordFilter, positiveId, recordPageQuery } from './record-filters'
 import { useRecordPage } from './useRecordPage'
 import { RecordFilters } from './RecordFilters'
 
@@ -68,7 +66,6 @@ export function BackupRecordsPage() {
     }
   }
 
-  const counts = result?.counts
   const columns = [
     {
       title: t('records.taskStatus'),
@@ -193,33 +190,7 @@ export function BackupRecordsPage() {
         </Button>
       </PageHeading>
       <section className="bx-panel">
-        <FilterTabs
-          label={t('records.status')}
-          value={query.status ?? ''}
-          onChange={(status) => change({ status })}
-          options={[
-            {
-              value: '',
-              label: t('records.all'),
-              count: counts && Object.values(counts).reduce((sum, n) => sum + n, 0),
-            },
-            {
-              value: 'running',
-              label: t('records.statusRunning'),
-              count: counts && (counts.running ?? 0),
-            },
-            {
-              value: 'success',
-              label: t('records.statusSuccess'),
-              count: counts && (counts.success ?? 0),
-            },
-            {
-              value: 'failed',
-              label: t('records.statusFailed'),
-              count: counts && (counts.failed ?? 0),
-            },
-          ]}
-        />
+        <RecordStatusTabs status={query.status} counts={result?.counts} change={change} />
         <RecordFilters
           query={query}
           onChange={change}
@@ -249,30 +220,7 @@ export function BackupRecordsPage() {
             }
           />
         )}
-        {result && result.total > 0 && (
-          <div className="bx-record-pages">
-            <span className="bx-muted" aria-live="polite">
-              {t('records.total', { count: result.total })}
-            </span>
-            <Select
-              aria-label={t('records.perPage', { count: result.pageSize })}
-              style={{ width: 132 }}
-              value={result.pageSize}
-              options={recordPageSizes.map((value) => ({
-                value,
-                label: t('records.perPage', { count: value }),
-              }))}
-              onChange={(pageSize) => change({ pageSize })}
-            />
-            <Pagination
-              current={result.page}
-              total={result.total}
-              pageSize={result.pageSize}
-              size="small"
-              onChange={(page) => change({ page })}
-            />
-          </div>
-        )}
+        <RecordPagination result={result} change={change} />
       </section>
       <BackupRecordLogDrawer
         key={selectedId}
