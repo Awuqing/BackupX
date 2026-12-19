@@ -10,10 +10,8 @@ import {
 } from '../../services/backup-records'
 import { getBackupTask } from '../../services/backup-tasks'
 import { startRestoreFromBackup } from '../../services/restore-records'
-import {
-  VerificationModePicker,
-  supportsVerification,
-} from '../verification-records/VerificationModePicker'
+import { VerificationModePicker } from '../verification-records/VerificationModePicker'
+import { supportsVerification } from '../../utils/verification'
 import type { VerificationMode } from '../../types/verification-records'
 import { startVerifyByRecord } from '../../services/verification-records'
 import { useAuthStore } from '../../stores/auth'

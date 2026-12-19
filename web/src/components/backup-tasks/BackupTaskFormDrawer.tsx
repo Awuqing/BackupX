@@ -13,11 +13,8 @@ import {
   Grid,
 } from '@arco-design/web-react'
 import { useTranslation } from 'react-i18next'
-import {
-  VerificationModePicker,
-  supportsDeepMode,
-  supportsVerification,
-} from '../verification-records/VerificationModePicker'
+import { VerificationModePicker } from '../verification-records/VerificationModePicker'
+import { supportsDeepMode, supportsVerification } from '../../utils/verification'
 import { IconDelete, IconPlus } from '../icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { resolveErrorMessage } from '../../utils/error'

@@ -1,14 +1,7 @@
 import { Radio } from '@arco-design/web-react'
 import { useTranslation } from 'react-i18next'
 import type { VerificationMode } from '../../types/verification-records'
-
-export function supportsVerification(type?: string, pitr = false) {
-  return type !== 'sqlserver' && type !== 'mongodb' && !pitr
-}
-
-export function supportsDeepMode(type?: string) {
-  return type === 'file' || type === 'sqlite'
-}
+import { supportsDeepMode } from '../../utils/verification'
 
 interface Props {
   taskType?: string
