@@ -785,6 +785,24 @@
     "target": "Target",
     "description": "Details",
     "detail": "Toggle details",
-    "none": "No matching audit events"
+    "none": "No matching audit events",
+    "keyword": "Search target or event details",
+    "category": "All categories",
+    "action": "All actions",
+    "more": "More filters",
+    "less": "Fewer filters",
+    "username": "Username",
+    "clientIp": "Client IP",
+    "targetId": "Target ID",
+    "targetType": "Target type",
+    "from": "From (UTC)",
+    "to": "To (UTC)",
+    "today": "Today",
+    "week": "Last 7 days",
+    "apply": "Apply",
+    "pending": "Apply filters to export the new results.",
+    "limit": "Only the latest 10,000 matches will be exported.",
+    "total": "{{count}} matching events",
+    "export": "Export CSV"
   }
 }

@@ -785,6 +785,24 @@
     "target": "操作对象",
     "description": "事件详情",
     "detail": "展开或收起详情",
-    "none": "没有匹配的审计日志"
+    "none": "没有匹配的审计日志",
+    "keyword": "搜索目标名称或事件详情",
+    "category": "全部分类",
+    "action": "全部操作",
+    "more": "更多筛选",
+    "less": "收起筛选",
+    "username": "用户名",
+    "clientIp": "来源 IP",
+    "targetId": "对象 ID",
+    "targetType": "对象类型",
+    "from": "开始时间 (UTC)",
+    "to": "结束时间 (UTC)",
+    "today": "今天",
+    "week": "近 7 天",
+    "apply": "查询",
+    "pending": "筛选尚未应用，查询后可导出结果。",
+    "limit": "结果超过上限，仅导出最新 10,000 条。",
+    "total": "匹配 {{count}} 条记录",
+    "export": "导出 CSV"
   }
 }
