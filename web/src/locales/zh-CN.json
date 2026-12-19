@@ -858,7 +858,8 @@
     "otp_disable": "关闭 OTP",
     "otp_send": "发送 OTP",
     "otp_used": "使用 OTP",
-    "test": "发送测试"
+    "test": "发送测试",
+    "revoke_sessions": "结束全部登录"
   },
   "audit": {
     "when": "时间 (UTC)",

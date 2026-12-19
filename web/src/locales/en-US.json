@@ -858,7 +858,8 @@
     "otp_disable": "OTP disabled",
     "otp_send": "OTP sent",
     "otp_used": "OTP used",
-    "test": "Test sent"
+    "test": "Test sent",
+    "revoke_sessions": "Sign out all sessions"
   },
   "audit": {
     "when": "Time (UTC)",
