@@ -1,7 +1,8 @@
-import { Button, Empty, Table, Tag, Tooltip } from '@arco-design/web-react'
+import { Button, Dropdown, Empty, Menu, Table, Tag } from '@arco-design/web-react'
 import type { ColumnProps } from '@arco-design/web-react/es/Table'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
+import { IconMore } from '../../components/icons'
 import type { UserSummary } from '../../services/users'
 import { formatUtcTime } from '../../utils/format'
 
@@ -102,20 +103,9 @@ export function UserTable({ items, loading, currentId, last, edit, action }: Pro
       title: t('common.actions'),
       dataIndex: 'id',
       className: 'bx-row-actions',
-      width: 222,
+      width: 185,
       render: (_, item) => {
         const protectedRow = item.id === currentId || last(item)
-        const remove = (
-          <Button
-            type="text"
-            size="small"
-            status="danger"
-            disabled={protectedRow}
-            onClick={() => action('removeUser', item)}
-          >
-            {t('common.delete')}
-          </Button>
-        )
         return (
           <div className="bx-admin-actions">
             <Button type="text" size="small" onClick={() => edit(item)}>
@@ -124,26 +114,41 @@ export function UserTable({ items, loading, currentId, last, edit, action }: Pro
             <Link className="bx-link" to={'/audit?targetType=user&targetId=' + item.id}>
               {t('access.history')}
             </Link>
-            <Button
-              type="text"
-              size="small"
-              disabled={item.disabled}
-              onClick={() => action('sessions', item)}
+            <Dropdown
+              trigger="click"
+              position="br"
+              droplist={
+                <Menu>
+                  <Menu.Item
+                    key="sessions"
+                    disabled={item.disabled}
+                    onClick={() => action('sessions', item)}
+                  >
+                    {t('access.sessions')}
+                  </Menu.Item>
+                  {item.mfaEnabled && (
+                    <Menu.Item key="mfa" onClick={() => action('resetMfa', item)}>
+                      {t('access.resetMfa')}
+                    </Menu.Item>
+                  )}
+                  <Menu.Item
+                    key="delete"
+                    disabled={protectedRow}
+                    onClick={() => action('removeUser', item)}
+                  >
+                    {protectedRow
+                      ? t(item.id === currentId ? 'access.noSelfDelete' : 'access.last')
+                      : t('access.removeUser')}
+                  </Menu.Item>
+                </Menu>
+              }
             >
-              {t('access.sessions')}
-            </Button>
-            {item.mfaEnabled && (
-              <Button type="text" size="small" onClick={() => action('resetMfa', item)}>
-                {t('access.resetMfa')}
-              </Button>
-            )}
-            {protectedRow ? (
-              <Tooltip content={t(item.id === currentId ? 'access.noSelfDelete' : 'access.last')}>
-                <span>{remove}</span>
-              </Tooltip>
-            ) : (
-              remove
-            )}
+              <Button
+                size="small"
+                icon={<IconMore />}
+                aria-label={t('access.more', { name: item.username })}
+              />
+            </Dropdown>
           </div>
         )
       },

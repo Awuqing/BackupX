@@ -1037,6 +1037,7 @@
     "enabledAdmins": "已启用的管理员",
     "unprotected": "未开启 MFA",
     "coverage": "已覆盖 {{count}} / {{total}} 个启用账号",
-    "searchUsers": "搜索用户名、名称、联系方式或编号"
+    "searchUsers": "搜索用户名、名称、联系方式或编号",
+    "more": "{{name}} 更多操作"
   }
 }

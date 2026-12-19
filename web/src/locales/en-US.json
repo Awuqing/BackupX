@@ -1037,6 +1037,7 @@
     "enabledAdmins": "Enabled admins",
     "unprotected": "Missing MFA",
     "coverage": "Enabled users with MFA · {{count}} / {{total}}",
-    "searchUsers": "Username, name, contact or ID"
+    "searchUsers": "Username, name, contact or ID",
+    "more": "More actions for {{name}}"
   }
 }
