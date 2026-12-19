@@ -56,9 +56,24 @@ func (s *DatabaseDiscoveryService) Discover(ctx context.Context, input DatabaseD
 	if dbType != "mysql" && dbType != "postgresql" {
 		return nil, apperror.BadRequest("DATABASE_DISCOVER_INVALID_TYPE", "不支持的数据库类型", nil)
 	}
-	// 远程节点路由
-	if s.shouldRouteToAgent(ctx, input.NodeID) {
-		return s.discoverViaAgent(ctx, input)
+	// 显式指定节点时必须先确认身份。不能把失效的远端绑定回退到 Master。
+	if input.NodeID != 0 {
+		if s.nodeRepo == nil {
+			return nil, apperror.New(503, "DATABASE_DISCOVER_UNAVAILABLE", "无法确认数据库发现的执行节点", nil)
+		}
+		node, err := s.nodeRepo.FindByID(ctx, input.NodeID)
+		if err != nil {
+			return nil, apperror.Internal("DATABASE_DISCOVER_NODE_LOOKUP_FAILED", "无法读取节点", err)
+		}
+		if node == nil {
+			return nil, apperror.BadRequest("DATABASE_DISCOVER_NODE_NOT_FOUND", "指定的节点不存在", nil)
+		}
+		if !node.IsLocal {
+			if s.agentRPC == nil {
+				return nil, apperror.New(503, "DATABASE_DISCOVER_UNAVAILABLE", "远程数据库发现不可用", nil)
+			}
+			return s.discoverViaAgent(ctx, node, input)
+		}
 	}
 	// 本地执行
 	databases, err := backup.DiscoverDatabases(ctx, s.executor, backup.DiscoverRequest{
@@ -75,29 +90,8 @@ func (s *DatabaseDiscoveryService) Discover(ctx context.Context, input DatabaseD
 	return &DatabaseDiscoverResult{Databases: databases}, nil
 }
 
-// shouldRouteToAgent 判断是否应路由到远程 Agent 执行发现。
-// NodeID=0、未注入集群依赖、或节点为本机时返回 false。
-func (s *DatabaseDiscoveryService) shouldRouteToAgent(ctx context.Context, nodeID uint) bool {
-	if nodeID == 0 || s.nodeRepo == nil || s.agentRPC == nil {
-		return false
-	}
-	node, err := s.nodeRepo.FindByID(ctx, nodeID)
-	if err != nil || node == nil || node.IsLocal {
-		return false
-	}
-	return true
-}
-
-// discoverViaAgent 下发 discover_db 命令到 Agent 并同步等待结果。
-// Agent 必须在线；命令 15s 内未返回视为超时。
-func (s *DatabaseDiscoveryService) discoverViaAgent(ctx context.Context, input DatabaseDiscoverInput) (*DatabaseDiscoverResult, error) {
-	node, err := s.nodeRepo.FindByID(ctx, input.NodeID)
-	if err != nil {
-		return nil, apperror.Internal("DATABASE_DISCOVER_NODE_LOOKUP_FAILED", "无法读取节点", err)
-	}
-	if node == nil {
-		return nil, apperror.BadRequest("DATABASE_DISCOVER_NODE_NOT_FOUND", "指定的节点不存在", nil)
-	}
+// discoverViaAgent 在已确认的在线节点上列出数据库。
+func (s *DatabaseDiscoveryService) discoverViaAgent(ctx context.Context, node *model.Node, input DatabaseDiscoverInput) (*DatabaseDiscoverResult, error) {
 	if node.Status != model.NodeStatusOnline {
 		return nil, apperror.BadRequest("NODE_OFFLINE", fmt.Sprintf("节点 %s 当前离线，无法执行数据库发现", node.Name), nil)
 	}
