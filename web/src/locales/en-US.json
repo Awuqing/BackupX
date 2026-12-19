@@ -479,5 +479,27 @@
     "failed": "Search failed. Check your connection and try again.",
     "keyboard": "↑ ↓ Select · Enter Open · Esc Close",
     "risk": "Storage needing attention"
+  },
+  "events": {
+    "all": "All",
+    "attention": "Needs attention",
+    "clear": "Clear history",
+    "empty": "No events yet",
+    "emptyAttention": "No events need attention",
+    "scope": "Up to 50 events from this session",
+    "connected": "Connected",
+    "connecting": "Connecting",
+    "reconnecting": "Disconnected, retrying",
+    "unavailable": "Live events unavailable",
+    "backup_success": "Backup complete",
+    "backup_failed": "Backup failed",
+    "restore_success": "Restore complete",
+    "restore_failed": "Restore failed",
+    "verify_failed": "Verification failed",
+    "sla_violation": "RPO exceeded",
+    "storage_unhealthy": "Storage unavailable",
+    "storage_capacity_warning": "Storage capacity warning",
+    "replication_failed": "Replication failed",
+    "agent_outdated": "Agent out of date"
   }
 }

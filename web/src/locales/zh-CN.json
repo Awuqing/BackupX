@@ -479,5 +479,27 @@
     "failed": "搜索失败，请检查连接后重试。",
     "keyboard": "↑ ↓ 选择 · Enter 打开 · Esc 关闭",
     "risk": "需关注的存储"
+  },
+  "events": {
+    "all": "全部",
+    "attention": "需关注",
+    "clear": "清空本次记录",
+    "empty": "暂无实时事件",
+    "emptyAttention": "暂无需要关注的事件",
+    "scope": "仅保留本次会话最近 50 条事件",
+    "connected": "已连接",
+    "connecting": "正在连接",
+    "reconnecting": "连接中断，正在重连",
+    "unavailable": "实时事件不可用",
+    "backup_success": "备份成功",
+    "backup_failed": "备份失败",
+    "restore_success": "恢复成功",
+    "restore_failed": "恢复失败",
+    "verify_failed": "验证未通过",
+    "sla_violation": "已超出 RPO 时限",
+    "storage_unhealthy": "存储不可用",
+    "storage_capacity_warning": "存储容量预警",
+    "replication_failed": "复制失败",
+    "agent_outdated": "Agent 版本落后"
   }
 }
