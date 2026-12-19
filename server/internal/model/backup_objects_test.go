@@ -10,7 +10,7 @@ func TestBackupRecordStoredObjects(t *testing.T) {
 	}
 	record.StorageUploadResults = `[{"storageTargetId":1,"status":"failed"},{"storageTargetId":2,"status":"success"},{"storageTargetId":2,"storagePath":"site/2","status":"success"},{"storageTargetId":4,"storagePath":"archive/2","status":"success"}]`
 	objects, err = record.StoredObjects()
-	if err != nil || len(objects) != 2 || objects[0].StorageTargetID != 2 || objects[1].StoragePath != "archive/2" {
+	if err != nil || len(objects) != 2 || objects[1].StorageTargetID != 2 || objects[0].StoragePath != "archive/2" {
 		t.Fatalf("multi-target record: %+v, %v", objects, err)
 	}
 	for _, raw := range []string{

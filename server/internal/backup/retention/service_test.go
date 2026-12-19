@@ -306,6 +306,20 @@ func TestCleanupProvidersKeepsRecordWhenCopyProviderIsUnavailable(t *testing.T) 
 	}
 }
 
+func TestCleanupDeletesPrimaryLast(t *testing.T) {
+	now := time.Now().UTC()
+	repo := &fakeRecordRepository{records: []model.BackupRecord{
+		{ID: 2, StorageTargetID: 11, StoragePath: "new", CompletedAt: &now},
+		{ID: 1, StorageTargetID: 11, StoragePath: "old", CompletedAt: &now, Status: "success",
+			StorageUploadResults: `[{"storageTargetId":11,"status":"success"},{"storageTargetId":12,"status":"success"}]`},
+	}}
+	primary := &fakeProvider{}
+	result, err := NewService(repo).CleanupProviders(context.Background(), &model.BackupTask{ID: 1, MaxBackups: 1}, map[uint]storage.StorageProvider{11: primary, 12: &fakeProvider{failKey: "old"}})
+	if err != nil || len(result.Warnings) != 1 || len(primary.deleted) != 0 || len(repo.deleted) != 0 {
+		t.Fatalf("primary removed while another object failed: %+v, %v", result, err)
+	}
+}
+
 func TestCleanupLeavesAgentDiskAloneAfterMovingTaskToMaster(t *testing.T) {
 	now := time.Now().UTC()
 	repo := &fakeRecordRepository{records: []model.BackupRecord{

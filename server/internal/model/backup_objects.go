@@ -57,5 +57,13 @@ func (r *BackupRecord) StoredObjects() ([]BackupObject, error) {
 			return nil, errors.New("successful record missing its primary storage copy")
 		}
 	}
+	// 保留最后一次可恢复的机会。辅助目标清理失败时主对象仍然可用。
+	for i := range objects {
+		if objects[i].StorageTargetID == r.StorageTargetID {
+			last := len(objects) - 1
+			objects[i], objects[last] = objects[last], objects[i]
+			break
+		}
+	}
 	return objects, nil
 }
