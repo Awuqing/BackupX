@@ -113,7 +113,7 @@ func (r *SAPHANARunner) Run(ctx context.Context, task TaskSpec, writer LogWriter
 	writer.WriteLine("SAP HANA 备份命令执行完成，开始打包备份文件")
 
 	// Package all generated backup files into a tar archive.
-	if err := packageBackupFiles(backupDir, artifactPath, writer); err != nil {
+	if err := packageBackupFiles(ctx, backupDir, artifactPath, writer); err != nil {
 		return nil, fmt.Errorf("package HANA backup files: %w", err)
 	}
 
@@ -328,66 +328,6 @@ func buildHdbsqlArgs(host string, port int, user, password, database, sql string
 		"-xC", // suppress column headers and separator
 		sql,
 	}
-}
-
-// packageBackupFiles creates a tar archive from all files in the given directory.
-func packageBackupFiles(sourceDir, targetPath string, writer LogWriter) error {
-	file, err := os.Create(targetPath)
-	if err != nil {
-		return fmt.Errorf("create tar file: %w", err)
-	}
-	defer file.Close()
-
-	tw := tar.NewWriter(file)
-	defer tw.Close()
-
-	fileCount := 0
-	walkErr := filepath.Walk(sourceDir, func(currentPath string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if currentPath == sourceDir {
-			return nil
-		}
-
-		relPath, err := filepath.Rel(sourceDir, currentPath)
-		if err != nil {
-			return err
-		}
-
-		header, err := tar.FileInfoHeader(info, "")
-		if err != nil {
-			return err
-		}
-		header.Name = filepath.ToSlash(relPath)
-
-		if err := tw.WriteHeader(header); err != nil {
-			return err
-		}
-
-		if info.Mode().IsRegular() {
-			f, err := os.Open(currentPath)
-			if err != nil {
-				return err
-			}
-			defer f.Close()
-			if _, err := io.CopyN(tw, f, info.Size()); err != nil && err != io.EOF {
-				return err
-			}
-			fileCount++
-		}
-		return nil
-	})
-	if walkErr != nil {
-		return walkErr
-	}
-
-	if fileCount == 0 {
-		return fmt.Errorf("HANA 备份目录中未找到任何备份文件")
-	}
-
-	writer.WriteLine(fmt.Sprintf("已打包 %d 个备份文件", fileCount))
-	return nil
 }
 
 // extractTarArchive extracts a tar archive to the given directory.

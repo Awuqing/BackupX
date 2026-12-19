@@ -285,7 +285,7 @@ func (r *MySQLRunner) runPITR(ctx context.Context, task TaskSpec, writer LogWrit
 	}
 	name := BuildArtifactName(task.Name, task.StartedAt, "pitr.tar")
 	artifact := filepath.Join(dir, name)
-	if err := packageBackupFiles(dataDir, artifact, writer); err != nil {
+	if err := packageBackupFiles(ctx, dataDir, artifact, writer); err != nil {
 		return nil, err
 	}
 	info, err := os.Stat(artifact)

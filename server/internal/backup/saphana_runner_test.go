@@ -202,7 +202,7 @@ func TestSAPHANARunnerRestore_RecoverDataCommand(t *testing.T) {
 
 	// Create the tar.
 	tarPath := filepath.Join(tarDir, "backup.tar")
-	if err := packageBackupFiles(dataDir, tarPath, NopLogWriter{}); err != nil {
+	if err := packageBackupFiles(t.Context(), dataDir, tarPath, NopLogWriter{}); err != nil {
 		t.Fatalf("failed to create test tar: %v", err)
 	}
 
@@ -243,7 +243,7 @@ func TestSAPHANARunnerRestore_TenantRecoverCommand(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dataDir, "hana_hdb_20260324_120000_databackup_0_1"), []byte("data"), 0o644)
 
 	tarPath := filepath.Join(tarDir, "backup.tar")
-	if err := packageBackupFiles(dataDir, tarPath, NopLogWriter{}); err != nil {
+	if err := packageBackupFiles(t.Context(), dataDir, tarPath, NopLogWriter{}); err != nil {
 		t.Fatalf("failed to create test tar: %v", err)
 	}
 
