@@ -13,6 +13,7 @@ import (
 	"backupx/server/internal/config"
 	"backupx/server/internal/database"
 	"backupx/server/internal/logger"
+	"backupx/server/internal/notify"
 	"backupx/server/internal/repository"
 	"backupx/server/internal/security"
 	"backupx/server/internal/service"
@@ -187,7 +188,11 @@ func newTestHTTPRouter(t *testing.T) (http.Handler, *service.AuthService) {
 	storageService := service.NewStorageTargetService(targets, nil, storage.NewRegistry(storageRclone.NewLocalDiskFactory()), cipher)
 	storageService.SetBackupRecordRepository(records)
 	storageService.SetBackupTaskRepository(tasks)
+	audit := service.NewAuditService(repository.NewAuditLogRepository(db))
+	audit.SetBackgroundRunner(syncAuditRunner{})
 	router := NewRouter(RouterDependencies{
+		AuditService:         audit,
+		NotificationService:  service.NewNotificationService(repository.NewNotificationRepository(db), notify.NewRegistry(notify.NewWebhookNotifier()), cipher),
 		StorageTargetService: storageService,
 		BackupTaskService:    service.NewBackupTaskService(tasks, targets, cipher),
 		DashboardService:     service.NewDashboardService(tasks, records, targets),

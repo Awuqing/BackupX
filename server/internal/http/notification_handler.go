@@ -1,6 +1,8 @@
 package http
 
 import (
+	"fmt"
+
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/service"
 	"backupx/server/pkg/response"
@@ -8,11 +10,12 @@ import (
 )
 
 type NotificationHandler struct {
-	service *service.NotificationService
+	service      *service.NotificationService
+	auditService *service.AuditService
 }
 
-func NewNotificationHandler(notificationService *service.NotificationService) *NotificationHandler {
-	return &NotificationHandler{service: notificationService}
+func NewNotificationHandler(notificationService *service.NotificationService, auditService *service.AuditService) *NotificationHandler {
+	return &NotificationHandler{service: notificationService, auditService: auditService}
 }
 
 func (h *NotificationHandler) List(c *gin.Context) {
@@ -48,6 +51,7 @@ func (h *NotificationHandler) Create(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
+	recordAudit(c, h.auditService, "notification", "create", "notification", fmt.Sprint(item.ID), item.Name, "创建通知渠道 "+item.Type)
 	response.Success(c, item)
 }
 
@@ -66,6 +70,7 @@ func (h *NotificationHandler) Update(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
+	recordAudit(c, h.auditService, "notification", "update", "notification", fmt.Sprint(item.ID), item.Name, "更新通知渠道 "+item.Type)
 	response.Success(c, item)
 }
 
@@ -78,6 +83,7 @@ func (h *NotificationHandler) Delete(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
+	recordAudit(c, h.auditService, "notification", "delete", "notification", fmt.Sprint(id), "", "删除通知渠道")
 	response.Success(c, gin.H{"deleted": true})
 }
 
@@ -91,6 +97,7 @@ func (h *NotificationHandler) Test(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
+	recordAudit(c, h.auditService, "notification", "test", "notification", "", "", "测试未保存的通知配置 "+input.Type)
 	response.Success(c, gin.H{"success": true})
 }
 
@@ -103,5 +110,6 @@ func (h *NotificationHandler) TestSaved(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
+	recordAudit(c, h.auditService, "notification", "test", "notification", fmt.Sprint(id), "", "测试已保存的通知渠道")
 	response.Success(c, gin.H{"success": true})
 }

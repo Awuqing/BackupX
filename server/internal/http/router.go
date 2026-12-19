@@ -87,7 +87,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 	if deps.ApiKeyService != nil {
 		apiKeyAuth = deps.ApiKeyService
 	}
-	notificationHandler := NewNotificationHandler(deps.NotificationService)
+	notificationHandler := NewNotificationHandler(deps.NotificationService, deps.AuditService)
 	dashboardHandler := NewDashboardHandler(deps.DashboardService)
 	settingsHandler := NewSettingsHandler(deps.SettingsService, deps.AuditService)
 	auditHandler := NewAuditHandler(deps.AuditService)
