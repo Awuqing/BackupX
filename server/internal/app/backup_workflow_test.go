@@ -20,9 +20,10 @@ type workflowClient struct {
 	t      *testing.T
 	router http.Handler
 	token  string
+	close  func()
 }
 
-func newWorkflowClient(t *testing.T, dir string) *workflowClient {
+func newWorkflowClient(t *testing.T, dir, authRoute string) *workflowClient {
 	t.Helper()
 	cfg := config.Config{
 		Server:   config.ServerConfig{Host: "127.0.0.1", Mode: "test", WebRoot: filepath.Join(dir, "web")},
@@ -31,7 +32,7 @@ func newWorkflowClient(t *testing.T, dir string) *workflowClient {
 		Security: config.SecurityConfig{JWTExpire: "1h"},
 		Log:      config.LogConfig{Level: "error"},
 	}
-	if err := os.Mkdir(cfg.Backup.TempDir, 0700); err != nil {
+	if err := os.MkdirAll(cfg.Backup.TempDir, 0700); err != nil {
 		t.Fatal(err)
 	}
 	application, err := New(t.Context(), cfg, "test")
@@ -39,9 +40,13 @@ func newWorkflowClient(t *testing.T, dir string) *workflowClient {
 		t.Fatal(err)
 	}
 	t.Cleanup(application.Close)
-	client := &workflowClient{t: t, router: application.httpServer.Handler}
+	client := &workflowClient{t: t, router: application.httpServer.Handler, close: application.Close}
 	var session struct{ Token string }
-	client.call("/auth/setup", map[string]string{"username": "admin", "displayName": "Admin", "password": "local-workflow-fixture"}, &session)
+	credentials := map[string]string{"username": "admin", "password": "local-workflow-fixture"}
+	if authRoute == "/auth/setup" {
+		credentials["displayName"] = "Admin"
+	}
+	client.call(authRoute, credentials, &session)
 	if session.Token == "" {
 		t.Fatal("no admin session")
 	}
@@ -141,7 +146,7 @@ func TestEncryptedDifferentialRestoreWorkflow(t *testing.T) {
 	write("unchanged.txt", "only in the full archive")
 	write("edit.txt", "version 1")
 	write("skip.txt", "not selected")
-	client := newWorkflowClient(t, dir)
+	client := newWorkflowClient(t, dir, "/auth/setup")
 	target := client.create("/storage-targets", map[string]any{"name": "disk", "type": "local_disk", "enabled": true, "config": map[string]string{"basePath": store}})
 	task := client.create("/backup/tasks", map[string]any{
 		"name": "files", "type": "file", "enabled": true, "sourcePaths": []string{source},
@@ -159,6 +164,9 @@ func TestEncryptedDifferentialRestoreWorkflow(t *testing.T) {
 	if diff.BackupKind != "differential" || diff.BaseRecordID != full.ID {
 		t.Fatalf("unexpected chain: %+v", diff)
 	}
+	// 关闭数据库和后台任务，再复用原数据目录，验证自动生成的加密密钥及差异链仍可用。
+	client.close()
+	client = newWorkflowClient(t, dir, "/auth/login")
 	item := fmt.Sprintf("/backup/records/%d", diff.ID)
 	client.run("verify", item+"/verify", map[string]string{"mode": "deep"})
 	write("edit.txt", "after backup")
