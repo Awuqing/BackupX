@@ -37,6 +37,8 @@ func (s TaskSLASnapshot) RPOStatus(now time.Time) (hours float64, overdue bool) 
 }
 
 type BackupTaskRepository interface {
+	TryUse(uint) func()
+	TryRemove(uint) func()
 	List(context.Context, BackupTaskListOptions) ([]model.BackupTask, error)
 	ListSLASnapshots(context.Context) ([]TaskSLASnapshot, error)
 	FindByID(context.Context, uint) (*model.BackupTask, error)
@@ -59,6 +61,7 @@ type BackupTaskRepository interface {
 
 type GormBackupTaskRepository struct {
 	db *gorm.DB
+	recordAccess
 }
 
 func NewBackupTaskRepository(db *gorm.DB) *GormBackupTaskRepository {
@@ -370,5 +373,16 @@ func (r *GormBackupTaskRepository) syncStorageTargets(ctx context.Context, item 
 }
 
 func (r *GormBackupTaskRepository) Delete(ctx context.Context, id uint) error {
-	return r.db.WithContext(ctx).Delete(&model.BackupTask{}, id).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 清理存储和记录后才能删除任务。不能因调度竞争或服务未接入清理流程留下孤立记录。
+		result := tx.Where("id = ? AND NOT EXISTS (SELECT 1 FROM backup_records WHERE task_id = ?)", id, id).
+			Delete(&model.BackupTask{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return errors.New("task missing or still has backup records")
+		}
+		return tx.Where("backup_task_id = ?", id).Delete(&model.BackupTaskStorageTarget{}).Error
+	})
 }

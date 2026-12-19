@@ -2,8 +2,8 @@ package repository
 
 import "sync"
 
-// recordAccess 只协调同一 Master 进程内的短暂竞争。使用方先占用再写入运行记录，
-// 删除方先独占再查 CanRemove/依赖，并持有至存储和数据库操作都结束。
+// recordAccess 只协调同一 Master 进程内的短暂竞争，任务和备份记录使用各自的实例。
+// 使用方先占用再写入运行记录，删除方先独占再查依赖，并持有至存储和数据库操作都结束。
 // 不在网络 I/O 期间占有互斥锁或开启数据库事务。记录不再被使用时立即释放条目。
 type recordAccess struct {
 	mu    sync.Mutex
@@ -15,7 +15,7 @@ func (a *recordAccess) TryUse(id uint) func() {
 	return a.acquire(id, false)
 }
 
-// TryRemove 对单个备份独占。nil 表示正在使用或删除，调用方应跳过清理。
+// TryRemove 对单条记录独占。nil 表示正在使用或删除，调用方应跳过清理。
 func (a *recordAccess) TryRemove(id uint) func() {
 	return a.acquire(id, true)
 }

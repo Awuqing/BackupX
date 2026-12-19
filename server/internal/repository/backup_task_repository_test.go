@@ -216,8 +216,18 @@ func TestTaskEditPreservesRunStatusAndDoesNotRecreateDeletedTask(t *testing.T) {
 	if updated.LastRunAt == nil || !updated.LastRunAt.Equal(record.StartedAt) || updated.LastStatus != "running" || updated.Enabled || updated.Name != "new" {
 		t.Fatalf("lost run or edit: at=%v status=%s enabled=%v name=%s", updated.LastRunAt, updated.LastStatus, updated.Enabled, updated.Name)
 	}
+	if err := repo.Delete(ctx, task.ID); err == nil {
+		t.Fatal("deleted task with a running backup")
+	}
+	if err := repo.db.Delete(record).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := repo.Delete(ctx, task.ID); err != nil {
 		t.Fatal(err)
+	}
+	var references int64
+	if err := repo.db.Model(&model.BackupTaskStorageTarget{}).Where("backup_task_id = ?", task.ID).Count(&references).Error; err != nil || references != 0 {
+		t.Fatalf("storage associations left after removal: %d, %v", references, err)
 	}
 	if err := repo.Update(ctx, draft); err == nil {
 		t.Fatal("stale edit unexpectedly succeeded")
