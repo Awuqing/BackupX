@@ -441,7 +441,18 @@
     "systemInfo": "系统信息",
     "version": "版本",
     "uptime": "运行时间",
-    "diskUsage": "磁盘使用"
+    "diskUsage": "磁盘使用",
+    "updates": "版本更新",
+    "check": "检查更新",
+    "checking": "正在读取最新发行信息…",
+    "updateHint": "点击检查后，主控将向 GitHub 查询最新发行版。更新需手动安装。",
+    "checkFailed": "检查更新失败",
+    "uncomparable": "当前构建 {{current}} 无法自动比较，最新发行版为 {{latest}}。",
+    "available": "可更新到 {{latest}}，当前版本为 {{current}}。",
+    "current": "当前版本 {{current}}，没有更新的发行版。",
+    "notes": "发行说明",
+    "binary": "下载当前平台安装包",
+    "release": "查看发行版"
   },
   "nodes": {
     "add": "添加节点",

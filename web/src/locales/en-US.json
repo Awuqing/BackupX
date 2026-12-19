@@ -441,7 +441,18 @@
     "systemInfo": "System Info",
     "version": "Version",
     "uptime": "Uptime",
-    "diskUsage": "Disk Usage"
+    "diskUsage": "Disk Usage",
+    "updates": "Releases",
+    "check": "Check for updates",
+    "checking": "Fetching release information…",
+    "updateHint": "On request, the master checks GitHub for the latest release. Updates require manual installation.",
+    "checkFailed": "Could not check for updates",
+    "uncomparable": "Build {{current}} cannot be compared automatically. The latest release is {{latest}}.",
+    "available": "Version {{latest}} is available. Currently running {{current}}.",
+    "current": "No newer release is available for {{current}}.",
+    "notes": "Release notes",
+    "binary": "Download for this platform",
+    "release": "View release"
   },
   "nodes": {
     "add": "Add node",
