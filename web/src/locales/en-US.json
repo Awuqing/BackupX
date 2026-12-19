@@ -1556,7 +1556,7 @@
     "counts": "{{matches}} matching · {{selected}} selected in total",
     "selectMatches": "Select matches",
     "clearMatches": "Deselect matches",
-    "unsupported": "Names containing commas or outer spaces cannot be saved in this format.",
+    "unsupported": "Disabled names contain separators, surrounding spaces or characters unsupported by the database tools.",
     "noMatches": "No matching databases"
   },
   "pathPicker": {

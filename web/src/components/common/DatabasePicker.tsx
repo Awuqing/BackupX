@@ -2,9 +2,10 @@ import { Button, Checkbox, Input, Typography } from '@arco-design/web-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { discoverDatabases } from '../../services/database'
+import { databaseNameError } from '../backup-tasks/database-name'
+import { hasDatabasePassword } from '../backup-tasks/database-login'
 import { IconSearch } from '../icons'
 import './database-picker.css'
-import { hasDatabasePassword } from '../backup-tasks/database-login'
 
 interface DatabasePickerProps {
   dbType: 'mysql' | 'postgresql'
@@ -54,7 +55,7 @@ export function DatabasePicker({
   const query = filter.trim().toLowerCase()
   const matches = databases.filter((name) => name.toLowerCase().includes(query))
   const selectable = matches.filter(
-    (name) => name.trim() && name === name.trim() && !name.includes(','),
+    (name) => name === name.trim() && !name.includes(',') && !databaseNameError(dbType, name),
   )
   const visible = new Set(selectable)
 

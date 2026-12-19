@@ -1556,7 +1556,7 @@
     "counts": "匹配 {{matches}} 个，共选 {{selected}} 个",
     "selectMatches": "选择匹配项",
     "clearMatches": "取消匹配项",
-    "unsupported": "含逗号或首尾空格的库名无法用当前格式保存。",
+    "unsupported": "灰色库名包含分隔符、首尾空格或当前数据库工具不支持的字符，无法选择。",
     "noMatches": "没有匹配的数据库"
   },
   "pathPicker": {

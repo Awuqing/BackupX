@@ -24,6 +24,19 @@ function connection() {
 }
 const submit = () => screen.getByRole('button', { name: '发现数据库' })
 
+it.each([
+  ['mysql', '-option'],
+  ['postgresql', 'host=example.invalid'],
+] as const)('excludes unsupported %s names from bulk selection', async (kind, invalid) => {
+  const props = connection()
+  find.mockResolvedValueOnce(['orders', invalid, 'data;logs', 'app,old'])
+  render(<DatabasePicker {...props} dbType={kind} />)
+  fireEvent.click(submit())
+  expect(await screen.findByRole('checkbox', { name: invalid })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: '全选' }))
+  expect(props.onChange).toHaveBeenCalledWith('manual,orders')
+})
+
 it('cancels a superseded query and ignores its late response', async () => {
   let finish!: (names: string[]) => void
   find
