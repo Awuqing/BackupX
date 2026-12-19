@@ -20,24 +20,31 @@ func (r *fakeTaskRepository) ListVerifySchedulable(context.Context) ([]model.Bac
 	return nil, nil
 }
 
-type fakeRunner struct{ taskIDs []uint }
+type fakeRunner struct{ triggered chan uint }
 
 func (r *fakeRunner) RunTaskByID(_ context.Context, id uint) (*servicepkg.BackupRecordDetail, error) {
-	r.taskIDs = append(r.taskIDs, id)
+	select {
+	case r.triggered <- id:
+	default:
+	}
 	return nil, nil
 }
 
 func TestServiceSyncTaskAndTrigger(t *testing.T) {
 	repo := &fakeTaskRepository{}
-	runner := &fakeRunner{}
+	runner := &fakeRunner{triggered: make(chan uint, 1)}
 	service := NewService(repo, runner, nil)
 	if err := service.SyncTask(context.Background(), &model.BackupTask{ID: 1, Enabled: true, CronExpr: "*/1 * * * * *"}); err != nil {
 		t.Fatalf("SyncTask returned error: %v", err)
 	}
 	service.cron.Start()
-	defer service.cron.Stop()
-	time.Sleep(1100 * time.Millisecond)
-	if len(runner.taskIDs) == 0 {
+	defer func() { <-service.cron.Stop().Done() }()
+	select {
+	case id := <-runner.triggered:
+		if id != 1 {
+			t.Fatalf("triggered task %d, want 1", id)
+		}
+	case <-time.After(3 * time.Second):
 		t.Fatalf("expected scheduled runner to be triggered")
 	}
 }
