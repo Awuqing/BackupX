@@ -1,8 +1,9 @@
-import { Button, Input, Select, Space, Switch, Typography } from '@arco-design/web-react'
-import { useEffect, useMemo, useState } from 'react'
+import { Button, Input, Select, Space, Typography } from '@arco-design/web-react'
+import { useMemo, useState } from 'react'
 
 export interface CronInputProps {
   value?: string
+  allowManual?: boolean
   onChange?: (value: string) => void
 }
 
@@ -51,7 +52,20 @@ type ScheduleMode = 'daily' | 'weekly' | 'monthly' | 'interval'
 function describeCron(expr: string): string {
   const parts = expr.trim().split(/\s+/)
   if (parts.length !== 5) return ''
-  const [minute, hour, day, _month, week] = parts
+  const [minute, hour, day, month, week] = parts
+  // 复杂表达式交由调度器预览，避免把限定月份或区间错误描述成每天。
+  if (
+    month !== '*' ||
+    !/^(?:\d+|\*\/\d+)$/.test(minute) ||
+    !/^(?:\d+|\*|\*\/\d+)$/.test(hour) ||
+    !/^(?:\*|\d+)$/.test(day) ||
+    !/^(?:\*|[0-6](?:,[0-6])*)$/.test(week)
+  )
+    return ''
+  if (Number(minute) > 59 || Number(hour) > 23 || Number(day) > 31 || Number(day) === 0) return ''
+  if ((minute.includes('/') || hour.includes('/') || hour === '*') && (day !== '*' || week !== '*'))
+    return ''
+  if (minute.includes('/') && hour !== '*') return ''
 
   // 每 N 分钟
   if (minute.includes('/') && hour === '*' && day === '*' && week === '*') {
@@ -100,9 +114,9 @@ function describeCron(expr: string): string {
   return ''
 }
 
-export function CronInput({ value, onChange }: CronInputProps) {
-  const [cronExpr, setCronExpr] = useState(value || DEFAULT_CRON)
-  const [isAdvanced, setIsAdvanced] = useState(false)
+export function CronInput({ value, onChange, allowManual = true }: CronInputProps) {
+  const [localExpr, setLocalExpr] = useState('')
+  const cronExpr = value ?? localExpr
   const [showCustom, setShowCustom] = useState(false)
 
   // 自定义模式的状态
@@ -113,18 +127,10 @@ export function CronInput({ value, onChange }: CronInputProps) {
   const [customDay, setCustomDay] = useState('1')
   const [customInterval, setCustomInterval] = useState('6')
 
-  // 从 prop 同步
-  useEffect(() => {
-    if (value !== undefined) {
-      setCronExpr(value || DEFAULT_CRON)
-    }
-  }, [value])
-
   const description = useMemo(() => describeCron(cronExpr), [cronExpr])
-  const isPreset = PRESETS.some((p) => p.value === cronExpr)
 
   const emit = (expr: string) => {
-    setCronExpr(expr)
+    setLocalExpr(expr)
     onChange?.(expr)
   }
 
@@ -141,7 +147,7 @@ export function CronInput({ value, onChange }: CronInputProps) {
       case 'daily':
         return `${min} ${h} * * *`
       case 'weekly':
-        return `${min} ${h} * * ${weekdays.sort().join(',') || '0'}`
+        return `${min} ${h} * * ${weekdays.slice().sort().join(',') || '0'}`
       case 'monthly':
         return `${min} ${h} ${day} * *`
       case 'interval':
@@ -178,17 +184,29 @@ export function CronInput({ value, onChange }: CronInputProps) {
 
   return (
     <div>
-      {/* 预设按钮 */}
-      <Space wrap size="small" style={{ marginBottom: 12 }}>
+      <Space wrap size="small" style={{ marginBlock: '6px 12px' }}>
+        {allowManual && (
+          <Button
+            size="small"
+            aria-pressed={!cronExpr}
+            type={!cronExpr ? 'primary' : 'secondary'}
+            onClick={() => {
+              emit('')
+              setShowCustom(false)
+            }}
+          >
+            仅手动执行
+          </Button>
+        )}
         {PRESETS.map((preset) => (
           <Button
             key={preset.value}
             size="small"
+            aria-pressed={cronExpr === preset.value}
             type={cronExpr === preset.value ? 'primary' : 'secondary'}
             onClick={() => {
               emit(preset.value)
               setShowCustom(false)
-              setIsAdvanced(false)
             }}
           >
             {preset.label}
@@ -196,52 +214,36 @@ export function CronInput({ value, onChange }: CronInputProps) {
         ))}
         <Button
           size="small"
-          type={!isPreset && !isAdvanced ? 'primary' : 'secondary'}
-          onClick={() => {
-            setShowCustom(true)
-            setIsAdvanced(false)
-          }}
+          type="outline"
+          aria-expanded={showCustom}
+          onClick={() => setShowCustom((current) => !current)}
         >
-          自定义...
+          {showCustom ? '收起自定义' : '自定义'}
         </Button>
       </Space>
-
-      {/* 中文描述 + cron 表达式 */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
-        <Input
-          value={cronExpr}
-          readOnly={!isAdvanced}
-          style={{ width: 180, fontFamily: 'monospace', fontSize: 13 }}
-          placeholder="0 2 * * *"
-          onChange={(val) => {
-            if (isAdvanced) emit(val)
-          }}
-        />
-        {description && <Typography.Text type="secondary">{description}</Typography.Text>}
-        <div style={{ marginLeft: 'auto' }}>
-          <Space size="mini">
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              手动输入
-            </Typography.Text>
-            <Switch
-              size="small"
-              checked={isAdvanced}
-              onChange={(checked) => {
-                setIsAdvanced(checked)
-                setShowCustom(false)
-                if (!checked) {
-                  setCronExpr(cronExpr)
-                }
-              }}
-            />
-          </Space>
-        </div>
-      </div>
-
+      <Input
+        allowClear
+        maxLength={64}
+        aria-label={allowManual ? '备份 Cron' : '验证 Cron'}
+        value={cronExpr}
+        style={{ fontFamily: 'monospace', fontSize: 13, marginBottom: 6 }}
+        placeholder={
+          allowManual ? '留空仅手动执行，或输入 Cron 表达式' : '请选择预设或输入验证 Cron'
+        }
+        onChange={(val) => {
+          emit(val)
+          setShowCustom(false)
+        }}
+      />
+      {description && (
+        <Typography.Paragraph type="secondary" style={{ marginBottom: 6 }}>
+          {description}
+        </Typography.Paragraph>
+      )}
       {/* 自定义选择器 */}
-      {showCustom && !isAdvanced && (
-        <div style={{ padding: '12px 16px', background: 'var(--color-fill-1)', borderRadius: 6 }}>
-          <Space size="large" style={{ marginBottom: 12 }}>
+      {showCustom && (
+        <div style={{ padding: '12px 16px', background: 'var(--color-fill-1)', borderRadius: 4 }}>
+          <Space size="small" wrap style={{ marginBottom: 12 }}>
             <Button
               size="small"
               type={mode === 'daily' ? 'primary' : 'text'}
@@ -273,7 +275,7 @@ export function CronInput({ value, onChange }: CronInputProps) {
           </Space>
 
           {mode === 'interval' ? (
-            <Space align="center">
+            <Space align="center" wrap>
               <Typography.Text>每</Typography.Text>
               <Select
                 size="small"
@@ -317,7 +319,7 @@ export function CronInput({ value, onChange }: CronInputProps) {
               )}
               {mode === 'monthly' && (
                 <div style={{ marginBottom: 8 }}>
-                  <Space align="center">
+                  <Space align="center" wrap>
                     <Typography.Text>每月</Typography.Text>
                     <Select
                       size="small"
@@ -329,7 +331,7 @@ export function CronInput({ value, onChange }: CronInputProps) {
                   </Space>
                 </div>
               )}
-              <Space align="center">
+              <Space align="center" wrap>
                 <Typography.Text>执行时间</Typography.Text>
                 <Select
                   size="small"
@@ -349,6 +351,17 @@ export function CronInput({ value, onChange }: CronInputProps) {
               </Space>
             </>
           )}
+          <div style={{ marginTop: 8 }}>
+            <Button
+              size="small"
+              onClick={() => {
+                handleCustomChange({})
+                setShowCustom(false)
+              }}
+            >
+              应用自定义时间
+            </Button>
+          </div>
         </div>
       )}
     </div>

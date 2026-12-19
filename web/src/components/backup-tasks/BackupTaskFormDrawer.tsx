@@ -281,9 +281,7 @@ export function BackupTaskFormDrawer({
     if (!value.storageTargetIds || value.storageTargetIds.length === 0) {
       return '请选择至少一个存储目标'
     }
-    if (value.cronExpr.trim() && value.cronExpr.trim().split(/\s+/).length < 5) {
-      return 'Cron 表达式至少需要 5 段'
-    }
+    if (value.verifyEnabled && !value.verifyCronExpr.trim()) return '请填写验证 Cron 表达式'
     if (value.retentionDays < 0) {
       return '保留天数不能小于 0'
     }
@@ -1026,6 +1024,7 @@ export function BackupTaskFormDrawer({
             <div>
               <Typography.Text>验证 Cron 表达式</Typography.Text>
               <CronInput
+                allowManual={false}
                 value={draft.verifyCronExpr}
                 onChange={(value) => updateDraft({ verifyCronExpr: value })}
               />
