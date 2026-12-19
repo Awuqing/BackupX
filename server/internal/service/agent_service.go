@@ -32,10 +32,15 @@ type AgentService struct {
 	storageRepo repository.StorageTargetRepository
 	cmdRepo     repository.AgentCommandRepository
 	restoreRepo repository.RestoreRecordRepository
+	events      *EventBroadcaster
 	registry    *storage.Registry
 	cipher      *codec.ConfigCipher
 	logger      *zap.Logger
 	background  BackgroundRunner
+}
+
+func (s *AgentService) SetBroadcaster(events *EventBroadcaster) {
+	s.events = events
 }
 
 func NewAgentService(
@@ -655,6 +660,7 @@ func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recor
 		if err := s.taskRepo.UpdateRunStatus(ctx, record); err != nil {
 			return fmt.Errorf("update backup task summary: %w", err)
 		}
+		return s.events.backupFinished(ctx, record)
 	}
 	return nil
 }
@@ -931,6 +937,7 @@ func (s *AgentService) failLinkedRecord(ctx context.Context, cmd *model.AgentCom
 		if err := s.taskRepo.UpdateRunStatus(ctx, record); err != nil {
 			return fmt.Errorf("update backup task summary for record %d: %w", record.ID, err)
 		}
+		return s.events.backupFinished(ctx, record)
 	case model.AgentCommandTypeRestoreRecord:
 		if s.restoreRepo == nil {
 			return errors.New("restore record repository is not configured")

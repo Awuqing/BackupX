@@ -326,6 +326,10 @@ func TestAgentServiceUpdateRecordRefreshesTaskSummaryOnTerminalStatus(t *testing
 	for _, status := range []string{model.BackupRecordStatusSuccess, model.BackupRecordStatusFailed} {
 		t.Run(status, func(t *testing.T) {
 			svc, _, records, _, owner, _ := newAgentServicePoolTestHarness(t)
+			bus := NewEventBroadcaster()
+			svc.SetBroadcaster(bus)
+			stream, cancel := bus.Subscribe(2)
+			defer cancel()
 			ctx := context.Background()
 			record, err := records.FindByID(ctx, 1)
 			if err != nil {
@@ -334,6 +338,15 @@ func TestAgentServiceUpdateRecordRefreshesTaskSummaryOnTerminalStatus(t *testing
 
 			if err := svc.UpdateRecord(ctx, owner, record.ID, AgentRecordUpdate{Status: status}); err != nil {
 				t.Fatalf("UpdateRecord returned error: %v", err)
+			}
+			if err := svc.UpdateRecord(ctx, owner, record.ID, AgentRecordUpdate{Status: status}); err != nil {
+				t.Fatalf("duplicate UpdateRecord returned error: %v", err)
+			}
+			if len(stream) != 1 {
+				t.Fatalf("expected exactly one event, got %d", len(stream))
+			}
+			if event := <-stream; event.Type != "backup_"+status || event.Fields["recordId"] != record.ID {
+				t.Fatalf("unexpected terminal event: %+v", event)
 			}
 
 			task, err := svc.taskRepo.FindByID(ctx, record.TaskID)
@@ -367,6 +380,10 @@ func TestAgentServiceUpdateRecordReturnsTaskSummaryUpdateError(t *testing.T) {
 
 func TestAgentServiceProcessStaleCommandsFailsPendingRunTaskRecord(t *testing.T) {
 	svc, _, records, commands, owner, _ := newAgentServicePoolTestHarness(t)
+	bus := NewEventBroadcaster()
+	svc.SetBroadcaster(bus)
+	stream, cancel := bus.Subscribe(2)
+	defer cancel()
 	ctx := context.Background()
 	oldCommand := &model.AgentCommand{
 		NodeID:    owner.ID,
@@ -404,6 +421,9 @@ func TestAgentServiceProcessStaleCommandsFailsPendingRunTaskRecord(t *testing.T)
 	}
 	if task.LastStatus != model.BackupTaskStatusFailed || task.LastRunAt == nil || !task.LastRunAt.Equal(updatedRecord.StartedAt) {
 		t.Fatalf("task summary did not follow agent timeout: %s at %v", task.LastStatus, task.LastRunAt)
+	}
+	if len(stream) != 1 || (<-stream).Type != model.NotificationEventBackupFailed {
+		t.Fatal("expected one failure event on agent timeout")
 	}
 }
 

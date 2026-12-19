@@ -148,6 +148,7 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	agentService.SetLogger(appLogger)
 	agentService.SetBackgroundRunner(background)
 	agentService.SetRestoreRepository(restoreRecordRepo)
+	agentService.SetBroadcaster(eventBroadcaster)
 	agentService.StartCommandTimeoutMonitor(ctx, 30*time.Second, 10*time.Minute)
 
 	// 一键部署：install token service + 后台 GC
