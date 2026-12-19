@@ -1378,6 +1378,21 @@
     "intro": "按本地时间显示。维护窗口外的备份将跳过本轮。",
     "refresh": "刷新任务",
     "create": "新建任务",
-    "needTarget": "创建任务前，请先添加或启用存储目标。"
+    "needTarget": "创建任务前，请先添加或启用存储目标。",
+    "exportSome": "导出选中 JSON",
+    "exportFilter": "导出筛选 JSON",
+    "exportAll": "导出 JSON",
+    "detailFailed": "加载任务详情失败",
+    "updated": "备份任务已更新",
+    "created": "备份任务已创建",
+    "stopped": "任务已停用",
+    "started": "任务已启用",
+    "toggleFailed": "切换任务状态失败",
+    "running": "已触发备份任务，正在打开执行日志",
+    "runFailed": "触发备份任务失败",
+    "exportedAll": "已导出全部任务",
+    "exportFailed": "导出失败",
+    "listFailed": "加载备份任务失败",
+    "exported": "已导出 {{count}} 个任务"
   }
 }

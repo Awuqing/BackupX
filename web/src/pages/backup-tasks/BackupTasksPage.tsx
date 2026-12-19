@@ -14,6 +14,7 @@ import {
 } from '@arco-design/web-react'
 import { lazy, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import i18n from '../../i18n'
 import { retentionLabel } from '../../components/backup-tasks/retention-label'
 import { canScheduleVerification } from '../../utils/verification'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -139,10 +140,10 @@ export function BackupTasksPage() {
   }, [filteredTasks, selection])
   const hasFilters = !!filters.toString()
   const exportLabel = selectedIds.length
-    ? '导出选中 JSON'
+    ? t('taskList.exportSome')
     : hasFilters
-      ? '导出筛选 JSON'
-      : '导出 JSON'
+      ? t('taskList.exportFilter')
+      : t('taskList.exportAll')
   const graphLabel = t(showGraph ? 'backup.hideGraph' : 'backup.graphTitle')
   const exportIds = selectedIds.length
     ? selectedIds
@@ -191,7 +192,7 @@ export function BackupTasksPage() {
       }
       setError('')
     } catch (loadError) {
-      if (!signal.aborted) setError(resolveErrorMessage(loadError, '加载备份任务失败'))
+      if (!signal.aborted) setError(resolveErrorMessage(loadError, i18n.t('taskList.listFailed')))
     } finally {
       if (currentLoad.current === controller) {
         currentLoad.current = undefined
@@ -220,7 +221,7 @@ export function BackupTasksPage() {
       setEditingTask(detail)
       setDrawerVisible(true)
     } catch (loadError) {
-      Message.error(resolveErrorMessage(loadError, '加载任务详情失败'))
+      Message.error(resolveErrorMessage(loadError, t('taskList.detailFailed')))
     } finally {
       setSubmitting(false)
     }
@@ -233,7 +234,7 @@ export function BackupTasksPage() {
       setDetailTask(detail)
       setDetailVisible(true)
     } catch (loadError) {
-      Message.error(resolveErrorMessage(loadError, '加载任务详情失败'))
+      Message.error(resolveErrorMessage(loadError, t('taskList.detailFailed')))
     } finally {
       setSubmitting(false)
     }
@@ -244,10 +245,10 @@ export function BackupTasksPage() {
     try {
       if (taskId) {
         await updateBackupTask(taskId, value)
-        Message.success('备份任务已更新')
+        Message.success(t('taskList.updated'))
       } else {
         await createBackupTask(value)
-        Message.success('备份任务已创建')
+        Message.success(t('taskList.created'))
       }
       setDrawerVisible(false)
       setEditingTask(null)
@@ -260,20 +261,20 @@ export function BackupTasksPage() {
   async function handleToggle(task: BackupTaskSummary) {
     try {
       await toggleBackupTask(task.id, { enabled: !task.enabled })
-      Message.success(task.enabled ? '任务已停用' : '任务已启用')
+      Message.success(task.enabled ? t('taskList.stopped') : t('taskList.started'))
       await loadData()
     } catch (toggleError) {
-      Message.error(resolveErrorMessage(toggleError, '切换任务状态失败'))
+      Message.error(resolveErrorMessage(toggleError, t('taskList.toggleFailed')))
     }
   }
 
   async function handleRun(task: BackupTaskSummary) {
     try {
       const record = await runBackupTask(task.id)
-      Message.success('已触发备份任务，正在打开执行日志')
+      Message.success(t('taskList.running'))
       navigate(`/backup/records?taskId=${task.id}&recordId=${record.id}`)
     } catch (runError) {
-      Message.error(resolveErrorMessage(runError, '触发备份任务失败'))
+      Message.error(resolveErrorMessage(runError, t('taskList.runFailed')))
     }
   }
 
@@ -282,9 +283,11 @@ export function BackupTasksPage() {
     if (filteredTasks.length === 0) return
     try {
       await exportBackupTasks(exportIds)
-      Message.success(exportIds ? `已导出 ${exportIds.length} 个任务` : '已导出全部任务')
+      Message.success(
+        exportIds ? t('taskList.exported', { count: exportIds.length }) : t('taskList.exportedAll'),
+      )
     } catch (e) {
-      Message.error(resolveErrorMessage(e, '导出失败'))
+      Message.error(resolveErrorMessage(e, t('taskList.exportFailed')))
     }
   }
 
@@ -322,7 +325,7 @@ export function BackupTasksPage() {
 
   async function handleCreateStorageTarget(value: StorageTargetPayload) {
     const result = await createStorageTarget(value)
-    Message.success('存储目标已创建')
+    Message.success(t('storage.created'))
     return result
   }
 

@@ -98,6 +98,13 @@ it('keeps the filter values when switching to English and lets users select paus
   await act(() => setApplicationLanguage('en-US'))
   expect(screen.getByPlaceholderText('Task, node, storage or tag')).toBeInTheDocument()
   expect(screen.getByText('Last run failed')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Export filtered JSON' })).toBeEnabled()
+  expect(screen.getByRole('link', { name: 'Runs' })).toHaveAttribute(
+    'href',
+    '/backup/records?taskId=7',
+  )
+  expect(screen.getByText('Outside window')).toBeInTheDocument()
+  expect(listBackupTasks).toHaveBeenCalledTimes(1)
   expect(screen.queryByText('异地文件')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /Paused/ }))
   expect(await screen.findByText('异地文件')).toBeInTheDocument()

@@ -1378,6 +1378,21 @@
     "intro": "Times are local. Runs outside maintenance windows are skipped.",
     "refresh": "Refresh tasks",
     "create": "New task",
-    "needTarget": "Add or enable a storage target before creating a task."
+    "needTarget": "Add or enable a storage target before creating a task.",
+    "exportSome": "Export selected JSON",
+    "exportFilter": "Export filtered JSON",
+    "exportAll": "Export JSON",
+    "detailFailed": "Could not load task details",
+    "updated": "Backup task updated",
+    "created": "Backup task created",
+    "stopped": "Task paused",
+    "started": "Task enabled",
+    "toggleFailed": "Could not change the task status",
+    "running": "Backup started. Opening the run log…",
+    "runFailed": "Could not start the backup",
+    "exportedAll": "All tasks exported",
+    "exportFailed": "Could not export tasks",
+    "listFailed": "Could not load backup tasks",
+    "exported": "Tasks exported · {{count}}"
   }
 }
