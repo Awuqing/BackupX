@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"slices"
+	"strconv"
+	"strings"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
@@ -91,6 +93,13 @@ func (s *SettingsService) GetAll(ctx context.Context) (map[string]string, error)
 }
 
 func (s *SettingsService) Update(ctx context.Context, settings map[string]string) (map[string]string, error) {
+	// 在写入其他字段前检查清理周期，避免不合法的保留期被默认为永久保留。
+	if raw, ok := settings[SettingKeyAuditRetentionDays]; ok {
+		days, err := strconv.Atoi(strings.TrimSpace(raw))
+		if err != nil || days < 0 || days > 3650 {
+			return nil, apperror.BadRequest("SETTINGS_RETENTION_INVALID", "审计保留期须为 0 到 3650 的整数天数", err)
+		}
+	}
 	auditWebhookTouched := false
 	for key, value := range settings {
 		isWebhook := key == SettingKeyAuditWebhookURL || key == SettingKeyAuditWebhookSecret

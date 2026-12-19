@@ -68,3 +68,21 @@ func TestSettingsExposeOnlyPublicFields(t *testing.T) {
 		t.Fatal("internal configuration changed")
 	}
 }
+
+func TestSettingsRejectInvalidRetentionBeforeOtherWrites(t *testing.T) {
+	ctx := context.Background()
+	svc := NewSettingsService(settingsTestStore(t))
+	for _, raw := range []string{"-1", "3651", "1.5", "abc", ""} {
+		if _, err := svc.Update(ctx, map[string]string{SettingKeyAuditRetentionDays: raw, SettingKeySiteName: "partial"}); err == nil {
+			t.Fatalf("accepted %q", raw)
+		}
+	}
+	if got, err := svc.GetAll(ctx); err != nil || len(got) != 0 {
+		t.Fatalf("saved partial settings: %v %v", got, err)
+	}
+	for _, raw := range []string{"0", "3650"} {
+		if _, err := svc.Update(ctx, map[string]string{SettingKeyAuditRetentionDays: raw}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
