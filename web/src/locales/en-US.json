@@ -1549,7 +1549,7 @@
     "mongoName": "Enter the MongoDB database name without collection names, paths, spaces, double quotes or dollar signs.",
     "hanaName": "Use letters, numbers and underscores for the SAP HANA database name.",
     "mongoTools": "Back up one database per task. Install MongoDB Database Tools 100.3.0 or later on the execution node.",
-    "hanaTenant": "Enter one tenant database name or SYSTEMDB using letters, numbers and underscores.",
+    "hanaTenant": "Enter one tenant name or SYSTEMDB using letters, numbers and underscores. The execution node needs SAP HANA Client 2.5 or later.",
     "hanaEndpoint": "The instance number appears in logs only. The host and port determine the connection.",
     "hanaViaSystem": "Connect through SYSTEMDB",
     "hanaViaHint": "Enter the SYSTEMDB port and account. To restore a tenant, connect through SYSTEMDB and take the target tenant offline first.",
