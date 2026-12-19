@@ -2,9 +2,10 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -183,8 +184,9 @@ func (s *ReplicationService) Start(ctx context.Context, backupRecordID, destTarg
 		return nil, apperror.Internal("REPLICATION_CREATE_FAILED", "无法创建复制记录", err)
 	}
 	repForRun := *rep
+	expectedSize, expectedChecksum := record.FileSize, strings.TrimSpace(record.Checksum)
 	if !s.async(func(runCtx context.Context) {
-		s.executeReplication(runCtx, &repForRun)
+		s.executeReplication(runCtx, &repForRun, expectedSize, expectedChecksum)
 	}) {
 		message := "服务正在关闭，复制任务未启动"
 		if finalizeErr := s.finalizeReplication(ctx, rep, model.ReplicationStatusFailed, message, 0); finalizeErr != nil {
@@ -197,7 +199,7 @@ func (s *ReplicationService) Start(ctx context.Context, backupRecordID, destTarg
 }
 
 // executeReplication 实际执行：下载源对象到本地临时文件 → 上传到目标存储。
-func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.ReplicationRecord) {
+func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.ReplicationRecord, expectedSize int64, expectedChecksum string) {
 	if rep == nil {
 		s.logger.Error("replication record is nil")
 		return
@@ -240,44 +242,57 @@ func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.
 		errMessage = err.Error()
 		return
 	}
-	tempDir, err := os.MkdirTemp(s.tempDir, "replicate-*")
+	file, err := os.CreateTemp(s.tempDir, "replicate-*")
 	if err != nil {
-		errMessage = err.Error()
+		errMessage = fmt.Sprintf("创建复制临时文件失败: %v", err)
 		return
 	}
-	defer os.RemoveAll(tempDir)
+	defer func() {
+		if cleanupErr := errors.Join(file.Close(), os.Remove(file.Name())); cleanupErr != nil {
+			s.logger.Warn("clean up replication file failed", zap.Uint("replication_id", rep.ID), zap.Error(cleanupErr))
+		}
+	}()
 
 	reader, err := sourceProvider.Download(ctx, rep.StoragePath)
 	if err != nil {
 		errMessage = fmt.Sprintf("下载源对象失败: %v", err)
 		return
 	}
-	localPath := filepath.Join(tempDir, filepath.Base(rep.StoragePath))
-	if err := writeReaderToFile(localPath, reader); err != nil {
-		errMessage = fmt.Sprintf("写入临时文件失败: %v", err)
+	// 下载时就校验，避免将已损坏的源文件覆盖到可用的副本上。
+	source := newHashingReader(reader)
+	size, copyErr := io.Copy(file, source)
+	if err := errors.Join(copyErr, reader.Close()); err != nil {
+		errMessage = fmt.Sprintf("下载源对象失败: %v", err)
 		return
 	}
-	info, err := os.Stat(localPath)
-	if err != nil {
-		errMessage = err.Error()
+	if expectedSize > 0 && size != expectedSize {
+		errMessage = fmt.Sprintf("复制源大小不匹配，预期 %d bytes，实际 %d bytes", expectedSize, size)
 		return
 	}
-	fileSize = info.Size()
-	file, err := os.Open(localPath)
-	if err != nil {
-		errMessage = err.Error()
+	checksum := source.Sum()
+	if expectedChecksum != "" && !strings.EqualFold(checksum, expectedChecksum) {
+		errMessage = "复制源 SHA-256 不匹配，已停止上传"
 		return
 	}
-	defer file.Close()
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		errMessage = fmt.Sprintf("读取复制临时文件失败: %v", err)
+		return
+	}
+	transmitted := newHashingReader(file)
 	meta := map[string]string{
 		"replicationId": strconv.FormatUint(uint64(rep.ID), 10),
 		"sourceRecord":  strconv.FormatUint(uint64(rep.BackupRecordID), 10),
 	}
-	if err := destProvider.Upload(ctx, rep.StoragePath, file, fileSize, meta); err != nil {
+	if err := destProvider.Upload(ctx, rep.StoragePath, transmitted, size, meta); err != nil {
 		errMessage = fmt.Sprintf("上传到目标存储失败: %v", err)
 		return
 	}
-	rep.Checksum = "" // 可选：调用方可按需复算 SHA-256
+	if transmitted.n != size || transmitted.Sum() != checksum {
+		errMessage = "复制上传流与源文件不一致"
+		return
+	}
+	fileSize = size
+	rep.Checksum = checksum
 	status = model.ReplicationStatusSuccess
 }
 

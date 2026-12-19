@@ -135,6 +135,9 @@ func TestReplicationService_MirrorsToDestTarget(t *testing.T) {
 	if final.Status != model.ReplicationStatusSuccess {
 		t.Fatalf("expected replication success, got %s (err=%s)", final.Status, final.ErrorMessage)
 	}
+	if final.Checksum != backupDetail.Checksum || final.FileSize != backupDetail.FileSize {
+		t.Fatalf("copied digest or size does not match source: %+v", final)
+	}
 	if countFiles(t, h.destDir) == 0 {
 		t.Fatal("dest store should contain the replicated object")
 	}
@@ -215,5 +218,52 @@ func TestAutomaticReplicationReadsFinalizedSource(t *testing.T) {
 		if err != nil || sum != source.Checksum {
 			t.Fatalf("artifact does not match original checksum: %v", err)
 		}
+	}
+}
+
+func TestReplicationRejectsCorruptSourceBeforeUpload(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		reason string
+	}{
+		{"truncated", "大小不匹配"}, {"same size", "SHA-256"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newReplicationTestHarness(t)
+			ctx := context.Background()
+			h.repl.async = func(job func(context.Context)) bool { job(ctx); return true }
+			source, err := h.execution.RunTaskByIDSync(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(h.srcDir, filepath.FromSlash(source.StoragePath))
+			original, err := os.ReadFile(path)
+			if err != nil || len(original) == 0 {
+				t.Fatalf("cannot read test artifact: %v", err)
+			}
+			if tc.name == "truncated" {
+				original = original[:len(original)-1]
+			} else {
+				original[0] ^= 1
+			}
+			if err := os.WriteFile(path, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			rep, err := h.repl.Start(ctx, source.ID, 2, "tester")
+			if err != nil {
+				t.Fatal(err)
+			}
+			final, err := h.repl.Get(ctx, rep.ID)
+			if err != nil || final.Status != model.ReplicationStatusFailed || !strings.Contains(final.ErrorMessage, tc.reason) {
+				t.Fatalf("corrupt source: %+v %v", final, err)
+			}
+			if _, err := os.Stat(filepath.Join(h.destDir, filepath.FromSlash(source.StoragePath))); !os.IsNotExist(err) {
+				t.Fatalf("unexpected destination file: %v", err)
+			}
+			residual, err := filepath.Glob(filepath.Join(h.repl.tempDir, "replicate-*"))
+			if err != nil || len(residual) != 0 {
+				t.Fatalf("temporary file cleanup: %v %v", residual, err)
+			}
+		})
 	}
 }
