@@ -627,9 +627,9 @@ export function BackupTaskFormDrawer({
             </div>
             {draft.type === 'mysql' && (
               <div>
-                <Typography.Text>MySQL 日志增量 / 指定时间点恢复（PITR）</Typography.Text>
+                <Typography.Text>{t('taskForm.pitr')}</Typography.Text>
                 <Switch
-                  aria-label="启用 MySQL 指定时间点恢复"
+                  aria-label={t('taskForm.pitrToggle')}
                   disabled={Boolean(draft.nodePoolTag?.trim()) && !mysqlPitrEnabled}
                   checked={mysqlPitrEnabled}
                   onChange={(mysqlPitr) =>
@@ -641,28 +641,32 @@ export function BackupTaskFormDrawer({
                 />
                 {draft.nodePoolTag?.trim() && (
                   <Typography.Paragraph type="secondary">
-                    指定时间点恢复需要固定节点，请返回上一步清空服务器池标签。
+                    {t('taskForm.pitrPool')}
                   </Typography.Paragraph>
                 )}
                 {mysqlPitrEnabled && (
                   <Space direction="vertical" style={{ width: '100%', marginTop: 8 }}>
                     <Typography.Text type="secondary">
-                      备份整个 MySQL 实例（数据库名称为 *）。周期性创建全量基线，其间归档基线以来的
-                      binlog；恢复自动应用基线与日志。 需要 MySQL 8.0+ 客户端工具、开启 binlog
-                      和复制读取权限；仅保证 InnoDB，备份期间避免 DDL。归档间隔由任务计划决定。
+                      {t('taskForm.pitrDescription')}
                     </Typography.Text>
-                    <InputNumber
-                      prefix="全量间隔（小时）"
-                      min={1}
-                      max={720}
-                      precision={0}
-                      value={Number(draft.extraConfig?.fullIntervalHours ?? 24)}
-                      onChange={(fullIntervalHours) =>
-                        updateDraft({
-                          extraConfig: { ...draft.extraConfig, fullIntervalHours },
-                        })
-                      }
-                    />
+                    <Typography.Text type="secondary">
+                      {t('taskForm.pitrRequirements')}
+                    </Typography.Text>
+                    <div>
+                      <Typography.Text>{t('taskForm.pitrHours')}</Typography.Text>
+                      <InputNumber
+                        aria-label={t('taskForm.pitrHours')}
+                        min={1}
+                        max={720}
+                        precision={0}
+                        value={Number(draft.extraConfig?.fullIntervalHours ?? 24)}
+                        onChange={(fullIntervalHours) =>
+                          updateDraft({
+                            extraConfig: { ...draft.extraConfig, fullIntervalHours },
+                          })
+                        }
+                      />
+                    </div>
                   </Space>
                 )}
               </div>
@@ -670,7 +674,7 @@ export function BackupTaskFormDrawer({
             <div>
               <Typography.Text>{t('backup.dbName')}</Typography.Text>
               {mysqlPitrEnabled ? (
-                <Input aria-label={t('backup.dbName')} value="*（整个实例）" readOnly />
+                <Input aria-label={t('backup.dbName')} value={t('taskForm.pitrAll')} readOnly />
               ) : !hasPool && (draft.type === 'mysql' || draft.type === 'postgresql') ? (
                 <DatabasePicker
                   dbType={draft.type}

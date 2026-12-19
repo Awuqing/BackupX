@@ -1506,7 +1506,14 @@
     "patternExample": "每行一条，例如\nnode_modules\n*.log",
     "dbHostExample": "例如：127.0.0.1",
     "dbUserExample": "例如：backup",
-    "dbExample": "例如：app_prod"
+    "dbExample": "例如：app_prod",
+    "pitr": "MySQL 日志增量 / 指定时间点恢复（PITR）",
+    "pitrToggle": "启用 MySQL 指定时间点恢复",
+    "pitrPool": "指定时间点恢复需要固定节点，请返回上一步清空服务器池标签。",
+    "pitrHours": "全量间隔（小时）",
+    "pitrAll": "*（整个实例）",
+    "pitrDescription": "按下方间隔备份整个实例。其余计划执行时归档自全量备份以来的 binlog，恢复时会依次应用全量备份与日志。",
+    "pitrRequirements": "需要 MySQL 8.0 或更新版客户端、binlog 和复制读取权限。仅保证 InnoDB 一致性，备份时请避免 DDL 操作。"
   },
   "databasePicker": {
     "placeholder": "数据库名称（多个以逗号分隔）",

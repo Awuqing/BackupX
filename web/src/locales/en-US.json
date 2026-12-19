@@ -1506,7 +1506,14 @@
     "patternExample": "One pattern per line, e.g.\nnode_modules\n*.log",
     "dbHostExample": "e.g. 127.0.0.1",
     "dbUserExample": "e.g. backup",
-    "dbExample": "e.g. app_prod"
+    "dbExample": "e.g. app_prod",
+    "pitr": "MySQL binary logs and point-in-time recovery (PITR)",
+    "pitrToggle": "Enable MySQL point-in-time recovery",
+    "pitrPool": "Point-in-time recovery requires a fixed server. Clear the pool label in the previous step.",
+    "pitrHours": "Full backup interval (hours)",
+    "pitrAll": "* (entire instance)",
+    "pitrDescription": "Back up the entire instance at the interval below. Other scheduled runs archive binary logs since the last full backup. Recovery applies the full backup followed by the logs.",
+    "pitrRequirements": "Requires MySQL 8.0 or newer client tools, binary logging and replication read privileges. Only InnoDB is covered by the consistency guarantee. Avoid DDL during backups."
   },
   "databasePicker": {
     "placeholder": "Database names, separated by commas",
