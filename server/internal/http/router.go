@@ -256,6 +256,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		notifications.GET("/:id", notificationHandler.Get)
 		notifications.POST("", RequireNotViewer(), notificationHandler.Create)
 		notifications.PUT("/:id", RequireNotViewer(), notificationHandler.Update)
+		notifications.PUT("/:id/login-otp", RequireRole("admin"), notificationHandler.SetLoginOTP)
 		notifications.DELETE("/:id", RequireNotViewer(), notificationHandler.Delete)
 		notifications.POST("/test", RequireNotViewer(), notificationHandler.Test)
 		notifications.POST("/:id/test", RequireNotViewer(), notificationHandler.TestSaved)
