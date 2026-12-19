@@ -35,6 +35,12 @@ Before an upgrade, host migration, or security-key change:
 - Optionally export task definitions for human review. Task export excludes database passwords and storage credentials, so it is not a replacement for the database snapshot.
 - Define the rollback decision and maintenance-window deadline before starting.
 
+### Protect existing credentials
+
+Older task templates, audit Webhook settings and historical remote command records may contain unencrypted values. Keep the database, logs, configuration and snapshots private. Review who could access them before sharing any diagnostic data. After upgrading, re-save affected templates and the audit Webhook using the console. New writes use the configuration encryption key. Completed historical commands and old snapshots are left untouched.
+
+If access may have been wider than intended, review affected credentials and sessions with their owners. Preserve the keys required to decrypt existing backups and configurations. Verify recovery in an isolated environment before changing keys.
+
 ### Check sign-in delivery before switching versions
 
 Run [`backupx otp-channels --check`](../reference/cli#backupx-otp-channels) with the new binary against a protected copy of the current database. Older alert channels start unassigned. Before switching versions, verify an administrator can sign in independently of email and SMS. Confirm the SMTP address or the full trusted SMS gateway URL with the channel owner.
