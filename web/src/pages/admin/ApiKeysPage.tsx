@@ -61,7 +61,7 @@ export function ApiKeysPage() {
         {
           label: t('access.totalKeys'),
           value: result ? items.length : '—',
-          detail: result ? t('access.unusedCount', { count: count('unused') }) : '—',
+          detail: result ? t('access.disabledCount', { count: count('disabled') }) : '—',
           select: () => select(),
           active: !filter.active,
         },
@@ -82,7 +82,7 @@ export function ApiKeysPage() {
         {
           label: t('access.expired'),
           value: result ? count('expired') : '—',
-          detail: result ? t('access.disabledCount', { count: count('disabled') }) : '—',
+          detail: t('access.cannotEnable'),
           select: () => select('expired'),
           active: isSelected('expired'),
         },

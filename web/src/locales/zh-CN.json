@@ -1076,6 +1076,9 @@
     "searchKeys": "搜索名称、前缀、创建人或编号",
     "enableHint": "启用后，持有该密钥的程序将能再次按原角色访问系统。",
     "disableHint": "使用该密钥的程序将暂停访问。到期前仍可重新启用。",
-    "revokeHint": "撤销后无法恢复，使用该密钥的程序将失去访问权限。"
+    "revokeHint": "撤销后无法恢复，使用该密钥的程序将失去访问权限。",
+    "cannotEnable": "到期后不可重新启用",
+    "days_one": "{{count}} 天",
+    "days_other": "{{count}} 天"
   }
 }

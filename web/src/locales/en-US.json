@@ -1076,6 +1076,9 @@
     "searchKeys": "Name, prefix, creator or ID",
     "enableHint": "Programs using this key will regain access with its assigned role.",
     "disableHint": "Programs using this key will lose access until it is re-enabled. Expired keys cannot be enabled.",
-    "revokeHint": "Revocation is permanent. Programs using this key will lose access."
+    "revokeHint": "Revocation is permanent. Programs using this key will lose access.",
+    "cannotEnable": "Cannot be re-enabled",
+    "days_one": "{{count}} day",
+    "days_other": "{{count}} days"
   }
 }
