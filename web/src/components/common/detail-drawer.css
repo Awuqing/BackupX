@@ -32,6 +32,19 @@
 .bx-detail-drawer dd {
   margin: 0;
   white-space: pre-line;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bx-detail-status {
+  margin: 0 0 14px;
+}
+.bx-detail-drawer .arco-alert {
+  margin-bottom: 12px;
+}
+.bx-detail-drawer dd .arco-typography {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .bx-detail-drawer .arco-drawer-footer {
   height: auto;
