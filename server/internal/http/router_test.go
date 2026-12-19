@@ -189,6 +189,9 @@ func newTestHTTPRouter(t *testing.T) (http.Handler, *service.AuthService) {
 	tasks := repository.NewBackupTaskRepository(db)
 	records := repository.NewBackupRecordRepository(db)
 	cipher := codec.NewConfigCipher(resolved.EncryptionKey)
+	taskService := service.NewBackupTaskService(tasks, targets, cipher)
+	nodes := repository.NewNodeRepository(db)
+	taskService.SetNodeRepository(nodes)
 	storageService := service.NewStorageTargetService(targets, nil, storage.NewRegistry(storageRclone.NewLocalDiskFactory()), cipher)
 	storageService.SetBackupRecordRepository(records)
 	storageService.SetBackupTaskRepository(tasks)
@@ -200,7 +203,8 @@ func newTestHTTPRouter(t *testing.T) (http.Handler, *service.AuthService) {
 		AuditService:         audit,
 		NotificationService:  service.NewNotificationService(repository.NewNotificationRepository(db), notify.NewRegistry(notify.NewWebhookNotifier()), cipher),
 		StorageTargetService: storageService,
-		BackupTaskService:    service.NewBackupTaskService(tasks, targets, cipher),
+		BackupTaskService:    taskService,
+		TaskExportService:    service.NewTaskExportService(taskService, tasks, targets, nodes),
 		DashboardService:     service.NewDashboardService(tasks, records, targets),
 		BackupRecordService:  service.NewBackupRecordService(records, nil, nil),
 		RestoreService:       service.NewRestoreService(repository.NewRestoreRecordRepository(db), records, tasks, targets, nil, nil, nil, nil, cipher, nil, tempDir, 1),
