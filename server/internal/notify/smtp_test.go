@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/textproto"
+	"strings"
 	"testing"
 	"time"
 )
@@ -52,5 +54,88 @@ func TestSMTPValidatesDestinationBeforeDialing(t *testing.T) {
 	config["to"] = " , , "
 	if mail.Validate(config) == nil {
 		t.Fatal("accepted empty list")
+	}
+}
+
+func TestSMTPDeliveryAndNegotiation(t *testing.T) {
+	for _, scenario := range []string{"success", "refuse-auth", "wait-data", "starttls"} {
+		t.Run(scenario, func(t *testing.T) {
+			config := smtpConfig(587)
+			if scenario == "refuse-auth" {
+				config["username"] = "sender"
+				config["password"] = "fixture"
+			}
+			conn, peer := net.Pipe()
+			if err := peer.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			server := textproto.NewConn(peer)
+			defer func() {
+				if err := server.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- sendSMTP(ctx, conn, config, Message{Title: "fixture", Body: "hello\n.line two"}) }()
+			reply := func(text string) {
+				t.Helper()
+				if err := server.PrintfLine("%s", text); err != nil {
+					t.Fatalf("reply %s: %v", text, err)
+				}
+			}
+			read := func(want string) {
+				t.Helper()
+				line, err := server.ReadLine()
+				if err != nil || line != want {
+					t.Fatalf("expected %q got %q: %v", want, line, err)
+				}
+			}
+			reply("220 relay")
+			read("EHLO localhost")
+			if scenario == "starttls" {
+				reply("250-relay")
+				reply("250 STARTTLS")
+				read("STARTTLS")
+				reply("454 TLS unavailable")
+				if err := <-done; err == nil || !strings.Contains(err.Error(), "starttls") {
+					t.Fatalf("ignored failed upgrade: %v", err)
+				}
+				return
+			}
+			reply("250 relay")
+			if scenario == "refuse-auth" {
+				if err := <-done; err == nil || !strings.Contains(err.Error(), "AUTH") {
+					t.Fatalf("continued without AUTH: %v", err)
+				}
+				return
+			}
+			read("MAIL FROM:<from@example.org>")
+			reply("250 ok")
+			for _, to := range []string{"a@example.org", "b@example.org"} {
+				read("RCPT TO:<" + to + ">")
+				reply("250 ok")
+			}
+			read("DATA")
+			reply("354 send")
+			data, err := server.ReadDotBytes()
+			if err != nil || !strings.Contains(string(data), "hello\n.line two") || !strings.Contains(string(data), "To: a@example.org, b@example.org") {
+				t.Fatalf("SMTP message: %q %v", data, err)
+			}
+			if scenario == "wait-data" {
+				cancel()
+				if err := <-done; !errors.Is(err, context.Canceled) {
+					t.Fatalf("DATA cancellation: %v", err)
+				}
+				return
+			}
+			reply("250 delivered")
+			read("QUIT")
+			reply("221 bye")
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
