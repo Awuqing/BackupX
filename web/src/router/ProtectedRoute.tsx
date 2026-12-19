@@ -13,7 +13,7 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
   const location = useLocation()
 
   if (!bootstrapped || status === 'loading') {
-    return <FullPageLoading tip="正在验证登录状态..." />
+    return <FullPageLoading />
   }
 
   if (status !== 'authenticated') {

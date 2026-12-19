@@ -138,7 +138,8 @@
     "authenticatorHint": "Six-digit code or recovery code",
     "deliveredHint": "Enter the code you received",
     "deliveredLabel": "Sign-in code",
-    "deliveryError": "Code delivery failed. Ask your administrator to check the channel."
+    "deliveryError": "Code delivery failed. Ask your administrator to check the channel.",
+    "checkingSession": "Checking your session…"
   },
   "dashboard": {
     "title": "Dashboard",

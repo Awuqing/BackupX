@@ -138,7 +138,8 @@
     "authenticatorHint": "6 位动态码或恢复码",
     "deliveredHint": "输入收到的验证码",
     "deliveredLabel": "登录验证码",
-    "deliveryError": "验证码发送失败，请联系管理员检查投递配置。"
+    "deliveryError": "验证码发送失败，请联系管理员检查投递配置。",
+    "checkingSession": "正在验证登录状态…"
   },
   "dashboard": {
     "title": "仪表盘",
