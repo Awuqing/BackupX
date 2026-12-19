@@ -2,7 +2,8 @@ import { Button, Input, Select, Space, Typography } from '@arco-design/web-react
 import { useMemo, useState } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
-import { parseSimpleSchedule, type SimpleSchedule } from './simple-schedule'
+import { parseSimpleSchedule } from './simple-schedule'
+import { describeCron } from './schedule-labels'
 
 export interface CronInputProps {
   value?: string
@@ -52,36 +53,6 @@ const DAY_OPTIONS = Array.from({ length: 31 }, (_, i) => ({
 }))
 
 type ScheduleMode = 'daily' | 'weekly' | 'monthly' | 'interval'
-
-const weekdayKeys = [
-  'cron.sun',
-  'cron.mon',
-  'cron.tue',
-  'cron.wed',
-  'cron.thu',
-  'cron.fri',
-  'cron.sat',
-]
-
-function describeCron(schedule: SimpleSchedule, t: TFunction) {
-  const { hour, minute, mode, day, weekdays, unit, step } = schedule
-  const time = [hour, minute].map((value) => String(value).padStart(2, '0')).join(':')
-  switch (mode) {
-    case 'weekly':
-      return t('cron.everyWeek', {
-        days: weekdays.map((value) => t(weekdayKeys[value])).join(t('cron.separator')),
-        time,
-      })
-    case 'monthly':
-      return t('cron.everyMonth', { day, time })
-    case 'daily':
-      return t('cron.everyDay', { time })
-    case 'interval':
-      if (unit === 'minutes')
-        return t(step === 1 ? 'cron.eachMinute' : 'cron.byMinutes', { count: step })
-      return t(step === 1 ? 'cron.eachHour' : 'cron.byHours', { count: step, minute })
-  }
-}
 
 export function CronInput({ value, onChange, allowManual = true }: CronInputProps) {
   const [localExpr, setLocalExpr] = useState('')
