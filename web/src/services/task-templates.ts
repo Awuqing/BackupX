@@ -28,6 +28,7 @@ export interface TaskTemplateVariables {
   sourcePath?: string
   sourcePaths?: string[]
   dbHost?: string
+  dbPassword?: string
   dbName?: string
   dbPath?: string
   tags?: string

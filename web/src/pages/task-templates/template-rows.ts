@@ -1,5 +1,6 @@
 import type { BackupTaskPayload } from '../../types/backup-tasks'
-import type { TaskTemplateVariables } from '../../services/task-templates'
+import type { TaskTemplateDetail, TaskTemplateVariables } from '../../services/task-templates'
+import { hasDatabasePassword } from '../../components/backup-tasks/database-login'
 
 export const templateLimit = 100
 
@@ -7,8 +8,26 @@ export interface TaskRow {
   name: string
   source?: string
   database?: string
+  dbPassword?: string
   tags?: string
   nodeId?: number
+}
+
+export function needsRowPassword(row: TaskRow, { payload, maskedFields }: TaskTemplateDetail) {
+  if (payload.type === 'file' || payload.type === 'sqlite') return false
+  if (!maskedFields?.includes('dbPassword')) return true
+  const host = row.source?.trim()
+  if (host && host !== payload.dbHost.trim()) return true
+  return (
+    row.nodeId !== undefined &&
+    (row.nodeId !== (payload.nodeId ?? 0) || !!payload.nodePoolTag?.trim())
+  )
+}
+
+export function updateTaskRow(row: TaskRow, patch: Partial<TaskRow>): TaskRow {
+  const next = { ...row, ...patch }
+  if (next.nodeId !== row.nodeId || next.source !== row.source) next.dbPassword = undefined
+  return next
 }
 
 export function wholeInstance(payload: BackupTaskPayload) {
@@ -36,17 +55,21 @@ export function taskVariables(row: TaskRow, payload: BackupTaskPayload) {
     if (source) value.dbPath = source
   } else {
     if (source) value.dbHost = source
+    if (hasDatabasePassword(row.dbPassword)) value.dbPassword = row.dbPassword
     if (!wholeInstance(payload) && row.database?.trim()) value.dbName = row.database.trim()
   }
   return value
 }
 
-export function rowIssue(rows: TaskRow[]) {
+export function rowIssue(rows: TaskRow[], detail?: TaskTemplateDetail) {
   const names = new Set<string>()
   for (const [index, row] of rows.entries()) {
     const name = row.name.trim()
     if (!name || Array.from(name).length > 100) return { key: 'invalidName', row: index + 1 }
     if (names.has(name)) return { key: 'duplicate', row: index + 1 }
+    if (detail && needsRowPassword(row, detail) && !hasDatabasePassword(row.dbPassword)) {
+      return { key: 'needsPassword', row: index + 1 }
+    }
     names.add(name)
   }
 }

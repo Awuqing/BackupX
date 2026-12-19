@@ -1,8 +1,37 @@
 import { expect, it } from 'vitest'
 import type { BackupTaskPayload } from '../../types/backup-tasks'
-import { defaultSource, parseTaskRows, rowIssue, taskVariables } from './template-rows'
+import type { TaskTemplateDetail } from '../../services/task-templates'
+import {
+  defaultSource,
+  parseTaskRows,
+  rowIssue,
+  taskVariables,
+  updateTaskRow,
+} from './template-rows'
 
 const file = { type: 'file', sourcePath: '/old', sourcePaths: ['/a', '/b'] } as BackupTaskPayload
+
+it('requires a new password per changed login and excludes it from pasted rows', () => {
+  const detail = {
+    payload: { type: 'mysql', dbHost: 'db.invalid', nodePoolTag: 'east', nodeId: 0 },
+    maskedFields: ['dbPassword'],
+  } as TaskTemplateDetail
+  const row = { name: 'DB', source: ' db.invalid ', database: 'ledger' }
+  expect(rowIssue([row], detail)).toBeUndefined()
+  expect(rowIssue([{ ...row, nodeId: 0 }], detail)).toEqual({ key: 'needsPassword', row: 1 })
+  expect(rowIssue([{ ...row, nodeId: 2, dbPassword: '********' }], detail)).toEqual({
+    key: 'needsPassword',
+    row: 1,
+  })
+  expect(rowIssue([row], { ...detail, maskedFields: [] })).toEqual({ key: 'needsPassword', row: 1 })
+  const changed = { ...row, source: 'other.invalid', dbPassword: ' test-only ' }
+  expect(rowIssue([changed], detail)).toBeUndefined()
+  expect(taskVariables(changed, detail.payload).dbPassword).toBe(' test-only ')
+  expect(updateTaskRow(changed, { nodeId: 3 }).dbPassword).toBeUndefined()
+  expect(updateTaskRow(changed, { source: 'other2.invalid' }).dbPassword).toBeUndefined()
+  expect(updateTaskRow(changed, { database: 'orders' }).dbPassword).toBe(' test-only ')
+  expect(parseTaskRows('A\thost\torders\tsecret', true)).toEqual({ issue: 'pasteColumns' })
+})
 it('omits inherited values and explicitly replaces all file roots', () => {
   expect(defaultSource(file)).toBe('/a\n/b')
   expect(taskVariables({ name: ' Inherit ', source: '  ' }, file)).toEqual({ name: 'Inherit' })
