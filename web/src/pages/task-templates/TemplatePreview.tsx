@@ -34,9 +34,7 @@ export function TemplatePreview({
       <section className="bx-template-preview">
         <div className="bx-actions">
           <span>{detail.name}</span>
-          <Tag size="small">
-            {payload.type === 'file' ? t('backup.typeFile') : getBackupTaskTypeLabel(payload.type)}
-          </Tag>
+          <Tag size="small">{getBackupTaskTypeLabel(payload.type, t)}</Tag>
           <Tag color={payload.enabled ? 'green' : 'gray'} size="small">
             {t(payload.enabled ? 'template.active' : 'template.paused')}
           </Tag>

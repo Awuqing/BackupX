@@ -245,7 +245,7 @@
     "runNow": "立即执行",
     "enable": "启用",
     "disable": "禁用",
-    "typeFile": "文件/目录",
+    "typeFile": "文件目录",
     "typeMySQL": "MySQL",
     "typeSQLite": "SQLite",
     "typePostgreSQL": "PostgreSQL",

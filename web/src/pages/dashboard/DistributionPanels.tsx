@@ -101,7 +101,7 @@ export function DistributionPanels({
     count(
       types,
       '/backup/tasks?type=' + encodeURIComponent(task.type),
-      task.type === 'file' ? t('dashboard.file') : getBackupTaskTypeLabel(task.type),
+      task.type === 'file' ? t('dashboard.file') : getBackupTaskTypeLabel(task.type, t),
     )
     if (task.nodePoolTag) {
       count(

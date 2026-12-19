@@ -2,7 +2,7 @@ import { Button, Empty, Table, Tag } from '@arco-design/web-react'
 import type { ColumnProps } from '@arco-design/web-react/es/Table'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
-import { backupTaskTypeOptions } from '../../components/backup-tasks/field-config'
+import { getBackupTaskTypeLabel } from '../../components/backup-tasks/field-config'
 import type { TaskTemplateSummary } from '../../services/task-templates'
 import { formatUtcTime } from '../../utils/format'
 
@@ -28,11 +28,7 @@ export function TemplateTable({ items, loading, busy, write, open, remove }: Pro
           <div className="bx-stack">
             <div className="bx-actions">
               <span>{item.name}</span>
-              <Tag size="small">
-                {type === 'file'
-                  ? t('backup.typeFile')
-                  : (backupTaskTypeOptions.find((o) => o.value === type)?.label ?? type)}
-              </Tag>
+              <Tag size="small">{getBackupTaskTypeLabel(type, t)}</Tag>
               <span className="bx-muted">#{item.id}</span>
             </div>
             {item.description && <span className="bx-muted">{item.description}</span>}

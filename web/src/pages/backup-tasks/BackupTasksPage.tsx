@@ -353,7 +353,7 @@ export function BackupTasksPage() {
             {task.name}
           </button>
           <div className="bx-muted">
-            {getBackupTaskTypeLabel(task.type)} ·{' '}
+            {getBackupTaskTypeLabel(task.type, t)} ·{' '}
             {task.nodePoolTag ? '节点池 ' + task.nodePoolTag : task.nodeName || '本机'}
           </div>
           <div className="bx-actions">
@@ -443,7 +443,7 @@ export function BackupTasksPage() {
         <div className="bx-stack">
           <span className="bx-mobile-label">最近执行</span>
           <Tag color={getBackupTaskStatusColor(task.lastStatus)} size="small">
-            {getBackupTaskStatusLabel(task.lastStatus) || '未执行'}
+            {getBackupTaskStatusLabel(task.lastStatus, t) || '未执行'}
           </Tag>
           {task.lastRunAt && (
             <time className="bx-muted" dateTime={task.lastRunAt}>
@@ -623,7 +623,7 @@ export function BackupTasksPage() {
               allowClear
               placeholder="全部类型"
               style={{ width: 148 }}
-              options={[...backupTaskTypeOptions]}
+              options={backupTaskTypeOptions(t)}
               value={filters.get('type') || undefined}
               onChange={(value) => changeFilter('type', value)}
             />

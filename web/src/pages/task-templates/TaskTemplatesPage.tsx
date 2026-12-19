@@ -55,7 +55,8 @@ export function TaskTemplatesPage() {
 
   const keyword = params.get('q') ?? ''
   const id = positiveId(params.get('templateId'))
-  const type = backupTaskTypeOptions.find((item) => item.value === params.get('type'))?.value
+  const types = backupTaskTypeOptions(t)
+  const type = types.find((item) => item.value === params.get('type'))?.value
   const needle = keyword.trim().toLowerCase()
   const items = (result ?? []).filter(
     (item) =>
@@ -167,9 +168,7 @@ export function TaskTemplatesPage() {
             style={{ width: 180 }}
             allowClear
             value={type}
-            options={backupTaskTypeOptions.map((option) =>
-              option.value === 'file' ? { ...option, label: t('backup.typeFile') } : option,
-            )}
+            options={types}
             onChange={(type) => change({ type })}
           />
           {id && <span className="bx-muted">#{id}</span>}

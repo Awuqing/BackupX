@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { backupTaskTypeOptions } from '../../components/backup-tasks/field-config'
+import { getBackupTaskTypeLabel } from '../../components/backup-tasks/field-config'
 import type { TaskFile } from './task-import'
 
 function describe(value: unknown): string {
@@ -16,10 +16,7 @@ interface Props {
 export function TaskImportSummary({ task, preview, keepActive }: Props) {
   const { t } = useTranslation()
   const kind = describe(task.type).trim().toLowerCase()
-  const type =
-    kind === 'file'
-      ? t('backup.typeFile')
-      : backupTaskTypeOptions.find(({ value }) => value === kind)?.label || kind
+  const type = getBackupTaskTypeLabel(kind, t)
   const pool = describe(task.nodePoolTag)
   const node = pool
     ? t('transfer.pool', { name: pool })

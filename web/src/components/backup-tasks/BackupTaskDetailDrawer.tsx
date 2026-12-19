@@ -59,9 +59,7 @@ export function BackupTaskDetailDrawer({
     >
       <h2>{task.name}</h2>
       <div className="bx-actions">
-        <Tag size="small">
-          {task.type === 'file' ? t('backup.typeFile') : getBackupTaskTypeLabel(task.type)}
-        </Tag>
+        <Tag size="small">{getBackupTaskTypeLabel(task.type, t)}</Tag>
         <Tag size="small" color={task.enabled ? 'arcoblue' : 'gray'}>
           {booleanLabel(task.enabled)}
         </Tag>

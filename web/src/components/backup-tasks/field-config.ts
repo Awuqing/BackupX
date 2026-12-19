@@ -1,7 +1,7 @@
+import type { TFunction } from 'i18next'
 import type { BackupCompression, BackupTaskStatus, BackupTaskType } from '../../types/backup-tasks'
 
-export const backupTaskTypeOptions = [
-  { label: '文件目录', value: 'file' },
+const databaseOptions = [
   { label: 'MySQL', value: 'mysql' },
   { label: 'SQLite', value: 'sqlite' },
   { label: 'PostgreSQL', value: 'postgresql' },
@@ -10,43 +10,32 @@ export const backupTaskTypeOptions = [
   { label: 'SQL Server (VDI)', value: 'sqlserver' },
 ] as const
 
+export function backupTaskTypeOptions(t: TFunction) {
+  return [{ label: t('backup.typeFile'), value: 'file' as const }, ...databaseOptions]
+}
+
 export const backupCompressionOptions = [
   { label: 'Gzip 压缩', value: 'gzip' },
   { label: 'Zstd 压缩（更快/更小）', value: 'zstd' },
   { label: '不压缩', value: 'none' },
 ] as const
 
-export function getBackupTaskTypeLabel(type: BackupTaskType) {
-  switch (type) {
-    case 'file':
-      return '文件目录'
-    case 'mysql':
-      return 'MySQL'
-    case 'sqlite':
-      return 'SQLite'
-    case 'postgresql':
-      return 'PostgreSQL'
-    case 'saphana':
-      return 'SAP HANA'
-    case 'mongodb':
-      return 'MongoDB'
-    case 'sqlserver':
-      return 'SQL Server (VDI)'
-    default:
-      return type
-  }
+export function getBackupTaskTypeLabel(type: string, t: TFunction) {
+  return type === 'file'
+    ? t('backup.typeFile')
+    : (databaseOptions.find((item) => item.value === type)?.label ?? type)
 }
 
-export function getBackupTaskStatusLabel(status: BackupTaskStatus) {
+export function getBackupTaskStatusLabel(status: BackupTaskStatus, t: TFunction) {
   switch (status) {
     case 'idle':
-      return '空闲'
+      return t('backup.idle')
     case 'running':
-      return '执行中'
+      return t('records.statusRunning')
     case 'success':
-      return '成功'
+      return t('records.statusSuccess')
     case 'failed':
-      return '失败'
+      return t('records.statusFailed')
     default:
       return status
   }

@@ -245,7 +245,7 @@
     "runNow": "Run Now",
     "enable": "Enable",
     "disable": "Disable",
-    "typeFile": "File/Directory",
+    "typeFile": "Files and folders",
     "typeMySQL": "MySQL",
     "typeSQLite": "SQLite",
     "typePostgreSQL": "PostgreSQL",

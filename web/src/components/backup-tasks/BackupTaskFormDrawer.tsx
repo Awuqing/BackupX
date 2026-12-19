@@ -416,7 +416,7 @@ export function BackupTaskFormDrawer({
             <Select
               aria-label="备份类型"
               value={draft.type}
-              options={backupTaskTypeOptions as unknown as { label: string; value: string }[]}
+              options={backupTaskTypeOptions(t)}
               onChange={(value) => updateTaskType(value as BackupTaskType)}
             />
           </div>

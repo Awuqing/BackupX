@@ -89,7 +89,7 @@ export function ReportTable({
             {row.taskName}
           </Link>
           <span className="bx-muted">
-            {row.type === 'file' ? t('backup.typeFile') : getBackupTaskTypeLabel(row.type)} ·{' '}
+            {getBackupTaskTypeLabel(row.type, t)} ·{' '}
             {row.nodePoolTag
               ? t('backup.poolName', { pool: row.nodePoolTag })
               : row.nodeName || (row.nodeId ? '#' + row.nodeId : t('backup.local'))}
