@@ -330,7 +330,34 @@ func (s *BackupTaskService) Get(ctx context.Context, id uint) (*BackupTaskDetail
 	return s.toDetail(item)
 }
 
+// 删除任务期间禁止开始新备份、写入新配置或把该任务设为上游。
+func acquireTaskUse(tasks repository.BackupTaskRepository, ids ...uint) (func(), error) {
+	releases := make([]func(), 0, len(ids))
+	release := func() {
+		for _, done := range releases {
+			done()
+		}
+	}
+	for _, id := range ids {
+		if id == 0 {
+			continue
+		}
+		done := tasks.TryUse(id)
+		if done == nil {
+			release()
+			return nil, apperror.Conflict("BACKUP_TASK_REMOVING", fmt.Sprintf("任务 #%d 正在删除，请刷新任务列表", id), nil)
+		}
+		releases = append(releases, done)
+	}
+	return release, nil
+}
+
 func (s *BackupTaskService) Create(ctx context.Context, input BackupTaskUpsertInput) (*BackupTaskDetail, error) {
+	release, err := acquireTaskUse(s.tasks, input.DependsOnTaskIDs...)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	input.Type = normalizeBackupTaskType(input.Type)
 	if err := s.validateInput(ctx, nil, input); err != nil {
 		return nil, err
@@ -358,6 +385,11 @@ func (s *BackupTaskService) Create(ctx context.Context, input BackupTaskUpsertIn
 }
 
 func (s *BackupTaskService) Update(ctx context.Context, id uint, input BackupTaskUpsertInput) (*BackupTaskDetail, error) {
+	release, err := acquireTaskUse(s.tasks, append([]uint{id}, input.DependsOnTaskIDs...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	input.Type = normalizeBackupTaskType(input.Type)
 	existing, err := s.tasks.FindByID(ctx, id)
 	if err != nil {
@@ -401,6 +433,11 @@ type DeleteResult struct {
 }
 
 func (s *BackupTaskService) Delete(ctx context.Context, id uint) (*DeleteResult, error) {
+	release := s.tasks.TryRemove(id)
+	if release == nil {
+		return nil, apperror.Conflict("BACKUP_TASK_IN_USE", "该任务正在执行、修改或删除，请稍后重试", nil)
+	}
+	defer release()
 	existing, err := s.tasks.FindByID(ctx, id)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_TASK_GET_FAILED", "无法获取备份任务详情", err)
@@ -530,6 +567,11 @@ func (s *BackupTaskService) Toggle(ctx context.Context, id uint, enabled bool) (
 }
 
 func (s *BackupTaskService) setEnabled(ctx context.Context, id uint, enabled bool) (*model.BackupTask, error) {
+	release, err := acquireTaskUse(s.tasks, id)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	item, err := s.tasks.FindByID(ctx, id)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_TASK_GET_FAILED", "无法获取备份任务详情", err)

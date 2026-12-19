@@ -5,6 +5,38 @@ import (
 	"testing"
 )
 
+func TestTaskRemovalExcludesStartEditAndNewDependents(t *testing.T) {
+	ctx := context.Background()
+	s, _, tasks, targets, _, _, _ := newExecutionTestServices(t)
+	svc := NewBackupTaskService(tasks, targets, s.cipher)
+	release := tasks.TryRemove(1)
+	if release == nil {
+		t.Fatal("task already in use")
+	}
+	defer release()
+	if _, err := s.RunTaskByIDSync(ctx, 1); err == nil {
+		t.Fatal("started a task during deletion")
+	}
+	if _, err := svc.Toggle(ctx, 1, false); err == nil {
+		t.Fatal("paused a task during deletion")
+	}
+	draft := BackupTaskUpsertInput{Name: "dependent", Type: "file", SourcePath: "/data", StorageTargetID: 1}
+	if _, err := svc.Update(ctx, 1, draft); err == nil {
+		t.Fatal("edited a task during deletion")
+	}
+	draft.DependsOnTaskIDs = []uint{1}
+	if _, err := svc.Create(ctx, draft); err == nil {
+		t.Fatal("created dependent during deletion")
+	}
+	if _, err := svc.Delete(ctx, 1); err == nil {
+		t.Fatal("deleted a task twice")
+	}
+	release()
+	if _, err := svc.Toggle(ctx, 1, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDeleteRecordRemovesEverySuccessfulLocalCopy(t *testing.T) {
 	ctx := context.Background()
 	s, paths := newDualTargetTask(t)

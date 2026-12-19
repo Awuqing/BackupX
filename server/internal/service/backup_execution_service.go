@@ -391,6 +391,11 @@ func (s *BackupExecutionService) validateClusterAccessible(ctx context.Context, 
 }
 
 func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async bool) (*BackupRecordDetail, error) {
+	release, err := acquireTaskUse(s.tasks, id)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	task, err := s.tasks.FindByID(ctx, id)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_TASK_GET_FAILED", "无法获取备份任务详情", err)
