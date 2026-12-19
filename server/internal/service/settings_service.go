@@ -96,11 +96,18 @@ func (s *SettingsService) GetAll(ctx context.Context) (map[string]string, error)
 func (s *SettingsService) Update(ctx context.Context, settings map[string]string) (map[string]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.updateLocked(ctx, settings, ""); err != nil {
+		return nil, err
+	}
+	return s.GetAll(ctx)
+}
+
+func (s *SettingsService) updateLocked(ctx context.Context, settings map[string]string, revision string) error {
 	// 在写入其他字段前检查清理周期，避免不合法的保留期被默认为永久保留。
 	if raw, ok := settings[SettingKeyAuditRetentionDays]; ok {
 		days, err := strconv.Atoi(strings.TrimSpace(raw))
 		if err != nil || days < 0 || days > 3650 {
-			return nil, apperror.BadRequest("SETTINGS_RETENTION_INVALID", "审计保留期须为 0 到 3650 的整数天数", err)
+			return apperror.BadRequest("SETTINGS_RETENTION_INVALID", "审计保留期须为 0 到 3650 的整数天数", err)
 		}
 	}
 	items := make([]model.SystemConfig, 0, len(visibleSettings)+2)
@@ -115,24 +122,27 @@ func (s *SettingsService) Update(ctx context.Context, settings map[string]string
 	if hasURL || hasSecret {
 		current, err := s.webhookItems(ctx)
 		if err != nil {
-			return nil, err
+			return err
+		}
+		if revision != "" && revision != webhookRevision(current) {
+			return apperror.Conflict("SETTINGS_WEBHOOK_CHANGED", "审计推送配置已变更，请重新加载后确认", nil)
 		}
 		next, err = s.mergeWebhook(current, settings)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		credentials, err := s.encodeWebhook(next)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		items = append(items, credentials...)
 	}
 	if err := s.configs.UpsertMany(ctx, items); err != nil {
-		return nil, apperror.Internal("SETTINGS_UPDATE_FAILED", "无法更新系统设置", err)
+		return apperror.Internal("SETTINGS_UPDATE_FAILED", "无法更新系统设置", err)
 	}
 	// 提交后直接应用已校验的配置，避免请求取消导致二次读取失败。
 	if next != nil && s.auditWebhook != nil {
 		s.auditWebhook.SetWebhook(next.url, next.secret)
 	}
-	return s.GetAll(ctx)
+	return nil
 }
