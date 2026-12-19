@@ -17,6 +17,15 @@ type BackupTaskListOptions struct {
 	DependenciesOnly bool
 }
 
+type TaskRemovalStats struct {
+	TaskID       uint  `json:"-"`
+	LatestID     uint  `json:"-"`
+	RecordCount  int   `json:"recordCount"`
+	LockedCount  int   `json:"lockedCount"`
+	RunningCount int   `json:"runningCount"`
+	TotalSize    int64 `json:"totalSize"`
+}
+
 type TaskSLASnapshot struct {
 	ID            uint
 	Name          string
@@ -41,6 +50,7 @@ type BackupTaskRepository interface {
 	TryUse(uint) func()
 	TryRemove(uint) func()
 	List(context.Context, BackupTaskListOptions) ([]model.BackupTask, error)
+	RemovalStats(context.Context, []uint) (map[uint]TaskRemovalStats, error)
 	ListSLASnapshots(context.Context) ([]TaskSLASnapshot, error)
 	FindByID(context.Context, uint) (*model.BackupTask, error)
 	FindByName(context.Context, string) (*model.BackupTask, error)
@@ -94,7 +104,7 @@ func (r *GormBackupTaskRepository) ListSLASnapshots(ctx context.Context) ([]Task
 func (r *GormBackupTaskRepository) List(ctx context.Context, options BackupTaskListOptions) ([]model.BackupTask, error) {
 	query := r.db.WithContext(ctx).Model(&model.BackupTask{}).Order("updated_at desc, id desc")
 	if options.DependenciesOnly {
-		query = query.Select("id", "name", "enabled", "depends_on_task_ids")
+		query = query.Select("id", "name", "enabled", "depends_on_task_ids", "updated_at")
 	} else if options.SearchOnly {
 		query = query.Select("id", "name", "type", "tags", "source_path", "db_host", "db_name", "node_pool_tag")
 	} else {
@@ -373,6 +383,32 @@ func (r *GormBackupTaskRepository) syncStorageTargets(ctx context.Context, item 
 		return r.db.WithContext(ctx).Model(item).Association("StorageTargets").Replace(targets)
 	}
 	return nil
+}
+
+// RemovalStats 统计每条成功备份的逻辑大小，不累加多个存储副本。
+func (r *GormBackupTaskRepository) RemovalStats(ctx context.Context, ids []uint) (map[uint]TaskRemovalStats, error) {
+	out := make(map[uint]TaskRemovalStats, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []TaskRemovalStats
+	err := r.db.WithContext(ctx).Raw(`
+		SELECT b.task_id, MAX(b.id) latest_id, COUNT(*) record_count,
+			SUM(CASE WHEN b.locked THEN 1 ELSE 0 END) locked_count,
+			SUM(CASE WHEN b.status = 'running'
+				OR EXISTS (SELECT 1 FROM restore_records WHERE backup_record_id = b.id AND status = 'running')
+				OR EXISTS (SELECT 1 FROM verification_records WHERE backup_record_id = b.id AND status = 'running')
+				OR EXISTS (SELECT 1 FROM replication_records WHERE backup_record_id = b.id AND status = 'running')
+				THEN 1 ELSE 0 END) running_count,
+			SUM(CASE WHEN b.status = 'success' THEN b.file_size ELSE 0 END) total_size
+		FROM backup_records b WHERE b.task_id IN ? GROUP BY b.task_id`, ids).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.TaskID] = row
+	}
+	return out, nil
 }
 
 func (r *GormBackupTaskRepository) Delete(ctx context.Context, id uint) error {

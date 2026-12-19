@@ -33,6 +33,34 @@ func newBackupTaskTestRepository(t *testing.T) *GormBackupTaskRepository {
 	return NewBackupTaskRepository(db)
 }
 
+func TestTaskRemovalStatsIncludeActivityAndCountFilesOnce(t *testing.T) {
+	repo := newBackupTaskTestRepository(t)
+	ctx := context.Background()
+	records := []model.BackupRecord{
+		{TaskID: 2, Status: "success", FileSize: 100, Locked: true},
+		{TaskID: 2, Status: "success", FileSize: 150},
+		{TaskID: 2, Status: "running", FileSize: 12},
+		{TaskID: 2, Status: "failed", FileSize: 70},
+		{TaskID: 7, Status: "success", FileSize: 99},
+	}
+	if err := repo.db.Create(&records).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []any{
+		&model.RestoreRecord{BackupRecordID: records[1].ID, TaskID: 2, Status: "running"},
+		&model.VerificationRecord{BackupRecordID: records[1].ID, TaskID: 2, Status: "running"},
+	} {
+		if err := repo.db.Create(op).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	stats, err := repo.RemovalStats(ctx, []uint{2, 3})
+	want := TaskRemovalStats{TaskID: 2, LatestID: records[3].ID, RecordCount: 4, TotalSize: 250, LockedCount: 1, RunningCount: 2}
+	if err != nil || len(stats) != 1 || stats[2] != want {
+		t.Fatalf("removal stats: %+v, %v", stats, err)
+	}
+}
+
 func TestCreatePreservesDisabledBackupTask(t *testing.T) {
 	ctx := context.Background()
 	repo := newBackupTaskTestRepository(t)
