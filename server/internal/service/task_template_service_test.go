@@ -148,6 +148,39 @@ func TestTaskTemplateRejectStaleEditAndApply(t *testing.T) {
 	}
 }
 
+func TestTemplatePasswordBoundToDatabaseLogin(t *testing.T) {
+	ctx := t.Context()
+	s := templateHarness(t)
+	in := TaskTemplateUpsertInput{Name: "db", Payload: BackupTaskUpsertInput{
+		Type: "mysql", Name: "db", DBHost: "db.invalid", DBUser: "reader", DBPort: 3306,
+		DBName: "orders", DBPassword: "template-only", StorageTargetID: 1,
+	}}
+	created, err := s.Create(ctx, "admin", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := TaskTemplateUpsertInput{Name: in.Name, Payload: created.Payload}
+	change.Payload.DBHost = "new.invalid"
+	if _, err := s.Update(ctx, created.ID, change); err == nil {
+		t.Fatal("moved template must require a new password")
+	}
+	change.Payload = created.Payload
+	change.Payload.NodeID = 3
+	change.Payload.DBPassword = backupTaskMaskedValue
+	if _, err := s.Update(ctx, created.ID, change); err == nil {
+		t.Fatal("mask must not transfer credentials to a new execution node")
+	}
+	stored, err := s.loadTemplate(ctx, created.ID)
+	if err != nil || stored.Payload.DBHost != in.Payload.DBHost || stored.Payload.NodeID != 0 || stored.Payload.DBPassword != in.Payload.DBPassword {
+		t.Fatal("rejected update changed template")
+	}
+	change.Payload.DBPassword = "new-password"
+	updated, err := s.Update(ctx, created.ID, change)
+	if err != nil || updated.Payload.NodeID != 3 || updated.Payload.DBPassword != "" {
+		t.Fatalf("replacement: %v", err)
+	}
+}
+
 func TestTaskTemplateCredentials(t *testing.T) {
 	ctx := t.Context()
 	s := templateHarness(t)

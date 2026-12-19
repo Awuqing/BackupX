@@ -153,6 +153,9 @@ func (s *TaskTemplateService) encodePayload(payload BackupTaskUpsertInput, previ
 			if err != nil {
 				return "", err
 			}
+			if !sameDatabaseLogin(old, payload) {
+				return "", apperror.BadRequest("TASK_TEMPLATE_PASSWORD_REQUIRED", "数据库连接或执行位置变更，请重新填写模板密码", nil)
+			}
 			payload.DBPassword = old.DBPassword
 		}
 		if payload.DBPassword == "" || payload.DBPassword == backupTaskMaskedValue {
