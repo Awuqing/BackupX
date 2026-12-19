@@ -133,32 +133,45 @@ func resolveRemoteExecutionNode(ctx context.Context, nodeRepo repository.NodeRep
 	return node
 }
 
-// validateCrossNodeLocalDisk 跨节点 local_disk 保护：若备份记录归属某远程节点，
-// 且其存储目标是 local_disk（数据位于该节点本地磁盘），Master 无法跨节点访问，
-// 直接返回错误。errCode/opName 由各服务定制，以给出贴合场景的提示文案。
-func validateCrossNodeLocalDisk(ctx context.Context, nodeRepo repository.NodeRepository, targets repository.StorageTargetRepository, record *model.BackupRecord, errCode, opName string) error {
-	if record == nil || record.NodeID == 0 || nodeRepo == nil {
-		return nil
-	}
-	// 中转模式的对象实际落在 Master 配置的本地磁盘，Master 可以安全访问。
-	// 空值和 direct 均按旧版 Agent 本地落盘处理，保持升级兼容。
-	if record.StorageTransferMode == storage.TransferModeMasterRelay {
-		return nil
-	}
-	node, err := nodeRepo.FindByID(ctx, record.NodeID)
-	if err != nil || node == nil || node.IsLocal {
-		return nil
+// remoteDiskOwner 仅对 Agent 直写的本地磁盘返回远端节点。归属不明时，
+// 禁止把远端路径当成 Master 本地同名文件继续读写。
+func remoteDiskOwner(ctx context.Context, nodes repository.NodeRepository, targets repository.StorageTargetRepository, record *model.BackupRecord) (*model.Node, *model.StorageTarget, error) {
+	if record == nil || record.NodeID == 0 || record.StorageTransferMode == storage.TransferModeMasterRelay {
+		return nil, nil, nil
 	}
 	target, err := targets.FindByID(ctx, record.StorageTargetID)
-	if err != nil || target == nil {
-		return nil
+	if err != nil {
+		return nil, nil, apperror.Internal("BACKUP_STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
 	}
-	if strings.EqualFold(target.Type, "local_disk") {
-		return apperror.BadRequest(errCode,
-			fmt.Sprintf("备份位于节点 %s 的本地磁盘（local_disk），Master 无法跨节点%s。", node.Name, opName),
-			nil)
+	if target == nil {
+		return nil, nil, apperror.BadRequest("BACKUP_STORAGE_TARGET_INVALID", "备份存储目标不存在", nil)
 	}
-	return nil
+	if !strings.EqualFold(target.Type, storage.TypeLocalDisk) {
+		return nil, nil, nil
+	}
+	if nodes != nil {
+		node, err := nodes.FindByID(ctx, record.NodeID)
+		if err != nil {
+			return nil, nil, apperror.Internal("BACKUP_RECORD_NODE_GET_FAILED", "无法确认本地磁盘所属节点", err)
+		}
+		if node != nil {
+			if node.IsLocal {
+				return nil, nil, nil
+			}
+			return node, target, nil
+		}
+	}
+	return nil, nil, apperror.Conflict("BACKUP_RECORD_NODE_UNKNOWN", fmt.Sprintf("无法确认本地磁盘所属节点 #%d，已停止访问", record.NodeID), nil)
+}
+
+func validateCrossNodeLocalDisk(ctx context.Context, nodeRepo repository.NodeRepository, targets repository.StorageTargetRepository, record *model.BackupRecord, errCode, opName string) error {
+	node, _, err := remoteDiskOwner(ctx, nodeRepo, targets, record)
+	if err != nil || node == nil {
+		return err
+	}
+	return apperror.BadRequest(errCode,
+		fmt.Sprintf("备份位于节点 %s 的本地磁盘（local_disk），Master 无法跨节点%s。", node.Name, opName),
+		nil)
 }
 
 // buildBackupTaskSpec 由备份任务构建执行规格：解析排除规则/源路径、解密 DB 密码、

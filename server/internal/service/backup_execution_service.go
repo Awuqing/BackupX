@@ -362,22 +362,12 @@ func (s *BackupExecutionService) DeleteRecord(ctx context.Context, recordID uint
 }
 
 func (s *BackupExecutionService) deleteRemoteLocalDiskObject(ctx context.Context, record *model.BackupRecord) (bool, error) {
-	if strings.TrimSpace(record.StoragePath) == "" || s.nodeRepo == nil {
+	if strings.TrimSpace(record.StoragePath) == "" {
 		return false, nil
 	}
-	if record.StorageTransferMode == storage.TransferModeMasterRelay {
-		return false, nil
-	}
-	node, err := s.nodeRepo.FindByID(ctx, record.NodeID)
-	if err != nil || node == nil || node.IsLocal {
-		return false, nil
-	}
-	target, err := s.targets.FindByID(ctx, record.StorageTargetID)
-	if err != nil {
-		return false, apperror.Internal("BACKUP_STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
-	}
-	if target == nil || !strings.EqualFold(target.Type, "local_disk") {
-		return false, nil
+	node, target, err := remoteDiskOwner(ctx, s.nodeRepo, s.targets, record)
+	if err != nil || node == nil {
+		return false, err
 	}
 	if s.agentDispatcher == nil {
 		return true, apperror.BadRequest("BACKUP_RECORD_CROSS_NODE_LOCAL_DISK",

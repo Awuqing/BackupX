@@ -417,6 +417,38 @@ func TestBackupExecutionServiceRejectsDuplicateRunningTask(t *testing.T) {
 	}
 }
 
+func TestBackupExecutionServiceDoesNotAccessUnknownNodesDisk(t *testing.T) {
+	execution, _, _, _, records, _, storageDir := newExecutionTestServices(t)
+	ctx := context.Background()
+	execution.SetClusterDependencies(&nodeRepoStub{}, &fakeDispatcher{})
+	record := &model.BackupRecord{
+		TaskID: 1, StorageTargetID: 1, NodeID: 99, Status: model.BackupRecordStatusSuccess,
+		StoragePath: "same-name.tar", StartedAt: time.Now().UTC(),
+	}
+	if err := records.Create(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	local := filepath.Join(storageDir, record.StoragePath)
+	if err := os.MkdirAll(storageDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(local, []byte("not from node 99"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := execution.DownloadRecord(ctx, record.ID); err == nil || !strings.Contains(err.Error(), "#99") {
+		t.Fatalf("expected missing node to block local read: %v", err)
+	}
+	if err := execution.DeleteRecord(ctx, record.ID); err == nil || !strings.Contains(err.Error(), "#99") {
+		t.Fatalf("expected missing node to block local deletion: %v", err)
+	}
+	if data, err := os.ReadFile(local); err != nil || string(data) != "not from node 99" {
+		t.Fatalf("unrelated file was changed: %v", err)
+	}
+	if stored, err := records.FindByID(ctx, record.ID); err != nil || stored == nil {
+		t.Fatalf("record should have been retained: %v", err)
+	}
+}
+
 func TestBackupExecutionServiceDeleteRecordDispatchesRemoteLocalDiskCleanup(t *testing.T) {
 	executionService, _, tasks, _, records, _, _ := newExecutionTestServices(t)
 	ctx := context.Background()
