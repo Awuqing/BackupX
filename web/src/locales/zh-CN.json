@@ -1504,5 +1504,24 @@
     "clearMatches": "取消匹配项",
     "unsupported": "含逗号或首尾空格的库名无法用当前格式保存。",
     "noMatches": "没有匹配的数据库"
+  },
+  "pathPicker": {
+    "file": "选择文件",
+    "directory": "选择目录",
+    "browse": "浏览",
+    "chooseFile": "选择文件",
+    "chooseDirectory": "选择当前目录",
+    "parent": "上一级",
+    "filter": "筛选当前目录",
+    "loading": "正在加载目录…",
+    "failed": "读取失败，请检查路径、节点状态和访问权限。",
+    "noMatches": "没有匹配的名称",
+    "empty": "目录为空",
+    "noSubfolders": "没有子目录",
+    "open": "打开目录 {{name}}",
+    "select": "选中文件 {{name}}",
+    "selection": "已选 {{path}}",
+    "fileHint": "打开目录并选择 SQLite 文件。",
+    "directoryHint": "打开需要备份的目录，再确认选择。"
   }
 }

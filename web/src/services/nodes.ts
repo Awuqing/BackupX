@@ -39,11 +39,13 @@ export async function deleteNode(id: number) {
   return unwrapApiEnvelope(response.data)
 }
 
-export async function listNodeDirectory(nodeId: number, path: string) {
+export async function listNodeDirectory(nodeId: number, path: string, signal?: AbortSignal) {
   const response = await http.get<ApiEnvelope<DirEntry[]>>(`/nodes/${nodeId}/fs/list`, {
     params: { path },
+    signal,
+    timeout: 20000,
   })
-  return unwrapApiEnvelope(response.data)
+  return unwrapApiEnvelope(response.data) ?? []
 }
 
 export async function batchCreateNodes(names: string[]) {

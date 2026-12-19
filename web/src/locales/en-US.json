@@ -1504,5 +1504,24 @@
     "clearMatches": "Deselect matches",
     "unsupported": "Names containing commas or outer spaces cannot be saved in this format.",
     "noMatches": "No matching databases"
+  },
+  "pathPicker": {
+    "file": "Choose a file",
+    "directory": "Choose a folder",
+    "browse": "Browse",
+    "chooseFile": "Use file",
+    "chooseDirectory": "Use this folder",
+    "parent": "Up",
+    "filter": "Filter this folder",
+    "loading": "Loading folder…",
+    "failed": "Could not open this folder. Check the path, node status and permissions.",
+    "noMatches": "No matching names",
+    "empty": "This folder is empty",
+    "noSubfolders": "No subfolders",
+    "open": "Open folder {{name}}",
+    "select": "Select file {{name}}",
+    "selection": "Selected {{path}}",
+    "fileHint": "Open a folder and select the SQLite file.",
+    "directoryHint": "Open the folder you want to back up, then confirm."
   }
 }

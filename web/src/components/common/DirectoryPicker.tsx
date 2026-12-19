@@ -1,17 +1,19 @@
-import {
-  Button,
-  Input,
-  Message,
-  Modal,
-  Spin,
-  Tree,
-  Typography,
-  Empty,
-} from '@arco-design/web-react'
-import { IconFolder, IconFile, IconFolderAdd } from '../icons'
-import { useCallback, useState } from 'react'
+import { Button, Input, Modal, Spin } from '@arco-design/web-react'
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { listNodeDirectory } from '../../services/nodes'
 import type { DirEntry } from '../../types/nodes'
+import { formatBytes } from '../../utils/format'
+import {
+  IconCheckCircle,
+  IconFile,
+  IconFolder,
+  IconFolderAdd,
+  IconRefresh,
+  IconSearch,
+} from '../icons'
+import { parentDirectory, startDirectory } from './directory-path'
+import './directory-picker.css'
 
 interface DirectoryPickerProps {
   value: string
@@ -21,214 +23,207 @@ interface DirectoryPickerProps {
   nodeId?: number
 }
 
-interface TreeNodeData {
-  key: string
-  title: string
-  icon?: React.ReactNode
-  isLeaf: boolean
-  children?: TreeNodeData[]
-  loaded?: boolean
+export function DirectoryPicker(props: DirectoryPickerProps) {
+  return <PathInput key={`${props.nodeId}-${props.mode}`} {...props} />
 }
 
-function entriesToTreeNodes(entries: DirEntry[], mode: 'directory' | 'file'): TreeNodeData[] {
-  return entries
-    .filter((entry) => mode === 'file' || entry.isDir)
-    .map((entry) => ({
-      key: entry.path,
-      title: entry.name,
-      icon: entry.isDir ? <IconFolder style={{ color: 'var(--color-warning-6)' }} /> : <IconFile />,
-      isLeaf: !entry.isDir,
-    }))
-}
-
-export function DirectoryPicker({
+function PathInput({
   value,
   onChange,
   placeholder,
   mode = 'directory',
   nodeId,
 }: DirectoryPickerProps) {
-  const [modalVisible, setModalVisible] = useState(false)
-  const [treeData, setTreeData] = useState<TreeNodeData[]>([])
-  const [loading, setLoading] = useState(false)
-  const [selectedPath, setSelectedPath] = useState('')
-
-  const loadDirectory = useCallback(
-    async (path: string): Promise<TreeNodeData[]> => {
-      if (nodeId === undefined) return []
-      try {
-        const entries = await listNodeDirectory(nodeId, path)
-        return entriesToTreeNodes(entries, mode)
-      } catch {
-        Message.error(`加载目录失败: ${path}`)
-        return []
-      }
-    },
-    [nodeId, mode],
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const file = mode === 'file'
+  return (
+    <>
+      <div className="bx-path-input">
+        <Input
+          value={value}
+          placeholder={placeholder}
+          aria-label={placeholder || t(file ? 'pathPicker.file' : 'pathPicker.directory')}
+          allowClear
+          onChange={onChange}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              if (value.trim()) onChange(value.trim())
+            }
+          }}
+        />
+        {nodeId !== undefined && (
+          <Button type="outline" onClick={() => setOpen(true)} icon={<IconFolderAdd />}>
+            {t('pathPicker.browse')}
+          </Button>
+        )}
+      </div>
+      {open && nodeId !== undefined && (
+        <PathBrowser
+          value={value}
+          nodeId={nodeId}
+          file={file}
+          onClose={() => setOpen(false)}
+          onChange={onChange}
+        />
+      )}
+    </>
   )
+}
 
-  async function handleOpen() {
-    setModalVisible(true)
-    setSelectedPath(value || '')
-    setLoading(true)
-    try {
-      const rootNodes = await loadDirectory('/')
-      setTreeData(rootNodes)
-    } finally {
-      setLoading(false)
-    }
-  }
+interface BrowserProps {
+  value: string
+  nodeId: number
+  file: boolean
+  onClose: () => void
+  onChange: (path: string) => void
+}
 
-  // ArcoDesign Tree loadMore: node.props.dataRef 指向 treeData 中的原始对象
-  async function handleLoadMore(treeNode: any): Promise<void> {
-    const nodeKey = treeNode.props.dataRef?.key ?? treeNode.props._key
-    if (!nodeKey) return
+function PathBrowser({ value, nodeId, file, onClose, onChange }: BrowserProps) {
+  const { t } = useTranslation()
+  const [directory, setDirectory] = useState(() => startDirectory(value, file))
+  const [entries, setEntries] = useState<DirEntry[]>([])
+  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const [filter, setFilter] = useState('')
+  const [selected, setSelected] = useState(file ? value.trim() : '')
+  const [refresh, setRefresh] = useState(0)
+  const parent = parentDirectory(directory)
+  const query = filter.trim().toLowerCase()
+  const matches = entries.filter((entry) => entry.name.toLowerCase().includes(query))
+  const selectedFile = file && matches.find((entry) => !entry.isDir && entry.path === selected)
+  const chosen = file
+    ? selectedFile
+      ? selected
+      : ''
+    : parent || directory === value.trim()
+      ? directory
+      : ''
+  const canConfirm = status === 'ready' && !!chosen
 
-    const children = await loadDirectory(nodeKey)
+  useEffect(() => {
+    const controller = new AbortController()
+    listNodeDirectory(nodeId, directory, controller.signal)
+      .then((items) => {
+        if (controller.signal.aborted) return
+        setEntries(items.filter((entry) => file || entry.isDir))
+        setStatus('ready')
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setStatus('failed')
+      })
+    return () => controller.abort()
+  }, [directory, file, nodeId, refresh])
 
-    setTreeData((prev) => {
-      function insertChildren(nodes: TreeNodeData[]): TreeNodeData[] {
-        return nodes.map((n) => {
-          if (n.key === nodeKey) {
-            return { ...n, children, loaded: true }
-          }
-          if (n.children && n.children.length > 0) {
-            return { ...n, children: insertChildren(n.children) }
-          }
-          return n
-        })
-      }
-      return insertChildren(prev)
-    })
-  }
-
-  function handleConfirm() {
-    if (selectedPath) {
-      onChange(selectedPath)
-    }
-    setModalVisible(false)
-  }
-
-  function handleInputKeyDown(e: React.KeyboardEvent) {
-    if (e.key === 'Enter') {
-      e.preventDefault()
-      const trimmed = value?.trim()
-      if (trimmed) {
-        onChange(trimmed)
-      }
-    }
-  }
-
-  // 没有 nodeId 时退化为普通输入框
-  if (nodeId === undefined) {
-    return (
-      <Input
-        value={value}
-        placeholder={placeholder}
-        onChange={onChange}
-        onKeyDown={handleInputKeyDown}
-      />
-    )
+  function navigate(path: string) {
+    setStatus('loading')
+    setSelected('')
+    setEntries([])
+    setFilter('')
+    if (path === directory) setRefresh((value) => value + 1)
+    else setDirectory(path)
   }
 
   return (
-    <>
-      <div style={{ display: 'flex', gap: 8, width: '100%' }}>
-        <Input
-          style={{ flex: 1 }}
-          value={value}
-          placeholder={placeholder}
-          onChange={onChange}
-          onKeyDown={handleInputKeyDown}
-          allowClear
-        />
-        <Button type="outline" size="default" onClick={handleOpen} icon={<IconFolderAdd />}>
-          浏览
-        </Button>
-      </div>
-
-      <Modal
-        title={mode === 'directory' ? '选择目录' : '选择文件'}
-        visible={modalVisible}
-        onCancel={() => setModalVisible(false)}
-        onOk={handleConfirm}
-        okText="确认选择"
-        cancelText="取消"
-        style={{ width: 640 }}
-        okButtonProps={{ disabled: !selectedPath }}
-        unmountOnExit
-      >
-        {/* 当前选中路径 */}
-        <div
-          style={{
-            padding: '10px 14px',
-            marginBottom: 16,
-            background: selectedPath ? 'var(--color-primary-light-1)' : 'var(--color-fill-2)',
-            borderRadius: 6,
-            border: selectedPath
-              ? '1px solid var(--color-primary-light-3)'
-              : '1px solid var(--color-border)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            minHeight: 40,
-          }}
-        >
-          <IconFolder
-            style={{
-              color: selectedPath ? 'var(--color-primary-6)' : 'var(--color-text-4)',
-              fontSize: 16,
-              flexShrink: 0,
-            }}
-          />
-          {selectedPath ? (
-            <Typography.Text
-              copyable
-              style={{ fontSize: 13, fontFamily: 'monospace', wordBreak: 'break-all' }}
-            >
-              {selectedPath}
-            </Typography.Text>
-          ) : (
-            <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-              请在下方目录树中选择路径
-            </Typography.Text>
-          )}
-        </div>
-
-        {/* 目录树 */}
-        {loading ? (
-          <Spin
-            style={{ display: 'block', textAlign: 'center', padding: 48 }}
-            tip="加载目录中..."
-          />
-        ) : treeData.length === 0 ? (
-          <Empty style={{ padding: 48 }} description="目录为空" />
-        ) : (
-          <div
-            style={{
-              maxHeight: 400,
-              overflow: 'auto',
-              border: '1px solid var(--color-border)',
-              borderRadius: 6,
-              padding: '6px 0',
-            }}
+    <Modal
+      visible
+      title={t(file ? 'pathPicker.file' : 'pathPicker.directory')}
+      onCancel={onClose}
+      onOk={() => {
+        if (!canConfirm) return
+        onChange(chosen)
+        onClose()
+      }}
+      okText={t(file ? 'pathPicker.chooseFile' : 'pathPicker.chooseDirectory')}
+      cancelText={t('common.cancel')}
+      style={{ width: 'min(600px, calc(100% - 24px))' }}
+      okButtonProps={{ disabled: !canConfirm }}
+      focusLock
+    >
+      <div className="bx-path-browser">
+        <div className="bx-path-navigation">
+          <Button
+            type="text"
+            size="small"
+            disabled={!parent}
+            onClick={() => parent && navigate(parent)}
           >
-            <Tree
-              blockNode
-              showLine
-              treeData={treeData as any}
-              selectedKeys={selectedPath ? [selectedPath] : []}
-              onSelect={(keys) => {
-                if (keys.length > 0) {
-                  setSelectedPath(keys[0] as string)
-                }
-              }}
-              loadMore={handleLoadMore}
-              icons={{ switcherIcon: <IconFolder style={{ fontSize: 14 }} /> }}
-            />
-          </div>
-        )}
-      </Modal>
-    </>
+            {t('pathPicker.parent')}
+          </Button>
+          <span dir="auto">{directory}</span>
+          <Button
+            aria-label={t('common.refresh')}
+            size="small"
+            type="text"
+            icon={<IconRefresh />}
+            onClick={() => navigate(directory)}
+            disabled={status === 'loading'}
+          />
+        </div>
+        <Input
+          aria-label={t('pathPicker.filter')}
+          placeholder={t('pathPicker.filter')}
+          prefix={<IconSearch />}
+          allowClear
+          value={filter}
+          onChange={setFilter}
+        />
+        <div className="bx-path-results" aria-busy={status === 'loading'} key={directory}>
+          {status === 'loading' && (
+            <div className="bx-path-message" role="status">
+              <Spin size={18} />
+              {t('pathPicker.loading')}
+            </div>
+          )}
+          {status === 'failed' && (
+            <div role="alert" className="bx-path-message">
+              {t('pathPicker.failed')}
+              <Button onClick={() => navigate(directory)}>{t('common.retry')}</Button>
+            </div>
+          )}
+          {status === 'ready' && !matches.length && (
+            <div role="status" className="bx-path-message">
+              {t(
+                query
+                  ? 'pathPicker.noMatches'
+                  : file
+                    ? 'pathPicker.empty'
+                    : 'pathPicker.noSubfolders',
+              )}
+            </div>
+          )}
+          {matches.map((entry) => {
+            const picked = !entry.isDir && entry.path === selected
+            return (
+              <button
+                key={entry.path}
+                type="button"
+                className="bx-path-entry"
+                aria-pressed={entry.isDir ? undefined : picked}
+                aria-label={t(entry.isDir ? 'pathPicker.open' : 'pathPicker.select', {
+                  name: entry.name,
+                })}
+                onClick={() => (entry.isDir ? navigate(entry.path) : setSelected(entry.path))}
+              >
+                {entry.isDir ? <IconFolder /> : <IconFile />}
+                <span dir="auto">{entry.name}</span>
+                {entry.isDir ? (
+                  <span aria-hidden="true">›</span>
+                ) : picked ? (
+                  <IconCheckCircle />
+                ) : (
+                  <span>{formatBytes(entry.size)}</span>
+                )}
+              </button>
+            )
+          })}
+        </div>
+        <div className="bx-path-selection" role="status">
+          {canConfirm
+            ? t('pathPicker.selection', { path: chosen })
+            : t(file ? 'pathPicker.fileHint' : 'pathPicker.directoryHint')}
+        </div>
+      </div>
+    </Modal>
   )
 }
