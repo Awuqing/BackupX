@@ -263,7 +263,9 @@ func (s *VerificationService) Start(ctx context.Context, backupRecordID uint, mo
 	}
 	if !s.async(run) {
 		message := "服务正在关闭，验证任务未启动"
-		if finalizeErr := s.finalize(ctx, verification.ID, model.VerificationRecordStatusFailed, message, "", ""); finalizeErr != nil {
+		persistCtx, cancel := finalizationContext(ctx)
+		defer cancel()
+		if finalizeErr := s.finalize(persistCtx, verification.ID, model.VerificationRecordStatusFailed, message, "", ""); finalizeErr != nil {
 			return nil, apperror.Internal("VERIFY_FINALIZE_FAILED", "无法写回验证失败状态", finalizeErr)
 		}
 		return nil, backgroundTaskUnavailable("VERIFY_SERVICE_SHUTTING_DOWN")

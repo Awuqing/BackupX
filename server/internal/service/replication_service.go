@@ -232,7 +232,9 @@ func (s *ReplicationService) Start(ctx context.Context, backupRecordID, destTarg
 	}) {
 		s.activeUploads.Delete(key)
 		message := "服务正在关闭，复制任务未启动"
-		if finalizeErr := s.finalizeReplication(ctx, rep, model.ReplicationStatusFailed, message, 0); finalizeErr != nil {
+		persistCtx, cancel := finalizationContext(ctx)
+		defer cancel()
+		if finalizeErr := s.finalizeReplication(persistCtx, rep, model.ReplicationStatusFailed, message, 0); finalizeErr != nil {
 			return nil, apperror.Internal("REPLICATION_FINALIZE_FAILED", "无法写回复制失败状态", finalizeErr)
 		}
 		return nil, backgroundTaskUnavailable("REPLICATION_SERVICE_SHUTTING_DOWN")
