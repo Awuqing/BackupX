@@ -41,8 +41,13 @@ http.interceptors.request.use((config) => {
 http.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 && unauthorizedHandler) {
-      unauthorizedHandler()
+    // 切换账号后旧请求仍可能返回 401，不能注销当前用户。
+    if (
+      error.response?.status === 401 &&
+      accessToken &&
+      error.config?.headers?.Authorization === `Bearer ${accessToken}`
+    ) {
+      unauthorizedHandler?.()
     }
     return Promise.reject(error)
   },
