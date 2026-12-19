@@ -3,12 +3,44 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
 )
+
+func TestAgentReadDiscoveryStoresOnlyDatabaseNames(t *testing.T) {
+	svc, _, _, queue, owner, _ := newAgentServicePoolTestHarness(t)
+	ctx := t.Context()
+	for _, tc := range []struct {
+		success   bool
+		raw, want string
+	}{
+		{true, `{"databases":["app","报表"],"debug":"private-fixture"}`, `{"databases":["app","报表"]}`},
+		{true, `{"databases":null}`, `{"databases":[]}`},
+		{true, `{"other":"private-fixture"}`, ""},
+		{true, `{"databases":"private-fixture"}`, ""},
+		{false, `{"databases":["private-fixture"]}`, ""},
+	} {
+		cmd := &model.AgentCommand{Type: model.AgentCommandTypeDiscoverDB, Status: model.AgentCommandStatusDispatched, NodeID: owner.ID}
+		if err := queue.Create(ctx, cmd); err != nil {
+			t.Fatal(err)
+		}
+		report := AgentCommandResult{Success: tc.success, ErrorMessage: "private-fixture", Result: []byte(tc.raw)}
+		if err := svc.SubmitCommandResult(ctx, owner, cmd.ID, report); err != nil {
+			t.Fatal(err)
+		}
+		row, err := queue.FindByID(ctx, cmd.ID)
+		if err != nil || row == nil || row.Result != tc.want || strings.Contains(row.ErrorMessage, "private-fixture") {
+			t.Fatalf("unexpected discovery reply: %v", err)
+		}
+		if tc.want != "" && (row.Status != model.AgentCommandStatusSucceeded || row.ErrorMessage != "") || tc.want == "" && (row.Status != model.AgentCommandStatusFailed || row.ErrorMessage == "") {
+			t.Fatal("incorrect command outcome")
+		}
+	}
+}
 
 func TestAgentReadExpiredBeforePoll(t *testing.T) {
 	svc, _, _, queue, owner, _ := newAgentServicePoolTestHarness(t)

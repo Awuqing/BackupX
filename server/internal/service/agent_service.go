@@ -174,6 +174,9 @@ func (s *AgentService) SubmitCommandResult(ctx context.Context, node *model.Node
 	if cmd.NodeID != node.ID {
 		return apperror.Unauthorized("AGENT_COMMAND_FORBIDDEN", "命令不属于当前节点", nil)
 	}
+	if cmd.Type == model.AgentCommandTypeDiscoverDB {
+		result = discoveryCommandResult(result)
+	}
 	// A failed terminal report may be retried after the command row was already
 	// completed but before its linked business record was updated. Re-run that
 	// idempotent convergence step so a transient database error cannot leave a

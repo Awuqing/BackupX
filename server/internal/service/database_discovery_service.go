@@ -28,6 +28,33 @@ type DatabaseDiscoverResult struct {
 	Databases []string `json:"databases"`
 }
 
+// 旧版 Agent 可能携带数据库客户端输出。只接受库名，失败原因不直接落库或返回浏览器。
+func discoveryCommandResult(report AgentCommandResult) AgentCommandResult {
+	if !report.Success {
+		return AgentCommandResult{ErrorMessage: "远程数据库发现失败，请检查节点客户端、网络和数据库权限"}
+	}
+	invalid := AgentCommandResult{ErrorMessage: "Agent 返回的数据库列表格式错误"}
+	var envelope struct {
+		Databases json.RawMessage `json:"databases"`
+	}
+	if err := json.Unmarshal(report.Result, &envelope); err != nil {
+		return invalid
+	}
+	var result DatabaseDiscoverResult
+	if err := json.Unmarshal(envelope.Databases, &result.Databases); err != nil {
+		return invalid
+	}
+	// 兼容旧版 Agent 返回的空库列表 null。
+	if result.Databases == nil {
+		result.Databases = []string{}
+	}
+	encoded, err := json.Marshal(result)
+	if err != nil {
+		return invalid
+	}
+	return AgentCommandResult{Success: true, Result: encoded}
+}
+
 type DatabaseDiscoveryService struct {
 	executor backup.CommandExecutor
 	nodeRepo repository.NodeRepository
@@ -121,11 +148,9 @@ func (s *DatabaseDiscoveryService) discoverViaAgent(ctx context.Context, node *m
 		}
 		return nil, apperror.BadRequest("DATABASE_DISCOVER_FAILED", sanitizeMessage(msg), nil)
 	}
-	var result struct {
-		Databases []string `json:"databases"`
-	}
+	var result DatabaseDiscoverResult
 	if err := json.Unmarshal([]byte(cmd.Result), &result); err != nil {
 		return nil, apperror.Internal("AGENT_RESULT_INVALID", "Agent 返回结果格式错误", err)
 	}
-	return &DatabaseDiscoverResult{Databases: result.Databases}, nil
+	return &result, nil
 }
