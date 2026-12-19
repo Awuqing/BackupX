@@ -5,13 +5,15 @@ import type {
   NotificationSummary,
 } from '../types/notifications'
 
-export async function listNotifications() {
-  const response = await http.get<ApiEnvelope<NotificationSummary[]>>('/notifications')
+export async function listNotifications(signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<NotificationSummary[]>>('/notifications', { signal })
   return unwrapApiEnvelope(response.data)
 }
 
-export async function getNotification(id: number) {
-  const response = await http.get<ApiEnvelope<NotificationDetail>>(`/notifications/${id}`)
+export async function getNotification(id: number, signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<NotificationDetail>>(`/notifications/${id}`, {
+    signal,
+  })
   return unwrapApiEnvelope(response.data)
 }
 

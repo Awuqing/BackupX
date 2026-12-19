@@ -8,6 +8,7 @@ export interface NotificationSummary {
   enabled: boolean
   onSuccess: boolean
   onFailure: boolean
+  eventTypes?: string[] | null
   updatedAt: string
 }
 
@@ -22,7 +23,8 @@ export interface NotificationPayload {
   enabled: boolean
   onSuccess: boolean
   onFailure: boolean
-  config: Record<string, string | number>
+  eventTypes?: string[]
+  config: Record<string, string | number | null>
 }
 
 export interface NotificationFieldConfig {
