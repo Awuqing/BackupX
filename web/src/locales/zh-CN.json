@@ -730,7 +730,12 @@
     "newPath": "请输入新文件的绝对路径，不能与原数据库或日志文件重名。",
     "safeCopy": "校验通过后创建独立数据库文件，保留原库。目标文件已存在时会停止恢复。",
     "originalWarning": "恢复会替换原数据库中的数据。请先停止业务写入并保留当前副本。",
-    "partialDiffWarning": "仅在已选范围内还原基线、覆盖变更并移除差异清单中已删除的路径。请先备份目标位置。"
+    "partialDiffWarning": "仅在已选范围内还原基线、覆盖变更并移除差异清单中已删除的路径。请先备份目标位置。",
+    "hanaSystem": "请通过 SAP HANA cockpit 或 recoverSys.py 离线恢复 SYSTEMDB。",
+    "hanaLogin": "请在任务中选择“通过 SYSTEMDB 连接”，核对系统库端口并重新填写凭据，再打开恢复窗口。",
+    "hanaWarning": "仅支持同一租户的完整数据备份。CLEAR LOG 会清空目标日志区，不回放增量、差异或日志备份。请先保留现有数据副本。",
+    "hanaConfirm": "我已确认租户 {{tenant}} 已离线，同意清空其日志区。",
+    "hanaAccepted": "发起人已确认租户离线并同意清空日志区。"
   },
   "contents": {
     "title": "备份内容 #{{id}}",

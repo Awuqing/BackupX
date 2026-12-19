@@ -1,4 +1,4 @@
-import { Alert, Input, Modal, Radio, Tag } from '@arco-design/web-react'
+import { Alert, Checkbox, Input, Modal, Radio, Tag } from '@arco-design/web-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { BackupRecordDetail } from '../../types/backup-records'
@@ -41,6 +41,14 @@ function restoreDestination(task: BackupTaskDetail): string {
   return [task.dbHost && task.dbHost + (task.dbPort ? ':' + task.dbPort : ''), task.dbName]
     .filter(Boolean)
     .join(' / ')
+}
+
+function hanaBlockedReason(task: BackupTaskDetail) {
+  if (task.dbName.trim().toUpperCase() === 'SYSTEMDB') return 'restoreDialog.hanaSystem'
+  if ((task.extraConfig?.backupChannels ?? 1) !== 1) return 'taskForm.hanaChannelsHint'
+  if (task.extraConfig?.viaSystemDB !== true) return 'restoreDialog.hanaLogin'
+  if (!task.updatedAt) return 'restoreDialog.unavailable'
+  return null
 }
 
 export function RestoreConfirmModal({
@@ -88,10 +96,23 @@ export function RestoreConfirmModal({
     )
   const invalidSelection =
     !!selectedPaths && (!local || task?.type !== 'file' || !selectedPaths.length)
-  const allowCopies = !!local && record?.backupKind !== 'repository'
+  const [hanaReview, setHanaReview] = useState<string>()
+  const hana = task?.type === 'saphana'
+  const hanaBlocked = hana && hanaBlockedReason(task)
+  const reviewKey =
+    hana && !hanaBlocked ? [record?.id, task.updatedAt, sourceTarget].join('/') : undefined
+  const hanaConfirmed = !!reviewKey && hanaReview === reviewKey
+  const allowCopies = !hanaBlocked && !!local && record?.backupKind !== 'repository'
   const invalidSource = sourceTarget === null || (sourceTarget !== undefined && !allowCopies)
   const disabled =
-    !ready || loading || invalidPath || invalidTime || invalidSelection || invalidSource || !target
+    !ready ||
+    (hana && !hanaConfirmed) ||
+    loading ||
+    invalidPath ||
+    invalidTime ||
+    invalidSelection ||
+    invalidSource ||
+    !target
   return (
     <Modal
       visible={visible}
@@ -108,12 +129,15 @@ export function RestoreConfirmModal({
       closable={!loading}
       onCancel={onCancel}
       onOk={() => {
-        if (!disabled)
+        if (!disabled) {
+          setHanaReview(undefined)
           onConfirm({
+            confirmHanaClearLog: hanaConfirmed ? true : undefined,
             targetPath: useAlt ? targetPath.trim() : undefined,
             restoreTime: requested === null ? undefined : new Date(requested).toISOString(),
             sourceTargetId: sourceTarget ?? undefined,
           })
+        }
       }}
       unmountOnExit
       afterClose={() => {
@@ -121,6 +145,7 @@ export function RestoreConfirmModal({
         setTargetPath('')
         setRestoreTime('')
         setSourceTarget(undefined)
+        setHanaReview(undefined)
       }}
     >
       {ready ? (
@@ -170,7 +195,10 @@ export function RestoreConfirmModal({
               <RestoreSourcePicker
                 recordId={record.id}
                 value={sourceTarget}
-                onChange={setSourceTarget}
+                onChange={(id) => {
+                  setHanaReview(undefined)
+                  setSourceTarget(id)
+                }}
                 disabled={loading}
               />
             )}
@@ -246,22 +274,37 @@ export function RestoreConfirmModal({
             )}
           </div>
           <div className="bx-restore-notice">
-            <Alert
-              type={newDatabase ? 'info' : 'warning'}
-              content={t(
-                newDatabase
-                  ? 'restoreDialog.safeCopy'
-                  : sqlite
-                    ? 'restoreDialog.originalWarning'
-                    : checkpoint
-                      ? 'restoreDialog.pitrWarning'
-                      : record.backupKind === 'differential'
-                        ? selectedPaths
-                          ? 'restoreDialog.partialDiffWarning'
-                          : 'restoreDialog.diffWarning'
-                        : 'restoreDialog.warning',
-              )}
-            />
+            {hana ? (
+              <div className="bx-restore-hana">
+                <Alert type="warning" content={t(hanaBlocked || 'restoreDialog.hanaWarning')} />
+                {!hanaBlocked && (
+                  <Checkbox
+                    checked={hanaConfirmed}
+                    disabled={loading}
+                    onChange={(checked) => setHanaReview(checked ? reviewKey : undefined)}
+                  >
+                    {t('restoreDialog.hanaConfirm', { tenant: task.dbName })}
+                  </Checkbox>
+                )}
+              </div>
+            ) : (
+              <Alert
+                type={newDatabase ? 'info' : 'warning'}
+                content={t(
+                  newDatabase
+                    ? 'restoreDialog.safeCopy'
+                    : sqlite
+                      ? 'restoreDialog.originalWarning'
+                      : checkpoint
+                        ? 'restoreDialog.pitrWarning'
+                        : record.backupKind === 'differential'
+                          ? selectedPaths
+                            ? 'restoreDialog.partialDiffWarning'
+                            : 'restoreDialog.diffWarning'
+                          : 'restoreDialog.warning',
+                )}
+              />
+            )}
           </div>
         </div>
       ) : (

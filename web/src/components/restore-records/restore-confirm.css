@@ -103,3 +103,9 @@
     gap: 10px;
   }
 }
+
+.bx-restore-hana {
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}

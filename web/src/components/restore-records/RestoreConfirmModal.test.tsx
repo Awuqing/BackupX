@@ -171,3 +171,42 @@ it('defaults local SQLite to a new file and keeps in-place restore explicit', ()
   fireEvent.click(button)
   expect(confirm).toHaveBeenLastCalledWith({})
 })
+
+it('requires consent for the reviewed tenant and never silently reuses it', () => {
+  const onConfirm = vi.fn()
+  const hana = {
+    ...task,
+    type: 'saphana' as const,
+    dbName: 'FIN',
+    extraConfig: { viaSystemDB: true },
+    updatedAt: '2026-12-01T00:00:00Z',
+  }
+  const props = {
+    visible: true,
+    loading: false,
+    task: hana,
+    backupRecord: { ...record, backupKind: 'full' as const },
+    onConfirm,
+    onCancel: vi.fn(),
+  }
+  const view = render(<RestoreConfirmModal {...props} />)
+  const start = screen.getByRole('button', { name: '开始恢复' })
+  expect(start).toBeDisabled()
+  fireEvent.click(screen.getByRole('checkbox', { name: /租户 FIN 已离线/ }))
+  expect(start).toBeEnabled()
+  view.rerender(
+    <RestoreConfirmModal {...props} task={{ ...hana, updatedAt: '2026-12-02T00:00:00Z' }} />,
+  )
+  expect(start).toBeDisabled()
+  fireEvent.click(screen.getByRole('checkbox', { name: /租户 FIN 已离线/ }))
+  fireEvent.click(start)
+  expect(onConfirm).toHaveBeenCalledWith({ confirmHanaClearLog: true })
+  expect(start).toBeDisabled()
+  view.rerender(<RestoreConfirmModal {...props} task={{ ...hana, dbName: 'SYSTEMDB' }} />)
+  expect(screen.getByText(/recoverSys.py/)).toBeVisible()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(start).toBeDisabled()
+  view.rerender(<RestoreConfirmModal {...props} task={{ ...hana, extraConfig: undefined }} />)
+  expect(screen.getByText(/核对系统库端口/)).toBeVisible()
+  expect(start).toBeDisabled()
+})

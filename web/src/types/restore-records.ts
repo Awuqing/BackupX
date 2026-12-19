@@ -13,6 +13,7 @@ export interface RestoreSource {
 }
 
 export interface RestoreOptions {
+  confirmHanaClearLog?: true
   expectedTaskUpdatedAt?: string
   sourceTargetId?: number
   selectedPaths?: string[]
@@ -21,6 +22,7 @@ export interface RestoreOptions {
 }
 
 export interface RestoreRecordSummary {
+  hanaClearLogConfirmed?: boolean
   sourceTargetId?: number
   sourceTargetName?: string
   restoreTime?: string

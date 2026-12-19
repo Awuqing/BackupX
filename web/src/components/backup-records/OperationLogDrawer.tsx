@@ -63,6 +63,12 @@ export function OperationLogDrawer({ id, title, load, subscribe, onCancel, onSet
                 t('backup.local')
               )}
             </dd>
+            {'hanaClearLogConfirmed' in record && record.hanaClearLogConfirmed && (
+              <>
+                <dt>SAP HANA</dt>
+                <dd>{t('restoreDialog.hanaAccepted')}</dd>
+              </>
+            )}
             {'sourceTargetId' in record && !!record.sourceTargetId && (
               <>
                 <dt>{t('restoreSource.selected')}</dt>
