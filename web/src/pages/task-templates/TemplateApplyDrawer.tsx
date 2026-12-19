@@ -66,7 +66,9 @@ export function TemplateApplyDrawer({ detail, nodes, targets, close }: Props) {
     const issue = rowIssue(rows, detail)
     if (issue) {
       setActive(issue.row - 1)
-      setError(t('template.' + issue.key, { row: issue.row }))
+      setError(
+        t('template.' + issue.key, { row: issue.row, reason: issue.reason && t(issue.reason) }),
+      )
       return
     }
     setWorking(true)

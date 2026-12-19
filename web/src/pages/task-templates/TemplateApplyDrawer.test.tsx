@@ -30,6 +30,21 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
+it('locates an invalid database override before sending any of the rows', async () => {
+  open({
+    ...template,
+    maskedFields: ['dbPassword'],
+    payload: { ...template.payload, type: 'mongodb', dbHost: 'db.invalid', dbName: 'app' },
+  })
+  fireEvent.click(await screen.findByRole('button', { name: '从表格粘贴' }))
+  fireEvent.change(screen.getByLabelText('从表格粘贴'), { target: { value: 'A\nB\t\tone,two' } })
+  fireEvent.click(screen.getByText('加入 2 行'))
+  fireEvent.click(screen.getByText('创建 2 个任务'))
+  expect(screen.getByText(/第 2 行.*仅支持一个库名/)).toBeVisible()
+  expect(screen.getByLabelText('数据库名称')).toHaveValue('one,two')
+  expect(applyTaskTemplate).not.toHaveBeenCalled()
+})
+
 it('collects passwords only for redirected rows and clears them after an attempt', async () => {
   vi.mocked(applyTaskTemplate).mockResolvedValueOnce([
     { name: 'A', success: false, error: '名称冲突' },

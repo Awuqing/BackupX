@@ -992,7 +992,8 @@
     "removeConfirm": "确定删除模板「{{name}}」？已创建的任务和备份记录都会保留。",
     "replaceRoots": "填写源路径会替换整份路径列表。",
     "rowPassword": "此密码仅用于当前行，复制参数或重试时需重新填写。",
-    "needsPassword": "请为第 {{row}} 行填写数据库密码。"
+    "needsPassword": "请为第 {{row}} 行填写数据库密码。",
+    "invalidDatabase": "第 {{row}} 行的库名无效。{{reason}}"
   },
   "access": {
     "accounts": "用户账号",

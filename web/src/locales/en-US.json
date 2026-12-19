@@ -992,7 +992,8 @@
     "removeConfirm": "Delete “{{name}}”? Existing tasks and backup records will be kept.",
     "replaceRoots": "File paths replace the entire list.",
     "rowPassword": "This password applies to one row. Enter it again for a copy or retry.",
-    "needsPassword": "Enter the database password for row {{row}}."
+    "needsPassword": "Enter the database password for row {{row}}.",
+    "invalidDatabase": "Invalid database name in row {{row}}. {{reason}}"
   },
   "access": {
     "accounts": "Users",

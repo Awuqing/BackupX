@@ -1,6 +1,7 @@
 import type { BackupTaskPayload } from '../../types/backup-tasks'
 import type { TaskTemplateDetail, TaskTemplateVariables } from '../../services/task-templates'
 import { hasDatabasePassword } from '../../components/backup-tasks/database-login'
+import { databaseNameError } from '../../components/backup-tasks/database-name'
 
 export const templateLimit = 100
 
@@ -69,6 +70,16 @@ export function rowIssue(rows: TaskRow[], detail?: TaskTemplateDetail) {
     if (names.has(name)) return { key: 'duplicate', row: index + 1 }
     if (detail && needsRowPassword(row, detail) && !hasDatabasePassword(row.dbPassword)) {
       return { key: 'needsPassword', row: index + 1 }
+    }
+    const payload = detail?.payload
+    if (
+      payload &&
+      payload.type !== 'file' &&
+      payload.type !== 'sqlite' &&
+      !wholeInstance(payload)
+    ) {
+      const reason = databaseNameError(payload.type, row.database?.trim() || payload.dbName)
+      if (reason) return { key: 'invalidDatabase', row: index + 1, reason }
     }
     names.add(name)
   }

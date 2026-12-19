@@ -83,7 +83,6 @@ export function TemplateRowFields({ payload, nodes, row, change, needsPassword }
           <div>{t('template.database')}</div>
           <Input
             aria-label={t('template.database')}
-            maxLength={255}
             value={row.database ?? ''}
             placeholder={payload.dbName}
             onChange={(database) => change({ database })}
