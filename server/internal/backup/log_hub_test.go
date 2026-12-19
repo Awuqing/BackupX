@@ -1,6 +1,40 @@
 package backup
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
+
+func TestLogHubReplaysMoreThanBufferAndAlwaysDeliversCompletion(t *testing.T) {
+	hub := NewLogHub()
+	for i := 0; i < 130; i++ {
+		hub.Append(1, "info", "history")
+	}
+	finished := make(chan []LogEvent, 1)
+	go func() {
+		stream, cancel := hub.Subscribe(1, 2)
+		defer cancel()
+		for i := 0; i < 10; i++ {
+			hub.Append(1, "info", "new")
+			hub.AppendProgress(1, ProgressInfo{Percent: 100})
+		}
+		hub.Complete(1, "success")
+		hub.Complete(1, "failed")
+		var events []LogEvent
+		for e := range stream {
+			events = append(events, e)
+		}
+		finished <- events
+	}()
+	select {
+	case events := <-finished:
+		if len(events) != 133 || events[129].Sequence != 130 || !events[132].Completed || events[132].Status != "success" {
+			t.Fatalf("unexpected history or completion (count %d)", len(events))
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("history replay or completion blocked the log hub")
+	}
+}
 
 func TestLogHubAppendSubscribeAndComplete(t *testing.T) {
 	hub := NewLogHub()

@@ -32,9 +32,9 @@ func (h *LogHub) Append(recordID uint, level, message string) LogEvent {
 	event := LogEvent{RecordID: recordID, Sequence: state.nextSequence, Level: level, Message: message, Timestamp: time.Now().UTC(), Status: state.status}
 	state.events = append(state.events, event)
 	for _, subscriber := range state.subscribers {
-		select {
-		case subscriber <- event:
-		default:
+		// 即使客户端跟不上，也保留最后一个位置发送完成状态。
+		if len(subscriber) < cap(subscriber)-1 {
+			subscriber <- event
 		}
 	}
 	return event
@@ -61,11 +61,16 @@ func (h *LogHub) Subscribe(recordID uint, buffer int) (<-chan LogEvent, func()) 
 	state := h.ensureState(recordID)
 	state.nextSubID++
 	id := state.nextSubID
-	channel := make(chan LogEvent, buffer)
-	state.subscribers[id] = channel
+	// 回放在返回前进行，必须容纳整段历史，并为实时消息和终态各留空间。
+	channel := make(chan LogEvent, len(state.events)+buffer+1)
 	for _, event := range state.events {
 		channel <- event
 	}
+	if state.completed {
+		close(channel)
+		return channel, func() {}
+	}
+	state.subscribers[id] = channel
 	cancel := func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
@@ -87,16 +92,18 @@ func (h *LogHub) Complete(recordID uint, status string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	state := h.ensureState(recordID)
+	if state.completed {
+		return
+	}
 	state.completed = true
 	state.status = status
 	state.nextSequence++
 	event := LogEvent{RecordID: recordID, Sequence: state.nextSequence, Level: "info", Message: "stream completed", Timestamp: time.Now().UTC(), Completed: true, Status: status}
 	state.events = append(state.events, event)
-	for _, subscriber := range state.subscribers {
-		select {
-		case subscriber <- event:
-		default:
-		}
+	for id, subscriber := range state.subscribers {
+		subscriber <- event
+		close(subscriber)
+		delete(state.subscribers, id)
 	}
 }
 
@@ -128,9 +135,9 @@ func (h *LogHub) AppendProgress(recordID uint, progress ProgressInfo) {
 	}
 	state.events = append(state.events, event)
 	for _, subscriber := range state.subscribers {
-		select {
-		case subscriber <- event:
-		default:
+		// 即使客户端跟不上，也保留最后一个位置发送完成状态。
+		if len(subscriber) < cap(subscriber)-1 {
+			subscriber <- event
 		}
 	}
 }
