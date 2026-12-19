@@ -17,7 +17,7 @@ import (
 //  2. 灾备恢复（任务配置本地文件化，Master 宕机后重建）
 //  3. 配置审计（版本化 Git 管理 JSON 快照）
 //
-// 出于安全考虑，导出/导入不包含任何敏感字段：
+// 导出文件不包含认证凭据：
 //   - 数据库密码（DBPasswordCiphertext）：不进入可下载的配置文件
 //   - 存储目标具体配置：仅按 name 匹配现有目标，不搬运密钥
 //   - 执行节点、存储及依赖均以名称引用，无法解析时须停止迁移该任务
@@ -88,12 +88,13 @@ type ExportPayload struct {
 
 // ImportResult 导入单条结果，best-effort。
 type ImportResult struct {
-	Position int    `json:"position"`
-	Name     string `json:"name"`
-	TaskID   uint   `json:"taskId,omitempty"`
-	Success  bool   `json:"success"`
-	Error    string `json:"error,omitempty"`
-	Skipped  bool   `json:"skipped,omitempty"`
+	Position      int    `json:"position"`
+	Name          string `json:"name"`
+	TaskID        uint   `json:"taskId,omitempty"`
+	Success       bool   `json:"success"`
+	Error         string `json:"error,omitempty"`
+	Skipped       bool   `json:"skipped,omitempty"`
+	NeedsPassword bool   `json:"needsPassword,omitempty"`
 }
 
 // Export 导出当前全部任务为 JSON。

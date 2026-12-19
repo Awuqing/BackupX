@@ -1,6 +1,52 @@
 package service
 
-import "testing"
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestPreviewImportAndConfirmPausedDatabaseTask(t *testing.T) {
+	ctx := t.Context()
+	s := newTaskTransfer(t, "local")
+	payload := ExportPayload{Version: "v2", Tasks: []ExportedTask{
+		importable("files", "orders"),
+		{Name: "orders", Type: "mysql", DBHost: "db", DBPort: 3306, DBUser: "backup", DBName: "orders",
+			Enabled: true, CronExpr: "@daily", StorageTargetNames: []string{"local"}},
+	}}
+	preview, err := s.PreviewImport(ctx, payload)
+	if err != nil || len(preview) != 2 || !preview[0].Success || !preview[1].Success || preview[0].NeedsPassword || !preview[1].NeedsPassword || preview[1].TaskID != 0 {
+		t.Fatalf("preview: %+v, %v", preview, err)
+	}
+	if count, err := s.taskRepo.Count(ctx); err != nil || count != 0 {
+		t.Fatalf("preview created tasks: %d, %v", count, err)
+	}
+	without, err := s.Import(ctx, payload)
+	if err != nil || without[1].Success || without[0].Success {
+		t.Fatalf("accepted missing password or created incomplete child: %+v %v", without, err)
+	}
+	const secret = "private-import-only"
+	results, err := s.ImportWithOptions(ctx, payload, TaskImportOptions{PauseOnImport: true, DatabasePasswords: map[string]string{"orders": secret}})
+	if err != nil || !results[0].Success || !results[1].Success {
+		t.Fatalf("import: %+v, %v", results, err)
+	}
+	db, err := s.taskRepo.FindByID(ctx, results[1].TaskID)
+	if err != nil || db.Enabled || db.DBPasswordCiphertext == "" || strings.Contains(db.DBPasswordCiphertext, secret) {
+		t.Fatalf("password or paused state lost: %v", err)
+	}
+	plain, err := s.tasks.cipher.Decrypt(db.DBPasswordCiphertext)
+	if err != nil || string(plain) != secret {
+		t.Fatal("unexpected stored credential")
+	}
+	export, err := s.Export(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal([]any{preview, results, export})
+	if err != nil || strings.Contains(string(raw), secret) {
+		t.Fatal("credential in transfer data")
+	}
+}
 
 func importable(name string, parents ...string) ExportedTask {
 	return ExportedTask{Name: name, Type: "file", SourcePath: "/site", StorageTargetNames: []string{"local"}, DependsOnTaskNames: parents}

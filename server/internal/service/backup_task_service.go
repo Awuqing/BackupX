@@ -496,6 +496,12 @@ func resolveStorageTargetIDs(input BackupTaskUpsertInput) []uint {
 }
 
 func (s *BackupTaskService) validateInput(ctx context.Context, existing *model.BackupTask, input BackupTaskUpsertInput) error {
+	passwordRequired := existing == nil || existing.DBPasswordCiphertext == "" || normalizeBackupTaskType(existing.Type) != normalizeBackupTaskType(input.Type)
+	return s.validateConfiguration(ctx, existing, input, passwordRequired)
+}
+
+// 导入预览可以先校验配置，在用户确认时再收集数据库密码。写入始终通过 validateInput。
+func (s *BackupTaskService) validateConfiguration(ctx context.Context, existing *model.BackupTask, input BackupTaskUpsertInput, passwordRequired bool) error {
 	if strings.TrimSpace(input.Name) == "" {
 		return apperror.BadRequest("BACKUP_TASK_INVALID", "任务名称不能为空", nil)
 	}
@@ -627,7 +633,6 @@ func (s *BackupTaskService) validateInput(ctx context.Context, existing *model.B
 			return apperror.BadRequest("BACKUP_TASK_INVALID", "依赖关系会形成循环", nil)
 		}
 	}
-	passwordRequired := existing == nil || existing.DBPasswordCiphertext == "" || normalizeBackupTaskType(existing.Type) != normalizeBackupTaskType(input.Type)
 	return validateTaskTypeSpecificFields(input, passwordRequired)
 }
 

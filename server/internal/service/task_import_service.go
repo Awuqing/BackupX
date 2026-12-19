@@ -10,8 +10,26 @@ import (
 	"backupx/server/internal/repository"
 )
 
-// Import 按上游优先创建，每项只写入一次。返回值仍与文件顺序一一对应，重名任务不覆盖。
+// TaskImportOptions 仅用于确认请求，不会序列化进导出文件、结果或审计日志。
+type TaskImportOptions struct {
+	PauseOnImport     bool              `json:"pauseOnImport"`
+	DatabasePasswords map[string]string `json:"databasePasswords"`
+}
+
 func (s *TaskExportService) Import(ctx context.Context, payload ExportPayload) ([]ImportResult, error) {
+	return s.ImportWithOptions(ctx, payload, TaskImportOptions{})
+}
+
+func (s *TaskExportService) ImportWithOptions(ctx context.Context, payload ExportPayload, options TaskImportOptions) ([]ImportResult, error) {
+	return s.processImport(ctx, payload, &options)
+}
+
+func (s *TaskExportService) PreviewImport(ctx context.Context, payload ExportPayload) ([]ImportResult, error) {
+	return s.processImport(ctx, payload, nil)
+}
+
+// 按上游优先处理，结果与原文件顺序一一对应。预览不生成临时任务或虚拟 ID。
+func (s *TaskExportService) processImport(ctx context.Context, payload ExportPayload, options *TaskImportOptions) ([]ImportResult, error) {
 	if payload.Version != "" && payload.Version != "v1" && payload.Version != "v2" {
 		return nil, apperror.BadRequest("TASK_IMPORT_VERSION_INVALID", "仅支持 BackupX v1 或 v2 格式的任务配置", nil)
 	}
@@ -98,12 +116,33 @@ func (s *TaskExportService) Import(ctx context.Context, payload ExportPayload) (
 				result.Error = fmt.Sprintf("上游任务「%s」未通过检查或创建失败", name)
 				return
 			}
-			deps = append(deps, results[upstream].TaskID)
+			if results[upstream].TaskID != 0 {
+				deps = append(deps, results[upstream].TaskID)
+			}
 		}
 		input := s.toUpsertInput(task, targetIDs, nodeIDs, deps)
 		if reason := validateTemplateVariables(input); reason != "" {
 			result.Error = reason
 			return
+		}
+		if options == nil {
+			if err := s.tasks.validateConfiguration(ctx, nil, input, false); err != nil {
+				result.Error = appErrorMessage(err)
+				return
+			}
+			result.NeedsPassword = input.Type != "file" && input.Type != "sqlite"
+			result.Success = true
+			return
+		}
+		if options.PauseOnImport {
+			input.Enabled = false
+		}
+		if input.Type != "file" && input.Type != "sqlite" {
+			input.DBPassword = options.DatabasePasswords[input.Name]
+			if utf8.RuneCountInString(input.DBPassword) > 255 {
+				result.Error = "数据库密码超过 255 个字符"
+				return
+			}
 		}
 		detail, err := s.tasks.Create(ctx, input)
 		if err != nil {
