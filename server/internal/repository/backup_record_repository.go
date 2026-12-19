@@ -50,6 +50,7 @@ type BackupRecordRepository interface {
 	FindRunningByTaskAndNode(context.Context, uint, uint) (*model.BackupRecord, error)
 	Create(context.Context, *model.BackupRecord) error
 	Update(context.Context, *model.BackupRecord) error
+	SetLocked(context.Context, uint, bool) (bool, error)
 	Delete(context.Context, uint) error
 	ListRecent(context.Context, int) ([]model.BackupRecord, error)
 	ListByTask(context.Context, uint) ([]model.BackupRecord, error)
@@ -173,7 +174,21 @@ func (r *GormBackupRecordRepository) Create(ctx context.Context, item *model.Bac
 func (r *GormBackupRecordRepository) Update(ctx context.Context, item *model.BackupRecord) error {
 	// Task 与 StorageTarget 是查询时预加载的只读关联。更新记录字段时忽略它们，
 	// 避免已加载的旧关联把刚修改的外键（例如首个成功上传目标）覆盖回去。
-	return r.db.WithContext(ctx).Omit("Task", "StorageTarget").Save(item).Error
+	result := r.db.WithContext(ctx).Model(item).Select("*").
+		Omit("ID", "CreatedAt", "Task", "StorageTarget", "Locked").Updates(item)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+// SetLocked 仅改变保留锁。备份上传期间加锁不能覆盖最新的日志与恢复元数据。
+func (r *GormBackupRecordRepository) SetLocked(ctx context.Context, id uint, locked bool) (bool, error) {
+	result := r.db.WithContext(ctx).Model(&model.BackupRecord{}).Where("id = ?", id).UpdateColumn("locked", locked)
+	return result.RowsAffected > 0, result.Error
 }
 
 func (r *GormBackupRecordRepository) Delete(ctx context.Context, id uint) error {

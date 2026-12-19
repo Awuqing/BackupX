@@ -38,6 +38,38 @@ func newBackupRecordTestRepository(t *testing.T) *GormBackupRecordRepository {
 	return NewBackupRecordRepository(db)
 }
 
+func TestRecordLockSurvivesConcurrentUpload(t *testing.T) {
+	ctx := context.Background()
+	repo := newBackupRecordTestRepository(t)
+	running := &model.BackupRecord{TaskID: 1, StorageTargetID: 1, StartedAt: time.Now().UTC(), Status: "running"}
+	if err := repo.Create(ctx, running); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := repo.SetLocked(ctx, running.ID, true); err != nil || !ok {
+		t.Fatalf("lock failed: %v", err)
+	}
+	running.Status, running.Manifest = "success", "restore metadata"
+	if err := repo.Update(ctx, running); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := repo.FindByID(ctx, running.ID)
+	if err != nil || !stored.Locked || stored.Status != "success" || stored.Manifest != running.Manifest {
+		t.Fatalf("concurrent save lost lock or manifest: %v", err)
+	}
+	if ok, err := repo.SetLocked(ctx, running.ID, false); err != nil || !ok {
+		t.Fatalf("unlock failed: %v", err)
+	}
+	if err := repo.Delete(ctx, running.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Update(ctx, running); err == nil {
+		t.Fatal("stale upload recreated deleted record")
+	}
+	if found, err := repo.SetLocked(ctx, running.ID, true); err != nil || found {
+		t.Fatalf("missing record reported as locked: %v", err)
+	}
+}
+
 func TestNodeRunsSinceSeparatesStatusAndSuccessfulBytes(t *testing.T) {
 	repo := newBackupRecordTestRepository(t)
 	ctx := context.Background()
