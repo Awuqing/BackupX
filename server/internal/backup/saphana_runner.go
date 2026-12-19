@@ -42,6 +42,10 @@ func (r *SAPHANARunner) Type() string {
 //   - BackupChannels: 并行通道数（>1 时生成多路径 SQL）
 //   - MaxRetries: hdbsql 执行失败的重试次数
 func (r *SAPHANARunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (*RunResult, error) {
+	tenantDB, err := singleDatabaseName(r.Type(), task.Database.Names, "SYSTEMDB")
+	if err != nil {
+		return nil, err
+	}
 	if _, err := r.executor.LookPath("hdbsql"); err != nil {
 		return nil, fmt.Errorf("未找到 hdbsql 命令 (请确保服务器已安装 SAP HANA Client)")
 	}
@@ -61,12 +65,6 @@ func (r *SAPHANARunner) Run(ctx context.Context, task TaskSpec, writer LogWriter
 	backupDir := filepath.Join(tempDir, "hana_data")
 	if err := os.MkdirAll(backupDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create HANA backup directory: %w", err)
-	}
-
-	dbNames := normalizeDatabaseNames(task.Database.Names)
-	tenantDB := "SYSTEMDB"
-	if len(dbNames) > 0 {
-		tenantDB = dbNames[0]
 	}
 
 	port := task.Database.Port
@@ -146,10 +144,9 @@ func (r *SAPHANARunner) Restore(ctx context.Context, task TaskSpec, artifactPath
 		return fmt.Errorf("未找到 hdbsql 命令 (请确保服务器已安装 SAP HANA Client)")
 	}
 
-	dbNames := normalizeDatabaseNames(task.Database.Names)
-	tenantDB := "SYSTEMDB"
-	if len(dbNames) > 0 {
-		tenantDB = dbNames[0]
+	tenantDB, err := singleDatabaseName(r.Type(), task.Database.Names, "SYSTEMDB")
+	if err != nil {
+		return err
 	}
 
 	port := task.Database.Port

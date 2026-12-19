@@ -30,6 +30,10 @@ func (r *MongoDBRunner) Type() string {
 }
 
 func (r *MongoDBRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (result *RunResult, err error) {
+	name, err := singleDatabaseName(r.Type(), task.Database.Names, "")
+	if err != nil {
+		return nil, err
+	}
 	if _, err := r.executor.LookPath("mongodump"); err != nil {
 		return nil, fmt.Errorf("未找到 mongodump 命令 (请确保服务器已安装 mongodb-database-tools)")
 	}
@@ -50,10 +54,9 @@ func (r *MongoDBRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter
 	}
 
 	args := mongoConnArgs(task.Database)
-	dbNames := normalizeDatabaseNames(task.Database.Names)
-	if len(dbNames) == 1 {
-		args = append(args, "--db", dbNames[0])
-		writer.WriteLine(fmt.Sprintf("备份数据库: %s", dbNames[0]))
+	if name != "" {
+		args = append(args, "--db", name)
+		writer.WriteLine(fmt.Sprintf("备份数据库: %s", name))
 	} else {
 		writer.WriteLine("备份全部数据库")
 	}
@@ -79,6 +82,9 @@ func (r *MongoDBRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter
 }
 
 func (r *MongoDBRunner) Restore(ctx context.Context, task TaskSpec, artifactPath string, writer LogWriter) error {
+	if _, err := singleDatabaseName(r.Type(), task.Database.Names, ""); err != nil {
+		return err
+	}
 	if _, err := r.executor.LookPath("mongorestore"); err != nil {
 		return fmt.Errorf("未找到 mongorestore 命令 (请确保服务器已安装 mongodb-database-tools)")
 	}

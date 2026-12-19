@@ -1,6 +1,33 @@
 package backup
 
-import "strings"
+import (
+	"errors"
+	"strings"
+)
+
+// ValidateDatabaseScope 用于任务配置及执行前检查。单库执行器不能静默扩大范围或只取第一项。
+func ValidateDatabaseScope(kind, name string) error {
+	if kind != "mongodb" && kind != "saphana" {
+		return nil
+	}
+	name = strings.TrimSpace(name)
+	if name == "" || strings.ContainsAny(name, ",;\r\n\x00*") {
+		return errors.New("MongoDB 和 SAP HANA 每项任务只能指定一个数据库，请按库拆分任务")
+	}
+	return nil
+}
+
+func singleDatabaseName(kind string, names []string, fallback string) (string, error) {
+	// 保留内部直接调用者的默认行为。任务和 Agent 都会显式传入库名。
+	if names == nil {
+		return fallback, nil
+	}
+	name := strings.Join(names, ",")
+	if err := ValidateDatabaseScope(kind, name); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(name), nil
+}
 
 func normalizeDatabaseNames(items []string) []string {
 	result := make([]string, 0, len(items))
