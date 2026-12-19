@@ -39,6 +39,8 @@
 </tr>
 </table>
 
+[登录页](screenshots/console/login.png) · [合规报表](screenshots/console/reports.png) · [手机概览](screenshots/console/mobile-dashboard.png) · [任务筛选](screenshots/console/mobile-tasks.png) · [勾选文件](screenshots/console/mobile-contents.png) · [确认恢复](screenshots/console/mobile-restore.png)
+
 ## 功能亮点
 
 | 能力 | 说明 |
