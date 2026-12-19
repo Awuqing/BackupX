@@ -99,12 +99,9 @@ func (r *SAPHANARunner) Run(ctx context.Context, task TaskSpec, writer LogWriter
 	backupSQL := buildBackupSQL(target, prefix, backupType, backupLevel)
 	writer.WriteLine(fmt.Sprintf("生成 SQL: %s", backupSQL))
 
-	// Construct hdbsql connection arguments.
-	args := buildHdbsqlArgs(task.Database.Host, port, task.Database.User, task.Database.Password, connectionDB, backupSQL)
-
 	writer.WriteLine("开始执行 SAP HANA 备份命令")
 
-	if err := r.runHdbsqlWithRetry(ctx, "hdbsql", args, options.MaxAttempts, writer); err != nil {
+	if err := r.runHdbsql(ctx, task.Database, port, connectionDB, backupSQL, tempDir, options.MaxAttempts, writer); err != nil {
 		return nil, fmt.Errorf("run hdbsql backup: %w", err)
 	}
 
@@ -181,10 +178,9 @@ func (r *SAPHANARunner) Restore(ctx context.Context, task TaskSpec, artifactPath
 	writer.WriteLine(fmt.Sprintf("找到备份前缀: %s", filepath.Base(prefix)))
 
 	recoverSQL := fmt.Sprintf(`RECOVER DATA FOR %s USING FILE (%s) CLEAR LOG`, tenantDB, hanaFileLiteral(prefix))
-	args := buildHdbsqlArgs(task.Database.Host, port, task.Database.User, task.Database.Password, "SYSTEMDB", recoverSQL)
 
 	// 恢复涉及清空日志区。连接中断时无法判定服务端是否已执行，禁止自动重复。
-	if err := r.runHdbsqlWithRetry(ctx, "hdbsql", args, 1, writer); err != nil {
+	if err := r.runHdbsql(ctx, task.Database, port, "SYSTEMDB", recoverSQL, restoreDir, 1, writer); err != nil {
 		return fmt.Errorf("run hdbsql RECOVER DATA: %w", err)
 	}
 
@@ -258,47 +254,4 @@ func buildBackupSQL(tenantDB, prefix, backupType, backupLevel string) string {
 		levelClause = " DIFFERENTIAL"
 	}
 	return fmt.Sprintf("BACKUP DATA%s%s USING FILE (%s)", levelClause, tenantClause, pathClause)
-}
-
-// runHdbsqlWithRetry 执行 hdbsql 命令并在失败时按指数退避重试。
-// 退避公式：5s × attempt²，并在 ctx 取消时立即返回。
-func (r *SAPHANARunner) runHdbsqlWithRetry(ctx context.Context, name string, args []string, maxAttempts int, writer LogWriter) error {
-	if maxAttempts < 1 {
-		maxAttempts = 1
-	}
-	var lastErr error
-	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		if attempt > 1 {
-			backoff := time.Duration(attempt*attempt) * 5 * time.Second
-			writer.WriteLine(fmt.Sprintf("hdbsql 第 %d 次重试（等待 %s）", attempt, backoff))
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(backoff):
-			}
-		}
-		stderrWriter := newLogLineWriter(writer, "hdbsql")
-		err := r.executor.Run(ctx, name, args, CommandOptions{Stderr: stderrWriter})
-		stderrWriter.Flush()
-		if err == nil {
-			return nil
-		}
-		lastErr = fmt.Errorf("%w: %s", err, strings.TrimSpace(stderrWriter.collected()))
-		writer.WriteLine(fmt.Sprintf("hdbsql 执行失败（第 %d/%d 次）: %v", attempt, maxAttempts, lastErr))
-	}
-	return lastErr
-}
-
-// buildHdbsqlArgs constructs the common hdbsql CLI arguments.
-func buildHdbsqlArgs(host string, port int, user, password, database, sql string) []string {
-	return []string{
-		"-n", fmt.Sprintf("%s:%d", host, port),
-		"-u", user,
-		"-p", password,
-		"-d", database,
-		"-j",  // disable auto-commit
-		"-A",  // disable column alignment
-		"-xC", // suppress column headers and separator
-		sql,
-	}
 }
