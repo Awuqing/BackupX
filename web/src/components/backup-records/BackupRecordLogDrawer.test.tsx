@@ -3,13 +3,15 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import '../../i18n'
 import { useAuthStore } from '../../stores/auth'
+import { deleteBackupRecord } from '../../services/backup-records'
 import { startRestoreFromBackup } from '../../services/restore-records'
 import { startReplication } from '../../services/replication-records'
 import { listStorageTargets } from '../../services/storage-targets'
 import { BackupRecordLogDrawer } from './BackupRecordLogDrawer'
 
-const source = vi.hoisted(() => ({ local: false }))
+const source = vi.hoisted(() => ({ local: false, locked: true }))
 vi.mock('../../services/backup-records', () => ({
+  deleteBackupRecord: vi.fn(async () => ({ deleted: true })),
   getBackupRecordContents: async () => ({
     recordId: 4,
     total: 2,
@@ -26,7 +28,7 @@ vi.mock('../../services/backup-records', () => ({
     status: 'success',
     taskName: 'CRM',
     fileName: 'orders.tar',
-    locked: true,
+    locked: source.locked,
     storageTargetId: 1,
     storageTargetName: 'Source',
     storagePath: 'example/orders.tar',
@@ -99,6 +101,7 @@ function Preview() {
 
 beforeEach(() => {
   source.local = false
+  source.locked = true
   useAuthStore.setState({ user: { id: 1, role: 'operator', username: 'ops', displayName: 'Ops' } })
 })
 function openDrawer() {
@@ -186,4 +189,18 @@ it('confirms selective restore with a custom location and preserves selection on
   expect(await screen.findByText('/restore/records?restoreId=6')).toBeInTheDocument()
   expect(startRestoreFromBackup).toHaveBeenCalledOnce()
   expect(startRestoreFromBackup).toHaveBeenCalledWith(4, ['docs/data'], '/srv/restore', undefined)
+})
+
+it('shows the exact object before deletion and does nothing when canceled', async () => {
+  source.locked = false
+  openDrawer()
+  const button = await screen.findByRole('button', { name: '删除' })
+  fireEvent.click(button)
+  await screen.findByText('删除备份 #4')
+  expect(screen.getAllByText('example/orders.tar').length).toBeGreaterThan(1)
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  expect(deleteBackupRecord).not.toHaveBeenCalled()
+  fireEvent.click(button)
+  fireEvent.click(await screen.findByRole('button', { name: '确认删除' }))
+  expect(deleteBackupRecord).toHaveBeenCalledExactlyOnceWith(4)
 })

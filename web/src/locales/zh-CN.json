@@ -358,8 +358,13 @@
     "restoreStarted": "恢复已启动，正在打开日志",
     "restoreError": "启动恢复失败",
     "deleteError": "删除备份记录失败",
-    "deleteConfirm": "确定删除备份 #{{id}} 和对应存储对象吗？删除后无法撤销。",
-    "manual": "操作"
+    "deleteConfirm": "将删除此记录和上方存储对象，操作无法撤销。其他存储上的独立副本将保留。",
+    "manual": "操作",
+    "deleteTitle": "删除备份 #{{id}}",
+    "remove": "确认删除",
+    "deleteRemote": "将移除此记录并向原节点下发文件删除命令。文件清理由节点执行，操作无法撤销。",
+    "deleteRepository": "将删除此记录在各存储目标上的 CDC 快照，并清理不再引用的数据块。操作无法撤销。",
+    "deleteMetadata": "此记录没有存储路径，仅移除记录，无法撤销。"
   },
   "storage": {
     "title": "存储管理",

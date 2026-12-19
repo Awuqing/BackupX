@@ -358,8 +358,13 @@
     "restoreStarted": "Restore started",
     "restoreError": "Could not start restore",
     "deleteError": "Could not delete backup",
-    "deleteConfirm": "Delete backup #{{id}} and its storage object? This cannot be undone.",
-    "manual": "Actions"
+    "deleteConfirm": "This permanently deletes the record and the object above. Independent copies on other storage targets will remain.",
+    "manual": "Actions",
+    "deleteTitle": "Delete backup #{{id}}",
+    "remove": "Confirm deletion",
+    "deleteRemote": "This removes the record and queues deletion of the file on the original node. This action cannot be undone.",
+    "deleteRepository": "Deletes this CDC snapshot from its targets and prunes unreferenced blocks. This cannot be undone.",
+    "deleteMetadata": "The record has no storage path. Only the record is removed. This cannot be undone."
   },
   "storage": {
     "title": "Storage",

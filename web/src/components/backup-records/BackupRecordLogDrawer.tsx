@@ -1,4 +1,4 @@
-import { Alert, Button, Message, Tag, Typography } from '@arco-design/web-react'
+import { Alert, Button, Message, Modal, Tag, Typography } from '@arco-design/web-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
@@ -45,6 +45,8 @@ export function BackupRecordLogDrawer({
   const detail = useRecordDetail(visible ? recordId : undefined, getBackupRecord, onChanged, 15000)
   const { record, refresh } = detail
   const [acting, setActing] = useState(false)
+  const [deleteVisible, setDeleteVisible] = useState(false)
+  const deleting = useRef(false)
   const [actionError, setActionError] = useState('')
   const [selection, setSelection] = useState<string[]>()
   const restoreRequest = useRef<AbortController | null>(null)
@@ -176,21 +178,30 @@ export function BackupRecordLogDrawer({
   }
 
   async function handleDelete() {
-    if (!recordId || record?.locked || record?.status === 'running') {
+    if (
+      !writable ||
+      !deleteVisible ||
+      !recordId ||
+      !record ||
+      record.locked ||
+      record.status === 'running' ||
+      disabled ||
+      deleting.current
+    )
       return
-    }
-    if (!window.confirm(t('records.deleteConfirm', { id: recordId }))) {
-      return
-    }
+    deleting.current = true
     setActionError('')
     setActing(true)
     try {
       await deleteBackupRecord(recordId)
+      setDeleteVisible(false)
       await onChanged?.()
       onCancel()
     } catch (deleteError) {
+      setDeleteVisible(false)
       setActionError(resolveErrorMessage(deleteError, t('records.deleteError')))
     } finally {
+      deleting.current = false
       setActing(false)
     }
   }
@@ -279,7 +290,7 @@ export function BackupRecordLogDrawer({
               <Button
                 disabled={disabled || record.locked || record.status === 'running'}
                 status="danger"
-                onClick={() => void handleDelete()}
+                onClick={() => setDeleteVisible(true)}
               >
                 {t('records.delete')}
               </Button>
@@ -385,6 +396,45 @@ export function BackupRecordLogDrawer({
             refresh={refresh}
           />
         </>
+      )}
+      {writable && record && deleteVisible && (
+        <Modal
+          visible={visible}
+          title={t('records.deleteTitle', { id: record.id })}
+          style={{ width: 'min(480px, calc(100vw - 24px))' }}
+          maskClosable={false}
+          closable={!acting}
+          escToExit={!acting}
+          confirmLoading={acting}
+          okButtonProps={{
+            status: 'danger',
+            disabled: disabled || record.locked || record.status === 'running',
+          }}
+          okText={t('records.remove')}
+          cancelButtonProps={{ disabled: acting }}
+          cancelText={t('common.cancel')}
+          onCancel={() => setDeleteVisible(false)}
+          onOk={() => void handleDelete()}
+        >
+          <div className="bx-stack bx-remove-source">
+            <span>
+              {record.taskName} · {record.storageTargetName}
+            </span>
+            {record.storagePath && <code>{record.storagePath}</code>}
+            <Alert
+              type="warning"
+              content={t(
+                record.backupKind === 'repository'
+                  ? 'records.deleteRepository'
+                  : !record.storagePath
+                    ? 'records.deleteMetadata'
+                    : remoteDisk
+                      ? 'records.deleteRemote'
+                      : 'records.deleteConfirm',
+              )}
+            />
+          </div>
+        </Modal>
       )}
       {writable && copyVisible && record && (
         <ReplicationConfirmModal
