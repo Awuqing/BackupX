@@ -380,7 +380,8 @@
     "remove": "Confirm deletion",
     "deleteRemote": "This removes the record and queues deletion of the file on the original node. This action cannot be undone.",
     "deleteRepository": "Deletes this CDC snapshot from its targets and prunes unreferenced blocks. This cannot be undone.",
-    "deleteMetadata": "The record has no storage path. Only the record is removed. This cannot be undone."
+    "deleteMetadata": "The record has no storage path. Only the record is removed. This cannot be undone.",
+    "elapsed": "Running for ~{{duration}}"
   },
   "storage": {
     "title": "Storage",

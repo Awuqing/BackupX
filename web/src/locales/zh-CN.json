@@ -380,7 +380,8 @@
     "remove": "确认删除",
     "deleteRemote": "将移除此记录并向原节点下发文件删除命令。文件清理由节点执行，操作无法撤销。",
     "deleteRepository": "将删除此记录在各存储目标上的 CDC 快照，并清理不再引用的数据块。操作无法撤销。",
-    "deleteMetadata": "此记录没有存储路径，仅移除记录，无法撤销。"
+    "deleteMetadata": "此记录没有存储路径，仅移除记录，无法撤销。",
+    "elapsed": "已运行约 {{duration}}"
   },
   "storage": {
     "title": "存储管理",

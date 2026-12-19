@@ -5,6 +5,7 @@ import type { BackupRecordSummary } from '../../types/backup-records'
 import { formatUtcTime } from '../../utils/format'
 import { IconRefresh } from '../icons'
 import { RecordStatus } from './RecordStatus'
+import { RecordDuration, type RecordTiming } from './RecordTimes'
 import '../common/detail-drawer.css'
 
 interface Props {
@@ -73,8 +74,7 @@ export function RecordDrawer({
   )
 }
 
-type Timing = Pick<BackupRecordSummary, 'startedAt' | 'completedAt' | 'durationSeconds'>
-export function RecordTimingFields({ record }: { record: Timing }) {
+export function RecordTimingFields({ record }: { record: RecordTiming }) {
   const { t } = useTranslation()
   return (
     <>
@@ -87,7 +87,9 @@ export function RecordTimingFields({ record }: { record: Timing }) {
         <time dateTime={record.completedAt}>{formatUtcTime(record.completedAt)}</time>
       </dd>
       <dt>{t('records.duration')}</dt>
-      <dd>{record.completedAt ? t('records.seconds', { count: record.durationSeconds }) : '—'}</dd>
+      <dd>
+        <RecordDuration record={record} />
+      </dd>
     </>
   )
 }
