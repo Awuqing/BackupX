@@ -17,8 +17,8 @@ export default defineConfig({
       output: {
         manualChunks: {
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],
-          'vendor-arco': ['@arco-design/web-react'],
-          'vendor-echarts': ['echarts', 'echarts-for-react'],
+          // 登录和控制台共用的基础表单单独缓存，其余控件与图表跟随业务页按需下载。
+          'vendor-arco': ['@arco-design/web-react/es/Form', '@arco-design/web-react/es/Input'],
         },
       },
     },
