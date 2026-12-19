@@ -1,7 +1,6 @@
 package http
 
 import (
-	"backupx/server/internal/apperror"
 	"encoding/csv"
 	"fmt"
 	"io"
@@ -9,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"backupx/server/internal/apperror"
 	"backupx/server/internal/service"
 	"backupx/server/pkg/response"
 	"github.com/gin-gonic/gin"
@@ -46,14 +46,14 @@ func (h *ReportHandler) Compliance(c *gin.Context) {
 
 // ComplianceCSV 把合规报表导出为 CSV（供审计归档）。带 UTF-8 BOM 以便 Excel 正确识别中文。
 func (h *ReportHandler) ComplianceCSV(c *gin.Context) {
-	report, err := h.service.ComplianceReport(c.Request.Context(), reportDays(c))
-	if err != nil {
-		response.Error(c, err)
-		return
-	}
 	filter := reportFilter{risk: c.Query("risk"), verification: c.Query("verification"), query: strings.ToLower(strings.TrimSpace(c.Query("q")))}
 	if !filter.valid() {
 		response.Error(c, apperror.BadRequest("REPORT_FILTER_INVALID", "报表筛选条件不合法", nil))
+		return
+	}
+	report, err := h.service.ComplianceReport(c.Request.Context(), reportDays(c))
+	if err != nil {
+		response.Error(c, err)
 		return
 	}
 	filename := fmt.Sprintf("backupx-compliance-%s.csv", report.GeneratedAt.Format("20060102-150405"))
@@ -117,6 +117,19 @@ func csvText(value string) string {
 	return value
 }
 
+func csvSuccessRate(row *service.ComplianceTaskRow) string {
+	switch {
+	case row.Successes+row.Failures == 0:
+		return ""
+	case row.SuccessRate > 0 && row.SuccessRate < 0.0001:
+		return "<0.01%"
+	case row.SuccessRate < 1 && row.SuccessRate > 0.9999:
+		return ">99.99%"
+	default:
+		return fmt.Sprintf("%.2f%%", row.SuccessRate*100)
+	}
+}
+
 func writeComplianceCSV(dst io.Writer, report *service.ComplianceReport, filter reportFilter) error {
 	if _, err := io.WriteString(dst, "\ufeff"); err != nil {
 		return err
@@ -125,7 +138,7 @@ func writeComplianceCSV(dst io.Writer, report *service.ComplianceReport, filter 
 	if err := w.Write([]string{
 		"任务ID", "任务名", "类型", "启用", "节点", "加密", "保留天数", "SLA(RPO小时)",
 		"周期内运行", "成功", "失败", "成功率", "最近状态", "最近运行(UTC)", "最近成功(UTC)", "保护字节数", "合规判定",
-		"风险原因", "最近记录ID", "最近成功记录ID", "节点池", "最近成功备份的验证ID", "验证模式", "验证结果", "验证开始(UTC)",
+		"风险原因", "最近记录ID", "最近成功记录ID", "节点池", "最近成功备份的验证ID", "验证模式", "验证结果", "验证开始(UTC)", "周期内运行中",
 	}); err != nil {
 		return err
 	}
@@ -143,10 +156,11 @@ func writeComplianceCSV(dst io.Writer, report *service.ComplianceReport, filter 
 		if err := w.Write([]string{
 			id(row.TaskID), csvText(row.TaskName), row.Type, boolCN(row.Enabled), csvText(row.NodeName), boolCN(row.Encrypted),
 			strconv.Itoa(row.RetentionDays), strconv.Itoa(row.SLAHoursRPO), strconv.Itoa(row.TotalRuns),
-			strconv.Itoa(row.Successes), strconv.Itoa(row.Failures), fmt.Sprintf("%.2f%%", row.SuccessRate*100),
+			strconv.Itoa(row.Successes), strconv.Itoa(row.Failures), csvSuccessRate(row),
 			row.LastStatus, fmtTimePtr(row.LastRunAt), fmtTimePtr(row.LastSuccessAt), strconv.FormatInt(row.ProtectedBytes, 10), row.Risk,
 			row.RiskReason, id(row.LastRecordID), id(row.LastSuccessID), csvText(row.NodePoolTag), id(row.VerificationID),
 			row.VerificationMode, row.VerificationStatus, fmtTimePtr(row.VerificationAt),
+			strconv.Itoa(row.TotalRuns - row.Successes - row.Failures),
 		}); err != nil {
 			return err
 		}
