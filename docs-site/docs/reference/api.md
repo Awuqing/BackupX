@@ -226,6 +226,8 @@ Compliance requests accept `days` from 1 to 365 (default 30). Verification evide
 | `POST` | `/api/notifications/:id/test` | Operator | Test a saved channel |
 | `GET` | `/api/settings` | Auth | Read system settings |
 | `PUT` | `/api/settings` | Admin | Update system settings |
+| `GET` | `/api/settings/audit-webhook` | Admin | Read delivery status and revision |
+| `PUT` | `/api/settings/audit-webhook` | Admin | Replace or disable audit delivery |
 | `GET` | `/api/users` | Admin | List users |
 | `POST` | `/api/users` | Admin | Create a user |
 | `PUT` | `/api/users/:id` | Admin | Update a user |
@@ -238,6 +240,20 @@ Compliance requests accept `days` from 1 to 365 (default 30). Verification evide
 | `DELETE` | `/api/api-keys/:id` | Admin | Revoke an API key |
 
 The settings response exposes only public console fields (`site_name`, `language`, `timezone`, `backup_notification_enabled`, `bandwidth_limit`, `audit_retention_days`). Audit webhook URL and secret are write-only. API key creation accepts `ttlHours` from 0 to 87600. Zero or omission means no expiry. The console starts with a 30-day viewer key. Revoking a user's sessions leaves independent API keys, the password and MFA configuration in place.
+
+### Audit delivery
+
+`GET /api/settings/audit-webhook` returns `enabled`, `signed`, `encrypted`, `unavailable`, `revision` and an optional `updatedAt`. Both credentials stay private. If decryption fails, `unavailable` is true. Check the configured encryption key before clearing or replacing the stored values.
+
+Send `expectedRevision` from this response with every `PUT` to the same path. HTTP 409 means another change was saved. Refresh the status and review the destination again.
+
+| `mode` | Other fields | Effect |
+| --- | --- | --- |
+| `signed` | `url`, `secret` | Replace both values and sign new events |
+| `unsigned` | `url` | Replace the address and remove the secret |
+| `disabled` | None | Stop forwarding and clear both values |
+
+Use a direct HTTPS endpoint. HTTP is supported for local receivers. Never put credentials in the API query string. Settings updates reject null values and duplicate keys. With the legacy `PUT /api/settings`, changing a signed receiver's `audit_webhook_url` also requires `audit_webhook_secret` or an explicit empty string. An empty address disables delivery.
 
 ### Sign-in delivery assignment
 

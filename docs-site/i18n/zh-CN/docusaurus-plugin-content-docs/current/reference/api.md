@@ -226,6 +226,8 @@ Master 本机的文件备份可先查看 `contents`，再按归档内的实际�
 | `POST` | `/api/notifications/:id/test` | 运维 | 测试已保存渠道 |
 | `GET` | `/api/settings` | 已认证 | 读取系统设置 |
 | `PUT` | `/api/settings` | 管理员 | 更新系统设置 |
+| `GET` | `/api/settings/audit-webhook` | 管理员 | 读取审计推送状态和版本 |
+| `PUT` | `/api/settings/audit-webhook` | 管理员 | 替换或停用审计推送 |
 | `GET` | `/api/users` | 管理员 | 用户列表 |
 | `POST` | `/api/users` | 管理员 | 创建用户 |
 | `PUT` | `/api/users/:id` | 管理员 | 更新用户 |
@@ -238,6 +240,20 @@ Master 本机的文件备份可先查看 `contents`，再按归档内的实际�
 | `DELETE` | `/api/api-keys/:id` | 管理员 | 撤销 API Key |
 
 设置响应仅含控制台可读字段（`site_name`、`language`、`timezone`、`backup_notification_enabled`、`bandwidth_limit`、`audit_retention_days`）。审计 Webhook 的地址和密钥只写。创建 API Key 时 `ttlHours` 范围为 0 至 87600，填 0 或省略表示长期有效。控制台默认选择 30 天的只读密钥。结束用户登录会保留独立 API Key、密码及 MFA 配置。
+
+### 审计推送
+
+`GET /api/settings/audit-webhook` 返回 `enabled`、`signed`、`encrypted`、`unavailable`、`revision` 和可选的 `updatedAt`。接收地址和密钥均不返回。若 `unavailable` 为真，表示无法解密，请先核对加密密钥再决定是否清空或替换。
+
+向同一路径发送 `PUT` 时，须把读取的 `revision` 原样填入 `expectedRevision`。收到 HTTP 409 表示已有其他变更，请重新读取并核对接收方。
+
+| `mode` | 其他必填字段 | 效果 |
+| --- | --- | --- |
+| `signed` | `url`、`secret` | 替换地址和密钥，对新事件签名 |
+| `unsigned` | `url` | 替换地址并清除密钥 |
+| `disabled` | 无 | 停用并清空地址和密钥 |
+
+推荐使用可直达的 HTTPS 地址，本机接收端也支持 HTTP。凭据仅放在请求体内。设置更新拒绝空值 `null` 和重复键。兼容接口 `PUT /api/settings` 更换已签名接收端的 `audit_webhook_url` 时，须一并提交 `audit_webhook_secret`，也可用空字符串明确清除密钥。地址为空字符串时停用推送。
 
 ### 登录投递绑定
 
