@@ -755,28 +755,29 @@ type AgentRestoreArtifact struct {
 }
 
 type AgentRestoreSpec struct {
-	RestoreTime     *time.Time               `json:"restoreTime,omitempty"`
-	Artifacts       []AgentRestoreArtifact   `json:"artifacts,omitempty"`
-	RestoreRecordID uint                     `json:"restoreRecordId"`
-	BackupRecordID  uint                     `json:"backupRecordId"`
-	TaskID          uint                     `json:"taskId"`
-	TaskName        string                   `json:"taskName"`
-	Type            string                   `json:"type"`
-	SourcePath      string                   `json:"sourcePath,omitempty"`
-	SourcePaths     []string                 `json:"sourcePaths,omitempty"`
-	DBHost          string                   `json:"dbHost,omitempty"`
-	DBPort          int                      `json:"dbPort,omitempty"`
-	DBUser          string                   `json:"dbUser,omitempty"`
-	DBPassword      string                   `json:"dbPassword,omitempty"`
-	DBName          string                   `json:"dbName,omitempty"`
-	DBPath          string                   `json:"dbPath,omitempty"`
-	ExtraConfig     string                   `json:"extraConfig,omitempty"`
-	Compression     string                   `json:"compression"`
-	EncryptionKey   string                   `json:"encryptionKey,omitempty"`
-	Encrypt         bool                     `json:"encrypt"`
-	Storage         AgentStorageTargetConfig `json:"storage"`
-	StoragePath     string                   `json:"storagePath"`
-	FileName        string                   `json:"fileName"`
+	HANAClearLogConfirmed bool                     `json:"hanaClearLogConfirmed,omitempty"`
+	RestoreTime           *time.Time               `json:"restoreTime,omitempty"`
+	Artifacts             []AgentRestoreArtifact   `json:"artifacts,omitempty"`
+	RestoreRecordID       uint                     `json:"restoreRecordId"`
+	BackupRecordID        uint                     `json:"backupRecordId"`
+	TaskID                uint                     `json:"taskId"`
+	TaskName              string                   `json:"taskName"`
+	Type                  string                   `json:"type"`
+	SourcePath            string                   `json:"sourcePath,omitempty"`
+	SourcePaths           []string                 `json:"sourcePaths,omitempty"`
+	DBHost                string                   `json:"dbHost,omitempty"`
+	DBPort                int                      `json:"dbPort,omitempty"`
+	DBUser                string                   `json:"dbUser,omitempty"`
+	DBPassword            string                   `json:"dbPassword,omitempty"`
+	DBName                string                   `json:"dbName,omitempty"`
+	DBPath                string                   `json:"dbPath,omitempty"`
+	ExtraConfig           string                   `json:"extraConfig,omitempty"`
+	Compression           string                   `json:"compression"`
+	EncryptionKey         string                   `json:"encryptionKey,omitempty"`
+	Encrypt               bool                     `json:"encrypt"`
+	Storage               AgentStorageTargetConfig `json:"storage"`
+	StoragePath           string                   `json:"storagePath"`
+	FileName              string                   `json:"fileName"`
 	// Checksum 源备份对象的 SHA-256（小写 hex）；Agent 在还原前据此校验完整性。
 	Checksum string `json:"checksum,omitempty"`
 }
@@ -875,7 +876,8 @@ func (s *RestoreService) GetAgentRestoreSpec(ctx context.Context, node *model.No
 		artifacts = append(artifacts, AgentRestoreArtifact{BackupRecordID: rec.ID, FileName: rec.FileName, StoragePath: rec.StoragePath, Checksum: rec.Checksum, EncryptionKey: hex.EncodeToString(backupcrypto.RecordKey(s.cipher.Key(), rec.ID)), Storage: AgentStorageTargetConfig{ID: itemTarget.ID, Type: itemTarget.Type, Name: itemTarget.Name, Config: json.RawMessage(cfg), TransferMode: mode}})
 	}
 	return &AgentRestoreSpec{
-		RestoreTime: restore.RestoreTime, Artifacts: artifacts,
+		HANAClearLogConfirmed: restore.HANAClearLogConfirmed,
+		RestoreTime:           restore.RestoreTime, Artifacts: artifacts,
 		RestoreRecordID: restore.ID,
 		BackupRecordID:  backupRecord.ID,
 		TaskID:          task.ID,

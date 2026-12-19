@@ -106,7 +106,7 @@ func TestRestoreReviewRequiresExplicitHANAConfirmation(t *testing.T) {
 	if err != nil || owner == nil {
 		t.Fatal(err)
 	}
-	if spec, err := h.service.GetAgentRestoreSpec(ctx, owner, detail.ID); err != nil || spec == nil {
+	if spec, err := h.service.GetAgentRestoreSpec(ctx, owner, detail.ID); err != nil || spec == nil || !spec.HANAClearLogConfirmed {
 		t.Fatalf("could not get confirmed restore: %v", err)
 	}
 	job, err := h.restores.FindByID(ctx, detail.ID)
