@@ -512,7 +512,38 @@ export function BackupTaskFormDrawer({
     })
   }
 
+  function renderDatabaseAccount() {
+    return (
+      <>
+        <div>
+          <Typography.Text>{t('backup.dbUser')}</Typography.Text>
+          <Input
+            aria-label={t('backup.dbUser')}
+            value={draft.dbUser}
+            placeholder={t('taskForm.dbUserExample')}
+            onChange={(value) => updateDraft({ dbUser: value })}
+          />
+        </div>
+        <div>
+          <Typography.Text>{t('backup.dbPassword')}</Typography.Text>
+          <Input.Password
+            aria-label={t('backup.dbPassword')}
+            autoComplete="new-password"
+            value={draft.dbPassword}
+            maxLength={255}
+            placeholder={t(keepsPassword ? 'taskForm.keepPassword' : 'taskForm.password')}
+            onChange={(value) => updateDraft({ dbPassword: value })}
+          />
+          {storedPassword && !keepsPassword && !draft.dbPassword && (
+            <div className="bx-muted">{t('taskForm.replacePassword')}</div>
+          )}
+        </div>
+      </>
+    )
+  }
+
   function renderSourceStep() {
+    const accountLast = draft.type === 'saphana' || draft.type === 'sqlserver'
     const paths = draft.sourcePaths?.length > 0 ? draft.sourcePaths : ['']
     return (
       <Space direction="vertical" size={18} className="bx-task-fields">
@@ -600,29 +631,7 @@ export function BackupTaskFormDrawer({
                   onChange={(value) => updateDraft({ dbPort: Number(value ?? 0) })}
                 />
               </div>
-              <div>
-                <Typography.Text>{t('backup.dbUser')}</Typography.Text>
-                <Input
-                  aria-label={t('backup.dbUser')}
-                  value={draft.dbUser}
-                  placeholder={t('taskForm.dbUserExample')}
-                  onChange={(value) => updateDraft({ dbUser: value })}
-                />
-              </div>
-              <div>
-                <Typography.Text>{t('backup.dbPassword')}</Typography.Text>
-                <Input.Password
-                  aria-label={t('backup.dbPassword')}
-                  autoComplete="new-password"
-                  value={draft.dbPassword}
-                  maxLength={255}
-                  placeholder={t(keepsPassword ? 'taskForm.keepPassword' : 'taskForm.password')}
-                  onChange={(value) => updateDraft({ dbPassword: value })}
-                />
-                {storedPassword && !keepsPassword && !draft.dbPassword && (
-                  <div className="bx-muted">{t('taskForm.replacePassword')}</div>
-                )}
-              </div>
+              {!accountLast && renderDatabaseAccount()}
             </div>
             {draft.type === 'mysql' && (
               <div>
@@ -724,6 +733,7 @@ export function BackupTaskFormDrawer({
               </>
             ) : null}
             {isSapHanaBackupTask(draft.type) ? renderSapHanaExtraFields() : null}
+            {accountLast && <div className="bx-task-pair">{renderDatabaseAccount()}</div>}
           </>
         ) : null}
       </Space>
