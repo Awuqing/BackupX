@@ -1,0 +1,51 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { StorageTargetFormDrawer } from './StorageTargetFormDrawer'
+import type { StorageTargetDetail } from '../../types/storage-targets'
+
+vi.mock('../../services/rclone', () => ({ listRcloneBackends: async () => [] }))
+afterEach(cleanup)
+
+function open(initialValue: StorageTargetDetail | null = null) {
+  const props = {
+    visible: true,
+    loading: false,
+    testing: false,
+    initialValue,
+    onCancel: vi.fn(),
+    onSubmit: vi.fn(),
+    onTest: vi.fn(async () => ({ success: true, message: '已完成测试' })),
+    onGoogleDriveAuth: vi.fn(),
+  }
+  render(<StorageTargetFormDrawer {...props} />)
+  return props
+}
+
+it('shows a single set of form controls and keeps validation close to the save action', async () => {
+  const props = open()
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }))
+  expect(await screen.findByText('请输入存储目标名称')).toBeVisible()
+  expect(props.onSubmit).not.toHaveBeenCalled()
+  expect(screen.getAllByRole('button', { name: '取消' })).toHaveLength(1)
+})
+
+it('identifies a saved connection test and keeps fractional quota values', async () => {
+  const initial = {
+    id: 3,
+    name: 'Archive',
+    type: 'local_disk',
+    config: { basePath: '/example' },
+    enabled: true,
+    starred: true,
+    description: '',
+    lastTestStatus: 'unknown',
+    updatedAt: '',
+    quotaBytes: 2 ** 29,
+  } satisfies StorageTargetDetail
+  const props = open(initial)
+  fireEvent.click(await screen.findByRole('button', { name: '测试已保存配置' }))
+  expect(await screen.findByText('已完成测试')).toBeVisible()
+  expect(props.onTest).toHaveBeenCalledWith(expect.objectContaining({ quotaBytes: 2 ** 29 }), 3)
+  fireEvent.change(screen.getByLabelText('基础目录'), { target: { value: '/new' } })
+  expect(screen.queryByText('已完成测试')).toBeNull()
+})

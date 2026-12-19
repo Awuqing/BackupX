@@ -12,6 +12,8 @@ import {
   Typography,
 } from '@arco-design/web-react'
 import { useEffect, useMemo, useState } from 'react'
+import { resolveErrorMessage } from '../../utils/error'
+import '../common/edit-drawer.css'
 import {
   getStorageTargetFieldConfigs,
   getStorageTargetTypeLabel,
@@ -124,6 +126,7 @@ export function StorageTargetFormDrawer({
   }, [isDynamicType, draft.type, rcloneBackends])
 
   function updateConfig(key: string, value: string | boolean) {
+    setTestResult(null)
     setDraft((c) => ({ ...c, config: { ...c.config, [key]: value } }))
   }
 
@@ -134,6 +137,8 @@ export function StorageTargetFormDrawer({
       for (const field of staticFields) {
         if (!field.required || field.type === 'switch') continue
         const v = value.config[field.key]
+        if (initialValue?.maskedFields?.includes(field.key) && initialValue.config[field.key] && !v)
+          continue
         if (typeof v !== 'string' || !v.trim()) return `请填写${field.label}`
       }
     }
@@ -147,16 +152,24 @@ export function StorageTargetFormDrawer({
       return
     }
     setError('')
-    await onSubmit(draft, initialValue?.id)
+    try {
+      await onSubmit(draft, initialValue?.id)
+    } catch (reason) {
+      setError(resolveErrorMessage(reason))
+    }
   }
   async function handleTest() {
-    const e = validate(draft)
+    const e = initialValue ? '' : validate(draft)
     if (e) {
       setError(e)
       return
     }
     setError('')
-    setTestResult(await onTest(draft, initialValue?.id))
+    try {
+      setTestResult(await onTest(draft, initialValue?.id))
+    } catch (reason) {
+      setError(resolveErrorMessage(reason))
+    }
   }
   async function handleGoogleDriveAuth() {
     const e = validate(draft)
@@ -165,7 +178,11 @@ export function StorageTargetFormDrawer({
       return
     }
     setError('')
-    await onGoogleDriveAuth(draft, initialValue?.id)
+    try {
+      await onGoogleDriveAuth(draft, initialValue?.id)
+    } catch (reason) {
+      setError(resolveErrorMessage(reason))
+    }
   }
 
   // 渲染静态字段（内置类型）
@@ -195,12 +212,14 @@ export function StorageTargetFormDrawer({
             </Space>
           ) : field.type === 'password' ? (
             <Input.Password
+              aria-label={field.label}
               value={String(normalized)}
               placeholder={field.placeholder}
               onChange={(v) => updateConfig(field.key, v)}
             />
           ) : (
             <Input
+              aria-label={field.label}
               value={String(normalized)}
               placeholder={field.placeholder}
               onChange={(v) => updateConfig(field.key, v)}
@@ -233,12 +252,14 @@ export function StorageTargetFormDrawer({
         </Typography.Text>
         {opt.isPassword ? (
           <Input.Password
+            aria-label={opt.key}
             value={(draft.config[opt.key] as string) || ''}
             placeholder={opt.label}
             onChange={(v) => updateConfig(opt.key, v)}
           />
         ) : (
           <Input
+            aria-label={opt.key}
             value={(draft.config[opt.key] as string) || ''}
             placeholder={opt.label}
             onChange={(v) => updateConfig(opt.key, v)}
@@ -298,28 +319,49 @@ export function StorageTargetFormDrawer({
 
   return (
     <Drawer
-      width={560}
+      width="min(560px, 100vw)"
+      className="bx-edit-drawer"
+      footer={
+        <>
+          {error && (
+            <div className="bx-form-error" role="alert">
+              {error}
+            </div>
+          )}
+          {testResult && (
+            <Alert type={testResult.success ? 'success' : 'warning'} content={testResult.message} />
+          )}
+          <div className="bx-edit-actions">
+            <Button onClick={onCancel} disabled={loading}>
+              取消
+            </Button>
+            <Button loading={testing} disabled={loading} onClick={handleTest}>
+              {initialValue ? '测试已保存配置' : '测试连接'}
+            </Button>
+            <Button type="primary" loading={loading} disabled={testing} onClick={handleSubmit}>
+              保存
+            </Button>
+          </div>
+        </>
+      }
       title={initialValue ? '编辑存储目标' : '新建存储目标'}
       visible={visible}
       onCancel={onCancel}
       unmountOnExit={false}
     >
       <Space direction="vertical" size="large" style={{ width: '100%' }}>
-        {error ? (
-          <Alert type="error" content={error} />
-        ) : (
-          <Alert
-            type="info"
-            content="存储目标提供备份文件的最终去向，请确保服务端网络连通性并通过测试。"
-          />
-        )}
-        {testResult && (
-          <Alert type={testResult.success ? 'success' : 'warning'} content={testResult.message} />
-        )}
-
+        <Alert
+          type="info"
+          content={
+            initialValue
+              ? '测试使用已保存的连接配置。修改连接参数后，请先保存再测试。'
+              : '先测试连接，确认服务端能访问目标位置。保存后即可在备份任务中选择此目标。'
+          }
+        />
         <div>
           <Typography.Text>名称</Typography.Text>
           <Input
+            aria-label="名称"
             value={draft.name}
             placeholder="例如：生产环境 MinIO"
             onChange={(v) => setDraft((c) => ({ ...c, name: v }))}
@@ -330,6 +372,8 @@ export function StorageTargetFormDrawer({
           <Typography.Text>存储类型</Typography.Text>
           <Select
             showSearch
+            aria-label="存储类型"
+            disabled={!!initialValue}
             value={draft.type || undefined}
             placeholder="搜索存储类型..."
             filterOption={(input, option) => {
@@ -358,6 +402,7 @@ export function StorageTargetFormDrawer({
         <div>
           <Typography.Text>描述</Typography.Text>
           <Input.TextArea
+            aria-label="描述"
             value={draft.description}
             placeholder="可选描述"
             onChange={(v) => setDraft((c) => ({ ...c, description: v }))}
@@ -368,14 +413,18 @@ export function StorageTargetFormDrawer({
           <InputNumber
             style={{ width: '100%' }}
             min={0}
-            value={Math.round((draft.quotaBytes ?? 0) / (1024 * 1024 * 1024))}
+            aria-label="容量配额"
+            value={(draft.quotaBytes ?? 0) / (1024 * 1024 * 1024)}
             onChange={(v) => {
               const gb = Number(v ?? 0)
-              setDraft((c) => ({ ...c, quotaBytes: gb > 0 ? gb * 1024 * 1024 * 1024 : 0 }))
+              setDraft((c) => ({
+                ...c,
+                quotaBytes: gb > 0 ? Math.round(gb * 1024 * 1024 * 1024) : 0,
+              }))
             }}
           />
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            软配额：累计备份字节超出后拒绝新上传。与 85% 容量预警互补，防止失控。
+            新备份会使累计大小超过配额时，系统将拒绝上传。
           </Typography.Paragraph>
         </div>
 
@@ -398,19 +447,11 @@ export function StorageTargetFormDrawer({
           </Space>
         </div>
 
-        <Space>
-          <Button loading={testing} onClick={handleTest}>
-            测试连接
+        {draft.type === 'google_drive' && (
+          <Button type="outline" onClick={handleGoogleDriveAuth}>
+            {initialValue ? '重新授权 Google Drive' : '发起 Google Drive 授权'}
           </Button>
-          {draft.type === 'google_drive' && (
-            <Button type="outline" onClick={handleGoogleDriveAuth}>
-              {initialValue ? '重新授权 Google Drive' : '发起 Google Drive 授权'}
-            </Button>
-          )}
-          <Button type="primary" loading={loading} onClick={handleSubmit}>
-            保存
-          </Button>
-        </Space>
+        )}
       </Space>
     </Drawer>
   )
