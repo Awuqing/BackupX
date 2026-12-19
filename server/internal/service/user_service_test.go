@@ -178,3 +178,20 @@ func TestUserServiceUpdateContactChangeClearsPendingOTP(t *testing.T) {
 		t.Fatalf("expected contact change to clear pending OTP")
 	}
 }
+
+func TestAccountEditorRejectsMultipleLoginCodeRecipients(t *testing.T) {
+	user := &model.User{ID: 2, Username: "staff", DisplayName: "Team", Role: model.UserRoleOperator, EmailOTPEnabled: true, SMSOTPEnabled: true, Phone: "5550100", Email: "test@example.org"}
+	svc := NewUserService(&fakeUserRepository{users: []*model.User{user}})
+	input := UserUpsertInput{Username: user.Username, DisplayName: user.DisplayName, Role: user.Role, Phone: user.Phone, Email: user.Email + ",a@example.org"}
+	if _, err := svc.Update(t.Context(), user.ID, input); err == nil {
+		t.Fatal("accepted mailbox list")
+	}
+	input.Email = "test@example.org"
+	input.Phone = "5550100;5550101"
+	if _, err := svc.Update(t.Context(), user.ID, input); err == nil {
+		t.Fatal("accepted multiple numbers")
+	}
+	if user.Phone != "5550100" || user.Email != "test@example.org" {
+		t.Fatal("failed change modified the account")
+	}
+}

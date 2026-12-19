@@ -127,6 +127,12 @@ func (s *UserService) Update(ctx context.Context, id uint, input UserUpsertInput
 			return nil, err
 		}
 	}
+	if address := strings.TrimSpace(input.Email); existing.EmailOTPEnabled && address != "" && address != strings.TrimSpace(existing.Email) && !validOTPEmail(address) {
+		return nil, apperror.BadRequest("AUTH_EMAIL_INVALID", "登录验证码需要单个有效邮箱地址", nil)
+	}
+	if phone := strings.TrimSpace(input.Phone); existing.SMSOTPEnabled && phone != "" && phone != strings.TrimSpace(existing.Phone) && !validOTPPhone(phone) {
+		return nil, apperror.BadRequest("AUTH_PHONE_INVALID", "登录验证码需要单个手机号", nil)
+	}
 	passwordChanged := input.Password != ""
 	identityChanged := strings.TrimSpace(input.Username) != existing.Username || input.Role != existing.Role || input.Disabled != existing.Disabled
 	if passwordChanged || identityChanged {
