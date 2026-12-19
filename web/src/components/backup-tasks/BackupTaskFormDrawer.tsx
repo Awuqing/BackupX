@@ -14,6 +14,7 @@ import {
 } from '@arco-design/web-react'
 import { IconDelete, IconPlus } from '../icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { resolveErrorMessage } from '../../utils/error'
 import { CronInput } from '../CronInput'
 import { SchedulePreview } from './SchedulePreview'
 import type {
@@ -279,30 +280,36 @@ export function BackupTaskFormDrawer({
     })
   }
 
-  function validate(value: BackupTaskPayload) {
-    if (!value.name.trim()) {
-      return '请输入任务名称'
+  function validateStep(step: number, value: BackupTaskPayload) {
+    if (step === 0) {
+      if (!value.name.trim()) return '请输入任务名称'
+      if (hasPool && (value.type === 'sqlserver' || mysqlPitrEnabled))
+        return '请为当前备份方式选择固定源服务器'
+      return ''
     }
-    if (!value.storageTargetIds || value.storageTargetIds.length === 0) {
-      return '请选择至少一个存储目标'
-    }
-    if (value.verifyEnabled && !value.verifyCronExpr.trim()) return '请填写验证 Cron 表达式'
-    if (value.retentionDays < 0) {
-      return '保留天数不能小于 0'
-    }
-    if (value.maxBackups < 0) {
-      return '最大保留份数不能小于 0'
-    }
-    if (isFileBackupTask(value.type)) {
-      const validPaths = (value.sourcePaths ?? []).filter((p) => p.trim())
-      if (validPaths.length === 0 && !value.sourcePath.trim()) {
-        return '请输入至少一个源路径'
+    if (step === 2) {
+      if (!value.storageTargetIds || value.storageTargetIds.length === 0) {
+        return '请选择至少一个存储目标'
+      }
+      if (value.verifyEnabled && !value.verifyCronExpr.trim()) return '请填写验证 Cron 表达式'
+      if (value.retentionDays < 0) {
+        return '保留天数不能小于 0'
+      }
+      if (value.maxBackups < 0) {
+        return '最大保留份数不能小于 0'
       }
       if (value.backupMode !== 'full' && usesAgent) {
         return '差异备份和 CDC 仓库模式仅支持 Master 本机执行'
       }
       if (value.backupMode === 'repository' && value.replicationTargetIds.length > 0) {
         return 'CDC 仓库模式请直接多选存储目标，不能使用对象级副本复制'
+      }
+      return ''
+    }
+    if (isFileBackupTask(value.type)) {
+      const validPaths = (value.sourcePaths ?? []).filter((p) => p.trim())
+      if (validPaths.length === 0 && !value.sourcePath.trim()) {
+        return '请输入至少一个源路径'
       }
     }
     if (isSQLiteBackupTask(value.type) && !value.dbPath.trim()) {
@@ -326,12 +333,16 @@ export function BackupTaskFormDrawer({
       }
     }
     if (value.type === 'sqlserver') {
-      if (value.nodePoolTag?.trim())
-        return 'SQL Server VDI 必须选择数据库所在固定节点，不能使用节点池'
       if (value.dbName.includes(',') || /[\r\n]/.test(value.dbName))
         return 'SQL Server 每个任务只能填写一个数据库'
     }
     return ''
+  }
+
+  function changeStep(next: number) {
+    const validationError = next > currentStep ? validateStep(currentStep, draft) : ''
+    setError(validationError)
+    if (!validationError) setCurrentStep(next)
   }
 
   async function handleSubmit() {
@@ -346,13 +357,20 @@ export function BackupTaskFormDrawer({
         .map((item) => item.trim())
         .filter(Boolean),
     }
-    const validationError = validate(nextValue)
-    if (validationError) {
-      setError(validationError)
-      return
+    for (const step of [0, 1, 2]) {
+      const validationError = validateStep(step, nextValue)
+      if (validationError) {
+        setCurrentStep(step)
+        setError(validationError)
+        return
+      }
     }
     setError('')
-    await onSubmit(nextValue, initialValue?.id)
+    try {
+      await onSubmit(nextValue, initialValue?.id)
+    } catch (cause) {
+      setError(resolveErrorMessage(cause, '保存备份任务失败'))
+    }
   }
 
   function renderBasicStep() {
@@ -361,6 +379,8 @@ export function BackupTaskFormDrawer({
         <div>
           <Typography.Text>任务名称</Typography.Text>
           <Input
+            aria-label="任务名称"
+            maxLength={100}
             value={draft.name}
             placeholder="例如：生产站点每日备份"
             onChange={(value) => updateDraft({ name: value })}
@@ -973,6 +993,7 @@ export function BackupTaskFormDrawer({
         <div>
           <Typography.Text>允许执行的时段</Typography.Text>
           <Input
+            maxLength={500}
             value={draft.maintenanceWindows}
             aria-label="允许执行的时段"
             placeholder="例如：time=22:00-06:00  或  days=sat|sun,time=00:00-23:59"
@@ -1079,14 +1100,7 @@ export function BackupTaskFormDrawer({
       unmountOnExit={false}
     >
       <Space direction="vertical" size="large" style={{ width: '100%' }}>
-        {error ? (
-          <Alert type="error" content={error} />
-        ) : (
-          <Alert
-            type="info"
-            content="配置数据库或文件的自动备份任务，系统将按策略执行并自动清理过期份数。"
-          />
-        )}
+        {error && <Alert type="error" content={error} />}
         <Steps current={currentStep} size="small">
           <Steps.Step title="基础信息" />
           <Steps.Step title="源配置" />
@@ -1097,17 +1111,11 @@ export function BackupTaskFormDrawer({
         {currentStep === 1 ? renderSourceStep() : null}
         {currentStep === 2 ? renderPolicyStep() : null}
         <Space>
-          <Button
-            disabled={currentStep === 0}
-            onClick={() => setCurrentStep((value) => Math.max(0, value - 1))}
-          >
+          <Button disabled={currentStep === 0} onClick={() => changeStep(currentStep - 1)}>
             上一步
           </Button>
           {currentStep < 2 ? (
-            <Button
-              type="outline"
-              onClick={() => setCurrentStep((value) => Math.min(2, value + 1))}
-            >
+            <Button type="outline" onClick={() => changeStep(currentStep + 1)}>
               下一步
             </Button>
           ) : (

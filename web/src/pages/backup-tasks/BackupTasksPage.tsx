@@ -192,9 +192,6 @@ export function BackupTasksPage() {
       setDrawerVisible(false)
       setEditingTask(null)
       await loadData()
-    } catch (submitError) {
-      Message.error(resolveErrorMessage(submitError, '保存备份任务失败'))
-      throw submitError
     } finally {
       setSubmitting(false)
     }

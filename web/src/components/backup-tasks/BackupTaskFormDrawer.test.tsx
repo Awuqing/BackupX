@@ -133,3 +133,23 @@ it('keeps a pool on the selected agents and prevents local-only backup modes', a
     undefined,
   )
 })
+
+it('keeps invalid entries on their step and preserves edits when the server rejects a save', async () => {
+  const props = setup()
+  props.onSubmit.mockRejectedValueOnce(new Error('计划表达式无效'))
+  render(<BackupTaskFormDrawer {...props} />)
+  fireEvent.click(await screen.findByRole('button', { name: '下一步' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('请输入任务名称')
+  fireEvent.change(screen.getByPlaceholderText(/生产站点每日备份/), { target: { value: 'Files' } })
+  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('请输入至少一个源路径')
+  fireEvent.change(screen.getByPlaceholderText(/源路径 1/), { target: { value: '/srv/project' } })
+  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  expect(props.onSubmit).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '保存任务' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('计划表达式无效')
+  fireEvent.click(screen.getByRole('button', { name: '上一步' }))
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByDisplayValue('/srv/project')).toBeInTheDocument()
+})
