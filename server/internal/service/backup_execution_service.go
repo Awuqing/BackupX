@@ -1247,10 +1247,27 @@ func (s *BackupExecutionService) finalizeRecord(ctx context.Context, recordID ui
 	if err := s.saveBackupResult(ctx, record); err != nil {
 		return err
 	}
-	if err := s.tasks.UpdateRunStatus(ctx, record); err != nil {
-		return err
+	// 备份已经可恢复。任务摘要或推送失败不应阻止自动复制与后续任务。
+	if err := publishBackupCompletion(ctx, s.tasks, s.events, record); err != nil {
+		s.logger.Warn("更新备份任务摘要或推送结果失败", zap.Uint("record_id", recordID), zap.Error(err))
+		if appendErr := s.records.AppendCompletionLog(ctx, recordID, "[WARN] 执行记录已保存，任务摘要或实时通知可能未更新"); appendErr != nil {
+			s.logger.Warn("追加任务摘要警告失败", zap.Uint("record_id", recordID), zap.Error(appendErr))
+		}
 	}
-	return s.events.backupFinished(ctx, record)
+	return nil
+}
+
+func publishBackupCompletion(ctx context.Context, tasks repository.BackupTaskRepository, events *EventBroadcaster, record *model.BackupRecord) error {
+	summaryErr := tasks.UpdateRunStatus(ctx, record)
+	if summaryErr != nil && ctx.Err() == nil {
+		// 摘要写入按记录编号防止覆盖更新的任务，允许短暂写入失败后补写。
+		if retryErr := tasks.UpdateRunStatus(ctx, record); retryErr != nil {
+			summaryErr = errors.Join(summaryErr, retryErr)
+		} else {
+			summaryErr = nil
+		}
+	}
+	return errors.Join(summaryErr, events.backupFinished(ctx, record))
 }
 
 // 写入报错时先核对实际终态，只有该记录还在执行才重试一次。成功后才可复制或清理历史。

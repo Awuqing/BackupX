@@ -72,3 +72,43 @@ func TestBackupFinalizationSurvivesClientDisconnectAndRejectsDuplicates(t *testi
 		t.Fatalf("unexpected saved result %+v %v", saved, err)
 	}
 }
+
+type brokenCompletionSummary struct {
+	repository.BackupTaskRepository
+	failures int
+}
+
+func (r *brokenCompletionSummary) UpdateRunStatus(ctx context.Context, item *model.BackupRecord) error {
+	if item.Status != model.BackupRecordStatusRunning && r.failures > 0 {
+		r.failures--
+		return errors.New("summary test failure")
+	}
+	return r.BackupTaskRepository.UpdateRunStatus(ctx, item)
+}
+
+func TestBackupFinalizationPublishesDurableSuccessDespiteSummaryFailure(t *testing.T) {
+	for _, tries := range []int{1, 2} {
+		s, _, tasks, _, _, _, _ := newExecutionTestServices(t)
+		s.tasks = &brokenCompletionSummary{BackupTaskRepository: tasks, failures: tries}
+		s.events = NewEventBroadcaster()
+		events, stop := s.events.Subscribe(2)
+		t.Cleanup(stop)
+		s.async = func(job func(context.Context)) bool { job(t.Context()); return true }
+		calls := 0
+		s.SetDependentsResolver(dependentProbe(func(context.Context, uint) ([]uint, error) {
+			calls++
+			return nil, nil
+		}))
+		record, err := s.RunTaskByIDSync(t.Context(), 1)
+		if err != nil || record == nil || record.Status != "success" || calls != 1 || len(events) != 1 || (<-events).Type != model.NotificationEventBackupSuccess {
+			t.Fatalf("result: %+v calls=%d %v", record, calls, err)
+		}
+		if strings.Contains(record.LogContent, "任务摘要或实时通知可能未更新") != (tries == 2) {
+			t.Fatalf("unexpected warning after %d failures: %s", tries, record.LogContent)
+		}
+		task, err := tasks.FindByID(t.Context(), 1)
+		if err != nil || task == nil || (tries == 1 && task.LastStatus != "success") {
+			t.Fatalf("summary: %+v %v", task, err)
+		}
+	}
+}
