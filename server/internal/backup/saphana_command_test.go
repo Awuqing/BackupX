@@ -75,6 +75,17 @@ func TestSAPHANAPrivateLoginForBackupAndRestore(t *testing.T) {
 	}
 }
 
+func TestSAPHANARejectsLegacyClientEvenAfterSuccessfulHelpExit(t *testing.T) {
+	for _, help := range []string{"", "unknown option", "-stdin", "-optionsfile"} {
+		exec := &fakeCommandExecutor{hanaHelp: &help}
+		db := DatabaseSpec{Password: "fixture"}
+		err := NewSAPHANARunner(exec).runHdbsql(t.Context(), db, 30013, "SYSTEMDB", "unused", t.TempDir(), 1, NopLogWriter{})
+		if err == nil || !strings.Contains(err.Error(), "2.5") || exec.lastName != "" {
+			t.Fatal("legacy client accepted")
+		}
+	}
+}
+
 func TestSAPHANASingleLineOptions(t *testing.T) {
 	executor := &fakeCommandExecutor{}
 	for _, password := range []string{"fixture\n-next", "fixture\r-next", "fixture\x00"} {

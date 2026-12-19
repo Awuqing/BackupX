@@ -11,6 +11,7 @@ import (
 )
 
 type fakeCommandExecutor struct {
+	hanaHelp  *string
 	lastName  string
 	lastArgs  []string
 	env       []string
@@ -26,6 +27,14 @@ func (f *fakeCommandExecutor) LookPath(string) (string, error) {
 }
 
 func (f *fakeCommandExecutor) Run(_ context.Context, name string, args []string, options CommandOptions) error {
+	if name == "hdbsql" && len(args) == 1 && args[0] == "-h2" {
+		help := "-stdin\n-optionsfile <file>\n"
+		if f.hanaHelp != nil {
+			help = *f.hanaHelp
+		}
+		_, err := io.WriteString(options.Stdout, help)
+		return err
+	}
 	f.lastName = name
 	f.lastArgs = append([]string{}, args...)
 	f.env = append([]string{}, options.Env...)
