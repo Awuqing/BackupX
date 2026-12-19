@@ -762,15 +762,11 @@ func (s *StorageTargetService) GetUsage(ctx context.Context, id uint) (*StorageT
 	}
 	result := &StorageTargetUsage{TargetID: id, TargetName: target.Name}
 	if s.records != nil {
-		usageItems, usageErr := s.records.StorageUsage(ctx)
-		if usageErr == nil {
-			for _, item := range usageItems {
-				if item.StorageTargetID == id {
-					result.TotalSize = item.TotalSize
-					break
-				}
-			}
+		count, size, usageErr := s.records.TargetRecordUsage(ctx, id)
+		if usageErr != nil {
+			return nil, apperror.Internal("STORAGE_TARGET_USAGE_FAILED", "无法统计存储目标的备份记录", usageErr)
 		}
+		result.RecordCount, result.TotalSize = count, size
 	}
 	// 尝试查询远端真实存储空间（部分后端如 local/Google Drive/WebDAV 支持）
 	configMap := map[string]any{}

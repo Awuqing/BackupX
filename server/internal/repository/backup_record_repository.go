@@ -62,6 +62,7 @@ type BackupRecordRepository interface {
 	SumFileSize(context.Context) (int64, error)
 	TimelineSince(context.Context, time.Time) ([]BackupTimelinePoint, error)
 	StorageUsage(context.Context) ([]BackupStorageUsageItem, error)
+	TargetRecordUsage(context.Context, uint) (count int64, size int64, err error)
 	NodeRunsSince(context.Context, time.Time) ([]NodeRunTotals, error)
 }
 
@@ -278,6 +279,17 @@ func (r *GormBackupRecordRepository) NodeRunsSince(ctx context.Context, since ti
 		return nil, err
 	}
 	return items, nil
+}
+
+// TargetRecordUsage 与记录列表的主存储筛选同口径，单目标查询不重复聚合所有目标。
+func (r *GormBackupRecordRepository) TargetRecordUsage(ctx context.Context, id uint) (int64, int64, error) {
+	var usage struct{ Total, Size int64 }
+	if err := r.db.WithContext(ctx).Model(&model.BackupRecord{}).
+		Select("COUNT(*) AS total, COALESCE(SUM(file_size), 0) AS size").
+		Where("storage_target_id = ?", id).Scan(&usage).Error; err != nil {
+		return 0, 0, err
+	}
+	return usage.Total, usage.Size, nil
 }
 
 func (r *GormBackupRecordRepository) StorageUsage(ctx context.Context) ([]BackupStorageUsageItem, error) {

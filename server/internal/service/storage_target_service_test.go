@@ -17,6 +17,27 @@ import (
 	storageRclone "backupx/server/internal/storage/rclone"
 )
 
+func TestStorageTargetUsageCountsOnlyAssignedRecords(t *testing.T) {
+	svc, _, records, _, _, _ := newAgentServicePoolTestHarness(t)
+	ctx := context.Background()
+	targets := NewStorageTargetService(svc.storageRepo, nil, storage.NewRegistry(storageRclone.NewLocalDiskFactory()), svc.cipher)
+	targets.SetBackupRecordRepository(records)
+	if err := records.Create(ctx, &model.BackupRecord{TaskID: 1, StorageTargetID: 1, Status: "success", FileSize: 4096, StartedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	usage, err := targets.GetUsage(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usage.RecordCount != 2 || usage.TotalSize != 4096 {
+		t.Fatalf("unexpected usage: %+v", usage)
+	}
+	count, size, err := records.TargetRecordUsage(ctx, 2)
+	if err != nil || count != 0 || size != 0 {
+		t.Fatalf("empty target: count=%d size=%d err=%v", count, size, err)
+	}
+}
+
 func TestStorageTargetMinIOCapacityAndCredentials(t *testing.T) {
 	svc, _, _, _, owner, _ := newAgentServicePoolTestHarness(t)
 	var denied atomic.Bool

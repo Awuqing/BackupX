@@ -82,6 +82,9 @@ func (r *fakeRecordRepository) TimelineSince(context.Context, time.Time) ([]repo
 func (r *fakeRecordRepository) StorageUsage(context.Context) ([]repository.BackupStorageUsageItem, error) {
 	return nil, nil
 }
+func (r *fakeRecordRepository) TargetRecordUsage(context.Context, uint) (int64, int64, error) {
+	return 0, 0, nil
+}
 
 type fakeProvider struct {
 	deleted []string
