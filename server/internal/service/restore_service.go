@@ -838,48 +838,45 @@ func (s *RestoreService) UpdateAgentRestore(ctx context.Context, node *model.Nod
 	if restore == nil {
 		return apperror.New(404, "RESTORE_RECORD_NOT_FOUND", "恢复记录不存在", nil)
 	}
-	if restore.NodeID != node.ID {
+	if node == nil || node.ID == 0 || restore.NodeID != node.ID {
 		return apperror.Unauthorized("RESTORE_RECORD_FORBIDDEN", "恢复记录不属于当前节点", nil)
 	}
 	if isRestoreRecordTerminal(restore.Status) {
 		return nil
 	}
-	// 追加日志到 LogHub + DB
-	if strings.TrimSpace(update.LogAppend) != "" {
-		for _, line := range strings.Split(update.LogAppend, "\n") {
-			trimmed := strings.TrimRight(line, "\r")
-			if strings.TrimSpace(trimmed) == "" {
-				continue
-			}
-			s.logHub.Append(restoreID, "info", trimmed)
-		}
-		if strings.TrimSpace(restore.LogContent) == "" {
-			restore.LogContent = update.LogAppend
-		} else {
-			if !strings.HasSuffix(restore.LogContent, "\n") {
-				restore.LogContent += "\n"
-			}
-			restore.LogContent += update.LogAppend
-		}
+	if update.Status != "" && update.Status != model.RestoreRecordStatusRunning && !isRestoreRecordTerminal(update.Status) {
+		return apperror.BadRequest("RESTORE_STATUS_INVALID", "恢复记录状态无效", nil)
 	}
-	if update.Status != "" {
+	if isRestoreRecordTerminal(update.Status) {
+		completedAt := s.now()
 		restore.Status = update.Status
-		if update.Status == model.RestoreRecordStatusSuccess || update.Status == model.RestoreRecordStatusFailed {
-			completedAt := s.now()
-			restore.CompletedAt = &completedAt
-			restore.DurationSeconds = int(completedAt.Sub(restore.StartedAt).Seconds())
-			if strings.TrimSpace(update.ErrorMessage) != "" {
-				restore.ErrorMessage = strings.TrimSpace(update.ErrorMessage)
-			}
-		}
+		restore.CompletedAt = &completedAt
+		restore.DurationSeconds = int(completedAt.Sub(restore.StartedAt).Seconds())
+		restore.ErrorMessage = strings.TrimSpace(update.ErrorMessage)
 	}
-	if err := s.restores.Update(ctx, restore); err != nil {
+	if strings.TrimSpace(update.LogAppend) == "" {
+		update.LogAppend = ""
+	}
+	updated, err := s.restores.UpdateRunning(ctx, restore, update.LogAppend)
+	if err != nil || !updated {
 		return err
 	}
-	if update.Status == model.RestoreRecordStatusSuccess || update.Status == model.RestoreRecordStatusFailed {
-		s.logHub.Complete(restoreID, update.Status)
+	appendAgentLogs(s.logHub, restoreID, update.LogAppend)
+	if isRestoreRecordTerminal(restore.Status) {
+		return s.FinishAgentRestore(ctx, restore)
 	}
 	return nil
+}
+
+// FinishAgentRestore 只由成功提交终态的回报或命令超时处理调用。
+func (s *RestoreService) FinishAgentRestore(ctx context.Context, record *model.RestoreRecord) error {
+	if s.logHub != nil {
+		s.logHub.Complete(record.ID, record.Status)
+	}
+	s.metrics.ObserveRestore(record.Status)
+	persistCtx, cancel := finalizationContext(ctx)
+	defer cancel()
+	return s.dispatchRestoreEvent(persistCtx, record.ID, record.Status, record.ErrorMessage, &record.Task)
 }
 
 func isRestoreRecordTerminal(status string) bool {

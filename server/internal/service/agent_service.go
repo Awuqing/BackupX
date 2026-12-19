@@ -33,6 +33,7 @@ type AgentService struct {
 	cmdRepo            repository.AgentCommandRepository
 	restoreRepo        repository.RestoreRecordRepository
 	events             *EventBroadcaster
+	afterRestore       func(context.Context, *model.RestoreRecord) error
 	afterBackupSuccess func(context.Context, *model.BackupTask, *model.BackupRecord)
 	registry           *storage.Registry
 	cipher             *codec.ConfigCipher
@@ -42,6 +43,10 @@ type AgentService struct {
 
 func (s *AgentService) SetBroadcaster(events *EventBroadcaster) {
 	s.events = events
+}
+
+func (s *AgentService) SetRestoreCompletionHandler(handler func(context.Context, *model.RestoreRecord) error) {
+	s.afterRestore = handler
 }
 
 func (s *AgentService) SetBackupSuccessHandler(handler func(context.Context, *model.BackupTask, *model.BackupRecord)) {
@@ -981,8 +986,12 @@ func (s *AgentService) failLinkedRecord(ctx context.Context, cmd *model.AgentCom
 		restore.ErrorMessage = failureMessage
 		restore.CompletedAt = &completedAt
 		restore.DurationSeconds = int(completedAt.Sub(restore.StartedAt).Seconds())
-		if err := s.restoreRepo.Update(ctx, restore); err != nil {
+		updated, err := s.restoreRepo.UpdateRunning(ctx, restore, "")
+		if err != nil {
 			return fmt.Errorf("update restore record %d: %w", restore.ID, err)
+		}
+		if updated && s.afterRestore != nil {
+			return s.afterRestore(ctx, restore)
 		}
 	}
 	return nil

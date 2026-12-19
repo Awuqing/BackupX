@@ -776,3 +776,84 @@ func TestRestoreDoesNotApplyBaselineWhenDifferentialIsCorrupt(t *testing.T) {
 		t.Fatalf("baseline overwrote current data: %q %v", got, err)
 	}
 }
+
+type staleRestoreRead struct {
+	repository.RestoreRecordRepository
+	original model.RestoreRecord
+}
+
+func (r *staleRestoreRead) FindByID(context.Context, uint) (*model.RestoreRecord, error) {
+	copy := r.original
+	return &copy, nil
+}
+
+func TestRestoreFirstTerminalUpdateWins(t *testing.T) {
+	for _, winner := range []string{"failed", "success"} {
+		t.Run(winner, func(t *testing.T) {
+			ctx := context.Background()
+			h := newRestoreTestHarness(t, true)
+			task, err := h.tasks.FindByID(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner, err := h.nodes.FindByID(ctx, task.NodeID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			item := createAgentServiceRestoreRecord(t, h.restores, owner.ID)
+			stale := &staleRestoreRead{RestoreRecordRepository: h.restores, original: *item}
+			h.service.restores = stale
+			agent := &AgentService{restoreRepo: stale, afterRestore: h.service.FinishAgentRestore}
+			timeout := func() error {
+				return agent.failLinkedRecord(ctx, &model.AgentCommand{Type: model.AgentCommandTypeRestoreRecord, Payload: `{"restoreRecordId":1}`})
+			}
+			update := func(status, log string) error {
+				return h.service.UpdateAgentRestore(ctx, owner, item.ID, AgentRestoreUpdate{Status: status, LogAppend: log})
+			}
+			logs, cancel, err := h.service.SubscribeLogs(ctx, item.ID, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cancel()
+			if err := update("unexpected", "invalid"); err == nil {
+				t.Fatal("accepted invalid status")
+			}
+			if err := update("running", "first\n"); err != nil {
+				t.Fatal(err)
+			}
+			report := func() error { return update("success", "done") }
+			first, second := timeout, report
+			if winner == "success" {
+				first, second = report, timeout
+			}
+			if err := first(); err != nil {
+				t.Fatal(err)
+			}
+			if err := second(); err != nil {
+				t.Fatal(err)
+			}
+			if err := update("running", "late"); err != nil {
+				t.Fatal(err)
+			}
+			got, err := h.restores.FindByID(ctx, item.ID)
+			if err != nil || got.Status != winner || got.CompletedAt == nil || !strings.Contains(got.LogContent, "first") || strings.Contains(got.LogContent, "late") || strings.Contains(got.LogContent, "done") != (winner == "success") {
+				t.Fatalf("wrong result: %+v %v", got, err)
+			}
+			var last backup.LogEvent
+			for {
+				select {
+				case event, ok := <-logs:
+					if !ok {
+						if !last.Completed || last.Status != winner || len(h.service.logHub.Snapshot(item.ID)) > 0 {
+							t.Fatalf("unexpected terminal event: %+v", last)
+						}
+						return
+					}
+					last = event
+				default:
+					t.Fatal("stream did not close")
+				}
+			}
+		})
+	}
+}
