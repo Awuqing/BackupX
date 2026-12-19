@@ -38,6 +38,37 @@ func newBackupRecordTestRepository(t *testing.T) *GormBackupRecordRepository {
 	return NewBackupRecordRepository(db)
 }
 
+func TestCompletionLogOnlyAppendsToExistingTerminalRecords(t *testing.T) {
+	ctx := t.Context()
+	repo := newBackupRecordTestRepository(t)
+	record := &model.BackupRecord{TaskID: 1, StorageTargetID: 1, StartedAt: time.Now(), Status: "running"}
+	if err := repo.Create(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.AppendCompletionLog(ctx, record.ID, "premature"); err == nil {
+		t.Fatal("appended completion log to a running backup")
+	}
+	record.Status, record.Manifest = "success", "files"
+	if err := repo.Update(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := repo.SetLocked(ctx, record.ID, true); err != nil || !ok {
+		t.Fatalf("lock: %v", err)
+	}
+	for _, line := range []string{"rotation", "", "notification"} {
+		if err := repo.AppendCompletionLog(ctx, record.ID, line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stored, err := repo.FindByID(ctx, record.ID)
+	if err != nil || stored == nil || !stored.Locked || stored.Manifest != "files" || stored.LogContent != "rotation\nnotification" {
+		t.Fatalf("unexpected completion log or metadata: %+v %v", stored, err)
+	}
+	if err := repo.AppendCompletionLog(ctx, record.ID+1, "missing"); err == nil {
+		t.Fatal("appended completion log to missing backup")
+	}
+}
+
 func TestRecordLockSurvivesConcurrentUpload(t *testing.T) {
 	ctx := context.Background()
 	repo := newBackupRecordTestRepository(t)

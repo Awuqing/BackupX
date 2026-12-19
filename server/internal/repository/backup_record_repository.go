@@ -55,6 +55,7 @@ type BackupRecordRepository interface {
 	Create(context.Context, *model.BackupRecord) error
 	Update(context.Context, *model.BackupRecord) error
 	UpdateRunning(context.Context, *model.BackupRecord, string) (bool, error)
+	AppendCompletionLog(context.Context, uint, string) error
 	SetLocked(context.Context, uint, bool) (bool, error)
 	Delete(context.Context, uint) error
 	ListRecent(context.Context, int) ([]model.BackupRecord, error)
@@ -238,6 +239,23 @@ func (r *GormBackupRecordRepository) UpdateRunning(ctx context.Context, patch *m
 
 func (r *GormBackupRecordRepository) Update(ctx context.Context, item *model.BackupRecord) error {
 	result := updateRecord(r.db.WithContext(ctx), item)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+// AppendCompletionLog 只追加完成后的清理与通知日志，保留其他操作刚写入的锁与恢复元数据。
+func (r *GormBackupRecordRepository) AppendCompletionLog(ctx context.Context, id uint, lines string) error {
+	if lines == "" {
+		return nil
+	}
+	result := r.db.WithContext(ctx).Model(&model.BackupRecord{}).
+		Where("id = ? AND status IN ?", id, []string{model.BackupRecordStatusSuccess, model.BackupRecordStatusFailed}).
+		UpdateColumn("log_content", gorm.Expr("CASE WHEN COALESCE(log_content, '') = '' THEN ? ELSE log_content || ? END", lines, "\n"+lines))
 	if result.Error != nil {
 		return result.Error
 	}
