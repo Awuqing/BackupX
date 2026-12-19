@@ -97,3 +97,21 @@ func (r *GormReplicationRecordRepository) Count(ctx context.Context) (int64, err
 	}
 	return count, nil
 }
+
+// LatestForRestore 每个归档和目标只看最后一次复制。后续写入失败或尚未结束时，
+// 不用更早的成功记录推断同一路径仍然完整。
+func (r *GormReplicationRecordRepository) LatestForRestore(ctx context.Context, recordIDs []uint) ([]model.ReplicationRecord, error) {
+	var rows []model.ReplicationRecord
+	if len(recordIDs) == 0 {
+		return rows, nil
+	}
+	db := r.db.WithContext(ctx)
+	latest := db.Model(&model.ReplicationRecord{}).
+		Select("MAX(id)").
+		Where("backup_record_id IN ?", recordIDs).
+		Group("backup_record_id, dest_target_id")
+	err := db.Select("id", "task_id", "backup_record_id", "source_target_id", "dest_target_id", "storage_path", "file_size", "checksum", "status").
+		Where("id IN (?) AND status = ?", latest, model.ReplicationStatusSuccess).
+		Order("id").Find(&rows).Error
+	return rows, err
+}
