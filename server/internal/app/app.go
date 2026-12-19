@@ -88,6 +88,8 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	retentionService := backupretention.NewService(backupRecordRepo, configCipher.Key())
 	notifyRegistry := notify.NewRegistry(notify.NewEmailNotifier(), notify.NewWebhookNotifier(), notify.NewTelegramNotifier())
 	notificationService := service.NewNotificationService(notificationRepo, notifyRegistry, configCipher)
+	eventBroadcaster := service.NewEventBroadcaster()
+	notificationService.SetBroadcaster(eventBroadcaster)
 	authService.SetNotificationService(notificationService)
 	// 初始化 rclone 传输配置（重试 + 带宽限制）
 	rcloneCtx := storageRclone.ConfiguredContext(ctx, storageRclone.TransferConfig{
@@ -98,6 +100,7 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 
 	backupExecutionService := service.NewBackupExecutionService(backupTaskRepo, backupRecordRepo, storageTargetRepo, storageRegistry, backupRunnerRegistry, logHub, retentionService, configCipher, notificationService, cfg.Backup.TempDir, cfg.Backup.MaxConcurrent, cfg.Backup.Retries, cfg.Backup.BandwidthLimit)
 	backupExecutionService.SetBackgroundRunner(background)
+	backupExecutionService.SetBroadcaster(eventBroadcaster)
 	schedulerService := scheduler.NewService(backupTaskRepo, backupExecutionService, appLogger)
 	backupTaskService.SetScheduler(schedulerService)
 	// 审计日志注入延迟到 auditService 创建后（见下方）
@@ -233,11 +236,6 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 
 	// 全局搜索（跨任务/存储/节点/最近记录）
 	searchService := service.NewSearchService(backupTaskRepo, backupRecordRepo, storageTargetRepo, nodeRepo)
-
-	// 实时事件广播器（SSE 推送给前端 Dashboard）
-	// 注入 notification 后，每次 DispatchEvent 同时 broadcast 到所有 SSE 订阅者
-	eventBroadcaster := service.NewEventBroadcaster()
-	notificationService.SetBroadcaster(eventBroadcaster)
 
 	// 集群版本监控：每 30 分钟扫描，节点 24 小时内只告警一次
 	clusterVersionMonitor := service.NewClusterVersionMonitor(nodeRepo, version)

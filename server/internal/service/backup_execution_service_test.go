@@ -144,6 +144,10 @@ func newExecutionTestServices(t *testing.T) (*BackupExecutionService, *BackupRec
 
 func TestBackupExecutionServiceRunTaskByIDSync(t *testing.T) {
 	executionService, _, _, _, records, _, storageDir := newExecutionTestServices(t)
+	bus := NewEventBroadcaster()
+	executionService.SetBroadcaster(bus)
+	stream, cancel := bus.Subscribe(2)
+	defer cancel()
 	detail, err := executionService.RunTaskByIDSync(context.Background(), 1)
 	if err != nil {
 		t.Fatalf("RunTaskByIDSync returned error: %v", err)
@@ -160,6 +164,14 @@ func TestBackupExecutionServiceRunTaskByIDSync(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(storageDir, filepath.FromSlash(detail.StoragePath))); err != nil {
 		t.Fatalf("expected artifact in local storage: %v", err)
+	}
+	if len(stream) != 1 {
+		t.Fatalf("expected one completion event, got %d", len(stream))
+	}
+	event := <-stream
+	if event.Type != model.NotificationEventBackupSuccess || event.Body != stored.Task.Name ||
+		event.Fields["recordId"] != detail.ID || event.Fields["taskId"] != stored.TaskID || len(event.Fields) != 2 {
+		t.Fatalf("unexpected backup event: %+v", event)
 	}
 }
 

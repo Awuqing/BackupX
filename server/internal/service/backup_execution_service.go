@@ -102,6 +102,7 @@ type BackupExecutionService struct {
 	retention          *backupretention.Service
 	cipher             *codec.ConfigCipher
 	notifier           BackupResultNotifier
+	events             *EventBroadcaster
 	agentDispatcher    AgentDispatcher
 	replicationHook    ReplicationTrigger
 	dependentsResolver DependentsResolver
@@ -120,6 +121,10 @@ type BackupExecutionService struct {
 	// Repository mode is intentionally single-writer in v1 to avoid orphaned
 	// duplicate packs when two local tasks discover the same missing chunk.
 	repositoryLocks sync.Map
+}
+
+func (s *BackupExecutionService) SetBroadcaster(events *EventBroadcaster) {
+	s.events = events
 }
 
 // SetMetrics 注入 Prometheus 采集器。nil 时所有埋点退化为 no-op。
@@ -1291,7 +1296,10 @@ func (s *BackupExecutionService) finalizeRecord(ctx context.Context, recordID ui
 	if err := s.records.Update(ctx, record); err != nil {
 		return err
 	}
-	return s.tasks.UpdateRunStatus(ctx, record)
+	if err := s.tasks.UpdateRunStatus(ctx, record); err != nil {
+		return err
+	}
+	return s.events.backupFinished(ctx, record)
 }
 
 func (s *BackupExecutionService) storageUsageSnapshot(ctx context.Context) (map[uint]int64, error) {

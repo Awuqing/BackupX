@@ -5,6 +5,8 @@ import (
 	"maps"
 	"sync"
 	"time"
+
+	"backupx/server/internal/model"
 )
 
 // EventBroadcaster 企业级事件总线的实时订阅中心。
@@ -82,6 +84,26 @@ func (b *EventBroadcaster) Publish(ctx context.Context, eventType, title, body s
 		}
 	}
 	return nil
+}
+
+// 页面需要知道每次执行的最终状态，独立于外部通知的订阅和连续失败阈值。
+// 仅推送任务名称和定位记录所需的编号，文件路径、日志和错误详情留在记录页。
+func (b *EventBroadcaster) backupFinished(ctx context.Context, record *model.BackupRecord) error {
+	if b == nil {
+		return nil
+	}
+	var eventType string
+	switch record.Status {
+	case model.BackupRecordStatusSuccess:
+		eventType = model.NotificationEventBackupSuccess
+	case model.BackupRecordStatusFailed:
+		eventType = model.NotificationEventBackupFailed
+	default:
+		return nil
+	}
+	return b.Publish(ctx, eventType, "", record.Task.Name, map[string]any{
+		"taskId": record.TaskID, "recordId": record.ID,
+	})
 }
 
 // DispatchEvent 实现 EventDispatcher 接口（与 NotificationService 相同）。
