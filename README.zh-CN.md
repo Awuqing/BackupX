@@ -45,7 +45,7 @@
 
 | 能力 | 说明 |
 |------|------|
-| **备份类型** | 文件/目录（多源路径）、MySQL、PostgreSQL、SQLite、SQL Server（VDI，需 Linux/Windows 原生组件）、SAP HANA（完整/增量/差异/日志备份 + 并行通道 + 失败重试） |
+| **备份类型** | 文件/目录（多源路径）、MySQL、PostgreSQL、MongoDB、SQLite、SQL Server（VDI，需 Linux/Windows 原生组件）、SAP HANA（hdbsql 或 Backint） |
 | **SAP HANA Backint 代理** | 内置 SAP HANA Backint 协议代理，HANA 原生备份接口可直接把数据路由到 BackupX 支持的任意存储后端 |
 | **70+ 存储后端** | 内置阿里云 OSS / 腾讯云 COS / 七牛云 / S3 / Google Drive / WebDAV / FTP + 通过 rclone 集成 SFTP、Azure Blob、Dropbox、OneDrive 等 70+ 后端 |
 | **自动调度** | Cron 编辑器预览未来 5 次触发，标出维护窗口外的计划。按天数、份数与周期保留历史，支持清理预览和保留锁。 |

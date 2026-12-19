@@ -45,7 +45,7 @@ The screenshots use sample data. Select an image to view it at full size.
 
 | Capability | Details |
 |-----------|---------|
-| **Backup Types** | Files/directories (multi-source), MySQL, PostgreSQL, SQLite, SQL Server (VDI; Linux/Windows worker), SAP HANA (full / incremental / differential / log + parallel channels + retry) |
+| **Backup Types** | Files/directories (multi-source), MySQL, PostgreSQL, MongoDB, SQLite, SQL Server (VDI on Linux or Windows), SAP HANA (hdbsql or Backint) |
 | **SAP HANA Backint Agent** | Built-in Backint protocol — HANA's native interface routes data directly to any BackupX storage backend |
 | **70+ Storage Backends** | Alibaba OSS, Tencent COS, Qiniu, S3, Google Drive, WebDAV, FTP + SFTP, Azure Blob, Dropbox, OneDrive and dozens more via rclone |
 | **Scheduling** | Preview the next five triggers and see which miss the maintenance window. Keep backups by age, count or calendar period, preview cleanup and lock important copies. |
