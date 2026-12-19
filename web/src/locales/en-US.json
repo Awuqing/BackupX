@@ -134,7 +134,16 @@
     "recentRecords": "Recent Backups",
     "minutesAgo": "{{count}} min ago",
     "hoursAgo": "{{count}} hr ago",
-    "daysAgo": "{{count}} days ago"
+    "daysAgo": "{{count}} days ago",
+    "trendGraph": "Chart",
+    "trendList": "Table",
+    "chartByDay": "Backups by date",
+    "date": "Date",
+    "byDay": "{{date}}, {{success}} successful, {{failed}} failed, {{running}} running",
+    "days": "{{count}} days",
+    "trendRange": "Trend range",
+    "unavailable": "Unavailable",
+    "rangeHint": "Select a day to see its backup records"
   },
   "backup": {
     "tasks": "Backup Tasks",

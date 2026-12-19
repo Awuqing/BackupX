@@ -134,7 +134,16 @@
     "recentRecords": "最近备份记录",
     "minutesAgo": "{{count}} 分钟前",
     "hoursAgo": "{{count}} 小时前",
-    "daysAgo": "{{count}} 天前"
+    "daysAgo": "{{count}} 天前",
+    "trendGraph": "图表",
+    "trendList": "明细",
+    "chartByDay": "按日期查看备份",
+    "date": "日期",
+    "byDay": "{{date}}，成功 {{success}}，失败 {{failed}}，执行中 {{running}}",
+    "days": "{{count}} 天",
+    "trendRange": "趋势范围",
+    "unavailable": "暂时无法加载",
+    "rangeHint": "选择日期查看当天的备份记录"
   },
   "backup": {
     "tasks": "备份任务",
