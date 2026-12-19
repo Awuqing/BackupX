@@ -441,7 +441,19 @@
     "selectAll": "全选",
     "clear": "清空",
     "quiet": "验证成功和复制成功仅在站内显示。",
-    "noEvents": "未选择事件，此渠道不会发送备份或运维通知。"
+    "noEvents": "未选择事件，此渠道不会发送备份或运维通知。",
+    "nameRequired": "请输入通知名称",
+    "required": "请填写{{label}}",
+    "endpoint": "接收地址已更改，请重新输入或清除已保存的密钥。",
+    "testFailed": "发送测试通知失败",
+    "saveFailed": "保存通知配置失败",
+    "placeholder": "例如生产故障通知",
+    "channel": "通知渠道",
+    "enable": "启用渠道",
+    "connection": "连接配置",
+    "send": "确认发送",
+    "savedTest": "将向「{{name}}」已保存的接收方发送一条真实测试消息。未保存的改动不会用于本次测试。",
+    "draftTest": "将使用「{{name}}」当前填写的配置发送一条真实测试消息。"
   },
   "settings": {
     "title": "系统设置",

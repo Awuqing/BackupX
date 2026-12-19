@@ -1,264 +1,199 @@
-import {
-  Alert,
-  Button,
-  Drawer,
-  Input,
-  InputNumber,
-  Select,
-  Space,
-  Switch,
-  Typography,
-} from '@arco-design/web-react'
-import { useEffect, useMemo, useState } from 'react'
+import { Alert, Button, Drawer, Input, Modal, Select, Switch } from '@arco-design/web-react'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type {
   NotificationDetail,
   NotificationPayload,
   NotificationType,
 } from '../../types/notifications'
+import { resolveErrorMessage } from '../../utils/error'
+import { ChannelFields } from './ChannelFields'
+import { getNotificationFieldConfigs, notificationTypeOptions } from './field-config'
+import { SubscriptionPicker } from './SubscriptionPicker'
 import {
-  getNotificationFieldConfigs,
-  getNotificationTypeLabel,
-  notificationTypeOptions,
-} from './field-config'
+  deliveryRules,
+  needsCredential,
+  notificationDraft,
+  storedCredential,
+} from './subscriptions'
+import './notification-form.css'
 
 interface NotificationFormDrawerProps {
   visible: boolean
   loading: boolean
   testing: boolean
   initialValue: NotificationDetail | null
+  initialEvents?: string[]
   onCancel: () => void
   onSubmit: (value: NotificationPayload, notificationId?: number) => Promise<void>
   onTest: (value: NotificationPayload, notificationId?: number) => Promise<void>
 }
 
-function createEmptyDraft(): NotificationPayload {
-  return {
-    name: '',
-    type: 'webhook',
-    enabled: true,
-    onSuccess: false,
-    onFailure: true,
-    config: {},
-  }
+export function NotificationFormDrawer(props: NotificationFormDrawerProps) {
+  return props.visible ? <ChannelEditor key={props.initialValue?.id ?? 'new'} {...props} /> : null
 }
 
-export function NotificationFormDrawer({
-  visible,
+function ChannelEditor({
   loading,
   testing,
   initialValue,
+  initialEvents,
   onCancel,
   onSubmit,
   onTest,
 }: NotificationFormDrawerProps) {
-  const [draft, setDraft] = useState<NotificationPayload>(createEmptyDraft())
+  const { t } = useTranslation()
+  const [draft, setDraft] = useState(() => notificationDraft(initialValue, initialEvents))
   const [error, setError] = useState('')
+  const [confirmTest, setConfirmTest] = useState(false)
+  const busy = loading || testing
+  const changeKey = needsCredential(initialValue, draft)
 
-  useEffect(() => {
-    if (!visible) {
-      return
-    }
-    if (!initialValue) {
-      setDraft(createEmptyDraft())
-      setError('')
-      return
-    }
-    setDraft({
-      name: initialValue.name,
-      type: initialValue.type,
-      enabled: initialValue.enabled,
-      onSuccess: initialValue.onSuccess,
-      onFailure: initialValue.onFailure,
-      config: { ...initialValue.config },
-    })
-    setError('')
-  }, [initialValue, visible])
-
-  const fieldConfigs = useMemo(() => getNotificationFieldConfigs(draft.type), [draft.type])
-
-  function updateDraft(patch: Partial<NotificationPayload>) {
+  function update(patch: Partial<NotificationPayload>) {
     setDraft((current) => ({ ...current, ...patch }))
+    setError('')
   }
-
-  function updateConfig(key: string, value: string | number) {
-    setDraft((current) => ({
-      ...current,
-      config: {
-        ...current.config,
-        [key]: value,
-      },
-    }))
+  function changeType(type: NotificationType) {
+    const config =
+      initialValue?.type === type
+        ? { ...initialValue.config }
+        : type === 'email'
+          ? { port: 587 }
+          : {}
+    update({ type, config })
   }
-
-  function validate(value: NotificationPayload) {
-    if (!value.name.trim()) {
-      return '请输入通知名称'
+  function validate() {
+    if (!draft.name.trim()) return t('notification.nameRequired')
+    for (const field of getNotificationFieldConfigs(draft.type)) {
+      const value = draft.config[field.key]
+      const present = field.type === 'number' ? Number(value) > 0 : String(value ?? '').trim()
+      if (field.required && !present && !storedCredential(initialValue, draft, field.key)) {
+        return t('notification.required', { label: t('channelField.' + field.key) })
+      }
     }
-    for (const field of fieldConfigs) {
-      if (!field.required) {
-        continue
-      }
-      const currentValue = value.config[field.key]
-      if (typeof currentValue === 'number' && currentValue > 0) {
-        continue
-      }
-      if (typeof currentValue === 'string' && currentValue.trim()) {
-        continue
-      }
-      if (
-        initialValue?.maskedFields?.includes(field.key) &&
-        (currentValue === '' || currentValue === undefined)
-      ) {
-        continue
-      }
-      return `请填写${field.label}`
-    }
+    if (changeKey) return t('notification.endpoint')
     return ''
   }
-
-  async function handleSubmit() {
-    const validationError = validate(draft)
-    if (validationError) {
-      setError(validationError)
-      return
+  async function submit(test: boolean) {
+    if (busy) return
+    const problem = test && initialValue ? '' : validate()
+    setError(problem)
+    if (problem) return
+    const payload = { ...draft, name: draft.name.trim() }
+    try {
+      if (test) await onTest(payload, initialValue?.id)
+      else await onSubmit(payload, initialValue?.id)
+    } catch (reason) {
+      setError(
+        resolveErrorMessage(
+          reason,
+          t(test ? 'notification.testFailed' : 'notification.saveFailed'),
+        ),
+      )
+    } finally {
+      setConfirmTest(false)
     }
-    setError('')
-    await onSubmit(draft, initialValue?.id)
-  }
-
-  async function handleTest() {
-    const validationError = validate(draft)
-    if (validationError) {
-      setError(validationError)
-      return
-    }
-    setError('')
-    await onTest(draft, initialValue?.id)
   }
 
   return (
     <Drawer
-      width={560}
-      title={initialValue ? '编辑通知配置' : '新建通知配置'}
-      visible={visible}
+      visible
+      width="min(560px, 100vw)"
+      title={t(initialValue ? 'notification.editNotification' : 'notification.addNotification')}
       onCancel={onCancel}
-      unmountOnExit={false}
+      maskClosable={false}
+      escToExit={!busy && !confirmTest}
+      closable={!busy}
+      footer={
+        <div className="bx-channel-actions">
+          <Button
+            disabled={busy}
+            loading={testing}
+            onClick={() => {
+              const problem = initialValue ? '' : validate()
+              setError(problem)
+              if (!problem) setConfirmTest(true)
+            }}
+          >
+            {t('notification.testNotification')}
+          </Button>
+          <Button onClick={onCancel} disabled={busy}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            type="primary"
+            loading={loading}
+            disabled={busy || !!changeKey}
+            onClick={() => submit(false)}
+          >
+            {t('common.save')}
+          </Button>
+        </div>
+      }
     >
-      <Space direction="vertical" size="large" style={{ width: '100%' }}>
-        {error ? <Alert type="error" content={error} /> : null}
-        <div>
-          <Typography.Text>名称</Typography.Text>
-          <Input
-            value={draft.name}
-            placeholder="例如：生产故障通知"
-            onChange={(value) => updateDraft({ name: value })}
-          />
+      <div className="bx-channel-form">
+        <div className="bx-channel-fields">
+          <div className="bx-channel-field">
+            <span>{t('common.name')} *</span>
+            <Input
+              aria-label={t('common.name')}
+              maxLength={100}
+              placeholder={t('notification.placeholder')}
+              disabled={busy}
+              value={draft.name}
+              onChange={(name) => update({ name })}
+            />
+          </div>
+          <div className="bx-channel-field">
+            <span>{t('notification.channel')}</span>
+            <Select
+              aria-label={t('notification.channel')}
+              disabled={busy}
+              value={draft.type}
+              options={[...notificationTypeOptions]}
+              onChange={changeType}
+            />
+          </div>
         </div>
-        <div>
-          <Typography.Text>类型</Typography.Text>
-          <Select
-            value={draft.type}
-            options={notificationTypeOptions as unknown as { label: string; value: string }[]}
-            onChange={(value) => updateDraft({ type: value as NotificationType, config: {} })}
-          />
-        </div>
-        <Space align="center" size="medium">
-          <Typography.Text>启用</Typography.Text>
+        <div className="bx-actions">
           <Switch
+            aria-label={t('notification.enable')}
             checked={draft.enabled}
-            onChange={(checked) => updateDraft({ enabled: checked })}
+            disabled={busy}
+            onChange={(enabled) => update({ enabled })}
           />
-        </Space>
-        <Space align="center" size="medium">
-          <Typography.Text>成功时通知</Typography.Text>
-          <Switch
-            checked={draft.onSuccess}
-            onChange={(checked) => updateDraft({ onSuccess: checked })}
-          />
-        </Space>
-        <Space align="center" size="medium">
-          <Typography.Text>失败时通知</Typography.Text>
-          <Switch
-            checked={draft.onFailure}
-            onChange={(checked) => updateDraft({ onFailure: checked })}
-          />
-        </Space>
-        <div>
-          <Typography.Title heading={6} style={{ marginTop: 0 }}>
-            {getNotificationTypeLabel(draft.type)} 配置
-          </Typography.Title>
-          <Space direction="vertical" size="large" style={{ width: '100%' }}>
-            {fieldConfigs.map((field) => {
-              const currentValue = draft.config[field.key]
-              const normalizedValue =
-                typeof currentValue === 'number' || typeof currentValue === 'string'
-                  ? currentValue
-                  : field.type === 'number'
-                    ? 0
-                    : ''
-
-              return (
-                <div key={field.key}>
-                  <Typography.Text>
-                    {field.label}
-                    {field.required ? ' *' : ''}
-                  </Typography.Text>
-                  {field.type === 'password' ? (
-                    <Input.Password
-                      value={String(normalizedValue)}
-                      placeholder={field.placeholder}
-                      onChange={(value) => updateConfig(field.key, value)}
-                    />
-                  ) : field.type === 'number' ? (
-                    <InputNumber
-                      style={{ width: '100%' }}
-                      value={Number(normalizedValue)}
-                      min={0}
-                      onChange={(value) => updateConfig(field.key, Number(value ?? 0))}
-                    />
-                  ) : field.type === 'textarea' ? (
-                    <Input.TextArea
-                      value={String(normalizedValue)}
-                      placeholder={field.placeholder}
-                      onChange={(value) => updateConfig(field.key, value)}
-                    />
-                  ) : (
-                    <Input
-                      value={String(normalizedValue)}
-                      placeholder={field.placeholder}
-                      onChange={(value) => updateConfig(field.key, value)}
-                    />
-                  )}
-                  {field.description ? (
-                    <Typography.Paragraph
-                      type="secondary"
-                      style={{ marginBottom: 0, marginTop: 4 }}
-                    >
-                      {field.description}
-                    </Typography.Paragraph>
-                  ) : null}
-                  {initialValue?.maskedFields?.includes(field.key) && !draft.config[field.key] ? (
-                    <Typography.Paragraph
-                      type="secondary"
-                      style={{ marginBottom: 0, marginTop: 4 }}
-                    >
-                      已存在敏感配置，留空则保持不变。
-                    </Typography.Paragraph>
-                  ) : null}
-                </div>
-              )
-            })}
-          </Space>
+          <span>{t('notification.enable')}</span>
         </div>
-        <Space>
-          <Button loading={testing} onClick={handleTest}>
-            发送测试通知
-          </Button>
-          <Button type="primary" loading={loading} onClick={handleSubmit}>
-            保存配置
-          </Button>
-        </Space>
-      </Space>
+        <SubscriptionPicker
+          events={draft.eventTypes ?? []}
+          disabled={busy}
+          onChange={(events) => update(deliveryRules(events))}
+        />
+        <section>
+          <span>{t('notification.connection')}</span>
+          <ChannelFields source={initialValue} draft={draft} disabled={busy} update={update} />
+          {changeKey && <Alert type="warning" content={t('notification.endpoint')} />}
+        </section>
+        {error && <Alert type="error" content={error} />}
+      </div>
+      <Modal
+        visible={confirmTest}
+        title={t('notification.testNotification')}
+        style={{ width: 'min(430px, calc(100vw - 24px))' }}
+        okText={t('notification.send')}
+        cancelText={t('common.cancel')}
+        confirmLoading={testing}
+        maskClosable={false}
+        escToExit={!testing}
+        closable={!testing}
+        cancelButtonProps={{ disabled: testing }}
+        onCancel={() => setConfirmTest(false)}
+        onOk={() => submit(true)}
+      >
+        {initialValue
+          ? t('notification.savedTest', { name: initialValue.name })
+          : t('notification.draftTest', { name: draft.name })}
+      </Modal>
     </Drawer>
   )
 }

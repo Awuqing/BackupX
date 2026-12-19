@@ -441,7 +441,19 @@
     "selectAll": "All events",
     "clear": "Clear",
     "quiet": "Successful verification and replication appear in the console only.",
-    "noEvents": "No events selected. This channel will not send backup or operational notifications."
+    "noEvents": "No events selected. This channel will not send backup or operational notifications.",
+    "nameRequired": "Enter a channel name",
+    "required": "Enter {{label}}",
+    "endpoint": "The endpoint changed. Enter a new credential or clear the saved one.",
+    "testFailed": "Test notification failed",
+    "saveFailed": "Could not save the channel",
+    "placeholder": "Production alerts",
+    "channel": "Channel",
+    "enable": "Enable channel",
+    "connection": "Connection details",
+    "send": "Send test",
+    "savedTest": "Send a real test message to the saved destination for “{{name}}”? Unsaved changes will be ignored.",
+    "draftTest": "Send a real test message using the current settings for “{{name}}”?"
   },
   "settings": {
     "title": "Settings",
