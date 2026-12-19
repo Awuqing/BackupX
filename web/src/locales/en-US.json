@@ -131,7 +131,14 @@
     "confirmNew": "Confirm new password",
     "mismatch": "The new passwords do not match.",
     "changeFailed": "Could not change your password. Try again.",
-    "oldWrong": "The current password is incorrect."
+    "oldWrong": "The current password is incorrect.",
+    "noDelivery": "Some delivery channels are unavailable. Use another method or ask your administrator to check sign-in delivery.",
+    "noMethod": "No method is available. Ask your administrator to check multi-factor authentication.",
+    "passkeyHint": "Use the passkey registered to this account to complete sign-in.",
+    "authenticatorHint": "Six-digit code or recovery code",
+    "deliveredHint": "Enter the code you received",
+    "deliveredLabel": "Sign-in code",
+    "deliveryError": "Code delivery failed. Ask your administrator to check the channel."
   },
   "dashboard": {
     "title": "Dashboard",

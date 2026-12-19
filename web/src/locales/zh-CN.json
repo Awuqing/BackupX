@@ -131,7 +131,14 @@
     "confirmNew": "确认新密码",
     "mismatch": "两次输入的新密码不一致。",
     "changeFailed": "无法更新密码，请重试。",
-    "oldWrong": "当前密码不正确。"
+    "oldWrong": "当前密码不正确。",
+    "noDelivery": "部分验证码渠道尚未就绪。请使用其他方式，或联系管理员检查登录投递。",
+    "noMethod": "暂无可用验证方式，请联系管理员检查多因素认证。",
+    "passkeyHint": "此账户已绑定通行密钥。请使用设备提示完成验证。",
+    "authenticatorHint": "6 位动态码或恢复码",
+    "deliveredHint": "输入收到的验证码",
+    "deliveredLabel": "登录验证码",
+    "deliveryError": "验证码发送失败，请联系管理员检查投递配置。"
   },
   "dashboard": {
     "title": "仪表盘",
