@@ -55,7 +55,7 @@ func (h *StorageTargetHandler) Get(c *gin.Context) {
 }
 
 func (h *StorageTargetHandler) Create(c *gin.Context) {
-	var input service.StorageTargetUpsertInput
+	input := service.StorageTargetUpsertInput{Enabled: true}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.Error(c, apperror.BadRequest("STORAGE_TARGET_INVALID", "存储目标参数不合法", err))
 		return

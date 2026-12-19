@@ -16,7 +16,9 @@ import (
 	"backupx/server/internal/repository"
 	"backupx/server/internal/security"
 	"backupx/server/internal/service"
+	"backupx/server/internal/storage"
 	"backupx/server/internal/storage/codec"
+	storageRclone "backupx/server/internal/storage/rclone"
 
 	"github.com/pquerna/otp/totp"
 )
@@ -178,16 +180,26 @@ func newTestHTTPRouter(t *testing.T) (http.Handler, *service.AuthService) {
 	authService := service.NewAuthService(userRepo, systemConfigRepo, jwtManager, security.NewLoginRateLimiter(5, time.Minute), codec.NewConfigCipher(resolved.EncryptionKey))
 	systemService := service.NewSystemService(cfg, "test", time.Now().UTC())
 
+	targets := repository.NewStorageTargetRepository(db)
+	tasks := repository.NewBackupTaskRepository(db)
+	records := repository.NewBackupRecordRepository(db)
+	cipher := codec.NewConfigCipher(resolved.EncryptionKey)
+	storageService := service.NewStorageTargetService(targets, nil, storage.NewRegistry(storageRclone.NewLocalDiskFactory()), cipher)
+	storageService.SetBackupRecordRepository(records)
+	storageService.SetBackupTaskRepository(tasks)
 	router := NewRouter(RouterDependencies{
-		BackupRecordService: service.NewBackupRecordService(repository.NewBackupRecordRepository(db), nil, nil),
-		Config:              cfg,
-		Version:             "test",
-		Logger:              log,
-		AuthService:         authService,
-		SystemService:       systemService,
-		JWTManager:          jwtManager,
-		UserRepository:      userRepo,
-		SystemConfigRepo:    systemConfigRepo,
+		StorageTargetService: storageService,
+		BackupTaskService:    service.NewBackupTaskService(tasks, targets, cipher),
+		DashboardService:     service.NewDashboardService(tasks, records, targets),
+		BackupRecordService:  service.NewBackupRecordService(records, nil, nil),
+		Config:               cfg,
+		Version:              "test",
+		Logger:               log,
+		AuthService:          authService,
+		SystemService:        systemService,
+		JWTManager:           jwtManager,
+		UserRepository:       userRepo,
+		SystemConfigRepo:     systemConfigRepo,
 	})
 	return router, authService
 }
@@ -199,6 +211,42 @@ func findCookie(cookies []*http.Cookie, name string) *http.Cookie {
 		}
 	}
 	return nil
+}
+
+func TestCreateDistinguishesOmittedEnabledFromExplicitFalse(t *testing.T) {
+	router, auth := newTestHTTPRouter(t)
+	session, err := auth.Setup(context.Background(), service.SetupInput{Username: "admin", Password: "password-123", DisplayName: "Admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := func(path string, body map[string]any, want bool) uint {
+		t.Helper()
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw))
+		req.Header.Set("Authorization", "Bearer "+session.Token)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		var result struct {
+			Data struct {
+				ID      uint
+				Enabled bool
+			}
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != http.StatusOK || result.Data.ID == 0 || result.Data.Enabled != want {
+			t.Fatalf("create %s enabled=%v: %d %s", path, want, rec.Code, rec.Body.String())
+		}
+		return result.Data.ID
+	}
+	id := create("/api/storage-targets", map[string]any{"type": "local_disk", "name": "local", "config": map[string]string{"basePath": t.TempDir()}}, true)
+	create("/api/storage-targets", map[string]any{"type": "local_disk", "name": "paused", "enabled": false, "config": map[string]string{"basePath": t.TempDir()}}, false)
+	task := map[string]any{"type": "file", "name": "scheduled", "sourcePath": t.TempDir(), "storageTargetId": id, "compression": "gzip", "retentionDays": 14, "maxBackups": 10}
+	create("/api/backup/tasks", task, true)
+	task["name"], task["enabled"] = "disabled", false
+	create("/api/backup/tasks", task, false)
 }
 
 func TestBackupRecordPageValidationAndLegacyResponse(t *testing.T) {

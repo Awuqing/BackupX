@@ -64,7 +64,7 @@ func (h *BackupTaskHandler) Get(c *gin.Context) {
 }
 
 func (h *BackupTaskHandler) Create(c *gin.Context) {
-	var input service.BackupTaskUpsertInput
+	input := service.BackupTaskUpsertInput{Enabled: true}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.Error(c, apperror.BadRequest("BACKUP_TASK_INVALID", "备份任务参数不合法", err))
 		return
