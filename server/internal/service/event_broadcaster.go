@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"maps"
 	"sync"
 	"time"
 )
@@ -16,7 +17,7 @@ import (
 // 设计决策：
 //   - 非阻塞发布：订阅者 channel 满则丢弃该条，不阻塞生产者
 //   - 无持久化：订阅者掉线后重连不回放（业务不需要，事件重要性由 Notification 保证）
-//   - 轻量：sync.Map + 缓冲 channel
+//   - 轻量：读写锁 + 缓冲 channel
 type EventBroadcaster struct {
 	mu          sync.RWMutex
 	subscribers map[int]chan EventEnvelope
@@ -64,10 +65,11 @@ func (b *EventBroadcaster) Subscribe(buffer int) (<-chan EventEnvelope, func()) 
 // 实现 EventDispatcher 接口，可直接接入 NotificationService 的分发链。
 func (b *EventBroadcaster) Publish(ctx context.Context, eventType, title, body string, fields map[string]any) error {
 	envelope := EventEnvelope{
-		Type:      eventType,
-		Title:     title,
-		Body:      body,
-		Fields:    fields,
+		Type:  eventType,
+		Title: title,
+		Body:  body,
+		// 通知渠道随后会补充 eventType 和 timestamp，避免与 SSE 序列化并发读写。
+		Fields:    maps.Clone(fields),
 		Timestamp: time.Now().UTC(),
 	}
 	b.mu.RLock()
