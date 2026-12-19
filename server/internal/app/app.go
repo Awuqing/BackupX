@@ -225,6 +225,7 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	)
 	replicationService.SetLogger(appLogger)
 	replicationService.SetBackgroundRunner(background)
+	replicationService.SetBroadcaster(eventBroadcaster)
 	replicationService.SetEventDispatcher(notificationService)
 	backupExecutionService.SetReplicationTrigger(replicationService)
 	// 备份成功后触发下游依赖任务（任务依赖链工作流）

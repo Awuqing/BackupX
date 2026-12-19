@@ -38,6 +38,7 @@ type ReplicationService struct {
 	storageRegistry *storage.Registry
 	cipher          *codec.ConfigCipher
 	eventDispatcher EventDispatcher
+	events          *EventBroadcaster
 	tempDir         string
 	semaphore       chan struct{}
 	activeUploads   sync.Map // replicationDestination → struct{}，包含等待并发槽的任务
@@ -55,6 +56,11 @@ type replicationDestination struct {
 // SetMetrics 注入 Prometheus 采集器。
 func (s *ReplicationService) SetMetrics(m *metrics.Metrics) {
 	s.metrics = m
+}
+
+// SetBroadcaster 复制成功只通知在线控制台。
+func (s *ReplicationService) SetBroadcaster(events *EventBroadcaster) {
+	s.events = events
 }
 
 func (s *ReplicationService) SetLogger(logger *zap.Logger) {
@@ -245,8 +251,17 @@ func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.
 		defer cancel()
 		if finalizeErr := s.finalizeReplication(persistCtx, rep, status, errMessage, fileSize); finalizeErr != nil {
 			s.logger.Error("finalize replication record failed", zap.Uint("replication_id", rep.ID), zap.Error(finalizeErr))
+			return
 		}
 		s.metrics.ObserveReplication(status)
+		if status == model.ReplicationStatusSuccess && s.events != nil {
+			if err := s.events.Publish(persistCtx, "replication_success", "", "", map[string]any{
+				"replicationId": rep.ID, "backupRecordId": rep.BackupRecordID, "taskId": rep.TaskID,
+				"sourceTargetId": rep.SourceTargetID, "destTargetId": rep.DestTargetID,
+			}); err != nil {
+				s.logger.Warn("publish replication result failed", zap.Uint("replication_id", rep.ID), zap.Error(err))
+			}
+		}
 		if status == model.ReplicationStatusFailed {
 			if dispatchErr := s.dispatchFailed(persistCtx, rep, errMessage); dispatchErr != nil {
 				s.logger.Warn("dispatch replication failure event failed", zap.Uint("replication_id", rep.ID), zap.Error(dispatchErr))

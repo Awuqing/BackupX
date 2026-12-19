@@ -101,6 +101,10 @@ func countFiles(t *testing.T, dir string) int {
 // 目标出现对象、源保留（复制非移动），记录终态为 success。
 func TestReplicationService_MirrorsToDestTarget(t *testing.T) {
 	h := newReplicationTestHarness(t)
+	bus := NewEventBroadcaster()
+	events, closeEvents := bus.Subscribe(2)
+	defer closeEvents()
+	h.repl.SetBroadcaster(bus)
 	ctx := context.Background()
 	backupDetail, err := h.execution.RunTaskByIDSync(ctx, 1)
 	if err != nil {
@@ -137,6 +141,12 @@ func TestReplicationService_MirrorsToDestTarget(t *testing.T) {
 	}
 	if final.Checksum != backupDetail.Checksum || final.FileSize != backupDetail.FileSize {
 		t.Fatalf("copied digest or size does not match source: %+v", final)
+	}
+	if len(events) != 1 {
+		t.Fatalf("expected one replication event, got %d", len(events))
+	}
+	if event := <-events; event.Type != "replication_success" || event.Fields["replicationId"] != final.ID || event.Fields["backupRecordId"] != backupDetail.ID || event.Fields["destTargetId"] != uint(2) {
+		t.Fatalf("unexpected replication event: %+v", event)
 	}
 	if countFiles(t, h.destDir) == 0 {
 		t.Fatal("dest store should contain the replicated object")
