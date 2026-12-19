@@ -181,6 +181,58 @@ func TestTemplatePasswordBoundToDatabaseLogin(t *testing.T) {
 	}
 }
 
+func TestApplyDatabaseTemplateIsolatesEachLogin(t *testing.T) {
+	ctx := t.Context()
+	s := templateHarness(t)
+	template, err := s.Create(ctx, "admin", TaskTemplateUpsertInput{Name: "db", Payload: BackupTaskUpsertInput{
+		Type: "mysql", Name: "db", DBHost: "db.invalid", DBPort: 3306, DBUser: "reader", DBName: "app",
+		DBPassword: "base-test-value", NodePoolTag: "source", StorageTargetID: 1,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, agent := uint(0), uint(9)
+	variables := []TaskTemplateVariables{
+		{Name: "new-host", DBHost: "another.invalid"},
+		{Name: "agent", NodeID: &agent, DBPassword: backupTaskMaskedValue},
+		{Name: "local", NodeID: &local},
+		{Name: "replacement", DBHost: "other.invalid", NodeID: &local, DBPassword: " row-test-value "},
+		{Name: "oversized", DBPassword: strings.Repeat("字", 256)},
+		{Name: "same", DBHost: " db.invalid ", DBName: "other"},
+	}
+	items, err := s.Apply(ctx, template.ID, TaskTemplateApplyInput{Variables: variables})
+	if err != nil || len(items) != len(variables) {
+		t.Fatalf("apply: %v", err)
+	}
+	for i, item := range items {
+		if i != 3 && i != 5 {
+			if item.Success || item.TaskID != 0 || !strings.Contains(item.Error, "密码") {
+				t.Errorf("row %d should require a valid password", i)
+			}
+			continue
+		}
+		if !item.Success {
+			t.Fatalf("row %d: %s", i, item.Error)
+		}
+		task, err := s.tasks.tasks.FindByID(ctx, item.TaskID)
+		if err != nil || task == nil {
+			t.Fatalf("row %d: %v", i, err)
+		}
+		want := "base-test-value"
+		if i == 3 {
+			want = variables[i].DBPassword
+		}
+		raw, err := s.tasks.cipher.Decrypt(task.DBPasswordCiphertext)
+		if err != nil || string(raw) != want {
+			t.Errorf("unexpected credential on row %d", i)
+		}
+	}
+	encoded, err := json.Marshal(items)
+	if err != nil || strings.Contains(string(encoded), "test-value") {
+		t.Fatal("credentials in row results")
+	}
+}
+
 func TestTaskTemplateCredentials(t *testing.T) {
 	ctx := t.Context()
 	s := templateHarness(t)

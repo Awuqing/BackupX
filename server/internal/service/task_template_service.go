@@ -63,6 +63,7 @@ type TaskTemplateVariables struct {
 	SourcePath  string   `json:"sourcePath"`
 	SourcePaths []string `json:"sourcePaths"`
 	DBHost      string   `json:"dbHost"`
+	DBPassword  string   `json:"dbPassword,omitempty"`
 	DBName      string   `json:"dbName"`
 	DBPath      string   `json:"dbPath"`
 	Tags        string   `json:"tags"`
@@ -275,6 +276,21 @@ func (s *TaskTemplateService) Apply(ctx context.Context, id uint, input TaskTemp
 		}
 		payload := mergeVariables(template.Payload, v)
 		result := TaskTemplateApplyResult{Name: payload.Name}
+		kind := normalizeBackupTaskType(payload.Type)
+		if kind != model.BackupTaskTypeFile && kind != model.BackupTaskTypeSQLite {
+			switch password := strings.TrimSpace(v.DBPassword); {
+			case utf8.RuneCountInString(v.DBPassword) > 255:
+				result.Error = "数据库密码不能超过 255 个字符"
+			case password != "" && password != backupTaskMaskedValue:
+				payload.DBPassword = v.DBPassword
+			case !sameDatabaseLogin(template.Payload, payload):
+				result.Error = "数据库连接或执行位置变更，请为此任务重新填写密码"
+			}
+			if result.Error != "" {
+				results = append(results, result)
+				continue
+			}
+		}
 		if result.Error = validateTemplateVariables(payload); result.Error != "" {
 			results = append(results, result)
 			continue
