@@ -298,10 +298,24 @@ func TestCleanupProvidersKeepsRecordWhenCopyProviderIsUnavailable(t *testing.T) 
 	if err != nil {
 		t.Fatalf("CleanupProviders returned error: %v", err)
 	}
-	if result.DeletedRecords != 0 || result.DeletedObjects != 1 || len(result.Warnings) != 1 {
-		t.Fatalf("unexpected safe partial-cleanup result: %#v", result)
+	if result.DeletedRecords != 0 || result.DeletedObjects != 0 || len(first.deleted) != 0 || len(result.Warnings) != 1 {
+		t.Fatalf("deleted a copy despite missing provider: %#v", result)
 	}
 	if len(repo.deleted) != 0 {
 		t.Fatalf("record must remain until all copies are deleted: %#v", repo.deleted)
+	}
+}
+
+func TestCleanupLeavesAgentDiskAloneAfterMovingTaskToMaster(t *testing.T) {
+	now := time.Now().UTC()
+	repo := &fakeRecordRepository{records: []model.BackupRecord{
+		{ID: 3, StorageTargetID: 11, StoragePath: "new", CompletedAt: &now},
+		{ID: 2, NodeID: 4, StorageTargetID: 11, StoragePath: "agent", CompletedAt: &now},
+		{ID: 1, NodeID: 4, StorageTargetID: 11, StoragePath: "relay", StorageTransferMode: storage.TransferModeMasterRelay, CompletedAt: &now},
+	}}
+	provider := &fakeProvider{}
+	result, err := NewService(repo).CleanupProviders(context.Background(), &model.BackupTask{ID: 1, MaxBackups: 1}, map[uint]storage.StorageProvider{11: provider})
+	if err != nil || len(result.Warnings) != 1 || len(provider.deleted) != 1 || provider.deleted[0] != "relay" || len(repo.deleted) != 1 || repo.deleted[0] != 1 {
+		t.Fatalf("unexpected cleanup: %+v, %v, %v", result, provider.deleted, err)
 	}
 }

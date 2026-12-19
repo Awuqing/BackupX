@@ -128,27 +128,31 @@ func (s *Service) cleanup(ctx context.Context, task *model.BackupTask, resolvePr
 			result.Warnings = append(result.Warnings, fmt.Sprintf("decode storage copies for record %d failed: %v", record.ID, objectErr))
 			return
 		}
-		allObjectsDeleted := true
-		for _, object := range objects {
+		// 先确认同一条记录的全部存储位置。缺失或跨节点的本地磁盘不能当成本机同名路径。
+		providers := make([]storage.StorageProvider, len(objects))
+		for i, object := range objects {
 			provider, ok := resolveProvider(object.StorageTargetID)
 			if !ok {
 				result.Warnings = append(result.Warnings, fmt.Sprintf("record %d missing storage provider %d for cleanup", record.ID, object.StorageTargetID))
-				allObjectsDeleted = false
-				continue
+				return
 			}
+			if provider.Type() == storage.ProviderTypeLocalDisk && record.NodeID != 0 && record.NodeID != task.NodeID && record.StorageTransferMode != storage.TransferModeMasterRelay {
+				result.Warnings = append(result.Warnings, fmt.Sprintf("record %d belongs to the local disk of node %d", record.ID, record.NodeID))
+				return
+			}
+			providers[i] = provider
+		}
+		for i, object := range objects {
+			provider := providers[i]
 			if err := provider.Delete(ctx, object.StoragePath); err != nil {
 				result.Warnings = append(result.Warnings, fmt.Sprintf("delete storage object %s from target %d failed: %v", object.StoragePath, object.StorageTargetID, err))
-				allObjectsDeleted = false
-				continue
+				return
 			}
 			result.DeletedObjects++
 			touchedProviders[object.StorageTargetID] = provider
 			if record.BackupKind == model.BackupKindRepository {
 				repositoryProviders[object.StorageTargetID] = provider
 			}
-		}
-		if !allObjectsDeleted {
-			return
 		}
 		if err := s.records.Delete(ctx, record.ID); err != nil {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("delete backup record %d failed: %v", record.ID, err))
