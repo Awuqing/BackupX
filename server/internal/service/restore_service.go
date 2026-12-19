@@ -292,7 +292,7 @@ func (s *RestoreService) executeLocally(ctx context.Context, restoreID uint, tas
 		if finalizeErr != nil {
 			logger.Errorf("写回恢复记录失败：%v", finalizeErr)
 		}
-		s.logHub.Complete(restoreID, status)
+		defer s.logHub.Complete(restoreID, status)
 		if dispatchErr := s.dispatchRestoreEvent(persistCtx, restoreID, status, errMessage, task); dispatchErr != nil {
 			logger.Warnf("派发恢复结果事件失败：%v", dispatchErr)
 		}

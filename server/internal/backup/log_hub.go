@@ -16,8 +16,23 @@ type logStreamState struct {
 	events       []LogEvent
 	subscribers  map[int]chan LogEvent
 	nextSubID    int
-	completed    bool
-	status       string
+}
+
+// 仅为活跃任务缓存最近的事件。完成后的完整文本日志由记录详情提供。
+const maxLogHistory = 2048
+
+func (state *logStreamState) push(event LogEvent) {
+	if len(state.events) == maxLogHistory {
+		// 分批淘汰，避免每个新事件都移动整个切片。
+		state.events = state.events[maxLogHistory/4:]
+	}
+	state.events = append(state.events, event)
+	for _, subscriber := range state.subscribers {
+		// 即使客户端跟不上，也保留最后一个位置发送完成状态。
+		if len(subscriber) < cap(subscriber)-1 {
+			subscriber <- event
+		}
+	}
 }
 
 func NewLogHub() *LogHub {
@@ -29,14 +44,8 @@ func (h *LogHub) Append(recordID uint, level, message string) LogEvent {
 	defer h.mu.Unlock()
 	state := h.ensureState(recordID)
 	state.nextSequence++
-	event := LogEvent{RecordID: recordID, Sequence: state.nextSequence, Level: level, Message: message, Timestamp: time.Now().UTC(), Status: state.status}
-	state.events = append(state.events, event)
-	for _, subscriber := range state.subscribers {
-		// 即使客户端跟不上，也保留最后一个位置发送完成状态。
-		if len(subscriber) < cap(subscriber)-1 {
-			subscriber <- event
-		}
-	}
+	event := LogEvent{RecordID: recordID, Sequence: state.nextSequence, Level: level, Message: message, Timestamp: time.Now().UTC(), Status: "running"}
+	state.push(event)
 	return event
 }
 
@@ -66,16 +75,12 @@ func (h *LogHub) Subscribe(recordID uint, buffer int) (<-chan LogEvent, func()) 
 	for _, event := range state.events {
 		channel <- event
 	}
-	if state.completed {
-		close(channel)
-		return channel, func() {}
-	}
 	state.subscribers[id] = channel
 	cancel := func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		stream, ok := h.streams[recordID]
-		if !ok {
+		if !ok || stream != state {
 			return
 		}
 		subscriber, ok := stream.subscribers[id]
@@ -94,19 +99,16 @@ func (h *LogHub) Subscribe(recordID uint, buffer int) (<-chan LogEvent, func()) 
 func (h *LogHub) Complete(recordID uint, status string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	state := h.ensureState(recordID)
-	if state.completed {
+	state := h.streams[recordID]
+	if state == nil {
 		return
 	}
-	state.completed = true
-	state.status = status
+	delete(h.streams, recordID)
 	state.nextSequence++
 	event := LogEvent{RecordID: recordID, Sequence: state.nextSequence, Level: "info", Message: "stream completed", Timestamp: time.Now().UTC(), Completed: true, Status: status}
-	state.events = append(state.events, event)
-	for id, subscriber := range state.subscribers {
+	for _, subscriber := range state.subscribers {
 		subscriber <- event
 		close(subscriber)
-		delete(state.subscribers, id)
 	}
 }
 
@@ -133,16 +135,10 @@ func (h *LogHub) AppendProgress(recordID uint, progress ProgressInfo) {
 		Level:     "progress",
 		Message:   fmt.Sprintf("上传进度: %.1f%%", progress.Percent),
 		Timestamp: now,
-		Status:    state.status,
+		Status:    "running",
 		Progress:  &progress,
 	}
-	state.events = append(state.events, event)
-	for _, subscriber := range state.subscribers {
-		// 即使客户端跟不上，也保留最后一个位置发送完成状态。
-		if len(subscriber) < cap(subscriber)-1 {
-			subscriber <- event
-		}
-	}
+	state.push(event)
 }
 
 func (h *LogHub) ensureState(recordID uint) *logStreamState {
@@ -150,7 +146,7 @@ func (h *LogHub) ensureState(recordID uint) *logStreamState {
 	if ok {
 		return state
 	}
-	state = &logStreamState{subscribers: make(map[int]chan LogEvent), status: "running"}
+	state = &logStreamState{subscribers: make(map[int]chan LogEvent)}
 	h.streams[recordID] = state
 	return state
 }

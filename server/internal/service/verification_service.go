@@ -263,7 +263,7 @@ func (s *VerificationService) executeLocally(ctx context.Context, verID uint, ta
 		if finalizeErr := s.finalize(persistCtx, verID, status, errMessage, summary, logger.String()); finalizeErr != nil {
 			logger.Errorf("写回验证记录失败：%v", finalizeErr)
 		}
-		s.logHub.Complete(verID, status)
+		defer s.logHub.Complete(verID, status)
 		// 失败时推送通知（best-effort）
 		if status == model.VerificationRecordStatusFailed && s.notifier != nil {
 			if record, findErr := s.verifications.FindByID(persistCtx, verID); findErr != nil {

@@ -36,6 +36,31 @@ func TestLogHubReplaysMoreThanBufferAndAlwaysDeliversCompletion(t *testing.T) {
 	}
 }
 
+func TestLogHubReleasesCompletedAndEmptyStreams(t *testing.T) {
+	hub := NewLogHub()
+	_, oldCancel := hub.Subscribe(1, 1)
+	for i := 0; i < maxLogHistory*2; i++ {
+		hub.Append(1, "info", "line")
+	}
+	events := hub.Snapshot(1)
+	if len(events) > maxLogHistory || events[len(events)-1].Sequence != maxLogHistory*2 {
+		t.Fatalf("invalid recent events: %d", len(events))
+	}
+	hub.Complete(1, "success")
+	if len(hub.streams) != 0 {
+		t.Fatal("completed history was retained")
+	}
+	_, cancel := hub.Subscribe(1, 2)
+	oldCancel()
+	if len(hub.streams) != 1 {
+		t.Fatal("a stale cancellation closed the new subscription")
+	}
+	cancel()
+	if len(hub.streams) != 0 {
+		t.Fatal("empty subscription was retained")
+	}
+}
+
 func TestLogHubAppendSubscribeAndComplete(t *testing.T) {
 	hub := NewLogHub()
 	channel, cancel := hub.Subscribe(1, 4)
