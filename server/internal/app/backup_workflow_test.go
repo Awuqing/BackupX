@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"backupx/server/internal/config"
+	"backupx/server/internal/service"
 )
 
 // 只使用临时库、本地存储和进程内 HTTP 路由，不监听端口或读取用户配置。
@@ -190,5 +191,70 @@ func TestEncryptedDifferentialRestoreWorkflow(t *testing.T) {
 	}
 	if original, err := os.ReadFile(filepath.Join(source, "edit.txt")); err != nil || string(original) != "after backup" {
 		t.Fatal("restore changed live source")
+	}
+}
+
+func TestReplicatedRestoreRequiresEveryArchiveOnOneTarget(t *testing.T) {
+	dir := t.TempDir()
+	client := newWorkflowClient(t, dir, "/auth/setup")
+	local := func(name string) uint {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		return client.create("/storage-targets", map[string]any{"name": name, "type": "local_disk", "enabled": true, "config": map[string]string{"basePath": path}})
+	}
+	primary, replica := local("primary"), local("replica")
+	source := filepath.Join(dir, "files")
+	if err := os.Mkdir(source, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "base"), []byte("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	task := client.create("/backup/tasks", map[string]any{
+		"name": "replicated", "type": "file", "sourcePaths": []string{source}, "enabled": true,
+		"storageTargetId": primary, "compression": "gzip", "encrypt": true,
+		"backupMode": "differential", "diffFullIntervalDays": 7,
+	})
+	run := fmt.Sprintf("/backup/tasks/%d/run", task)
+	full := client.run("backup", run, struct{}{})
+	if err := os.WriteFile(filepath.Join(source, "added"), []byte("second"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	diff := client.run("backup", run, struct{}{})
+	if diff.BaseRecordID != full.ID {
+		t.Fatal("missing differential base")
+	}
+	item := fmt.Sprintf("/backup/records/%d", diff.ID)
+	check := func(matched int, ready bool) {
+		t.Helper()
+		var options []service.RestoreSource
+		client.call(item+"/restore-sources", nil, &options)
+		if len(options) != 1 || options[0].TargetID != replica || options[0].Required != 2 || options[0].Matched != matched || options[0].Selectable != ready {
+			t.Fatalf("source list: %+v", options)
+		}
+	}
+	destination := map[string]uint{"destTargetId": replica}
+	client.run("replication", item+"/replicate", destination)
+	check(1, false)
+	client.run("replication", fmt.Sprintf("/backup/records/%d/replicate", full.ID), destination)
+	check(2, true)
+	if err := os.Rename(filepath.Join(dir, "primary"), filepath.Join(dir, "offline")); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "restore")
+	restore := client.run("restore", item+"/restore", map[string]any{"targetPath": out, "sourceTargetId": replica})
+	var detail service.RestoreRecordDetail
+	client.call(fmt.Sprintf("/restore/records/%d", restore.ID), nil, &detail)
+	if detail.SourceTargetID != replica || detail.SourceTargetName != "replica" {
+		t.Fatal("missing replica in history")
+	}
+	for path, want := range map[string]string{"base": "first", "added": "second"} {
+		got, err := os.ReadFile(filepath.Join(out, "files", path))
+		if err != nil || string(got) != want {
+			t.Fatalf("replica restore %s: %q %v", path, got, err)
+		}
 	}
 }
