@@ -13,15 +13,17 @@ import (
 	"time"
 
 	"backupx/server/internal/config"
+	"backupx/server/internal/repository"
 	"backupx/server/internal/service"
 )
 
 // 只使用临时库、本地存储和进程内 HTTP 路由，不监听端口或读取用户配置。
 type workflowClient struct {
-	t      *testing.T
-	router http.Handler
-	token  string
-	close  func()
+	t        *testing.T
+	router   http.Handler
+	token    string
+	close    func()
+	commands repository.AgentCommandRepository
 }
 
 func newWorkflowClient(t *testing.T, dir, authRoute string) *workflowClient {
@@ -42,6 +44,7 @@ func newWorkflowClient(t *testing.T, dir, authRoute string) *workflowClient {
 	}
 	t.Cleanup(application.Close)
 	client := &workflowClient{t: t, router: application.httpServer.Handler, close: application.Close}
+	client.commands = repository.NewAgentCommandRepository(application.db)
 	var session struct{ Token string }
 	credentials := map[string]string{"username": "admin", "password": "local-workflow-fixture"}
 	if authRoute == "/auth/setup" {
@@ -55,7 +58,7 @@ func newWorkflowClient(t *testing.T, dir, authRoute string) *workflowClient {
 	return client
 }
 
-func (c *workflowClient) call(route string, input, result any) {
+func (c *workflowClient) call(route string, input, result any) http.Header {
 	c.t.Helper()
 	method := http.MethodGet
 	var data []byte
@@ -87,6 +90,7 @@ func (c *workflowClient) call(route string, input, result any) {
 	if err := json.Unmarshal(reply.Data, result); err != nil {
 		c.t.Fatalf("%s: %v", route, err)
 	}
+	return rec.Header()
 }
 
 func (c *workflowClient) create(route string, input any) uint {
