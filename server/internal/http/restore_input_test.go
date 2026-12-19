@@ -6,6 +6,10 @@ import (
 )
 
 func TestDecodeRestoreOptions(t *testing.T) {
+	copy, err := decodeRestoreInput(strings.NewReader(`{"sourceTargetId":9,"targetPath":"/srv/restore","selectedPaths":["a/b"]}`))
+	if err != nil || copy.SourceTargetID != 9 || copy.TargetPath != "/srv/restore" || len(copy.SelectedPaths) != 1 {
+		t.Fatalf("selected source: %+v %v", copy, err)
+	}
 	for _, body := range []string{"", "{}", `{"targetPath":"/srv/copy.db"}`, `{"selectedPaths":["a/b"],"targetPath":"/srv/copy"}`, `{"restoreTime":"2026-01-01T00:01:02Z"}`} {
 		if _, err := decodeRestoreInput(strings.NewReader(body)); err != nil {
 			t.Errorf("%q: %v", body, err)
@@ -15,6 +19,8 @@ func TestDecodeRestoreOptions(t *testing.T) {
 		"null", "[]", "{", "{}{}", `{"target_path":"/srv/safe"}`, `{"targetPath":" "}`, `{"targetPath":null}`,
 		`{"targetPath":"/first","targetPath":"/second"}`, `{"restoreTime":""}`, `{"selectedPaths":[]}`,
 		`{"selectedPaths":null}`, `{"selectedPaths":[null]}`, `{"selectedPaths":"foo"}`,
+		`{"sourceTargetId":0}`, `{"sourceTargetId":null}`, `{"sourceTargetId":-1}`, `{"sourceTargetId":"9"}`,
+		`{"sourceTargetId":1.5}`, `{"sourceTargetId":9,"sourceTargetId":2}`, `{"sourceTargetId":9,"storagePath":"object"}`,
 	} {
 		if _, err := decodeRestoreInput(strings.NewReader(body)); err == nil {
 			t.Errorf("unsafe options accepted: %q", body)

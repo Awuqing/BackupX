@@ -171,14 +171,34 @@ func (h *BackupRecordHandler) Restore(c *gin.Context) {
 		response.Error(c, apperror.BadRequest("INVALID_INPUT", "恢复请求格式不合法", err))
 		return
 	}
-	detail, err := h.restoreService.StartSelective(c.Request.Context(), id, body.SelectedPaths, body.TargetPath, triggeredBy, body.RestoreTime)
+	detail, err := h.restoreService.StartWithOptions(c.Request.Context(), id, triggeredBy, body)
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
-	recordAudit(c, h.auditService, "backup_record", "restore", "backup_record", fmt.Sprintf("%d", id), "",
-		fmt.Sprintf("启动恢复 (备份记录 ID: %d, 恢复记录 ID: %d)", id, detail.ID))
+	description := fmt.Sprintf("启动恢复 (备份记录 ID: %d, 恢复记录 ID: %d)", id, detail.ID)
+	if detail.SourceTargetID != 0 {
+		description += fmt.Sprintf("，使用指定副本（存储 #%d）", detail.SourceTargetID)
+	}
+	recordAudit(c, h.auditService, "backup_record", "restore", "backup_record", fmt.Sprintf("%d", id), "", description)
 	response.Success(c, detail)
+}
+
+func (h *BackupRecordHandler) RestoreSources(c *gin.Context) {
+	id, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+	if h.restoreService == nil {
+		response.Error(c, apperror.Internal("RESTORE_SERVICE_DISABLED", "恢复服务未启用", nil))
+		return
+	}
+	options, err := h.restoreService.ListSources(c.Request.Context(), id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, options)
 }
 
 func (h *BackupRecordHandler) Delete(c *gin.Context) {

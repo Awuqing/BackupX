@@ -5,17 +5,13 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"backupx/server/internal/service"
 )
 
-type restoreInput struct {
-	SelectedPaths []string
-	TargetPath    string
-	RestoreTime   string
-}
-
 // 兼容无请求体和 {} 的整库恢复。显式提供但无效的选项不能退化为默认位置的全量覆盖。
-func decodeRestoreInput(body io.Reader) (restoreInput, error) {
-	var input restoreInput
+func decodeRestoreInput(body io.Reader) (service.RestoreOptions, error) {
+	var input service.RestoreOptions
 	decoder := json.NewDecoder(body)
 	start, err := decoder.Token()
 	if err == io.EOF {
@@ -39,6 +35,13 @@ func decodeRestoreInput(body io.Reader) (restoreInput, error) {
 		}
 		seen[key] = true
 		switch key {
+		case "sourceTargetId":
+			if err := decoder.Decode(&input.SourceTargetID); err != nil {
+				return input, err
+			}
+			if input.SourceTargetID == 0 {
+				return input, fmt.Errorf("sourceTargetId must be positive")
+			}
 		case "selectedPaths":
 			if err := decoder.Decode(&input.SelectedPaths); err != nil {
 				return input, err
