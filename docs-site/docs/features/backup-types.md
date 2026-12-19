@@ -49,9 +49,17 @@ Copies the database file directly (with a consistency snapshot). No external too
 
 Two modes are supported — see the dedicated [SAP HANA](./sap-hana) page.
 
-## Deletion behavior
+## Retention and deletion
 
-When a task is deleted, BackupX removes backup artifacts from every storage target but preserves backup records for audit. Task deletion also tears down the cron schedule entry.
+Use the retention preview when editing a task to see which successful backups the proposed policy would remove. It does not change the policy or access storage. A zero day or count limit disables that limit. Setting any daily, weekly, monthly or yearly count enables tiered retention in place of both simple limits. Locked backups do not consume rotation slots. A full backup stays available while a retained differential depends on it.
+
+The byte estimate uses recorded artifact sizes. Shared chunks, additional targets and cleanup failures can change the actual space recovered. On the Master, rotation follows a successful record write and uploads to all configured primary targets. Check the per-target results even when the run succeeded.
+
+:::warning
+Disable a task to keep its history. Deleting a task removes its schedule, backup records and managed artifacts on primary targets. Independent replicas remain. Audit entries follow their own retention policy.
+:::
+
+Review the affected tasks and backups before confirming. Downstream dependencies, retention locks and active operations can block deletion. Refresh the preview if the configuration or history changes. Agent cleanup can be queued. If a storage operation fails partway, check the remaining records and storage before retrying. Previously removed files cannot be rolled back.
 
 ## SQL Server (VDI)
 
