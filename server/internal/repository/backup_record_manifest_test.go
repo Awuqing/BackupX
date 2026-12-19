@@ -66,3 +66,49 @@ func TestCountDependentDifferentials(t *testing.T) {
 		t.Fatalf("want 2 dependent successful differentials, got %d", n)
 	}
 }
+
+func TestCanRemoveRequiresUnlockedTerminalRecordWithNoReaders(t *testing.T) {
+	ctx := context.Background()
+	repo := newBackupRecordTestRepository(t)
+	record := &model.BackupRecord{TaskID: 1, StorageTargetID: 1, Status: "running", StartedAt: time.Now().UTC()}
+	if err := repo.Create(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	assertAllowed := func(want bool) {
+		t.Helper()
+		got, err := repo.CanRemove(ctx, record.ID)
+		if err != nil || got != want {
+			t.Fatalf("CanRemove=%v; want %v: %v", got, want, err)
+		}
+	}
+	assertAllowed(false)
+	record.Status = "success"
+	if err := repo.Update(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	assertAllowed(true)
+	for _, locked := range []bool{true, false} {
+		if _, err := repo.SetLocked(ctx, record.ID, locked); err != nil {
+			t.Fatal(err)
+		}
+		assertAllowed(!locked)
+	}
+	for _, reader := range []any{
+		&model.RestoreRecord{BackupRecordID: record.ID, TaskID: 1, Status: "running"},
+		&model.VerificationRecord{BackupRecordID: record.ID, TaskID: 1, Status: "running"},
+		&model.ReplicationRecord{BackupRecordID: record.ID, TaskID: 1, SourceTargetID: 1, DestTargetID: 1, Status: "running"},
+	} {
+		if err := repo.db.Create(reader).Error; err != nil {
+			t.Fatal(err)
+		}
+		assertAllowed(false)
+		if err := repo.db.Model(reader).Update("status", "success").Error; err != nil {
+			t.Fatal(err)
+		}
+		assertAllowed(true)
+	}
+	if err := repo.Delete(ctx, record.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertAllowed(false)
+}

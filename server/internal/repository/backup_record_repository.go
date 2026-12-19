@@ -58,6 +58,7 @@ type BackupRecordRepository interface {
 	ListByTask(context.Context, uint) ([]model.BackupRecord, error)
 	ListSuccessfulByTask(context.Context, uint) ([]model.BackupRecord, error)
 	CountDependentDifferentials(context.Context, uint) (int64, error)
+	CanRemove(context.Context, uint) (bool, error)
 	Count(context.Context) (int64, error)
 	CountByStatus(context.Context, BackupRecordListOptions) (map[string]int64, error)
 	CountSince(context.Context, time.Time) (int64, error)
@@ -193,6 +194,18 @@ func (r *GormBackupRecordRepository) Update(ctx context.Context, item *model.Bac
 func (r *GormBackupRecordRepository) SetLocked(ctx context.Context, id uint, locked bool) (bool, error) {
 	result := r.db.WithContext(ctx).Model(&model.BackupRecord{}).Where("id = ?", id).UpdateColumn("locked", locked)
 	return result.RowsAffected > 0, result.Error
+}
+
+// CanRemove 在访问存储前复查锁和正在使用该备份的操作，避免依赖过期的清理候选列表。
+func (r *GormBackupRecordRepository) CanRemove(ctx context.Context, id uint) (bool, error) {
+	var allowed bool
+	err := r.db.WithContext(ctx).Raw(`SELECT EXISTS(
+		SELECT 1 FROM backup_records b WHERE b.id = ? AND b.locked = FALSE AND b.status IN ('success','failed')
+		AND NOT EXISTS (SELECT 1 FROM restore_records WHERE backup_record_id = b.id AND status = 'running')
+		AND NOT EXISTS (SELECT 1 FROM verification_records WHERE backup_record_id = b.id AND status = 'running')
+		AND NOT EXISTS (SELECT 1 FROM replication_records WHERE backup_record_id = b.id AND status = 'running')
+	)`, id).Scan(&allowed).Error
+	return allowed, err
 }
 
 func (r *GormBackupRecordRepository) Delete(ctx context.Context, id uint) error {

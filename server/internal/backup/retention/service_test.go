@@ -13,6 +13,7 @@ import (
 )
 
 type fakeRecordRepository struct {
+	busy       uint
 	records    []model.BackupRecord
 	deleted    []uint
 	deleteErrs map[uint]error
@@ -33,6 +34,10 @@ func (r *fakeRecordRepository) SetLocked(context.Context, uint, bool) (bool, err
 func (r *fakeRecordRepository) UpdateRunning(context.Context, *model.BackupRecord) (bool, error) {
 	return true, nil
 }
+func (r *fakeRecordRepository) CanRemove(_ context.Context, id uint) (bool, error) {
+	return r.busy == 0 || r.busy != id, nil
+}
+
 func (r *fakeRecordRepository) Delete(_ context.Context, id uint) error {
 	if err := r.deleteErrs[id]; err != nil {
 		return err
@@ -224,6 +229,19 @@ func TestSelectRecordsToDelete_SkipsLocked(t *testing.T) {
 	// 且无未锁定记录超期 → 选中集为空。
 	if len(selected) != 0 {
 		t.Fatalf("expected no deletions (locked excluded), got %#v", selected)
+	}
+}
+
+func TestCleanupPreservesObjectsInUse(t *testing.T) {
+	now := time.Now().UTC()
+	repo := &fakeRecordRepository{busy: 1, records: []model.BackupRecord{
+		{ID: 2, TaskID: 1, StoragePath: "records/2", CompletedAt: &now},
+		{ID: 1, TaskID: 1, StoragePath: "records/1", CompletedAt: &now},
+	}}
+	provider := &fakeProvider{}
+	result, err := NewService(repo).Cleanup(context.Background(), &model.BackupTask{ID: 1, MaxBackups: 1}, provider)
+	if err != nil || result.DeletedRecords != 0 || len(provider.deleted) != 0 || len(repo.deleted) != 0 {
+		t.Fatalf("cleaned a busy record: %+v %v", result, err)
 	}
 }
 

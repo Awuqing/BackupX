@@ -104,6 +104,14 @@ func (s *Service) cleanup(ctx context.Context, task *model.BackupTask, resolvePr
 	repositoryProviders := make(map[uint]storage.StorageProvider)
 	touchedProviders := make(map[uint]storage.StorageProvider)
 	for _, record := range candidates {
+		allowed, err := s.records.CanRemove(ctx, record.ID)
+		if err != nil {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("check active operations for record %d: %v", record.ID, err))
+			continue
+		}
+		if !allowed {
+			continue
+		}
 		if record.BackupKind == model.BackupKindFull {
 			count, err := s.records.CountDependentDifferentials(ctx, record.ID)
 			if err != nil {
