@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +24,7 @@ import (
 	"backupx/server/internal/storage"
 	"backupx/server/internal/storage/codec"
 	storageRclone "backupx/server/internal/storage/rclone"
+	"github.com/glebarez/sqlite"
 )
 
 type testStorageFactory struct {
@@ -309,8 +311,13 @@ func TestBackupExecutionServiceRespectsFailureThresholdFromFirstRun(t *testing.T
 func TestBackupExecutionServiceSQLiteBackupRemainsFull(t *testing.T) {
 	executionService, _, tasks, _, records, sourceDir, _ := newExecutionTestServices(t)
 	dbPath := filepath.Join(sourceDir, "finance.db")
-	if err := os.WriteFile(dbPath, []byte("sqlite-demo"), 0o644); err != nil {
-		t.Fatalf("WriteFile sqlite fixture returned error: %v", err)
+	db, err := sql.Open(sqlite.DriverName, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, execErr := db.ExecContext(t.Context(), "CREATE TABLE finance(amount INTEGER)")
+	if err := errors.Join(execErr, db.Close()); err != nil {
+		t.Fatal(err)
 	}
 	task := &model.BackupTask{
 		Name: "finance-db", Type: model.BackupTaskTypeSQLite, Enabled: true,
@@ -329,7 +336,7 @@ func TestBackupExecutionServiceSQLiteBackupRemainsFull(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FindByID sqlite record returned error: %v", err)
 	}
-	if stored == nil || stored.BackupKind != model.BackupKindFull {
+	if stored == nil || stored.Status != model.BackupRecordStatusSuccess || stored.BackupKind != model.BackupKindFull {
 		t.Fatalf("expected sqlite backup kind full, got %#v", stored)
 	}
 }
