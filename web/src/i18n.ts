@@ -14,9 +14,17 @@ export function normalizeLanguage(value?: string | null): SupportedLanguage {
   return value?.toLowerCase().startsWith('en') ? 'en-US' : 'zh-CN'
 }
 
-const savedLanguage = normalizeLanguage(
-  typeof window === 'undefined' ? null : window.localStorage.getItem('backupx-language'),
-)
+function readLanguage(): SupportedLanguage {
+  try {
+    return normalizeLanguage(
+      typeof window === 'undefined' ? null : window.localStorage.getItem('backupx-language'),
+    )
+  } catch {
+    return 'zh-CN'
+  }
+}
+
+const savedLanguage = readLanguage()
 
 if (typeof document !== 'undefined') {
   document.documentElement.lang = savedLanguage
@@ -35,13 +43,17 @@ i18n.use(initReactI18next).init({
 })
 
 export async function setApplicationLanguage(language: SupportedLanguage) {
-  if (typeof window !== 'undefined') {
-    window.localStorage.setItem('backupx-language', language)
-  }
+  await i18n.changeLanguage(language)
   if (typeof document !== 'undefined') {
     document.documentElement.lang = language
   }
-  await i18n.changeLanguage(language)
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem('backupx-language', language)
+    } catch {
+      // 隐私模式下仍允许本页切换语言。
+    }
+  }
 }
 
 export default i18n
