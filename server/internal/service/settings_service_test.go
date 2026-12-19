@@ -18,7 +18,7 @@ type settingsWebhook struct {
 
 func (hook *settingsWebhook) SetWebhook(url, secret string) { hook.url, hook.secret = url, secret }
 
-func settingsTestStore(t *testing.T) repository.SystemConfigRepository {
+func settingsTestStore(t *testing.T) *repository.GormSystemConfigRepository {
 	t.Helper()
 	log, err := logger.New(config.LogConfig{Level: "error"})
 	if err != nil {

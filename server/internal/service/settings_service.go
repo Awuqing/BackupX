@@ -5,10 +5,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
-	"backupx/server/internal/repository"
 )
 
 // AuditWebhookConfigurer 抽象审计 webhook 配置接口，由 AuditService 实现。
@@ -17,12 +17,18 @@ type AuditWebhookConfigurer interface {
 	SetWebhook(url, secret string)
 }
 
+type settingsStore interface {
+	ListByKeys(context.Context, []string) ([]model.SystemConfig, error)
+	UpsertMany(context.Context, []model.SystemConfig) error
+}
+
 type SettingsService struct {
-	configs      repository.SystemConfigRepository
+	mu           sync.Mutex
+	configs      settingsStore
 	auditWebhook AuditWebhookConfigurer
 }
 
-func NewSettingsService(configs repository.SystemConfigRepository) *SettingsService {
+func NewSettingsService(configs settingsStore) *SettingsService {
 	return &SettingsService{configs: configs}
 }
 
@@ -32,6 +38,8 @@ func (s *SettingsService) SetAuditWebhookConfigurer(ctx context.Context, configu
 	if s == nil || configurer == nil {
 		return nil
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.auditWebhook = configurer
 	return s.syncWebhook(ctx)
 }
@@ -93,6 +101,8 @@ func (s *SettingsService) GetAll(ctx context.Context) (map[string]string, error)
 }
 
 func (s *SettingsService) Update(ctx context.Context, settings map[string]string) (map[string]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	// 在写入其他字段前检查清理周期，避免不合法的保留期被默认为永久保留。
 	if raw, ok := settings[SettingKeyAuditRetentionDays]; ok {
 		days, err := strconv.Atoi(strings.TrimSpace(raw))
@@ -101,18 +111,19 @@ func (s *SettingsService) Update(ctx context.Context, settings map[string]string
 		}
 	}
 	auditWebhookTouched := false
+	items := make([]model.SystemConfig, 0, len(visibleSettings)+2)
 	for key, value := range settings {
 		isWebhook := key == SettingKeyAuditWebhookURL || key == SettingKeyAuditWebhookSecret
 		if !isWebhook && !slices.Contains(visibleSettings, key) {
 			continue
 		}
-		item := &model.SystemConfig{Key: key, Value: value}
-		if err := s.configs.Upsert(ctx, item); err != nil {
-			return nil, apperror.Internal("SETTINGS_UPDATE_FAILED", "无法更新系统设置", err)
-		}
+		items = append(items, model.SystemConfig{Key: key, Value: value})
 		if isWebhook {
 			auditWebhookTouched = true
 		}
+	}
+	if err := s.configs.UpsertMany(ctx, items); err != nil {
+		return nil, apperror.Internal("SETTINGS_UPDATE_FAILED", "无法更新系统设置", err)
 	}
 	// audit webhook 配置变化：立即同步到 AuditService，避免重启才生效
 	if auditWebhookTouched && s.auditWebhook != nil {
