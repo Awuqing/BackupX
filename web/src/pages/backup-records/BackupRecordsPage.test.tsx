@@ -71,6 +71,29 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
+it('offers a way out of empty filters and directs a new installation to tasks', async () => {
+  vi.mocked(getBackupRecordPage).mockResolvedValue({
+    ...fixture(),
+    items: [],
+    total: 0,
+    counts: {},
+  })
+  render(
+    <MemoryRouter initialEntries={['/backup/records?locked=false']}>
+      <BackupRecordsPage />
+    </MemoryRouter>,
+  )
+  fireEvent.click(await screen.findByRole('link', { name: '查看全部' }))
+  expect(await screen.findByRole('link', { name: '备份任务' })).toHaveAttribute(
+    'href',
+    '/backup/tasks',
+  )
+  expect(getBackupRecordPage).toHaveBeenLastCalledWith(
+    expect.objectContaining({ locked: undefined }),
+    expect.anything(),
+  )
+})
+
 it('does not imply a full, zero-byte backup before a file is reported', async () => {
   const page = fixture()
   const unfinished = {

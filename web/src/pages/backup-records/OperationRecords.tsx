@@ -1,4 +1,4 @@
-import { Alert, Button, Empty, Table } from '@arco-design/web-react'
+import { Alert, Button, Table } from '@arco-design/web-react'
 import { useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -14,7 +14,7 @@ import {
 } from '../../services/operation-records'
 import { formatBytes, formatUtcTime } from '../../utils/format'
 import { changeRecordFilter, operationPageQuery, positiveId } from './record-filters'
-import { RecordPagination, RecordStatusTabs } from './RecordControls'
+import { RecordEmpty, RecordPagination, RecordStatusTabs } from './RecordControls'
 import { RecordFilters } from './RecordFilters'
 import { useRecordPage } from './useRecordPage'
 
@@ -207,24 +207,7 @@ export function OperationRecords({ kind, children }: Props) {
             loading={loading && !result}
             data={result?.items ?? []}
             columns={columns}
-            noDataElement={
-              <Empty
-                description={
-                  loading ? (
-                    t('common.loading')
-                  ) : key ? (
-                    t('records.none')
-                  ) : (
-                    <div className="bx-stack">
-                      {t('common.noData')}
-                      <Link to="/backup/records?status=success">
-                        {t('operations.successfulBackups')}
-                      </Link>
-                    </div>
-                  )
-                }
-              />
-            }
+            noDataElement={<RecordEmpty query={query} loading={loading} />}
           />
         )}
         <RecordPagination result={result} change={change} />

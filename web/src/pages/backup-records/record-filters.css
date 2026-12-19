@@ -82,3 +82,8 @@
     row-gap: 8px;
   }
 }
+.bx-record-empty {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+}

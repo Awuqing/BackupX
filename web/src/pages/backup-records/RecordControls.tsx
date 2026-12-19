@@ -1,11 +1,51 @@
-import { Button, Pagination, Select } from '@arco-design/web-react'
+import { Button, Empty, Pagination, Select } from '@arco-design/web-react'
 import { useTranslation } from 'react-i18next'
-import type { BackupRecordListFilter, RecordPage } from '../../types/backup-records'
+import { Link } from 'react-router-dom'
+import type { OperationQuery } from '../../services/operation-records'
+import type {
+  BackupRecordListFilter,
+  BackupRecordPageQuery,
+  RecordPage,
+} from '../../types/backup-records'
 import { FilterTabs } from '../../components/common/FilterTabs'
 import { recordPageSizes } from './record-filters'
 import './record-filters.css'
 
 type Change = (values: Record<string, string | number | undefined>) => void
+
+export function RecordEmpty({
+  loading,
+  query,
+}: {
+  loading: boolean
+  query: BackupRecordPageQuery | OperationQuery
+}) {
+  const { t } = useTranslation()
+  if (loading) return <Empty description={t('common.loading')} />
+  // 本机节点为 0，未锁定为 false，两者都是有效的筛选条件。
+  const filtered = Object.entries(query).some(
+    ([key, value]) => !['page', 'pageSize', 'kind'].includes(key) && value !== undefined,
+  )
+  const operation = 'kind' in query
+  return (
+    <Empty
+      description={
+        <div className="bx-record-empty">
+          {t(filtered ? 'records.none' : operation ? 'common.noData' : 'records.empty')}
+          {filtered ? (
+            <Link to="." replace>
+              {t('common.viewAll')}
+            </Link>
+          ) : operation ? (
+            <Link to="/backup/records?status=success">{t('operations.successfulBackups')}</Link>
+          ) : (
+            <Link to="/backup/tasks">{t('menu.backupTasks')}</Link>
+          )}
+        </div>
+      }
+    />
+  )
+}
 
 export function RecordStatusTabs({
   status,

@@ -53,6 +53,28 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
+it('treats node zero as a filter but not the operation kind or page size', async () => {
+  vi.mocked(getOperationPage).mockResolvedValue({
+    items: [],
+    counts: {},
+    page: 1,
+    pageSize: 10,
+    total: 0,
+  })
+  render(
+    <MemoryRouter initialEntries={['/restore/records?nodeId=0&pageSize=10']}>
+      <OperationRecords kind="restore">{() => null}</OperationRecords>
+      <CurrentRoute />
+    </MemoryRouter>,
+  )
+  fireEvent.click(await screen.findByRole('link', { name: '查看全部' }))
+  expect(await screen.findByRole('link', { name: '查看成功的备份' })).toHaveAttribute(
+    'href',
+    '/backup/records?status=success',
+  )
+  expect(screen.getByTestId('query')).toBeEmptyDOMElement()
+})
+
 it('opens a copy with its source, destination, path and transferred digest and preserves filters', async () => {
   const replica = {
     ...base,

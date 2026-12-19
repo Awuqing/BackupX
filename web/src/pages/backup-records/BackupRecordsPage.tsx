@@ -1,20 +1,11 @@
-import {
-  Alert,
-  Button,
-  Empty,
-  Message,
-  Popconfirm,
-  Table,
-  Tag,
-  Typography,
-} from '@arco-design/web-react'
+import { Alert, Button, Message, Popconfirm, Table, Tag, Typography } from '@arco-design/web-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BackupRecordLogDrawer } from '../../components/backup-records/BackupRecordLogDrawer'
 import { RecordTimes } from '../../components/backup-records/RecordTimes'
 import { RecordStatus } from '../../components/backup-records/RecordStatus'
-import { RecordStatusTabs, RecordPagination } from './RecordControls'
+import { RecordEmpty, RecordStatusTabs, RecordPagination } from './RecordControls'
 import { PageHeading } from '../../components/common/PageHeading'
 import { IconRefresh } from '../../components/icons'
 import { backupEvents } from '../../hooks/useEventRefresh'
@@ -206,13 +197,7 @@ export function BackupRecordsPage() {
             columns={columns}
             data={result?.items ?? []}
             pagination={false}
-            noDataElement={
-              <Empty
-                description={
-                  loading ? t('common.loading') : key ? t('records.none') : t('records.empty')
-                }
-              />
-            }
+            noDataElement={<RecordEmpty query={query} loading={loading} />}
           />
         )}
         <RecordPagination result={result} change={change} />
