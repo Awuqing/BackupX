@@ -21,6 +21,7 @@ import { resolveErrorMessage } from '../../utils/error'
 import { CronInput } from '../CronInput'
 import '../common/edit-drawer.css'
 import './task-editor.css'
+import { RetentionFields } from './RetentionFields'
 import { SchedulePreview } from './SchedulePreview'
 import type {
   StorageTargetDetail,
@@ -920,71 +921,11 @@ export function BackupTaskFormDrawer({
             )}
           </div>
         )}
-        <div>
-          <Typography.Text>保留天数</Typography.Text>
-          <InputNumber
-            style={{ width: '100%' }}
-            value={draft.retentionDays}
-            min={0}
-            onChange={(value) => updateDraft({ retentionDays: Number(value ?? 0) })}
-          />
-        </div>
-        <div>
-          <Typography.Text>最大保留份数</Typography.Text>
-          <InputNumber
-            style={{ width: '100%' }}
-            value={draft.maxBackups}
-            min={0}
-            onChange={(value) => updateDraft({ maxBackups: Number(value ?? 0) })}
-          />
-        </div>
-        <div>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            GFS 分层保留（任一 &gt; 0 即启用，覆盖上面的天数/份数；每天/周/月/年仅保留最新一份）
-          </Typography.Text>
-          <Grid.Row gutter={[8, 8]} style={{ marginTop: 4 }}>
-            <Grid.Col xs={12} sm={6}>
-              <InputNumber
-                style={{ width: '100%' }}
-                placeholder="日"
-                prefix="日"
-                min={0}
-                value={draft.keepDaily}
-                onChange={(value) => updateDraft({ keepDaily: Number(value ?? 0) })}
-              />
-            </Grid.Col>
-            <Grid.Col xs={12} sm={6}>
-              <InputNumber
-                style={{ width: '100%' }}
-                placeholder="周"
-                prefix="周"
-                min={0}
-                value={draft.keepWeekly}
-                onChange={(value) => updateDraft({ keepWeekly: Number(value ?? 0) })}
-              />
-            </Grid.Col>
-            <Grid.Col xs={12} sm={6}>
-              <InputNumber
-                style={{ width: '100%' }}
-                placeholder="月"
-                prefix="月"
-                min={0}
-                value={draft.keepMonthly}
-                onChange={(value) => updateDraft({ keepMonthly: Number(value ?? 0) })}
-              />
-            </Grid.Col>
-            <Grid.Col xs={12} sm={6}>
-              <InputNumber
-                style={{ width: '100%' }}
-                placeholder="年"
-                prefix="年"
-                min={0}
-                value={draft.keepYearly}
-                onChange={(value) => updateDraft({ keepYearly: Number(value ?? 0) })}
-              />
-            </Grid.Col>
-          </Grid.Row>
-        </div>
+        <RetentionFields
+          taskId={template ? undefined : initialValue?.id}
+          value={draft}
+          onChange={updateDraft}
+        />
         <div>
           <Typography.Text>标签（逗号分隔，用于分组与筛选）</Typography.Text>
           <Input
