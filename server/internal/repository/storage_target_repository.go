@@ -56,7 +56,20 @@ func (r *GormStorageTargetRepository) FindByName(ctx context.Context, name strin
 }
 
 func (r *GormStorageTargetRepository) Create(ctx context.Context, item *model.StorageTarget) error {
-	return r.db.WithContext(ctx).Create(item).Error
+	if item.Enabled {
+		return r.db.WithContext(ctx).Create(item).Error
+	}
+	// 默认值为 true 时 GORM 会覆盖显式传入的 false，事务内恢复停用状态。
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(item).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(item).UpdateColumn("enabled", false).Error; err != nil {
+			return err
+		}
+		item.Enabled = false
+		return nil
+	})
 }
 
 func (r *GormStorageTargetRepository) Update(ctx context.Context, item *model.StorageTarget) error {

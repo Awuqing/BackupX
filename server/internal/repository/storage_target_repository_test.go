@@ -34,6 +34,22 @@ func newStorageTestRepository(t *testing.T) *GormStorageTargetRepository {
 	return NewStorageTargetRepository(db)
 }
 
+func TestCreatePreservesDisabledStorageTarget(t *testing.T) {
+	ctx := context.Background()
+	repo := newStorageTestRepository(t)
+	target := &model.StorageTarget{Name: "paused", Type: "local_disk", Enabled: false, ConfigCiphertext: "{}"}
+	if err := repo.Create(ctx, target); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := repo.FindByID(ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored == nil || stored.Enabled || target.Enabled {
+		t.Fatal("disabled storage target was activated on creation")
+	}
+}
+
 func TestStorageTargetRepositoryCRUD(t *testing.T) {
 	ctx := openTestDB(t)
 	repo := newStorageTestRepository(t)

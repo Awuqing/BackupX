@@ -273,10 +273,21 @@ func (r *GormBackupTaskRepository) ListByNodeID(ctx context.Context, nodeID uint
 }
 
 func (r *GormBackupTaskRepository) Create(ctx context.Context, item *model.BackupTask) error {
-	if err := r.db.WithContext(ctx).Create(item).Error; err != nil {
-		return err
-	}
-	return r.syncStorageTargets(ctx, item)
+	enabled := item.Enabled
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(item).Error; err != nil {
+			return err
+		}
+		// GORM 在 Create 时将 false 替换为默认值 true。事务提交前恢复用户选择，
+		// 确保调度器拿到的实例与数据库一致。
+		if !enabled && item.Enabled {
+			if err := tx.Model(item).UpdateColumn("enabled", false).Error; err != nil {
+				return err
+			}
+			item.Enabled = false
+		}
+		return NewBackupTaskRepository(tx).syncStorageTargets(ctx, item)
+	})
 }
 
 func (r *GormBackupTaskRepository) Update(ctx context.Context, item *model.BackupTask) error {

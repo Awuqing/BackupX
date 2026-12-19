@@ -32,6 +32,26 @@ func newBackupTaskTestRepository(t *testing.T) *GormBackupTaskRepository {
 	return NewBackupTaskRepository(db)
 }
 
+func TestCreatePreservesDisabledBackupTask(t *testing.T) {
+	ctx := context.Background()
+	repo := newBackupTaskTestRepository(t)
+	task := &model.BackupTask{Name: "paused", Type: "file", Enabled: false, StorageTargetID: 1, CronExpr: "0 0 * * *"}
+	if err := repo.Create(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := repo.FindByID(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored == nil || stored.Enabled || task.Enabled {
+		t.Fatal("disabled task was activated on creation")
+	}
+	list, err := repo.ListSchedulable(ctx)
+	if err != nil || len(list) != 0 {
+		t.Fatalf("unexpected schedulable tasks: count=%d error=%v", len(list), err)
+	}
+}
+
 func TestBackupTaskRepositoryCRUD(t *testing.T) {
 	ctx := context.Background()
 	repo := newBackupTaskTestRepository(t)
