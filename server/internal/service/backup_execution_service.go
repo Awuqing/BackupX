@@ -486,11 +486,12 @@ func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async b
 		}
 		return s.getRecordDetail(ctx, record.ID)
 	}
-	run := func(runCtx context.Context) {
-		s.executeTask(runCtx, &runTask, record.ID, startedAt)
-	}
 	if async {
-		if !s.async(run) {
+		if !s.async(func(runCtx context.Context) {
+			if err := s.executeTask(runCtx, &runTask, record.ID, startedAt); err != nil {
+				s.logger.Error("无法确认备份记录已保存", zap.Uint("record_id", record.ID), zap.Error(err))
+			}
+		}) {
 			message := "服务正在关闭，备份任务未启动"
 			if finalizeErr := s.finalizeRecord(ctx, record.ID, startedAt, model.BackupRecord{
 				Status: model.BackupRecordStatusFailed, ErrorMessage: message, StorageTargetID: primaryTargetID,
@@ -499,8 +500,8 @@ func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async b
 			}
 			return nil, backgroundTaskUnavailable("BACKUP_SERVICE_SHUTTING_DOWN")
 		}
-	} else {
-		run(ctx)
+	} else if err := s.executeTask(ctx, &runTask, record.ID, startedAt); err != nil {
+		return nil, apperror.Internal("BACKUP_RECORD_FINALIZE_FAILED", "无法确认备份记录已保存，请核对数据库和存储目标", err)
 	}
 	return s.getRecordDetail(ctx, record.ID)
 }
@@ -800,7 +801,7 @@ func (s *BackupExecutionService) acquireRepositoryLock(targetID uint) func() {
 	return lock.Unlock
 }
 
-func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.BackupTask, recordID uint, startedAt time.Time) {
+func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.BackupTask, recordID uint, startedAt time.Time) (persistErr error) {
 	logger := backup.NewExecutionLogger(recordID, s.logHub)
 	status := "failed"
 	errMessage := ""
@@ -817,8 +818,6 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 	var mysqlCheckpoint string
 	var retentionProviders map[uint]storage.StorageProvider
 	completeRecord := func() {
-		persistCtx, cancel := finalizationContext(ctx)
-		defer cancel()
 		readyForRetention := status == model.BackupRecordStatusSuccess && len(retentionProviders) == len(uploadResults)
 		if status == model.BackupRecordStatusSuccess && !readyForRetention {
 			logger.Warnf("部分存储目标未写入新备份，本次保留所有历史记录")
@@ -846,12 +845,16 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			result.MySQLCheckpoint = mysqlCheckpoint
 		}
 		result.LogContent = logger.String()
-		finalizeErr := s.finalizeRecord(persistCtx, recordID, startedAt, result)
-		if finalizeErr != nil {
-			logger.Errorf("写回备份记录失败：%v", finalizeErr)
+		persistErr = s.finalizeRecord(ctx, recordID, startedAt, result)
+		if persistErr != nil {
+			status = model.BackupRecordStatusFailed
+			errMessage = "无法确认备份记录已保存，请核对数据库和存储目标"
+			logger.Errorf("%s", errMessage)
 			readyForRetention = false
 		} else if status == model.BackupRecordStatusSuccess {
-			s.AfterBackupSuccess(persistCtx, task, &result)
+			hookCtx, stopHook := finalizationContext(ctx)
+			s.AfterBackupSuccess(hookCtx, task, &result)
+			stopHook()
 		}
 		// 采集任务执行结果到 Prometheus（耗时 + 产出字节 + 状态计数）
 		s.metrics.ObserveTaskRun(task.Type, status, time.Since(startedAt).Seconds(), fileSize)
@@ -878,7 +881,8 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		}
 		// 清理大仓库可能耗尽写回记录的超时时间，通知使用独立的收尾时限。
 		notifyCtx, stopNotify := finalizationContext(ctx)
-		if s.shouldNotify(notifyCtx, task, status) {
+		// 写回失败时无法从历史中可靠计算连续失败次数，直接尝试告警。
+		if persistErr != nil || s.shouldNotify(notifyCtx, task, status) {
 			notice := model.BackupRecord{
 				ID: recordID, TaskID: task.ID, Status: status, FileName: fileName, FileSize: fileSize,
 				StoragePath: storagePath, ErrorMessage: errMessage, StartedAt: startedAt,
@@ -892,7 +896,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			completion.Infof("连续失败次数未达通知阈值（%d），跳过本次告警", task.AlertOnConsecutiveFails)
 		}
 		stopNotify()
-		if lines := completion.String(); finalizeErr == nil && lines != "" {
+		if lines := completion.String(); persistErr == nil && lines != "" {
 			logCtx, stopLog := finalizationContext(ctx)
 			if err := s.records.AppendCompletionLog(logCtx, recordID, lines); err != nil {
 				s.logger.Warn("追加备份收尾日志失败", zap.Uint("record_id", recordID), zap.Error(err))
@@ -948,7 +952,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		retentionProviders = repositoryResult.providers
 		manifestJSON = repositoryResult.manifestJSON
 		status = model.BackupRecordStatusSuccess
-		logger.Infof("CDC 仓库备份执行完成")
+		logger.Infof("CDC 仓库快照写入完成")
 		return
 	}
 	// 差异备份：解析基线全量，命中则切换为差异模式（仅本机文件任务）。
@@ -1202,11 +1206,12 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		if len(failedMessages) > 0 {
 			logger.Warnf("部分存储目标上传失败：%s", strings.Join(failedMessages, "; "))
 		}
-		logger.Infof("备份执行完成")
+		logger.Infof("备份上传完成")
 	} else {
 		errMessage = strings.Join(failedMessages, "; ")
 		logger.Errorf("所有存储目标上传均失败")
 	}
+	return
 }
 
 func (s *BackupExecutionService) finalizeRecord(ctx context.Context, recordID uint, startedAt time.Time, result model.BackupRecord) error {

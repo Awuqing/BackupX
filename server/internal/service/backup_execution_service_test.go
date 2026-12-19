@@ -836,7 +836,9 @@ func TestBackupExecutionServiceUploadRetryStopsWhenContextCancelled(t *testing.T
 
 	done := make(chan struct{})
 	go func() {
-		executionService.executeTask(ctx, task, record.ID, startedAt)
+		if err := executionService.executeTask(ctx, task, record.ID, startedAt); err != nil {
+			t.Errorf("persist cancelled execution: %v", err)
+		}
 		close(done)
 	}()
 

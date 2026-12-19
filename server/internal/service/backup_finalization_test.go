@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 )
@@ -76,6 +77,63 @@ func TestBackupFinalizationSurvivesClientDisconnectAndRejectsDuplicates(t *testi
 type brokenCompletionSummary struct {
 	repository.BackupTaskRepository
 	failures int
+}
+
+type countBackupCopies struct{ calls int }
+
+func (p *countBackupCopies) TriggerAutoReplication(context.Context, *model.BackupTask, *model.BackupRecord) {
+	p.calls++
+}
+
+func TestBackupFinalizationFailurePreservesHistoryAndSuppressesSuccess(t *testing.T) {
+	ctx := t.Context()
+	s, paths := newDualTargetTask(t)
+	first, err := s.RunTaskByIDSync(ctx, 1)
+	if err != nil || first == nil || first.Status != "success" {
+		t.Fatalf("first: %+v %v", first, err)
+	}
+	task, err := s.tasks.FindByID(ctx, 1)
+	if err != nil || task == nil {
+		t.Fatalf("load task: %v", err)
+	}
+	task.AlertOnConsecutiveFails = 5
+	task.ReplicationTargetIDs = "3"
+	if err := s.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	copies := &countBackupCopies{}
+	s.SetReplicationTrigger(copies)
+	s.events = NewEventBroadcaster()
+	events, stop := s.events.Subscribe(2)
+	defer stop()
+	notice := &captureBackupResult{}
+	s.notifier = notice
+	logs, closeLogs := s.logHub.Subscribe(first.ID+1, 128)
+	defer closeLogs()
+	broken := &interruptedFinalization{BackupRecordRepository: s.records, unavailable: true}
+	s.records = broken
+	second, err := s.RunTaskByIDSync(ctx, 1)
+	var appErr *apperror.AppError
+	if second != nil || !errors.As(err, &appErr) || appErr.Code != "BACKUP_RECORD_FINALIZE_FAILED" || broken.attempts != 2 {
+		t.Fatalf("second: %+v attempts=%d error=%v", second, broken.attempts, err)
+	}
+	assertBackupCopies(t, paths, first, true)
+	if copies.calls != 0 || len(events) != 0 {
+		t.Fatalf("replicas=%d events=%d", copies.calls, len(events))
+	}
+	if notice.record == nil || notice.record.Status != "failed" || !strings.Contains(notice.record.ErrorMessage, "无法确认") || strings.Contains(notice.record.ErrorMessage, "test storage unavailable") {
+		t.Fatalf("unexpected alert: %+v", notice.record)
+	}
+	lastStatus := ""
+	for len(logs) > 0 {
+		entry := <-logs
+		if entry.Completed {
+			lastStatus = entry.Status
+		}
+	}
+	if lastStatus != "failed" {
+		t.Fatalf("terminal log status %q", lastStatus)
+	}
 }
 
 func (r *brokenCompletionSummary) UpdateRunStatus(ctx context.Context, item *model.BackupRecord) error {
