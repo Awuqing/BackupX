@@ -339,7 +339,7 @@ func TestDeepSQLiteVerificationChecksReadOnlyCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := verifySQLiteCopy(ctx, task.DBPath); err != nil {
+	if _, err := backup.VerifySQLiteIntegrity(ctx, task.DBPath); err != nil {
 		t.Fatal(err)
 	}
 	if after, err := os.ReadFile(task.DBPath); err != nil || !bytes.Equal(before, after) {
@@ -359,7 +359,7 @@ func TestDeepSQLiteVerificationChecksReadOnlyCopy(t *testing.T) {
 	if _, err := backup.VerifySQLiteFile(task.DBPath); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := verifySQLiteCopy(ctx, task.DBPath); err == nil {
+	if _, err := backup.VerifySQLiteIntegrity(ctx, task.DBPath); err == nil {
 		t.Fatal("accepted a truncated database")
 	}
 	got, err := h.verify.Start(ctx, source.ID, "deep", "operator")

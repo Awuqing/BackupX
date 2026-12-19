@@ -375,7 +375,7 @@ func (s *VerificationService) executeLocally(ctx context.Context, verID uint, ta
 	var verifyErr error
 	if mode == model.VerificationModeDeep && task.Type == model.BackupTaskTypeSQLite {
 		logger.Infof("对隔离副本执行 SQLite integrity_check")
-		report, verifyErr = verifySQLiteCopy(ctx, preparedPath)
+		report, verifyErr = backup.VerifySQLiteIntegrity(ctx, preparedPath)
 	} else {
 		report, verifyErr = s.verifyByType(task.Type, preparedPath, logger)
 	}

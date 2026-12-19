@@ -1,4 +1,4 @@
-package service
+package backup
 
 import (
 	"context"
@@ -8,13 +8,12 @@ import (
 	"net/url"
 	"path/filepath"
 
-	"backupx/server/internal/backup"
 	"github.com/glebarez/sqlite"
 )
 
-// 只读打开已下载、校验、解包完毕的独立文件。先检查文件头，避免将空文件作为新数据库。
-func verifySQLiteCopy(ctx context.Context, artifact string) (report *backup.VerifyReport, err error) {
-	report, err = backup.VerifySQLiteFile(artifact)
+// VerifySQLiteIntegrity 只读打开已下载、校验、解包完毕的独立文件。先检查文件头，避免将空文件作为新数据库。
+func VerifySQLiteIntegrity(ctx context.Context, artifact string) (report *VerifyReport, err error) {
+	report, err = VerifySQLiteFile(artifact)
 	if err != nil {
 		return report, err
 	}
