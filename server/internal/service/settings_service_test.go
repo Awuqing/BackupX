@@ -10,6 +10,7 @@ import (
 	"backupx/server/internal/logger"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
+	"backupx/server/internal/storage/codec"
 )
 
 type settingsWebhook struct {
@@ -48,7 +49,7 @@ func TestSettingsExposeOnlyPublicFields(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	svc := NewSettingsService(store)
+	svc := NewSettingsService(store, codec.NewConfigCipher("fixture"))
 	hook := &settingsWebhook{}
 	if err := svc.SetAuditWebhookConfigurer(ctx, hook); err != nil || hook.secret != "before" {
 		t.Fatalf("internal webhook not initialized: %v", err)
@@ -71,7 +72,7 @@ func TestSettingsExposeOnlyPublicFields(t *testing.T) {
 
 func TestSettingsRejectInvalidRetentionBeforeOtherWrites(t *testing.T) {
 	ctx := context.Background()
-	svc := NewSettingsService(settingsTestStore(t))
+	svc := NewSettingsService(settingsTestStore(t), codec.NewConfigCipher("fixture"))
 	for _, raw := range []string{"-1", "3651", "1.5", "abc", ""} {
 		if _, err := svc.Update(ctx, map[string]string{SettingKeyAuditRetentionDays: raw, SettingKeySiteName: "partial"}); err == nil {
 			t.Fatalf("accepted %q", raw)

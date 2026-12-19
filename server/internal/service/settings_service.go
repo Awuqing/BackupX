@@ -9,6 +9,7 @@ import (
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
+	"backupx/server/internal/storage/codec"
 )
 
 // AuditWebhookConfigurer 抽象审计 webhook 配置接口，由 AuditService 实现。
@@ -25,11 +26,12 @@ type settingsStore interface {
 type SettingsService struct {
 	mu           sync.Mutex
 	configs      settingsStore
+	cipher       *codec.ConfigCipher
 	auditWebhook AuditWebhookConfigurer
 }
 
-func NewSettingsService(configs settingsStore) *SettingsService {
-	return &SettingsService{configs: configs}
+func NewSettingsService(configs settingsStore, cipher *codec.ConfigCipher) *SettingsService {
+	return &SettingsService{configs: configs, cipher: cipher}
 }
 
 // SetAuditWebhookConfigurer 注入 audit webhook 配置接收方。
@@ -41,7 +43,16 @@ func (s *SettingsService) SetAuditWebhookConfigurer(ctx context.Context, configu
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.auditWebhook = configurer
-	return s.syncWebhook(ctx)
+	items, err := s.webhookItems(ctx)
+	if err != nil {
+		return err
+	}
+	hook, err := s.decodeWebhook(items)
+	if err != nil {
+		return err
+	}
+	configurer.SetWebhook(hook.url, hook.secret)
+	return nil
 }
 
 // 可被前端写入的系统设置键。新增键必须同步加入此清单，
@@ -68,24 +79,6 @@ var visibleSettings = []string{
 	SettingKeyAuditRetentionDays,
 }
 
-func (s *SettingsService) syncWebhook(ctx context.Context) error {
-	items, err := s.configs.ListByKeys(ctx, []string{SettingKeyAuditWebhookURL, SettingKeyAuditWebhookSecret})
-	if err != nil {
-		return apperror.Internal("SETTINGS_WEBHOOK_FAILED", "无法加载审计推送配置", err)
-	}
-	var url, secret string
-	for _, item := range items {
-		switch item.Key {
-		case SettingKeyAuditWebhookURL:
-			url = item.Value
-		case SettingKeyAuditWebhookSecret:
-			secret = item.Value
-		}
-	}
-	s.auditWebhook.SetWebhook(url, secret)
-	return nil
-}
-
 func (s *SettingsService) GetAll(ctx context.Context) (map[string]string, error) {
 	items, err := s.configs.ListByKeys(ctx, visibleSettings)
 	if err != nil {
@@ -110,26 +103,36 @@ func (s *SettingsService) Update(ctx context.Context, settings map[string]string
 			return nil, apperror.BadRequest("SETTINGS_RETENTION_INVALID", "审计保留期须为 0 到 3650 的整数天数", err)
 		}
 	}
-	auditWebhookTouched := false
 	items := make([]model.SystemConfig, 0, len(visibleSettings)+2)
-	for key, value := range settings {
-		isWebhook := key == SettingKeyAuditWebhookURL || key == SettingKeyAuditWebhookSecret
-		if !isWebhook && !slices.Contains(visibleSettings, key) {
-			continue
+	for _, key := range visibleSettings {
+		if value, ok := settings[key]; ok {
+			items = append(items, model.SystemConfig{Key: key, Value: value})
 		}
-		items = append(items, model.SystemConfig{Key: key, Value: value})
-		if isWebhook {
-			auditWebhookTouched = true
+	}
+	_, hasURL := settings[SettingKeyAuditWebhookURL]
+	_, hasSecret := settings[SettingKeyAuditWebhookSecret]
+	var next *auditWebhookConfig
+	if hasURL || hasSecret {
+		current, err := s.webhookItems(ctx)
+		if err != nil {
+			return nil, err
 		}
+		next, err = s.mergeWebhook(current, settings)
+		if err != nil {
+			return nil, err
+		}
+		credentials, err := s.encodeWebhook(next)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, credentials...)
 	}
 	if err := s.configs.UpsertMany(ctx, items); err != nil {
 		return nil, apperror.Internal("SETTINGS_UPDATE_FAILED", "无法更新系统设置", err)
 	}
-	// audit webhook 配置变化：立即同步到 AuditService，避免重启才生效
-	if auditWebhookTouched && s.auditWebhook != nil {
-		if err := s.syncWebhook(ctx); err != nil {
-			return nil, err
-		}
+	// 提交后直接应用已校验的配置，避免请求取消导致二次读取失败。
+	if next != nil && s.auditWebhook != nil {
+		s.auditWebhook.SetWebhook(next.url, next.secret)
 	}
 	return s.GetAll(ctx)
 }
