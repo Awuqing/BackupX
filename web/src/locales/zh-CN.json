@@ -1102,5 +1102,25 @@
     "failed": "清理未完成，请重新核对任务状态。",
     "done": "已删除 {{count}} 个任务",
     "remaining": "{{count}} 个任务未删除，重新预览将只检查这些任务。"
+  },
+  "backupPolicy": {
+    "retentionDays": "保留天数",
+    "maxBackups": "最大保留份数",
+    "tierTitle": "分层保留（GFS）",
+    "simpleHint": "达到天数或份数上限的备份会进入清理范围。0 表示不限制该项。",
+    "unlimited": "当前不自动清理历史备份，请留意可用存储空间。",
+    "tierHelp": "任一层填入正数后，改为保留各周期最新的一份。",
+    "tierOn": "分层保留已生效，替代上方两项限制。所有层级改为 0 可恢复简单策略。",
+    "keepDaily": "日",
+    "keepWeekly": "周",
+    "keepMonthly": "月",
+    "keepYearly": "年",
+    "simulate": "试算清理范围",
+    "failed": "无法试算当前保留策略",
+    "empty": "当前没有成功备份可供试算。",
+    "count": "现有 {{total}} 份成功备份，{{candidates}} 份符合清理条件（{{size}}）。",
+    "protected": "已锁定 {{locked}} 份，额外保护 {{bases}} 份仍被引用的全量备份。",
+    "oldest": "最早的候选记录",
+    "note": "试算和保存都不会删除文件。实际轮转会重新检查使用状态和存储位置。"
   }
 }

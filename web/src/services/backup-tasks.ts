@@ -13,6 +13,29 @@ export interface ScheduledTrigger {
   outsideWindow: boolean
 }
 
+export type RetentionPolicy = Pick<
+  BackupTaskPayload,
+  'retentionDays' | 'maxBackups' | 'keepDaily' | 'keepWeekly' | 'keepMonthly' | 'keepYearly'
+>
+
+export interface RetentionPreview {
+  total: number
+  candidates: number
+  candidateSize: number
+  locked: number
+  protectedBases: number
+  oldestIds: number[]
+}
+
+export async function previewRetention(id: number, policy: RetentionPolicy, signal: AbortSignal) {
+  const response = await http.post<ApiEnvelope<RetentionPreview>>(
+    `/backup/tasks/${id}/retention-preview`,
+    policy,
+    { signal },
+  )
+  return unwrapApiEnvelope(response.data)
+}
+
 export async function previewSchedule(
   cronExpr: string,
   maintenanceWindows: string,

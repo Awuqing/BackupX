@@ -1102,5 +1102,25 @@
     "failed": "Cleanup is incomplete. Review task status before retrying.",
     "done": "Deleted {{count}} tasks",
     "remaining": "{{count}} tasks were not deleted. Refresh to review just these tasks."
+  },
+  "backupPolicy": {
+    "retentionDays": "Retention days",
+    "maxBackups": "Maximum backups",
+    "tierTitle": "Tiered retention (GFS)",
+    "simpleHint": "Backups exceeding either limit are eligible for cleanup. Set a limit to 0 to turn it off.",
+    "unlimited": "Backups are kept indefinitely. Monitor available storage.",
+    "tierHelp": "Set any tier above 0 to keep the latest backup in each period.",
+    "tierOn": "Tiered retention replaces both limits above. Set all tiers to 0 to restore those limits.",
+    "keepDaily": "Days",
+    "keepWeekly": "Weeks",
+    "keepMonthly": "Months",
+    "keepYearly": "Years",
+    "simulate": "Preview retention",
+    "failed": "Could not preview retention",
+    "empty": "No successful backups to review yet.",
+    "count": "Eligible for cleanup · {{candidates}} of {{total}} successful backups ({{size}}).",
+    "protected": "Locked · {{locked}}. Additional full backups kept for dependent archives · {{bases}}.",
+    "oldest": "Oldest candidates",
+    "note": "Previewing or saving does not delete files. Rotation rechecks active operations and storage locations."
   }
 }
