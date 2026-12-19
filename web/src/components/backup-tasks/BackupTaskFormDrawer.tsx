@@ -137,6 +137,9 @@ export function BackupTaskFormDrawer({
   const [quickCreateLoading, setQuickCreateLoading] = useState(false)
   const [quickCreateTesting, setQuickCreateTesting] = useState(false)
   const draftId = useRef<number>()
+  const usesAgent =
+    (draft.nodeId > 0 && draft.nodeId !== localNodeId) || Boolean(draft.nodePoolTag?.trim())
+  const mysqlPitrEnabled = draft.type === 'mysql' && draft.extraConfig?.mysqlPitr === true
 
   useEffect(() => {
     if (!visible) {
@@ -178,7 +181,7 @@ export function BackupTaskFormDrawer({
       cronExpr: initialValue.cronExpr,
       sourcePath: initialValue.sourcePath,
       sourcePaths: editSourcePaths,
-      excludePatterns: initialValue.excludePatterns,
+      excludePatterns: initialValue.excludePatterns ?? [],
       dbHost: initialValue.dbHost,
       dbPort: initialValue.dbPort,
       dbUser: initialValue.dbUser,
@@ -187,8 +190,8 @@ export function BackupTaskFormDrawer({
       dbPath: initialValue.dbPath,
       storageTargetId: editTargetIds[0] ?? 0,
       storageTargetIds: editTargetIds,
-      nodeId: (initialValue as any).nodeId ?? 0,
-      nodePoolTag: (initialValue as any).nodePoolTag ?? '',
+      nodeId: initialValue.nodeId ?? 0,
+      nodePoolTag: initialValue.nodePoolTag ?? '',
       tags: initialValue.tags ?? '',
       retentionDays: initialValue.retentionDays,
       compression: initialValue.compression,
@@ -232,6 +235,7 @@ export function BackupTaskFormDrawer({
   }
 
   function updateTaskType(value: BackupTaskType) {
+    if (draft.type === value) return
     setDraft((current) => ({
       ...current,
       type: value,
@@ -240,17 +244,13 @@ export function BackupTaskFormDrawer({
       excludePatterns: value === 'file' ? current.excludePatterns : [],
       dbHost:
         value === 'sqlserver' ? 'localhost' : isDatabaseBackupTask(value) ? current.dbHost : '',
-      dbPort:
-        value === 'sqlserver'
-          ? getDefaultPort(value)
-          : isDatabaseBackupTask(value)
-            ? current.dbPort || getDefaultPort(value)
-            : 0,
+      dbPort: getDefaultPort(value),
+      backupMode: 'full',
       nodePoolTag: value === 'sqlserver' ? '' : current.nodePoolTag,
       verifyEnabled: value === 'sqlserver' ? false : current.verifyEnabled,
       dbUser: isDatabaseBackupTask(value) ? current.dbUser : '',
       dbPassword: isDatabaseBackupTask(value) ? current.dbPassword : '',
-      dbName: isDatabaseBackupTask(value) ? current.dbName : '',
+      dbName: '',
       dbPath: value === 'sqlite' ? current.dbPath : '',
       // 切换到 SAP HANA 时初始化扩展配置；切换到其他类型时清空
       extraConfig:
@@ -297,11 +297,8 @@ export function BackupTaskFormDrawer({
       if (validPaths.length === 0 && !value.sourcePath.trim()) {
         return '请输入至少一个源路径'
       }
-      if (
-        value.backupMode === 'repository' &&
-        (((value.nodeId ?? 0) > 0 && value.nodeId !== localNodeId) || value.nodePoolTag?.trim())
-      ) {
-        return 'CDC 仓库模式当前仅支持 Master 本机执行'
+      if (value.backupMode !== 'full' && usesAgent) {
+        return '差异备份和 CDC 仓库模式仅支持 Master 本机执行'
       }
       if (value.backupMode === 'repository' && value.replicationTargetIds.length > 0) {
         return 'CDC 仓库模式请直接多选存储目标，不能使用对象级副本复制'
@@ -314,7 +311,7 @@ export function BackupTaskFormDrawer({
       if (!value.dbHost.trim()) {
         return '请输入数据库主机'
       }
-      if (!value.dbPort || value.dbPort <= 0) {
+      if (!Number.isInteger(value.dbPort) || value.dbPort <= 0 || value.dbPort > 65535) {
         return '请输入正确的数据库端口'
       }
       if (!value.dbUser.trim()) {
@@ -323,7 +320,7 @@ export function BackupTaskFormDrawer({
       if (!initialValue?.maskedFields?.includes('dbPassword') && !value.dbPassword.trim()) {
         return '请输入数据库密码'
       }
-      if (!value.dbName.trim()) {
+      if (!mysqlPitrEnabled && !value.dbName.trim()) {
         return '请输入数据库名称'
       }
     }
@@ -340,6 +337,7 @@ export function BackupTaskFormDrawer({
     const validSourcePaths = (draft.sourcePaths ?? []).filter((p) => p.trim())
     const nextValue: BackupTaskPayload = {
       ...draft,
+      dbName: mysqlPitrEnabled ? '*' : draft.dbName,
       sourcePaths: validSourcePaths,
       sourcePath: validSourcePaths[0] ?? draft.sourcePath,
       excludePatterns: excludePatternsText
@@ -370,6 +368,7 @@ export function BackupTaskFormDrawer({
         <div>
           <Typography.Text>备份类型</Typography.Text>
           <Select
+            aria-label="备份类型"
             value={draft.type}
             options={backupTaskTypeOptions as unknown as { label: string; value: string }[]}
             onChange={(value) => updateTaskType(value as BackupTaskType)}
@@ -380,6 +379,7 @@ export function BackupTaskFormDrawer({
           nodePoolTag={draft.nodePoolTag ?? ''}
           localNodeId={localNodeId}
           nodes={nodes}
+          fixedOnly={draft.type === 'sqlserver' || mysqlPitrEnabled}
           onNodeChange={(nodeId) => {
             // 固定源服务器与服务器池互斥；CDC 仓库仍固定在 Master 单写者。
             updateDraft(
@@ -387,10 +387,7 @@ export function BackupTaskFormDrawer({
                 ? {
                     nodeId,
                     nodePoolTag: '',
-                    backupMode:
-                      nodeId !== localNodeId && draft.backupMode === 'repository'
-                        ? 'full'
-                        : draft.backupMode,
+                    backupMode: nodeId !== localNodeId ? 'full' : draft.backupMode,
                   }
                 : { nodeId },
             )
@@ -398,8 +395,8 @@ export function BackupTaskFormDrawer({
           onNodePoolTagChange={(value) =>
             updateDraft({
               nodePoolTag: value,
-              backupMode:
-                value.trim() && draft.backupMode === 'repository' ? 'full' : draft.backupMode,
+              nodeId: value.trim() ? 0 : draft.nodeId,
+              backupMode: value.trim() ? 'full' : draft.backupMode,
             })
           }
         />
@@ -521,8 +518,11 @@ export function BackupTaskFormDrawer({
               <Typography.Text>数据库端口</Typography.Text>
               <InputNumber
                 style={{ width: '100%' }}
+                aria-label="数据库端口"
                 value={draft.dbPort}
                 min={1}
+                max={65535}
+                precision={0}
                 onChange={(value) => updateDraft({ dbPort: Number(value ?? 0) })}
               />
             </div>
@@ -546,9 +546,53 @@ export function BackupTaskFormDrawer({
                 onChange={(value) => updateDraft({ dbPassword: value })}
               />
             </div>
+            {draft.type === 'mysql' && (
+              <div>
+                <Typography.Text>MySQL 日志增量 / 指定时间点恢复（PITR）</Typography.Text>
+                <Switch
+                  aria-label="启用 MySQL 指定时间点恢复"
+                  disabled={Boolean(draft.nodePoolTag?.trim()) && !mysqlPitrEnabled}
+                  checked={mysqlPitrEnabled}
+                  onChange={(mysqlPitr) =>
+                    updateDraft({
+                      verifyEnabled: mysqlPitr ? false : draft.verifyEnabled,
+                      extraConfig: { fullIntervalHours: 24, ...draft.extraConfig, mysqlPitr },
+                    })
+                  }
+                />
+                {draft.nodePoolTag?.trim() && (
+                  <Typography.Paragraph type="secondary">
+                    指定时间点恢复需要固定节点，请返回上一步清空服务器池标签。
+                  </Typography.Paragraph>
+                )}
+                {mysqlPitrEnabled && (
+                  <Space direction="vertical" style={{ width: '100%', marginTop: 8 }}>
+                    <Typography.Text type="secondary">
+                      备份整个 MySQL 实例（数据库名称为 *）。周期性创建全量基线，其间归档基线以来的
+                      binlog；恢复自动应用基线与日志。 需要 MySQL 8.0+ 客户端工具、开启 binlog
+                      和复制读取权限；仅保证 InnoDB，备份期间避免 DDL。归档间隔由任务计划决定。
+                    </Typography.Text>
+                    <InputNumber
+                      prefix="全量间隔（小时）"
+                      min={1}
+                      max={720}
+                      precision={0}
+                      value={Number(draft.extraConfig?.fullIntervalHours ?? 24)}
+                      onChange={(fullIntervalHours) =>
+                        updateDraft({
+                          extraConfig: { ...draft.extraConfig, fullIntervalHours },
+                        })
+                      }
+                    />
+                  </Space>
+                )}
+              </div>
+            )}
             <div>
               <Typography.Text>数据库名称</Typography.Text>
-              {draft.type === 'mysql' || draft.type === 'postgresql' ? (
+              {mysqlPitrEnabled ? (
+                <Input value="*（整个实例）" readOnly />
+              ) : draft.type === 'mysql' || draft.type === 'postgresql' ? (
                 <DatabasePicker
                   dbType={draft.type}
                   dbHost={draft.dbHost}
@@ -743,8 +787,7 @@ export function BackupTaskFormDrawer({
               </Button>
             )}
           </Space>
-          {((draft.nodeId ?? 0) > 0 && draft.nodeId !== localNodeId) ||
-          draft.nodePoolTag?.trim() ? (
+          {usesAgent ? (
             <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
               远程源服务器会直传 S3、WebDAV 等网络存储；本地磁盘目标启用 Master 中转后，文件经 Agent
               认证 API 流式写入中央目录。跨公网部署请为 Master 配置 HTTPS。
@@ -761,43 +804,6 @@ export function BackupTaskFormDrawer({
             }
           />
         </div>
-        {draft.type === 'mysql' && (
-          <div>
-            <Typography.Text>MySQL 日志增量 / 指定时间点恢复（PITR）</Typography.Text>
-            <Switch
-              checked={draft.extraConfig?.mysqlPitr === true}
-              onChange={(mysqlPitr) =>
-                updateDraft({
-                  dbName: mysqlPitr ? '*' : '',
-                  nodePoolTag: mysqlPitr ? '' : draft.nodePoolTag,
-                  verifyEnabled: mysqlPitr ? false : draft.verifyEnabled,
-                  extraConfig: { ...draft.extraConfig, mysqlPitr, fullIntervalHours: 24 },
-                })
-              }
-            />
-            {draft.extraConfig?.mysqlPitr === true && (
-              <Space direction="vertical" style={{ width: '100%', marginTop: 8 }}>
-                <Typography.Text type="secondary">
-                  备份整个 MySQL 实例（数据库名称为 *）。周期性创建全量基线，其间归档基线以来的
-                  binlog；恢复自动应用基线与日志。 需要 MySQL 8.0+ 客户端工具、开启 binlog
-                  和复制读取权限；仅保证 InnoDB，备份期间避免 DDL。归档间隔由任务计划决定。
-                </Typography.Text>
-                <InputNumber
-                  prefix="全量间隔（小时）"
-                  min={1}
-                  max={720}
-                  precision={0}
-                  value={Number(draft.extraConfig.fullIntervalHours ?? 24)}
-                  onChange={(fullIntervalHours) =>
-                    updateDraft({
-                      extraConfig: { ...draft.extraConfig, fullIntervalHours },
-                    })
-                  }
-                />
-              </Space>
-            )}
-          </div>
-        )}
         {isFileBackupTask(draft.type) && (
           <div>
             <Typography.Text>备份模式</Typography.Text>
@@ -805,16 +811,14 @@ export function BackupTaskFormDrawer({
               value={draft.backupMode}
               options={[
                 { label: '全量备份', value: 'full' },
-                { label: '差异备份（仅文件、本机）', value: 'differential' },
-                { label: 'CDC 去重仓库（仅文件、本机）', value: 'repository' },
+                { label: '差异备份（仅文件、本机）', value: 'differential', disabled: usesAgent },
+                { label: 'CDC 去重仓库（仅文件、本机）', value: 'repository', disabled: usesAgent },
               ]}
               onChange={(value) =>
                 updateDraft(
                   value === 'repository'
                     ? {
                         backupMode: value as BackupMode,
-                        nodeId: 0,
-                        nodePoolTag: '',
                         replicationTargetIds: [],
                       }
                     : { backupMode: value as BackupMode },
@@ -1022,9 +1026,11 @@ export function BackupTaskFormDrawer({
           <Typography.Text type="secondary">验证演练（可恢复性保证）</Typography.Text>
         </Divider>
         <Space align="center" size="medium">
-          <Typography.Text>启用定时验证</Typography.Text>
+          <Typography.Text>
+            启用定时验证{mysqlPitrEnabled ? '（PITR 请在隔离实例演练）' : ''}
+          </Typography.Text>
           <Switch
-            disabled={draft.type === 'sqlserver'}
+            disabled={draft.type === 'sqlserver' || mysqlPitrEnabled}
             checked={draft.verifyEnabled}
             onChange={(checked) => updateDraft({ verifyEnabled: checked })}
           />

@@ -89,3 +89,43 @@ it('defaults to an enabled favorite and refuses an all-disabled target list', as
   expect(screen.getByText('请选择至少一个存储目标')).toBeInTheDocument()
   expect(props.onSubmit).toHaveBeenCalledOnce()
 })
+
+it('uses the new database default port and keeps a scoped MySQL name across PITR toggles', async () => {
+  const props = setup()
+  render(<BackupTaskFormDrawer {...props} />)
+  fireEvent.change(await screen.findByPlaceholderText(/生产站点每日备份/), {
+    target: { value: 'DB' },
+  })
+  fireEvent.click(screen.getByText('文件目录'))
+  fireEvent.click(await screen.findByText('PostgreSQL'))
+  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  expect(screen.getByDisplayValue('5432')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '上一步' }))
+  fireEvent.click(screen.getByText('PostgreSQL'))
+  fireEvent.click(await screen.findByText('MySQL'))
+  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  expect(screen.getByDisplayValue('3306')).toBeInTheDocument()
+  fireEvent.change(screen.getByPlaceholderText(/数据库名称（多个/), { target: { value: 'orders' } })
+  const toggle = screen.getByLabelText('启用 MySQL 指定时间点恢复')
+  fireEvent.click(toggle)
+  expect(screen.getByDisplayValue('*（整个实例）')).toHaveAttribute('readonly')
+  fireEvent.click(toggle)
+  expect(screen.getByDisplayValue('orders')).toBeInTheDocument()
+})
+
+it('keeps a pool on the selected agents and prevents local-only backup modes', async () => {
+  const props = setup()
+  render(<BackupTaskFormDrawer {...props} />)
+  fireEvent.change(await screen.findByPlaceholderText(/按标签从在线源服务器/), {
+    target: { value: 'west' },
+  })
+  await fill()
+  fireEvent.click(screen.getByText('全量备份'))
+  const option = await screen.findByText('差异备份（仅文件、本机）')
+  fireEvent.click(option)
+  fireEvent.click(screen.getByRole('button', { name: '保存任务' }))
+  expect(props.onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({ nodeId: 0, nodePoolTag: 'west', backupMode: 'full' }),
+    undefined,
+  )
+})

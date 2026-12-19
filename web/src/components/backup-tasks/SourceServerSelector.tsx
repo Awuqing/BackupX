@@ -6,6 +6,7 @@ interface SourceServerSelectorProps {
   nodeId: number
   nodePoolTag: string
   localNodeId?: number
+  fixedOnly?: boolean
   nodes?: NodeSummary[]
   onNodeChange: (nodeId: number) => void
   onNodePoolTagChange: (tag: string) => void
@@ -28,6 +29,7 @@ export function SourceServerSelector({
   nodeId,
   nodePoolTag,
   localNodeId,
+  fixedOnly,
   nodes,
   onNodeChange,
   onNodePoolTagChange,
@@ -41,7 +43,7 @@ export function SourceServerSelector({
       <div>
         <Typography.Text>源服务器</Typography.Text>
         <Select
-          value={nodeId}
+          value={nodeId === localNodeId ? 0 : nodeId}
           options={options}
           onChange={(value) => onNodeChange(Number(value ?? 0))}
         />
@@ -51,19 +53,24 @@ export function SourceServerSelector({
             : '源路径与数据库在 Master 本机解析。要集中备份其他服务器，请先在“节点管理”安装 Agent，再在这里选择对应源服务器。'}
         </Typography.Paragraph>
       </div>
-      <div>
-        <Typography.Text>源服务器池标签（可选）</Typography.Text>
-        <Input
-          placeholder="按标签从在线源服务器中动态选择（与固定源服务器互斥）"
-          value={nodePoolTag}
-          disabled={nodeId > 0}
-          onChange={onNodePoolTagChange}
-        />
-        <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-          仅在选择 Master 本机时可填写；系统从 Labels 命中该标签的在线 Agent
-          中选择当前运行任务最少的一台。
-        </Typography.Paragraph>
-      </div>
+      {fixedOnly && !nodePoolTag ? (
+        <Typography.Text type="secondary">当前备份方式需要固定源服务器。</Typography.Text>
+      ) : (
+        <div>
+          <Typography.Text>源服务器池标签（可选）</Typography.Text>
+          <Input
+            maxLength={64}
+            placeholder="按标签从在线源服务器中动态选择（与固定源服务器互斥）"
+            value={nodePoolTag}
+            disabled={isRemote}
+            onChange={onNodePoolTagChange}
+          />
+          <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
+            仅在选择 Master 本机时可填写；系统从 Labels 命中该标签的在线 Agent
+            中选择当前运行任务最少的一台。
+          </Typography.Paragraph>
+        </div>
+      )}
     </>
   )
 }
