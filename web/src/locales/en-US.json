@@ -206,7 +206,8 @@
     "filterFailed": "Some filter options could not be loaded",
     "seconds": "{{count}} s",
     "total": "{{count}} records",
-    "perPage": "{{count}} per page"
+    "perPage": "{{count}} per page",
+    "filters": "Filters"
   },
   "storage": {
     "title": "Storage",

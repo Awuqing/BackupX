@@ -49,7 +49,28 @@
   font-size: 13px;
 }
 
+.bx-record-filters .bx-filter-toggle {
+  display: none;
+}
+
 @media (max-width: 640px) {
+  .bx-record-filters .bx-filter-toggle {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 6px;
+  }
+  .bx-record-options[data-expanded='false'] .bx-record-filters > .arco-select,
+  .bx-record-options[data-expanded='false'] .bx-record-dates {
+    display: none;
+  }
+
+  .bx-data-table .bx-artifact {
+    grid-column: 1 / -1;
+  }
+  .bx-record-pages .arco-pagination {
+    max-width: 100%;
+  }
+
   .bx-record-filters .bx-search-field {
     max-width: none;
   }

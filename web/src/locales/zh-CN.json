@@ -206,7 +206,8 @@
     "filterFailed": "部分筛选选项加载失败",
     "seconds": "{{count}} 秒",
     "total": "共 {{count}} 条",
-    "perPage": "每页 {{count}} 条"
+    "perPage": "每页 {{count}} 条",
+    "filters": "筛选"
   },
   "storage": {
     "title": "存储管理",

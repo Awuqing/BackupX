@@ -26,6 +26,15 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
   const [optionsFailed, setOptionsFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [keyword, setKeyword] = useState(query.q || '')
+  const [expanded, setExpanded] = useState(false)
+  const activeFilters = [
+    query.taskId,
+    query.storageTargetId,
+    query.backupKind,
+    query.locked,
+    query.dateFrom,
+    query.dateTo,
+  ].filter((value) => value != null).length
   const from = query.dateFrom?.slice(0, 10) || ''
   const to = query.dateTo?.slice(0, 10) || ''
 
@@ -54,7 +63,7 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
   }
 
   return (
-    <>
+    <div className="bx-record-options" data-expanded={expanded || optionsFailed}>
       <div className="bx-tools bx-record-filters">
         <form
           className="bx-search-field"
@@ -75,6 +84,14 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
             }}
           />
           <Button htmlType="submit" aria-label={t('common.search')} icon={<IconSearch />} />
+          <Button
+            className="bx-filter-toggle"
+            aria-expanded={expanded || optionsFailed}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {t('records.filters')}
+            {activeFilters > 0 && ' (' + activeFilters + ')'}
+          </Button>
         </form>
         <Select
           allowClear
@@ -153,6 +170,6 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
           </span>
         )}
       </div>
-    </>
+    </div>
   )
 }

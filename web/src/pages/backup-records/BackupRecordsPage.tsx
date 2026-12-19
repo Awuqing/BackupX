@@ -113,6 +113,7 @@ export function BackupRecordsPage() {
     {
       title: t('records.artifact'),
       dataIndex: 'fileName',
+      className: 'bx-artifact',
       render: (_: unknown, record: BackupRecordSummary) => (
         <div className="bx-stack">
           <span className="bx-mobile-label">{t('records.artifact')}</span>
