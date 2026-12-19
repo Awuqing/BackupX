@@ -931,6 +931,21 @@
     "defaults": "仅任务名称必填，其余各项留空沿用模板。填写源路径将替换整份路径列表。",
     "instance": "整个实例",
     "credentials": "新任务会使用模板中已保存的数据库密码。",
-    "unavailable": "下列存储目标已停用或不存在，请先核对模板。{{names}}"
+    "unavailable": "下列存储目标已停用或不存在，请先核对模板。{{names}}",
+    "applyTitle": "从模板创建任务",
+    "result": "批量创建结果",
+    "done": "完成",
+    "retry": "修改 {{count}} 个失败项",
+    "uncertain": "结果未能确认。请先检查备份任务列表，再决定是否重试。",
+    "submit": "创建 {{count}} 个任务",
+    "summary": "已创建 {{success}} 个任务，{{failed}} 个失败。",
+    "created": "已创建",
+    "failed": "创建失败",
+    "retryNote": "已创建的 {{count}} 个任务会保留，本次只提交下方任务。",
+    "rows": "任务清单 · {{count}} / 100",
+    "add": "新增一行",
+    "untitled": "未命名任务",
+    "duplicateRow": "复制参数",
+    "removeRow": "移除"
   }
 }

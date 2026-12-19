@@ -931,6 +931,21 @@
     "defaults": "Only the task name is required. Blank fields keep the defaults. File paths replace the entire list.",
     "instance": "Entire instance",
     "credentials": "New tasks use the database password saved in this template.",
-    "unavailable": "Review disabled or missing targets before applying. {{names}}"
+    "unavailable": "Review disabled or missing targets before applying. {{names}}",
+    "applyTitle": "Create tasks from template",
+    "result": "Batch results",
+    "done": "Done",
+    "retry": "Edit {{count}} failed rows",
+    "uncertain": "Could not confirm the results. Check the task list before retrying.",
+    "submit": "Create {{count}} tasks",
+    "summary": "Created {{success}} tasks. {{failed}} failed.",
+    "created": "Created",
+    "failed": "Failed",
+    "retryNote": "Keeping {{count}} successful tasks. Only the rows below will be submitted.",
+    "rows": "Tasks · {{count}} / 100",
+    "add": "Add row",
+    "untitled": "Untitled task",
+    "duplicateRow": "Copy settings",
+    "removeRow": "Remove"
   }
 }
