@@ -295,7 +295,21 @@
     "typeS3": "S3 Compatible",
     "typeWebDAV": "WebDAV",
     "authorize": "Authorize",
-    "authorized": "Authorized"
+    "authorized": "Authorized",
+    "usage": "Capacity and quota",
+    "disk": "Storage usage",
+    "minio": "MinIO cluster physical usage",
+    "quota": "Backup quota usage",
+    "diskAlert": "Capacity warning",
+    "quotaAlert": "Quota warning",
+    "recorded": "Recorded size {{size}}",
+    "noTotal": "Total capacity unavailable. A backup quota can be set.",
+    "quotaNote": "Based on primary backup records, independent of physical storage.",
+    "fetchFailed": "Usage unavailable",
+    "retry": "Retry usage",
+    "usageLoading": "Checking capacity…",
+    "skipUsage": "Disabled, capacity check skipped",
+    "free": "{{size}} available"
   },
   "notification": {
     "title": "Notifications",

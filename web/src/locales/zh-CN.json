@@ -295,7 +295,21 @@
     "typeS3": "S3 兼容",
     "typeWebDAV": "WebDAV",
     "authorize": "授权",
-    "authorized": "已授权"
+    "authorized": "已授权",
+    "usage": "容量与配额",
+    "disk": "存储容量使用率",
+    "minio": "MinIO 集群物理容量使用率",
+    "quota": "备份配额使用率",
+    "diskAlert": "容量预警",
+    "quotaAlert": "配额预警",
+    "recorded": "备份记录大小：{{size}}",
+    "noTotal": "未获取到存储总容量，可设置备份配额。",
+    "quotaNote": "按主存储记录大小计算，不代表存储物理容量。",
+    "fetchFailed": "容量查询失败",
+    "retry": "重试容量查询",
+    "usageLoading": "正在查询容量…",
+    "skipUsage": "已停用，未查询容量",
+    "free": "可用 {{size}}"
   },
   "notification": {
     "title": "通知配置",
