@@ -36,6 +36,7 @@ type VerificationService struct {
 	logHub          *backup.LogHub
 	cipher          *codec.ConfigCipher
 	notifier        VerificationNotifier
+	events          *EventBroadcaster
 	tempDir         string
 	semaphore       chan struct{}
 	async           func(func(context.Context)) bool
@@ -46,6 +47,11 @@ type VerificationService struct {
 // SetMetrics 注入 Prometheus 采集器。
 func (s *VerificationService) SetMetrics(m *metrics.Metrics) {
 	s.metrics = m
+}
+
+// SetBroadcaster 单独推送验证通过事件，保持外部通知只在失败时发送。
+func (s *VerificationService) SetBroadcaster(events *EventBroadcaster) {
+	s.events = events
 }
 
 // SetBackgroundRunner binds local verification work to the application lifecycle.
@@ -275,8 +281,17 @@ func (s *VerificationService) executeLocally(ctx context.Context, verID uint, ta
 		defer cancel()
 		if finalizeErr := s.finalize(persistCtx, verID, status, errMessage, summary, logger.String()); finalizeErr != nil {
 			logger.Errorf("写回验证记录失败：%v", finalizeErr)
+			s.logHub.Complete(verID, model.VerificationRecordStatusFailed)
+			return
 		}
 		defer s.logHub.Complete(verID, status)
+		if status == model.VerificationRecordStatusSuccess && s.events != nil {
+			if err := s.events.Publish(persistCtx, "verify_success", "", task.Name, map[string]any{
+				"taskId": task.ID, "backupRecordId": backupRecord.ID, "verifyId": verID,
+			}); err != nil {
+				logger.Warnf("推送验证结果失败：%v", err)
+			}
+		}
 		// 失败时推送通知（best-effort）
 		if status == model.VerificationRecordStatusFailed && s.notifier != nil {
 			if record, findErr := s.verifications.FindByID(persistCtx, verID); findErr != nil {
@@ -416,8 +431,11 @@ func (s *VerificationService) finalize(ctx context.Context, verID uint, status, 
 	}
 	record.DurationSeconds = int(completedAt.Sub(record.StartedAt).Seconds())
 	record.CompletedAt = &completedAt
+	if err := s.verifications.Update(ctx, record); err != nil {
+		return err
+	}
 	s.metrics.ObserveVerify(status)
-	return s.verifications.Update(ctx, record)
+	return nil
 }
 
 func (s *VerificationService) Get(ctx context.Context, id uint) (*VerificationRecordDetail, error) {

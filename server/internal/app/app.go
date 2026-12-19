@@ -198,6 +198,7 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 		cfg.Backup.MaxConcurrent,
 	)
 	verificationService.SetBackgroundRunner(background)
+	verificationService.SetBroadcaster(eventBroadcaster)
 	// 验证失败通知：通过 NotificationService 的事件总线派发 verify_failed
 	verificationService.SetNotifier(service.NewVerificationEventNotifier(notificationService))
 	// 恢复完成/失败事件派发（restore_success / restore_failed）

@@ -152,6 +152,10 @@ func TestVerificationServiceSupervisorCancellationFinalizesRecord(t *testing.T) 
 // 同时回归保护 #77——新增的 SHA-256 校验不得误伤合法的压缩备份。
 func TestVerificationService_Success(t *testing.T) {
 	h := newVerifyTestHarness(t)
+	bus := NewEventBroadcaster()
+	events, closeEvents := bus.Subscribe(2)
+	defer closeEvents()
+	h.verify.SetBroadcaster(bus)
 	backupDetail, err := h.execution.RunTaskByIDSync(context.Background(), 1)
 	if err != nil {
 		t.Fatalf("RunTaskByIDSync: %v", err)
@@ -163,6 +167,12 @@ func TestVerificationService_Success(t *testing.T) {
 	final := h.runVerify(t, backupDetail.ID)
 	if final.Status != model.VerificationRecordStatusSuccess {
 		t.Fatalf("expected verify success, got %s (err=%s)", final.Status, final.ErrorMessage)
+	}
+	if len(events) != 1 {
+		t.Fatalf("expected one verification event, got %d", len(events))
+	}
+	if event := <-events; event.Type != "verify_success" || event.Fields["verifyId"] != final.ID || event.Fields["backupRecordId"] != backupDetail.ID || len(event.Fields) != 3 {
+		t.Fatalf("unexpected verification event: %+v", event)
 	}
 }
 
