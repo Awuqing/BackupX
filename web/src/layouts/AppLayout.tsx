@@ -9,6 +9,7 @@ import { IconCloud, IconMenuFold, IconMenuUnfold } from '../components/icons'
 import { appMenuItems, menuGroups, resolveSelectedMenuKey } from '../router/routes'
 import { useAuthStore } from '../stores/auth'
 import { isAdmin } from '../utils/permissions'
+import '../components/common/console.css'
 import './app-layout.css'
 
 const compactQuery = '(max-width: 900px)'

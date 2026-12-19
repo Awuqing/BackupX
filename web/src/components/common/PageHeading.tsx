@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import './console.css'
 
 interface PageHeadingProps {
   title: string

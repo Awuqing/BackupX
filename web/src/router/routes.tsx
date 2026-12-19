@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react'
+import { lazy, type ReactElement, type ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
 import {
   IconBook,
@@ -16,23 +16,74 @@ import {
   IconStorage,
   IconUser,
 } from '../components/icons'
-import { AdminLayout } from '../pages/admin/AdminLayout'
-import { ApiKeysPage } from '../pages/admin/ApiKeysPage'
-import { UsersPage } from '../pages/admin/UsersPage'
-import { AuditLogsPage } from '../pages/audit/AuditLogsPage'
-import { BackupRecordsPage } from '../pages/backup-records/BackupRecordsPage'
-import { BackupTasksPage } from '../pages/backup-tasks/BackupTasksPage'
-import { DashboardPage } from '../pages/dashboard/DashboardPage'
-import NodesPage from '../pages/nodes/NodesPage'
-import { NotificationsPage } from '../pages/notifications/NotificationsPage'
-import { ReplicationRecordsPage } from '../pages/replication-records/ReplicationRecordsPage'
-import { ReportsPage } from '../pages/reports/ReportsPage'
-import { RestoreRecordsPage } from '../pages/restore-records/RestoreRecordsPage'
-import { SettingsPage } from '../pages/settings/SettingsPage'
-import { GoogleDriveCallbackPage } from '../pages/storage-targets/GoogleDriveCallbackPage'
-import { StorageTargetsPage } from '../pages/storage-targets/StorageTargetsPage'
-import { TaskTemplatesPage } from '../pages/task-templates/TaskTemplatesPage'
-import { VerificationRecordsPage } from '../pages/verification-records/VerificationRecordsPage'
+
+const AdminLayout = lazy(() =>
+  import('../pages/admin/AdminLayout').then((module) => ({ default: module.AdminLayout })),
+)
+const ApiKeysPage = lazy(() =>
+  import('../pages/admin/ApiKeysPage').then((module) => ({ default: module.ApiKeysPage })),
+)
+const UsersPage = lazy(() =>
+  import('../pages/admin/UsersPage').then((module) => ({ default: module.UsersPage })),
+)
+const AuditLogsPage = lazy(() =>
+  import('../pages/audit/AuditLogsPage').then((module) => ({ default: module.AuditLogsPage })),
+)
+const BackupRecordsPage = lazy(() =>
+  import('../pages/backup-records/BackupRecordsPage').then((module) => ({
+    default: module.BackupRecordsPage,
+  })),
+)
+const BackupTasksPage = lazy(() =>
+  import('../pages/backup-tasks/BackupTasksPage').then((module) => ({
+    default: module.BackupTasksPage,
+  })),
+)
+const DashboardPage = lazy(() =>
+  import('../pages/dashboard/DashboardPage').then((module) => ({ default: module.DashboardPage })),
+)
+const NodesPage = lazy(() => import('../pages/nodes/NodesPage'))
+const NotificationsPage = lazy(() =>
+  import('../pages/notifications/NotificationsPage').then((module) => ({
+    default: module.NotificationsPage,
+  })),
+)
+const ReplicationRecordsPage = lazy(() =>
+  import('../pages/replication-records/ReplicationRecordsPage').then((module) => ({
+    default: module.ReplicationRecordsPage,
+  })),
+)
+const ReportsPage = lazy(() =>
+  import('../pages/reports/ReportsPage').then((module) => ({ default: module.ReportsPage })),
+)
+const RestoreRecordsPage = lazy(() =>
+  import('../pages/restore-records/RestoreRecordsPage').then((module) => ({
+    default: module.RestoreRecordsPage,
+  })),
+)
+const SettingsPage = lazy(() =>
+  import('../pages/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })),
+)
+const GoogleDriveCallbackPage = lazy(() =>
+  import('../pages/storage-targets/GoogleDriveCallbackPage').then((module) => ({
+    default: module.GoogleDriveCallbackPage,
+  })),
+)
+const StorageTargetsPage = lazy(() =>
+  import('../pages/storage-targets/StorageTargetsPage').then((module) => ({
+    default: module.StorageTargetsPage,
+  })),
+)
+const TaskTemplatesPage = lazy(() =>
+  import('../pages/task-templates/TaskTemplatesPage').then((module) => ({
+    default: module.TaskTemplatesPage,
+  })),
+)
+const VerificationRecordsPage = lazy(() =>
+  import('../pages/verification-records/VerificationRecordsPage').then((module) => ({
+    default: module.VerificationRecordsPage,
+  })),
+)
 
 export const menuGroups = ['overview', 'protection', 'resources', 'management'] as const
 

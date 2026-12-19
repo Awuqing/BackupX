@@ -1,12 +1,17 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppLayout } from '../layouts/AppLayout'
+import { DeferredContent } from '../components/common/DeferredContent'
 import { LoginPage } from '../pages/login/LoginPage'
 import { ProtectedRoute } from './ProtectedRoute'
 import { appRoutes, type AppRouteDefinition } from './routes'
 
 function renderRoute(route: AppRouteDefinition) {
   return (
-    <Route key={route.path} path={route.path} element={route.element}>
+    <Route
+      key={route.path}
+      path={route.path}
+      element={<DeferredContent key={route.path}>{route.element}</DeferredContent>}
+    >
       {route.indexRedirect ? (
         <Route index element={<Navigate to={route.indexRedirect} replace />} />
       ) : null}
