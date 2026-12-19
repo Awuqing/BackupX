@@ -947,6 +947,10 @@
     "untitled": "未命名任务",
     "duplicateRow": "复制参数",
     "removeRow": "移除",
-    "saved": "已保存模板，尚未创建任务"
+    "saved": "已保存模板，尚未创建任务",
+    "empty": "暂无符合条件的任务模板",
+    "history": "查看审计",
+    "author": "创建人",
+    "apply": "应用"
   }
 }

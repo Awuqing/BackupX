@@ -947,6 +947,10 @@
     "untitled": "Untitled task",
     "duplicateRow": "Copy settings",
     "removeRow": "Remove",
-    "saved": "Template saved. No tasks have been created."
+    "saved": "Template saved. No tasks have been created.",
+    "empty": "No matching task templates",
+    "history": "View audit log",
+    "author": "Created by",
+    "apply": "Apply"
   }
 }
