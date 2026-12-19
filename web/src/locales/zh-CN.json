@@ -336,7 +336,11 @@
     "seconds": "{{count}} 秒",
     "total": "共 {{count}} 条",
     "perPage": "每页 {{count}} 条",
-    "filters": "筛选"
+    "filters": "筛选",
+    "sourceId": "源备份编号",
+    "allNodes": "全部执行节点",
+    "destinations": "全部复制目标",
+    "invalidSource": "请输入有效的源备份编号"
   },
   "storage": {
     "title": "存储管理",

@@ -1,15 +1,17 @@
-import { Button, Input, Select } from '@arco-design/web-react'
+import { Button, Input, Message, Select } from '@arco-design/web-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { IconSearch } from '../../components/icons'
 import { listBackupTasks } from '../../services/backup-tasks'
+import { listNodes } from '../../services/nodes'
+import type { OperationQuery } from '../../services/operation-records'
 import { listStorageTargets } from '../../services/storage-targets'
 import type { BackupRecordPageQuery } from '../../types/backup-records'
 import { backupKinds } from './record-filters'
 import { RecordDates } from './RecordControls'
 
 interface Props {
-  query: BackupRecordPageQuery
+  query: BackupRecordPageQuery | OperationQuery
   onChange: (updates: Record<string, string | number | undefined>) => void
   onReset: () => void
 }
@@ -25,32 +27,57 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
   const [targets, setTargets] = useState<Option[]>([])
   const [optionsFailed, setOptionsFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
-  const [keyword, setKeyword] = useState(query.q || '')
+  const operation = 'kind' in query ? query : undefined
+  const backup = 'kind' in query ? undefined : query
+  const kind = operation?.kind
+  const field = operation ? 'backupRecordId' : 'q'
+  const placeholder = t(operation ? 'records.sourceId' : 'records.keyword')
+  const term = String(operation?.backupRecordId ?? backup?.q ?? '')
+  const [keyword, setKeyword] = useState(term)
   const [expanded, setExpanded] = useState(false)
   const activeFilters = [
     query.taskId,
-    query.storageTargetId,
-    query.backupKind,
-    query.locked,
     query.dateFrom,
     query.dateTo,
+    backup?.storageTargetId,
+    backup?.backupKind,
+    backup?.locked,
+    operation?.nodeId,
+    operation?.destTargetId,
   ].filter((value) => value != null).length
-  useEffect(() => setKeyword(query.q || ''), [query.q])
+  useEffect(() => setKeyword(term), [term])
 
   useEffect(() => {
-    let active = true
-    void Promise.allSettled([listBackupTasks(), listStorageTargets()]).then(
-      ([taskList, targetList]) => {
-        if (!active) return
-        if (taskList.status === 'fulfilled') setTasks(taskList.value.map(toOption))
-        if (targetList.status === 'fulfilled') setTargets(targetList.value.map(toOption))
-        setOptionsFailed(taskList.status === 'rejected' || targetList.status === 'rejected')
-      },
-    )
-    return () => {
-      active = false
+    const controller = new AbortController()
+    const signal = controller.signal
+    const secondary =
+      kind === 'verify'
+        ? Promise.resolve([])
+        : kind === 'restore'
+          ? listNodes(signal)
+          : listStorageTargets(signal)
+    void Promise.allSettled([listBackupTasks(signal), secondary]).then(([taskList, targetList]) => {
+      if (signal.aborted) return
+      if (taskList.status === 'fulfilled') setTasks(taskList.value.map(toOption))
+      if (targetList.status === 'fulfilled') setTargets(targetList.value.map(toOption))
+      setOptionsFailed(taskList.status === 'rejected' || targetList.status === 'rejected')
+    })
+    return () => controller.abort()
+  }, [attempt, kind])
+
+  function submit() {
+    const value = keyword.trim()
+    if (!operation || !value) {
+      onChange({ [field]: value })
+      return
     }
-  }, [attempt])
+    const id = value.replace(/^#/, '')
+    if (!/^[1-9][0-9]*$/.test(id) || Number(id) > 4294967295) {
+      Message.error(t('records.invalidSource'))
+      return
+    }
+    onChange({ backupRecordId: Number(id) })
+  }
 
   return (
     <div className="bx-record-options" data-expanded={expanded || optionsFailed}>
@@ -59,18 +86,19 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
           className="bx-search-field"
           onSubmit={(event) => {
             event.preventDefault()
-            onChange({ q: keyword.trim() })
+            submit()
           }}
         >
           <Input
             value={keyword}
-            placeholder={t('records.keyword')}
-            aria-label={t('records.keyword')}
-            maxLength={128}
+            placeholder={placeholder}
+            aria-label={placeholder}
+            inputMode={operation ? 'numeric' : undefined}
+            maxLength={operation ? 11 : 128}
             allowClear
             onChange={(value) => {
               setKeyword(value)
-              if (!value && query.q) onChange({ q: undefined })
+              if (!value && term) onChange({ [field]: undefined })
             }}
           />
           <Button htmlType="submit" aria-label={t('common.search')} icon={<IconSearch />} />
@@ -93,37 +121,66 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
           value={query.taskId}
           onChange={(taskId) => onChange({ taskId })}
         />
-        <Select
-          allowClear
-          showSearch
-          aria-label={t('records.allTargets')}
-          placeholder={t('records.allTargets')}
-          style={{ width: 168 }}
-          options={targets}
-          value={query.storageTargetId}
-          onChange={(storageTargetId) => onChange({ storageTargetId })}
-        />
-        <Select
-          allowClear
-          aria-label={t('records.kind')}
-          placeholder={t('records.kind')}
-          style={{ width: 146 }}
-          options={backupKinds.map((value) => ({ value, label: t('records.' + value) }))}
-          value={query.backupKind}
-          onChange={(backupKind) => onChange({ backupKind })}
-        />
-        <Select
-          allowClear
-          aria-label={t('records.retention')}
-          placeholder={t('records.retention')}
-          style={{ width: 140 }}
-          options={[
-            { value: 'true', label: t('records.locked') },
-            { value: 'false', label: t('records.unlocked') },
-          ]}
-          value={query.locked?.toString()}
-          onChange={(locked) => onChange({ locked })}
-        />
+        {operation?.kind === 'restore' && (
+          <Select
+            allowClear
+            showSearch
+            aria-label={t('records.allNodes')}
+            placeholder={t('records.allNodes')}
+            style={{ width: 190 }}
+            options={[{ value: 0, label: t('backup.local') + ' (#0)' }, ...targets]}
+            value={operation.nodeId}
+            onChange={(nodeId) => onChange({ nodeId })}
+          />
+        )}
+        {operation?.kind === 'replication' && (
+          <Select
+            allowClear
+            showSearch
+            aria-label={t('records.destinations')}
+            placeholder={t('records.destinations')}
+            style={{ width: 190 }}
+            options={targets}
+            value={operation.destTargetId}
+            onChange={(destTargetId) => onChange({ destTargetId })}
+          />
+        )}
+        {backup && (
+          <>
+            {' '}
+            <Select
+              allowClear
+              showSearch
+              aria-label={t('records.allTargets')}
+              placeholder={t('records.allTargets')}
+              style={{ width: 168 }}
+              options={targets}
+              value={backup.storageTargetId}
+              onChange={(storageTargetId) => onChange({ storageTargetId })}
+            />
+            <Select
+              allowClear
+              aria-label={t('records.kind')}
+              placeholder={t('records.kind')}
+              style={{ width: 146 }}
+              options={backupKinds.map((value) => ({ value, label: t('records.' + value) }))}
+              value={backup.backupKind}
+              onChange={(backupKind) => onChange({ backupKind })}
+            />
+            <Select
+              allowClear
+              aria-label={t('records.retention')}
+              placeholder={t('records.retention')}
+              style={{ width: 140 }}
+              options={[
+                { value: 'true', label: t('records.locked') },
+                { value: 'false', label: t('records.unlocked') },
+              ]}
+              value={backup.locked?.toString()}
+              onChange={(locked) => onChange({ locked })}
+            />
+          </>
+        )}
       </div>
       <div className="bx-tools bx-record-dates">
         <RecordDates query={query} onChange={onChange} />

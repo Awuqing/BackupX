@@ -336,7 +336,11 @@
     "seconds": "{{count}} s",
     "total": "{{count}} records",
     "perPage": "{{count}} per page",
-    "filters": "Filters"
+    "filters": "Filters",
+    "sourceId": "Source backup ID",
+    "allNodes": "All execution nodes",
+    "destinations": "All destinations",
+    "invalidSource": "Enter a valid source backup ID"
   },
   "storage": {
     "title": "Storage",
