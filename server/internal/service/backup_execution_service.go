@@ -707,40 +707,34 @@ func (s *BackupExecutionService) acquireNodeSemaphore(ctx context.Context, nodeI
 // resolveDifferentialBase 为差异备份解析基线全量：仅本机（NodeID=0）文件任务且 BackupMode=differential 时生效。
 // 返回最近一次「成功、含清单、未超过 DiffFullIntervalDays」的全量记录 ID 及其清单；
 // 无合适基线（首次备份 / 最近全量已过期 / 清单缺失）时 ok=false，调用方回退为全量。
-func (s *BackupExecutionService) resolveDifferentialBase(ctx context.Context, task *model.BackupTask) (uint, backup.Manifest, bool) {
+func (s *BackupExecutionService) resolveDifferentialBase(ctx context.Context, task *model.BackupTask, logger *backup.ExecutionLogger) (uint, backup.Manifest, bool) {
 	if task.Type != model.BackupTaskTypeFile || task.NodeID != 0 || !strings.EqualFold(task.BackupMode, model.BackupModeDifferential) {
 		return 0, backup.Manifest{}, false
 	}
-	records, err := s.records.ListSuccessfulByTask(ctx, task.ID)
+	full, err := s.records.LatestFull(ctx, task.ID, task.NodeID)
 	if err != nil {
+		logger.Warnf("获取差异基线失败，本次执行全量备份：%v", err)
+		return 0, backup.Manifest{}, false
+	}
+	if full == nil || strings.TrimSpace(full.StoragePath) == "" || strings.TrimSpace(full.Manifest) == "" {
 		return 0, backup.Manifest{}, false
 	}
 	intervalDays := task.DiffFullIntervalDays
 	if intervalDays <= 0 {
 		intervalDays = 7
 	}
-	cutoff := time.Now().Add(-time.Duration(intervalDays) * 24 * time.Hour)
-	for i := range records {
-		rec := records[i]
-		if rec.BackupKind != model.BackupKindFull || rec.NodeID != task.NodeID || strings.TrimSpace(rec.StoragePath) == "" {
-			continue
-		}
-		// 最近的全量已超过强制全量间隔 → 触发新全量，限制差异链跨度与单个差异体积。
-		if rec.StartedAt.Before(cutoff) {
-			return 0, backup.Manifest{}, false
-		}
-		// 列表查询已省略 Manifest 列，这里按需单独加载最近全量的清单（FindByID 含 Manifest）。
-		full, ferr := s.records.FindByID(ctx, rec.ID)
-		if ferr != nil || full == nil || strings.TrimSpace(full.Manifest) == "" {
-			return 0, backup.Manifest{}, false
-		}
-		manifest, decErr := backup.DecodeManifest([]byte(full.Manifest))
-		if decErr != nil || len(manifest.Entries) == 0 {
-			return 0, backup.Manifest{}, false
-		}
-		return rec.ID, manifest, true
+	if full.StartedAt.Before(time.Now().UTC().AddDate(0, 0, -intervalDays)) {
+		return 0, backup.Manifest{}, false
 	}
-	return 0, backup.Manifest{}, false
+	manifest, err := backup.DecodeManifest([]byte(full.Manifest))
+	if err != nil {
+		logger.Warnf("读取全量清单失败，本次执行全量备份：%v", err)
+		return 0, backup.Manifest{}, false
+	}
+	if len(manifest.Entries) == 0 {
+		return 0, backup.Manifest{}, false
+	}
+	return full.ID, manifest, true
 }
 
 type repositoryTaskResult struct {
@@ -993,7 +987,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		return
 	}
 	// 差异备份：解析基线全量，命中则切换为差异模式（仅本机文件任务）。
-	if baseID, baseManifest, ok := s.resolveDifferentialBase(ctx, task); ok {
+	if baseID, baseManifest, ok := s.resolveDifferentialBase(ctx, task, logger); ok {
 		spec.Differential = true
 		spec.BaseManifest = baseManifest
 		baseRecordID = baseID
