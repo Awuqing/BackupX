@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -19,25 +20,33 @@ func (r *SQLiteRunner) Type() string {
 	return "sqlite"
 }
 
-func (r *SQLiteRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*RunResult, error) {
-	dbPath := filepath.Clean(strings.TrimSpace(task.Database.Path))
-	if dbPath == "" {
+func (r *SQLiteRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (*RunResult, error) {
+	if strings.TrimSpace(task.Database.Path) == "" {
 		return nil, fmt.Errorf("sqlite database path is required")
 	}
-	if _, err := os.Stat(dbPath); err != nil {
-		return nil, fmt.Errorf("stat sqlite database: %w", err)
-	}
-	tempDir, artifactPath, err := createTempArtifact(task.TempDir, task.Name, strings.TrimPrefix(filepath.Ext(dbPath), "."))
+	dbPath, err := filepath.Abs(strings.TrimSpace(task.Database.Path))
 	if err != nil {
 		return nil, err
 	}
-	if filepath.Ext(artifactPath) == "." || filepath.Ext(artifactPath) == "" {
-		artifactPath += ".sqlite"
+	info, err := os.Stat(dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("stat sqlite database: %w", err)
 	}
-	if err := copyFile(dbPath, artifactPath); err != nil {
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return nil, fmt.Errorf("expected a non-empty SQLite database file")
+	}
+	ext := strings.TrimPrefix(filepath.Ext(dbPath), ".")
+	if ext == "" {
+		ext = "sqlite"
+	}
+	tempDir, artifactPath, err := createTempArtifact(task.TempDir, task.Name, ext)
+	if err != nil {
 		return nil, err
 	}
-	writer.WriteLine("SQLite 备份文件已复制")
+	if err := sqliteSnapshot(ctx, dbPath, artifactPath); err != nil {
+		return nil, errors.Join(err, os.RemoveAll(tempDir))
+	}
+	writer.WriteLine("SQLite 在线快照已完成")
 	return &RunResult{ArtifactPath: artifactPath, FileName: filepath.Base(artifactPath), TempDir: tempDir}, nil
 }
 

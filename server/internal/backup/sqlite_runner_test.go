@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -66,4 +67,35 @@ func TestSQLiteRunnerRunAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectSQLiteRow(t, dbPath, "sqlite-data")
+}
+
+func TestSQLiteRunnerIncludesCommittedWALOnly(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "账本 #1.db")
+	db := sqliteFixture(t, source)
+	execSQLite(t, db, "PRAGMA journal_mode=WAL")
+	execSQLite(t, db, "PRAGMA wal_autocheckpoint=0")
+	execSQLite(t, db, "CREATE TABLE entries(value TEXT); INSERT INTO entries(rowid,value) VALUES (42,'initial')")
+	execSQLite(t, db, "PRAGMA wal_checkpoint(TRUNCATE)")
+	execSQLite(t, db, "UPDATE entries SET value='committed'")
+	if info, err := os.Stat(source + "-wal"); err != nil || info.Size() <= 32 {
+		t.Fatalf("expected nonempty WAL: %v", err)
+	}
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(t.Context(), "UPDATE entries SET value='uncommitted'"); err != nil {
+		t.Fatal(err)
+	}
+	task := TaskSpec{Name: "WAL", Type: "sqlite", TempDir: dir, Database: DatabaseSpec{Path: source}}
+	snapshot, runErr := NewSQLiteRunner().Run(t.Context(), task, NopLogWriter{})
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	expectSQLiteRow(t, snapshot.ArtifactPath, "committed")
+	expectSQLiteRow(t, source, "committed")
 }
