@@ -123,7 +123,11 @@
       "AUTH_EMAIL_REQUIRED": "No email address is configured for this account",
       "AUTH_PHONE_REQUIRED": "No phone number is configured for this account",
       "AUTH_WEBAUTHN_NOT_ENABLED": "No passkey is configured for this account"
-    }
+    },
+    "passwordRenewed": "Password changed. Sign in again.",
+    "mfaRenewed": "MFA reset. Sign in again.",
+    "passwordRenewHint": "Changing the password signs this account out on every device.",
+    "mfaResetHint": "Resetting removes MFA and trusted devices and signs the user out. A password alone will be enough to sign in."
   },
   "dashboard": {
     "title": "Dashboard",

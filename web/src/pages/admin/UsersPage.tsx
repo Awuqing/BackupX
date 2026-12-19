@@ -18,6 +18,7 @@ import {
 } from '@arco-design/web-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import { AdminDataSection } from '../../components/admin/AdminDataSection'
 import {
   AdminRoleSelect,
@@ -64,6 +65,7 @@ function createEmpty(): UserUpsertPayload {
 }
 
 export function UsersPage() {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const user = useAuthStore((state) => state.user)
   const setUser = useAuthStore((state) => state.setUser)
@@ -138,6 +140,7 @@ export function UsersPage() {
   }
 
   async function handleSubmit() {
+    const session = useAuthStore.getState().token
     const payload: UserUpsertPayload = {
       ...draft,
       username: draft.username.trim(),
@@ -162,9 +165,13 @@ export function UsersPage() {
     try {
       if (editing) {
         const updated = await updateUser(editing.id, payload)
+        if (useAuthStore.getState().token !== session) return
         if (updated.id === user?.id) {
           if (payload.password?.trim()) {
             clearTrustedDeviceToken(updated.username)
+            Message.success(t('auth.passwordRenewed'))
+            useAuthStore.getState().logout()
+            return
           }
           setUser(updated)
         }
@@ -196,12 +203,16 @@ export function UsersPage() {
   }
 
   async function handleResetTwoFactor(item: UserSummary) {
+    const session = useAuthStore.getState().token
     setRowAction(`mfa:${item.id}`)
     try {
       const updated = await resetUserTwoFactor(item.id)
+      if (useAuthStore.getState().token !== session) return
       if (updated.id === user?.id) {
         clearTrustedDeviceToken(updated.username)
-        setUser(updated)
+        Message.success(t('auth.mfaRenewed'))
+        useAuthStore.getState().logout()
+        return
       }
       Message.success('MFA 已重置')
       await load()
@@ -422,7 +433,7 @@ export function UsersPage() {
                   {row.mfaEnabled ? (
                     <Popconfirm
                       title={`确定重置用户「${row.username}」的全部 MFA 配置？`}
-                      content="重置后，该用户可仅凭密码登录。"
+                      content={t('auth.mfaResetHint')}
                       onOk={() => handleResetTwoFactor(row)}
                     >
                       <Button
@@ -523,10 +534,12 @@ export function UsersPage() {
           </Grid.Row>
           <Form.Item label={editing ? '新密码（留空不修改）' : '初始密码'} required={!editing}>
             <Input.Password
+              autoComplete="new-password"
               value={draft.password}
               placeholder="至少 8 个字符"
               onChange={(value) => setDraft({ ...draft, password: value })}
             />
+            {editing && <span className="admin-form-note">{t('auth.passwordRenewHint')}</span>}
           </Form.Item>
           <Grid.Row gutter={16}>
             <Grid.Col span={12}>
