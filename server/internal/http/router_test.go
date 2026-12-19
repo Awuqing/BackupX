@@ -213,6 +213,46 @@ func findCookie(cookies []*http.Cookie, name string) *http.Cookie {
 	return nil
 }
 
+func TestSchedulePreviewIsAuthenticatedAndReadOnly(t *testing.T) {
+	router, auth := newTestHTTPRouter(t)
+	session, err := auth.Setup(context.Background(), service.SetupInput{Username: "admin", Password: "password-123", DisplayName: "Admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := func(body string, authorized bool) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/backup/tasks/schedule-preview", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		if authorized {
+			req.Header.Set("Authorization", "Bearer "+session.Token)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := request("{}", false); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unexpected unauthenticated response: %d", rec.Code)
+	}
+	for _, bad := range []string{`{"cronExpr":"TZ=UTC"}`, `{"cronExpr":"0 1 30 2 *"}`, `{"maintenanceWindows":"days=bad,time=11:00-12:00"}`} {
+		if rec := request(bad, true); rec.Code != http.StatusBadRequest {
+			t.Fatalf("invalid input accepted: %s", bad)
+		}
+	}
+	rec := request(`{"cronExpr":"0 2 * * *","maintenanceWindows":"time=10:00-20:00"}`, true)
+	var result struct{ Data []service.ScheduledTrigger }
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != http.StatusOK || len(result.Data) != 5 || !result.Data[0].OutsideWindow || !result.Data[4].At.After(result.Data[0].At) {
+		t.Fatalf("unexpected schedule: %v %s", err, rec.Body.String())
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/backup/tasks", nil)
+	req.Header.Set("Authorization", "Bearer "+session.Token)
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	var list struct{ Data []service.BackupTaskSummary }
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || rec.Code != http.StatusOK || len(list.Data) != 0 {
+		t.Fatalf("preview created a task: %v %d", err, rec.Code)
+	}
+}
+
 func TestCreateDistinguishesOmittedEnabledFromExplicitFalse(t *testing.T) {
 	router, auth := newTestHTTPRouter(t)
 	session, err := auth.Setup(context.Background(), service.SetupInput{Username: "admin", Password: "password-123", DisplayName: "Admin"})

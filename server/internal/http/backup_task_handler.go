@@ -63,6 +63,20 @@ func (h *BackupTaskHandler) Get(c *gin.Context) {
 	response.Success(c, item)
 }
 
+func (h *BackupTaskHandler) PreviewSchedule(c *gin.Context) {
+	var input service.SchedulePreviewInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.Error(c, apperror.BadRequest("BACKUP_TASK_INVALID", "请检查 Cron 和维护窗口的格式与长度", err))
+		return
+	}
+	items, err := service.PreviewTaskSchedule(input)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, items)
+}
+
 func (h *BackupTaskHandler) Create(c *gin.Context) {
 	input := service.BackupTaskUpsertInput{Enabled: true}
 	if err := c.ShouldBindJSON(&input); err != nil {

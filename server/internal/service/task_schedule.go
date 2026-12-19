@@ -18,6 +18,11 @@ type ScheduledTrigger struct {
 	OutsideWindow bool      `json:"outsideWindow"`
 }
 
+// PreviewTaskSchedule 从当前服务器时间估算，不保存任务、不向调度器注册条目。
+func PreviewTaskSchedule(input SchedulePreviewInput) ([]ScheduledTrigger, error) {
+	return scheduleTriggers(input.CronExpr, input.MaintenanceWindows, time.Now(), 5, "")
+}
+
 func validateTaskSchedule(expr string, verify bool, verifyExpr string, windows string) error {
 	now := time.Now()
 	if _, err := scheduleTriggers(expr, windows, now, 1, "备份"); err != nil {
