@@ -167,3 +167,43 @@ func TestSQLiteRunnerRestoreValidatesBeforeReplacingAndHandlesWAL(t *testing.T) 
 		t.Fatalf("temporary files: %v %v", files, err)
 	}
 }
+
+func TestSQLiteRunnerMultiStepAndCleanup(t *testing.T) {
+	dir := t.TempDir()
+	task := TaskSpec{Name: "snapshot", Type: "sqlite", TempDir: dir, Database: DatabaseSpec{Path: filepath.Join(dir, "ledger")}}
+	runner := NewSQLiteRunner()
+	db := sqliteFixture(t, task.Database.Path)
+	execSQLite(t, db, "PRAGMA page_size=1024")
+	execSQLite(t, db, "CREATE TABLE entries(value TEXT); INSERT INTO entries(rowid,value) VALUES (42,'row'); INSERT INTO entries(value) VALUES(zeroblob(1048576))")
+	stopped, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := runner.Run(stopped, task, NopLogWriter{}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled: %v", err)
+	}
+	invalid := task
+	invalid.Database.Path = filepath.Join(dir, "not-a-database")
+	if err := os.WriteFile(invalid.Database.Path, []byte("invalid content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.Run(t.Context(), invalid, NopLogWriter{}); err == nil {
+		t.Fatal("invalid database accepted")
+	}
+	if files, err := filepath.Glob(filepath.Join(dir, "backupx-run-*")); err != nil || len(files) > 0 {
+		t.Fatalf("unexpected temporary directories: %v %v", files, err)
+	}
+	snapshot, err := runner.Run(t.Context(), task, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Ext(snapshot.ArtifactPath) != ".sqlite" {
+		t.Fatal("no default extension")
+	}
+	if _, err := VerifySQLiteIntegrity(t.Context(), snapshot.ArtifactPath); err != nil {
+		t.Fatal(err)
+	}
+	copyDB := sqliteFixture(t, snapshot.ArtifactPath)
+	var size int
+	if err := copyDB.QueryRowContext(t.Context(), "SELECT length(value) FROM entries WHERE rowid=43").Scan(&size); err != nil || size != 1048576 {
+		t.Fatalf("last row size=%d: %v", size, err)
+	}
+}
