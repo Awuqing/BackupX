@@ -593,10 +593,21 @@ func TestAuthServiceChangingOTPRecipientClearsPendingCode(t *testing.T) {
 		t.Fatalf("Update: %v", err)
 	}
 
+	_, deliveries, _, _, _, _ := newDashboardNotificationTestDeps(t)
+	deliveries.registry.Register(&fakeNotifier{typeName: "email"})
+	mail, err := deliveries.Create(t.Context(), NotificationUpsertInput{Name: "mail", Type: "email", Enabled: true, Config: map[string]any{"host": "mail.invalid", "port": 465}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := deliveries.SetLoginOTP(t.Context(), mail.ID, assignLoginOTP(mail, "mail.invalid:465", 0)); err != nil {
+		t.Fatal(err)
+	}
+	svc.SetNotificationService(deliveries)
+	enabled := true
 	updated, err := svc.ConfigureOutOfBandOTP(context.Background(), "1", OTPConfigInput{
 		CurrentPassword: "password-123",
 		Channel:         "email",
-		Enabled:         true,
+		Enabled:         &enabled,
 		Email:           "new@example.com",
 	})
 	if err != nil {
