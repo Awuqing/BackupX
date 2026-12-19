@@ -88,11 +88,12 @@ type ExportPayload struct {
 
 // ImportResult 导入单条结果，best-effort。
 type ImportResult struct {
-	Name    string `json:"name"`
-	TaskID  uint   `json:"taskId,omitempty"`
-	Success bool   `json:"success"`
-	Error   string `json:"error,omitempty"`
-	Skipped bool   `json:"skipped,omitempty"`
+	Position int    `json:"position"`
+	Name     string `json:"name"`
+	TaskID   uint   `json:"taskId,omitempty"`
+	Success  bool   `json:"success"`
+	Error    string `json:"error,omitempty"`
+	Skipped  bool   `json:"skipped,omitempty"`
 }
 
 // Export 导出当前全部任务为 JSON。
@@ -148,83 +149,6 @@ func (s *TaskExportService) Export(ctx context.Context, taskIDs []uint) (*Export
 		Tasks:      exported,
 		Notice:     "敏感字段（数据库密码、存储凭证）已排除，导入时按名称匹配节点和存储目标，数据库密码需重新填写。",
 	}, nil
-}
-
-// Import 批量导入任务。best-effort：单条失败不阻断。
-// 冲突策略：任务名重复则跳过（不覆盖）。
-func (s *TaskExportService) Import(ctx context.Context, payload ExportPayload) ([]ImportResult, error) {
-	// 预加载所有命名 → ID 映射
-	targetsByName := map[string]uint{}
-	if all, err := s.targets.List(ctx); err == nil {
-		for _, t := range all {
-			targetsByName[t.Name] = t.ID
-		}
-	}
-	nodesByName := map[string]uint{}
-	if all, err := s.nodes.List(ctx); err == nil {
-		for _, n := range all {
-			nodesByName[n.Name] = n.ID
-		}
-	}
-	tasksByName := map[string]uint{}
-	existing, err := s.taskRepo.List(ctx, repository.BackupTaskListOptions{})
-	if err != nil {
-		return nil, apperror.Internal("TASK_IMPORT_LIST_FAILED", "无法读取当前任务列表", err)
-	}
-	for _, t := range existing {
-		tasksByName[t.Name] = t.ID
-	}
-	results := make([]ImportResult, 0, len(payload.Tasks))
-	// 两阶段：先创建所有任务（忽略 DependsOn），再更新依赖
-	created := map[string]uint{}
-	for _, t := range payload.Tasks {
-		if t.Name == "" {
-			continue
-		}
-		if _, dup := tasksByName[t.Name]; dup {
-			results = append(results, ImportResult{Name: t.Name, Skipped: true, Success: true, Error: "已存在同名任务，跳过"})
-			continue
-		}
-		input := s.toUpsertInput(t, targetsByName, nodesByName, nil)
-		detail, err := s.tasks.Create(ctx, input)
-		if err != nil {
-			results = append(results, ImportResult{Name: t.Name, Success: false, Error: appErrorMessage(err)})
-			continue
-		}
-		created[t.Name] = detail.ID
-		tasksByName[t.Name] = detail.ID
-		results = append(results, ImportResult{Name: t.Name, TaskID: detail.ID, Success: true})
-	}
-	// 第二阶段：依赖链接（上游任务名 → 新 ID）
-	for _, t := range payload.Tasks {
-		if len(t.DependsOnTaskNames) == 0 {
-			continue
-		}
-		id, ok := created[t.Name]
-		if !ok {
-			continue
-		}
-		deps := []uint{}
-		for _, name := range t.DependsOnTaskNames {
-			if depID, ok := tasksByName[name]; ok && depID != id {
-				deps = append(deps, depID)
-			}
-		}
-		if len(deps) == 0 {
-			continue
-		}
-		input := s.toUpsertInput(t, targetsByName, nodesByName, deps)
-		if _, err := s.tasks.Update(ctx, id, input); err != nil {
-			// 已创建但依赖更新失败：降级为 warning，不影响任务本体
-			for idx := range results {
-				if results[idx].Name == t.Name {
-					results[idx].Error = fmt.Sprintf("任务已创建，但依赖更新失败: %s", appErrorMessage(err))
-					break
-				}
-			}
-		}
-	}
-	return results, nil
 }
 
 func (s *TaskExportService) toExported(item *model.BackupTask, targetNames, nodeNames, taskNames map[uint]string) (ExportedTask, error) {
@@ -329,7 +253,7 @@ func (s *TaskExportService) toUpsertInput(t ExportedTask, targetsByName, nodesBy
 		DBUser:                  t.DBUser,
 		DBName:                  t.DBName,
 		DBPath:                  t.DBPath,
-		ExtraConfig:             t.ExtraConfig,
+		ExtraConfig:             transferableOptions(t.Type, t.ExtraConfig),
 		StorageTargetIDs:        idsFromNames(t.StorageTargetNames, targetsByName),
 		ReplicationTargetIDs:    idsFromNames(t.ReplicationTargetNames, targetsByName),
 		NodeID:                  nodesByName[t.NodeName],
