@@ -255,7 +255,9 @@ export function RestoreConfirmModal({
                     : checkpoint
                       ? 'restoreDialog.pitrWarning'
                       : record.backupKind === 'differential'
-                        ? 'restoreDialog.diffWarning'
+                        ? selectedPaths
+                          ? 'restoreDialog.partialDiffWarning'
+                          : 'restoreDialog.diffWarning'
                         : 'restoreDialog.warning',
               )}
             />

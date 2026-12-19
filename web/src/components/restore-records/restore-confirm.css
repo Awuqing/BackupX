@@ -11,6 +11,7 @@
 }
 .bx-restore-body {
   display: grid;
+  grid-auto-rows: max-content;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   overflow-wrap: anywhere;

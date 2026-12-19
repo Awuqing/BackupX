@@ -728,7 +728,8 @@
     "fileName": "New database path",
     "newPath": "Use an absolute path for a new file, distinct from the original database and its journals.",
     "safeCopy": "The verified snapshot will be restored to a separate file. The original is preserved. Recovery stops if the destination exists.",
-    "originalWarning": "Restoring replaces the original database contents. Stop application writes and keep a current copy first."
+    "originalWarning": "Restoring replaces the original database contents. Stop application writes and keep a current copy first.",
+    "partialDiffWarning": "Only selected paths are restored from the baseline. Changes and deletions apply within that selection. Back up the destination first."
   },
   "contents": {
     "title": "Backup contents #{{id}}",
