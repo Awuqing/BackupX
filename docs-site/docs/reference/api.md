@@ -74,7 +74,7 @@ Viewers can use read endpoints except node filesystem browsing. Operators can ru
 | `GET` | `/api/auth/trusted-devices` | Auth | List trusted devices |
 | `DELETE` | `/api/auth/trusted-devices/:id` | Auth | Revoke a trusted device |
 
-Use an interactive JWT, not an automation API key, for account-security endpoints.
+Use an interactive JWT for account security. Once the password is accepted, `AUTH_2FA_REQUIRED` and `AUTH_2FA_INVALID` responses can include the booleans `totp`, `passkey`, `email`, `sms` and `deliveryUnavailable` in `data`. No contact details are included. The trusted-device list marks a matching browser with `current: true`. Removing trust does not revoke an active session. Send an explicit `enabled` boolean for OTP configuration. Disabling a method leaves its contact address in place.
 
 ## System and storage targets
 
@@ -215,7 +215,8 @@ Compliance requests accept `days` from 1 to 365 (default 30). Verification evide
 | `GET` | `/api/notifications` | Auth | List notification channels |
 | `GET` | `/api/notifications/:id` | Auth | Read a channel |
 | `POST` | `/api/notifications` | Operator | Create a channel |
-| `PUT` | `/api/notifications/:id` | Operator | Update a channel |
+| `PUT` | `/api/notifications/:id` | Operator | Update an unassigned channel |
+| `PUT` | `/api/notifications/:id/login-otp` | Admin | Assign or remove a sign-in delivery channel |
 | `DELETE` | `/api/notifications/:id` | Operator | Delete a channel |
 | `POST` | `/api/notifications/test` | Operator | Test an unsaved configuration |
 | `POST` | `/api/notifications/:id/test` | Operator | Test a saved channel |
@@ -233,6 +234,12 @@ Compliance requests accept `days` from 1 to 365 (default 30). Verification evide
 | `DELETE` | `/api/api-keys/:id` | Admin | Revoke an API key |
 
 The settings response exposes only public console fields (`site_name`, `language`, `timezone`, `backup_notification_enabled`, `bandwidth_limit`, `audit_retention_days`). Audit webhook URL and secret are write-only. API key creation accepts `ttlHours` from 0 to 87600. Zero or omission means no expiry. The console starts with a 30-day viewer key. Revoking a user's sessions leaves independent API keys, the password and MFA configuration in place.
+
+### Sign-in delivery assignment
+
+The channel list includes `loginOtp`. For `PUT /api/notifications/:id/login-otp`, send `enabled` (boolean), `previousId` (the currently assigned ID of the same type, or 0) and `expectedUpdatedAt` (the exact timestamp from the target row). Assignment also requires `endpoint` matching the saved SMTP `host:port` or full HTTPS SMS gateway URL. Send it only in the JSON body. Unassignment uses the current channel ID for both the path and `previousId`.
+
+Changing an assigned channel through ordinary edit or delete, using a stale revision or unassigning a method in use returns HTTP 409. A replacement can switch the assignment directly. See [Notifications](../features/notifications).
 
 ## Audit, events, search, and discovery
 

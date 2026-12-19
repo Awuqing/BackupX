@@ -74,7 +74,7 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 | `GET` | `/api/auth/trusted-devices` | 已认证 | 列出可信设备 |
 | `DELETE` | `/api/auth/trusted-devices/:id` | 已认证 | 撤销可信设备 |
 
-账号安全端点应使用交互式 JWT，不应使用自动化 API Key。
+账号安全端点使用交互式 JWT。密码验证通过后，`AUTH_2FA_REQUIRED` 和 `AUTH_2FA_INVALID` 响应可在 `data` 中返回 `totp`、`passkey`、`email`、`sms` 和 `deliveryUnavailable` 五个布尔值，不含联系方式。可信设备列表用 `current: true` 标明与当前浏览器匹配的设备。移除信任不会结束现有会话。配置验证码时需显式传入布尔值 `enabled`，停用后保留原联系方式。
 
 ## 系统与存储目标
 
@@ -215,7 +215,8 @@ Master 本机的文件备份可先查看 `contents`，再按归档内的实际�
 | `GET` | `/api/notifications` | 已认证 | 通知渠道列表 |
 | `GET` | `/api/notifications/:id` | 已认证 | 读取渠道 |
 | `POST` | `/api/notifications` | 运维 | 创建渠道 |
-| `PUT` | `/api/notifications/:id` | 运维 | 更新渠道 |
+| `PUT` | `/api/notifications/:id` | 运维 | 更新未绑定的渠道 |
+| `PUT` | `/api/notifications/:id/login-otp` | 管理员 | 指定或解除登录投递渠道 |
 | `DELETE` | `/api/notifications/:id` | 运维 | 删除渠道 |
 | `POST` | `/api/notifications/test` | 运维 | 测试未保存配置 |
 | `POST` | `/api/notifications/:id/test` | 运维 | 测试已保存渠道 |
@@ -233,6 +234,12 @@ Master 本机的文件备份可先查看 `contents`，再按归档内的实际�
 | `DELETE` | `/api/api-keys/:id` | 管理员 | 撤销 API Key |
 
 设置响应仅含控制台可读字段（`site_name`、`language`、`timezone`、`backup_notification_enabled`、`bandwidth_limit`、`audit_retention_days`）。审计 Webhook 的地址和密钥只写。创建 API Key 时 `ttlHours` 范围为 0 至 87600，填 0 或省略表示长期有效。控制台默认选择 30 天的只读密钥。结束用户登录会保留独立 API Key、密码及 MFA 配置。
+
+### 登录投递绑定
+
+渠道列表返回 `loginOtp`。调用 `PUT /api/notifications/:id/login-otp` 时，传入布尔值 `enabled`、`previousId`（同类型当前绑定 ID，未绑定填 0）和 `expectedUpdatedAt`（目标行原始时间戳）。指定渠道还要提交 `endpoint`，须匹配已保存的 SMTP `主机:端口` 或完整的 HTTPS 短信网关地址。请只在 JSON 请求体中传递地址。解除时，路径 ID 和 `previousId` 都填当前渠道 ID。
+
+普通编辑或删除已绑定渠道、使用过期版本、解除仍有账号使用的绑定均返回 HTTP 409。可以直接指定新渠道完成替换。详见[通知配置](../features/notifications)。
 
 ## 审计、事件、搜索与发现
 
