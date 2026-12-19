@@ -153,6 +153,8 @@ export function BackupTaskFormDrawer({
   const browseNodeId = hasPool ? undefined : draft.nodeId || localNodeId
   const mysqlPitrEnabled = draft.type === 'mysql' && draft.extraConfig?.mysqlPitr === true
   const canVerify = supportsVerification(draft.type, mysqlPitrEnabled)
+  const keepsPassword =
+    initialValue?.type === draft.type && initialValue.maskedFields?.includes('dbPassword')
 
   useEffect(() => {
     if (!visible) {
@@ -269,7 +271,7 @@ export function BackupTaskFormDrawer({
       verifyEnabled: supportsVerification(value) && current.verifyEnabled,
       verifyMode: supportsDeepMode(value) ? current.verifyMode : 'quick',
       dbUser: isDatabaseBackupTask(value) ? current.dbUser : '',
-      dbPassword: isDatabaseBackupTask(value) ? current.dbPassword : '',
+      dbPassword: '',
       dbName: '',
       dbPath: value === 'sqlite' ? current.dbPath : '',
       // 切换到 SAP HANA 时初始化扩展配置；切换到其他类型时清空
@@ -344,7 +346,7 @@ export function BackupTaskFormDrawer({
       if (!value.dbUser.trim()) {
         return '请输入数据库用户名'
       }
-      if (!initialValue?.maskedFields?.includes('dbPassword') && !value.dbPassword.trim()) {
+      if (!keepsPassword && (!value.dbPassword.trim() || value.dbPassword.trim() === '********')) {
         return '请输入数据库密码'
       }
       if (!mysqlPitrEnabled && !value.dbName.trim()) {
@@ -588,12 +590,10 @@ export function BackupTaskFormDrawer({
             <div>
               <Typography.Text>数据库密码</Typography.Text>
               <Input.Password
+                aria-label="数据库密码"
+                autoComplete="new-password"
                 value={draft.dbPassword}
-                placeholder={
-                  initialValue?.maskedFields?.includes('dbPassword')
-                    ? '留空表示保持原密码'
-                    : '请输入数据库密码'
-                }
+                placeholder={keepsPassword ? '留空表示保持原密码' : '请输入数据库密码'}
                 onChange={(value) => updateDraft({ dbPassword: value })}
               />
             </div>
