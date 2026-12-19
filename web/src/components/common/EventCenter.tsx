@@ -25,6 +25,7 @@ const colors = { success: 'green', error: 'red', warning: 'orange' }
 const destinations = [
   ['restoreId', '/restore/records', 'restoreRecords'],
   ['verifyId', '/verify/records', 'verification'],
+  ['replicationId', '/replication/records', 'replication'],
   ['recordId', '/backup/records', 'backupRecords'],
   ['backupRecordId', '/backup/records', 'backupRecords'],
   ['storageTargetId', '/storage-targets', 'storageTargets'],

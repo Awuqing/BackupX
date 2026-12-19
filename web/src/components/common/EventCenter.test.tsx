@@ -21,15 +21,21 @@ it('filters attention items, links the most specific resource and clears the ses
     fields: { verifyId: 9, backupRecordId: 7, taskId: 3 },
   })
   addEvent({ ...event, type: 'agent_outdated', fields: { nodeId: '1&x=2' } })
+  addEvent({
+    ...event,
+    type: 'replication_failed',
+    fields: { replicationId: 18, backupRecordId: 7, taskId: 3 },
+  })
   render(
     <MemoryRouter>
       <EventCenter />
     </MemoryRouter>,
   )
-  fireEvent.click(screen.getByRole('button', { name: '实时事件 (3)' }))
+  fireEvent.click(screen.getByRole('button', { name: '实时事件 (4)' }))
   expect(useEventStore.getState().unreadCount).toBe(0)
   expect(screen.getByText('已连接')).toBeInTheDocument()
   expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+    '/replication/records?replicationId=18',
     '/verify/records?verifyId=9',
     '/backup/records?recordId=7',
   ])
