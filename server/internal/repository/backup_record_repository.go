@@ -67,6 +67,7 @@ type BackupRecordRepository interface {
 	StorageUsage(context.Context) ([]BackupStorageUsageItem, error)
 	TargetRecordUsage(context.Context, uint) (count int64, size int64, err error)
 	NodeRunsSince(context.Context, time.Time) ([]NodeRunTotals, error)
+	RunningNodeCounts(context.Context) (map[uint]int64, error)
 }
 
 type GormBackupRecordRepository struct {
@@ -279,6 +280,24 @@ func (r *GormBackupRecordRepository) TimelineSince(ctx context.Context, since ti
 		return nil, err
 	}
 	return items, nil
+}
+
+// RunningNodeCounts 为一次节点池调度提供同一时刻的负载，不读取任何备份内容。
+func (r *GormBackupRecordRepository) RunningNodeCounts(ctx context.Context) (map[uint]int64, error) {
+	var rows []struct {
+		NodeID uint
+		Total  int64
+	}
+	if err := r.db.WithContext(ctx).Model(&model.BackupRecord{}).
+		Select("node_id, COUNT(*) AS total").Where("status = ?", model.BackupRecordStatusRunning).
+		Group("node_id").Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	counts := make(map[uint]int64, len(rows))
+	for _, row := range rows {
+		counts[row.NodeID] = row.Total
+	}
+	return counts, nil
 }
 
 // NodeRunsSince 按实际执行节点统计，耗时与文件大小只计入成功的备份。

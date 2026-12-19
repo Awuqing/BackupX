@@ -48,7 +48,7 @@ func TestSelectPoolNode_PicksLeastLoaded(t *testing.T) {
 	}
 	svc := &BackupExecutionService{
 		nodeRepo: &nodeRepoStub{nodes: nodes},
-		records:  nil, // 触发 countRunningOnNode 返回 0，节点并列时按 ID 升序
+		records:  nil, // 节点负载并列时按 ID 升序
 	}
 	chosen, err := svc.selectPoolNode(context.Background(), "db")
 	if err != nil {
@@ -56,6 +56,24 @@ func TestSelectPoolNode_PicksLeastLoaded(t *testing.T) {
 	}
 	if chosen == nil || chosen.ID != 1 {
 		t.Fatalf("expected node-a (ID=1), got %#v", chosen)
+	}
+}
+
+func TestSelectPoolNodeIncludesImplicitMasterLoad(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, _, records, _, _ := newExecutionTestServices(t)
+	svc.nodeRepo = &nodeRepoStub{nodes: []model.Node{
+		{ID: 1, IsLocal: true, Status: model.NodeStatusOnline, Labels: "db"},
+		{ID: 2, Status: model.NodeStatusOnline, Labels: "db"},
+	}}
+	for nodeID, status := range map[uint]string{0: "running", 2: "success"} {
+		if err := records.Create(ctx, &model.BackupRecord{NodeID: nodeID, TaskID: 1, StorageTargetID: 1, Status: status}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chosen, err := svc.selectPoolNode(ctx, "db")
+	if err != nil || chosen == nil || chosen.ID != 2 {
+		t.Fatalf("expected idle remote node, got %+v, %v", chosen, err)
 	}
 }
 

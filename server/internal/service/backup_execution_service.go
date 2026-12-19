@@ -588,35 +588,31 @@ func (s *BackupExecutionService) selectPoolNode(ctx context.Context, poolTag str
 		return nil, apperror.BadRequest("NODE_POOL_EMPTY",
 			fmt.Sprintf("节点池 %q 下无在线节点，任务无法调度", poolTag), nil)
 	}
+	if len(candidates) == 1 {
+		return candidates[0], nil
+	}
+	var counts map[uint]int64
+	if s.records != nil {
+		counts, err = s.records.RunningNodeCounts(ctx)
+		if err != nil {
+			return nil, apperror.Internal("NODE_LOAD_FAILED", "无法读取节点池运行负载", err)
+		}
+	}
+	load := func(node *model.Node) int64 {
+		running := counts[node.ID]
+		if node.IsLocal && node.ID != 0 {
+			running += counts[0]
+		}
+		return running
+	}
 	// 运行中记录数越少越优先。并列按 ID 升序（稳定、可预期）。
 	best := candidates[0]
-	bestLoad := s.countRunningOnNode(ctx, best.ID)
 	for _, n := range candidates[1:] {
-		load := s.countRunningOnNode(ctx, n.ID)
-		if load < bestLoad || (load == bestLoad && n.ID < best.ID) {
+		if load(n) < load(best) || (load(n) == load(best) && n.ID < best.ID) {
 			best = n
-			bestLoad = load
 		}
 	}
 	return best, nil
-}
-
-// countRunningOnNode 近似返回节点当前 running 记录数。失败按 0 处理（不影响功能，仅退化调度精度）。
-func (s *BackupExecutionService) countRunningOnNode(ctx context.Context, nodeID uint) int {
-	if s.records == nil {
-		return 0
-	}
-	items, err := s.records.List(ctx, repository.BackupRecordListOptions{Status: model.BackupRecordStatusRunning})
-	if err != nil {
-		return 0
-	}
-	count := 0
-	for i := range items {
-		if items[i].NodeID == nodeID {
-			count++
-		}
-	}
-	return count
 }
 
 // effectiveBandwidth 返回当前上下文应用的带宽限速字符串。
