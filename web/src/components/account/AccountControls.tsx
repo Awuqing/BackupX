@@ -68,7 +68,7 @@ export function AccountControls({ user }: AccountControlsProps) {
       {passwordVisible ? (
         <ChangePasswordModal username={user?.username} onClose={() => setPasswordVisible(false)} />
       ) : null}
-      {securityVisible ? (
+      {securityVisible && user ? (
         <MfaSettingsModal user={user} onClose={() => setSecurityVisible(false)} />
       ) : null}
     </>

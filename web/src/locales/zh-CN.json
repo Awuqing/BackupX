@@ -1239,6 +1239,13 @@
     "turnOff": "停用",
     "saveContact": "更新接收地址",
     "confirmContact": "登录验证码将发往 {{contact}}。请确认你可以接收。",
-    "stopContact": "停用{{method}}后，将不能再通过此方式完成登录。"
+    "stopContact": "停用{{method}}后，将不能再通过此方式完成登录。",
+    "password": "当前密码",
+    "required": "请输入当前密码。",
+    "close": "完成",
+    "changed": "账户安全设置已更新。",
+    "failed": "无法更新账户安全设置，请重试。",
+    "proceed": "确认操作",
+    "totpOnly": "请使用验证器的动态码，恢复码仅用于登录。"
   }
 }

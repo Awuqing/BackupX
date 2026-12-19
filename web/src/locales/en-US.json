@@ -1239,6 +1239,13 @@
     "turnOff": "Disable",
     "saveContact": "Update recipient",
     "confirmContact": "Sign-in codes will be sent to {{contact}}. Confirm you can receive them.",
-    "stopContact": "You will no longer be able to use {{method}} to sign in."
+    "stopContact": "You will no longer be able to use {{method}} to sign in.",
+    "password": "Current password",
+    "required": "Enter your current password.",
+    "close": "Done",
+    "changed": "Security settings updated.",
+    "failed": "Could not update security settings. Try again.",
+    "proceed": "Confirm change",
+    "totpOnly": "Use your authenticator code here. Recovery codes are for sign-in only."
   }
 }
