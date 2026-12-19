@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
 
 	"backupx/server/internal/config"
 
+	"github.com/coreos/go-semver/semver"
 	"github.com/shirou/gopsutil/v4/disk"
 )
 
@@ -41,6 +43,7 @@ type UpdateCheckResult struct {
 	CurrentVersion string `json:"currentVersion"`
 	LatestVersion  string `json:"latestVersion"`
 	HasUpdate      bool   `json:"hasUpdate"`
+	Comparable     bool   `json:"comparable"`
 	ReleaseURL     string `json:"releaseUrl,omitempty"`
 	ReleaseNotes   string `json:"releaseNotes,omitempty"`
 	PublishedAt    string `json:"publishedAt,omitempty"`
@@ -93,10 +96,7 @@ func (s *SystemService) CheckUpdate(ctx context.Context) (*UpdateCheckResult, er
 	result.ReleaseNotes = release.Body
 	result.PublishedAt = release.Published
 
-	// 比较版本号（去 v 前缀后字符串比较）
-	current := strings.TrimPrefix(s.version, "v")
-	latest := strings.TrimPrefix(release.TagName, "v")
-	result.HasUpdate = latest > current && current != "dev"
+	result.HasUpdate, result.Comparable = compareReleases(s.version, release.TagName)
 
 	// 匹配当前平台的下载链接
 	goos := runtime.GOOS
@@ -110,6 +110,31 @@ func (s *SystemService) CheckUpdate(ctx context.Context) (*UpdateCheckResult, er
 	}
 
 	return result, nil
+}
+
+// make build 使用 git describe。标签后附带提交距离和哈希的构建不是该标签的预发布版。
+var describeSuffix = regexp.MustCompile(`-[0-9]+-g[0-9a-f]+$`)
+
+func compareReleases(current, latest string) (hasUpdate, comparable bool) {
+	parse := func(tag string) (*semver.Version, error) {
+		tag = strings.TrimPrefix(strings.TrimSpace(tag), "v")
+		if strings.HasSuffix(tag, "-dirty") || describeSuffix.MatchString(tag) {
+			return nil, fmt.Errorf("local build %s", tag)
+		}
+		if strings.Count(tag, ".") == 1 && !strings.ContainsAny(tag, "+-") {
+			tag += ".0"
+		}
+		return semver.NewVersion(tag)
+	}
+	installed, err := parse(current)
+	if err != nil {
+		return false, false
+	}
+	released, err := parse(latest)
+	if err != nil {
+		return false, false
+	}
+	return installed.LessThan(*released), true
 }
 
 func (s *SystemService) GetInfo(_ context.Context) *SystemInfo {
