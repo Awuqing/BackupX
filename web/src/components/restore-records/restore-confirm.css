@@ -27,6 +27,30 @@
 .bx-restore-summary dd {
   margin: 0;
 }
+.bx-restore-body > .bx-link {
+  justify-self: start;
+}
+.bx-restore-copies,
+.bx-restore-copy-label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.bx-restore-copies {
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--bx-line);
+  border-radius: 3px;
+}
+.bx-restore-copies > .bx-actions {
+  justify-content: space-between;
+}
+.bx-restore-copies .bx-muted {
+  font-size: 13px;
+}
 .bx-restore-options {
   display: flex;
   flex-wrap: wrap;

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { BackupRecordDetail } from '../../types/backup-records'
 import type { BackupTaskDetail } from '../../types/backup-tasks'
 import { formatUtcTime } from '../../utils/format'
+import { RestoreSourcePicker } from './RestoreSourcePicker'
 import './restore-confirm.css'
 
 interface RestoreConfirmModalProps {
@@ -13,7 +14,7 @@ interface RestoreConfirmModalProps {
   task: BackupTaskDetail | null
   selectedPaths?: string[]
   onCancel: () => void
-  onConfirm: (targetPath?: string, restoreTime?: string) => void
+  onConfirm: (targetPath?: string, restoreTime?: string, sourceTargetId?: number) => void
 }
 
 // 与服务端保持一致，接受带时区的 RFC3339，并按秒恢复。拒绝 Date.parse 自动进位的日期。
@@ -54,6 +55,7 @@ export function RestoreConfirmModal({
   const [alternate, setAlternate] = useState<boolean>()
   const [targetPath, setTargetPath] = useState('')
   const [restoreTime, setRestoreTime] = useState('')
+  const [sourceTarget, setSourceTarget] = useState<number | null>()
   const ready = !!record && !!task && record.taskId === task.id && record.status === 'success'
   const nodeId = record?.nodeId ?? task?.nodeId ?? 0
   const local = nodeId === 0 || record?.nodeLocal
@@ -85,7 +87,10 @@ export function RestoreConfirmModal({
     )
   const invalidSelection =
     !!selectedPaths && (!local || task?.type !== 'file' || !selectedPaths.length)
-  const disabled = !ready || loading || invalidPath || invalidTime || invalidSelection || !target
+  const allowCopies = !!local && record?.backupKind !== 'repository'
+  const invalidSource = sourceTarget === null || (sourceTarget !== undefined && !allowCopies)
+  const disabled =
+    !ready || loading || invalidPath || invalidTime || invalidSelection || invalidSource || !target
   return (
     <Modal
       visible={visible}
@@ -106,6 +111,7 @@ export function RestoreConfirmModal({
           onConfirm(
             useAlt ? targetPath.trim() : undefined,
             requested === null ? undefined : new Date(requested).toISOString(),
+            sourceTarget ?? undefined,
           )
       }}
       unmountOnExit
@@ -113,6 +119,7 @@ export function RestoreConfirmModal({
         setAlternate(undefined)
         setTargetPath('')
         setRestoreTime('')
+        setSourceTarget(undefined)
       }}
     >
       {ready ? (
@@ -130,6 +137,14 @@ export function RestoreConfirmModal({
             )}
           </div>
           <dl className="bx-restore-summary">
+            <dt>{t('restoreSource.label')}</dt>
+            <dd>
+              {sourceTarget === undefined
+                ? record.baseRecordId
+                  ? t('restoreSource.default')
+                  : record.storageTargetName || t('restoreSource.original')
+                : t('restoreSource.selected') + (sourceTarget ? ' #' + sourceTarget : '')}
+            </dd>
             <dt>{t('backup.node')}</dt>
             <dd>
               {local
@@ -149,6 +164,14 @@ export function RestoreConfirmModal({
                 : t('restoreDialog.all')}
             </dd>
           </dl>
+          {allowCopies && (
+            <RestoreSourcePicker
+              recordId={record.id}
+              value={sourceTarget}
+              onChange={setSourceTarget}
+              disabled={loading}
+            />
+          )}
           {selectedPaths && (
             <ul className="bx-restore-selection">
               {selectedPaths.map((item) => (

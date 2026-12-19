@@ -46,7 +46,7 @@ describe('MySQL point-in-time restore', () => {
       target: { value: '2026-11-14T09:30:00+08:00' },
     })
     fireEvent.click(screen.getByRole('button', { name: '开始恢复' }))
-    expect(onConfirm).toHaveBeenCalledWith(undefined, '2026-11-14T01:30:00.000Z')
+    expect(onConfirm).toHaveBeenCalledWith(undefined, '2026-11-14T01:30:00.000Z', undefined)
   })
 
   it('rejects missing timezone, out-of-window times and the exclusive endpoint', () => {
@@ -109,7 +109,7 @@ it('keeps a Master backup local after migration and validates custom destination
   }
   fireEvent.change(input, { target: { value: ' /srv/recovered ' } })
   fireEvent.click(button)
-  expect(onConfirm).toHaveBeenCalledWith('/srv/recovered', undefined)
+  expect(onConfirm).toHaveBeenCalledWith('/srv/recovered', undefined, undefined)
 })
 it('routes pooled records to the recorded node and hides local-only controls', () => {
   fileRestore(7, false, 0)
@@ -165,9 +165,9 @@ it('defaults local SQLite to a new file and keeps in-place restore explicit', ()
   }
   fireEvent.change(input, { target: { value: '/srv/copy.db' } })
   fireEvent.click(button)
-  expect(confirm).toHaveBeenCalledWith('/srv/copy.db', undefined)
+  expect(confirm).toHaveBeenCalledWith('/srv/copy.db', undefined, undefined)
   fireEvent.click(screen.getByText('写回原数据库'))
   expect(screen.getByText(/替换原数据库/)).toBeInTheDocument()
   fireEvent.click(button)
-  expect(confirm).toHaveBeenLastCalledWith(undefined, undefined)
+  expect(confirm).toHaveBeenLastCalledWith(undefined, undefined, undefined)
 })

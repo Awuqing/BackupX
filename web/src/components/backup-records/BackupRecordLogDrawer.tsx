@@ -154,7 +154,11 @@ export function BackupRecordLogDrawer({
     }
   }
 
-  async function handleConfirmRestore(targetPath?: string, restoreTime?: string) {
+  async function handleConfirmRestore(
+    targetPath?: string,
+    restoreTime?: string,
+    sourceTargetId?: number,
+  ) {
     const controller = restoreRequest.current
     if (
       !recordId ||
@@ -171,6 +175,7 @@ export function BackupRecordLogDrawer({
     setRestoreLoading(true)
     try {
       const restore = await startRestoreFromBackup(recordId, {
+        sourceTargetId,
         selectedPaths: selection,
         targetPath,
         restoreTime,
@@ -496,6 +501,7 @@ export function BackupRecordLogDrawer({
       )}
       {writable && restoreTask && (
         <RestoreConfirmModal
+          key={recordId}
           visible={visible}
           selectedPaths={selection}
           loading={restoreLoading}
@@ -506,9 +512,7 @@ export function BackupRecordLogDrawer({
             setSelection(undefined)
             setRestoreTask(null)
           }}
-          onConfirm={(targetPath, restoreTime) =>
-            void handleConfirmRestore(targetPath, restoreTime)
-          }
+          onConfirm={handleConfirmRestore}
         />
       )}
       <BackupRecordContentsModal
