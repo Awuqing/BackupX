@@ -1007,6 +1007,18 @@
     "role_admin": "Can manage system settings, users and API keys.",
     "role_operator": "Can manage backup tasks, targets, restores and verification.",
     "role_viewer": "Can view dashboards, tasks and activity.",
-    "endHint": "Saving requires this user to sign in again on all devices."
+    "endHint": "Saving requires this user to sign in again on all devices.",
+    "identity": "Account and role",
+    "current": "You",
+    "sms": "SMS",
+    "contact": "Contact",
+    "devices": "Trusted devices · {{count}}",
+    "codes": "Recovery codes · {{count}}",
+    "unconfigured": "Not enabled",
+    "history": "Audit",
+    "sessions": "Sign out",
+    "resetMfa": "Reset MFA",
+    "noSelfDelete": "You cannot delete your own account",
+    "noUsers": "No matching accounts"
   }
 }

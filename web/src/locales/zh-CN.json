@@ -1007,6 +1007,18 @@
     "role_admin": "可管理系统配置、账号和访问凭据。",
     "role_operator": "可管理备份任务、存储目标、恢复和验证。",
     "role_viewer": "可查看仪表盘、任务和操作记录。",
-    "endHint": "保存后，该账号需要在所有设备上重新登录。"
+    "endHint": "保存后，该账号需要在所有设备上重新登录。",
+    "identity": "账号与角色",
+    "current": "当前账号",
+    "sms": "短信",
+    "contact": "联系方式",
+    "devices": "可信设备 {{count}}",
+    "codes": "剩余恢复码 {{count}}",
+    "unconfigured": "未启用",
+    "history": "审计",
+    "sessions": "结束登录",
+    "resetMfa": "重置 MFA",
+    "noSelfDelete": "不能删除当前账号",
+    "noUsers": "暂无符合条件的账号"
   }
 }

@@ -182,6 +182,17 @@ button.admin-summary__item[aria-pressed='true'] .admin-summary__value {
   grid-column: 1 / -1;
 }
 
+.bx-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 2px;
+}
+.bx-admin-actions > a {
+  font-size: 14px;
+  padding: 5px 10px;
+}
+
 .admin-key-result {
   display: flex;
   flex-direction: column;
