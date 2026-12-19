@@ -579,47 +579,51 @@ export function BackupTaskFormDrawer({
 
         {isDatabaseBackupTask(draft.type) ? (
           <>
-            <div>
-              <Typography.Text>数据库主机</Typography.Text>
-              <Input
-                value={draft.dbHost}
-                placeholder="例如：127.0.0.1"
-                onChange={(value) => updateDraft({ dbHost: value })}
-              />
-            </div>
-            <div>
-              <Typography.Text>数据库端口</Typography.Text>
-              <InputNumber
-                style={{ width: '100%' }}
-                aria-label="数据库端口"
-                value={draft.dbPort}
-                min={1}
-                max={65535}
-                precision={0}
-                onChange={(value) => updateDraft({ dbPort: Number(value ?? 0) })}
-              />
-            </div>
-            <div>
-              <Typography.Text>数据库用户名</Typography.Text>
-              <Input
-                value={draft.dbUser}
-                placeholder="例如：backup"
-                onChange={(value) => updateDraft({ dbUser: value })}
-              />
-            </div>
-            <div>
-              <Typography.Text>{t('backup.dbPassword')}</Typography.Text>
-              <Input.Password
-                aria-label={t('backup.dbPassword')}
-                autoComplete="new-password"
-                value={draft.dbPassword}
-                maxLength={255}
-                placeholder={t(keepsPassword ? 'taskForm.keepPassword' : 'taskForm.password')}
-                onChange={(value) => updateDraft({ dbPassword: value })}
-              />
-              {storedPassword && !keepsPassword && !draft.dbPassword && (
-                <div className="bx-muted">{t('taskForm.replacePassword')}</div>
-              )}
+            <div className="bx-task-pair">
+              <div>
+                <Typography.Text>{t('backup.dbHost')}</Typography.Text>
+                <Input
+                  aria-label={t('backup.dbHost')}
+                  value={draft.dbHost}
+                  placeholder={t('taskForm.dbHostExample')}
+                  onChange={(value) => updateDraft({ dbHost: value })}
+                />
+              </div>
+              <div>
+                <Typography.Text>{t('backup.dbPort')}</Typography.Text>
+                <InputNumber
+                  style={{ width: '100%' }}
+                  aria-label={t('backup.dbPort')}
+                  value={draft.dbPort}
+                  min={1}
+                  max={65535}
+                  precision={0}
+                  onChange={(value) => updateDraft({ dbPort: Number(value ?? 0) })}
+                />
+              </div>
+              <div>
+                <Typography.Text>{t('backup.dbUser')}</Typography.Text>
+                <Input
+                  aria-label={t('backup.dbUser')}
+                  value={draft.dbUser}
+                  placeholder={t('taskForm.dbUserExample')}
+                  onChange={(value) => updateDraft({ dbUser: value })}
+                />
+              </div>
+              <div>
+                <Typography.Text>{t('backup.dbPassword')}</Typography.Text>
+                <Input.Password
+                  aria-label={t('backup.dbPassword')}
+                  autoComplete="new-password"
+                  value={draft.dbPassword}
+                  maxLength={255}
+                  placeholder={t(keepsPassword ? 'taskForm.keepPassword' : 'taskForm.password')}
+                  onChange={(value) => updateDraft({ dbPassword: value })}
+                />
+                {storedPassword && !keepsPassword && !draft.dbPassword && (
+                  <div className="bx-muted">{t('taskForm.replacePassword')}</div>
+                )}
+              </div>
             </div>
             {draft.type === 'mysql' && (
               <div>
@@ -664,9 +668,9 @@ export function BackupTaskFormDrawer({
               </div>
             )}
             <div>
-              <Typography.Text>数据库名称</Typography.Text>
+              <Typography.Text>{t('backup.dbName')}</Typography.Text>
               {mysqlPitrEnabled ? (
-                <Input value="*（整个实例）" readOnly />
+                <Input aria-label={t('backup.dbName')} value="*（整个实例）" readOnly />
               ) : !hasPool && (draft.type === 'mysql' || draft.type === 'postgresql') ? (
                 <DatabasePicker
                   dbType={draft.type}
@@ -680,8 +684,9 @@ export function BackupTaskFormDrawer({
                 />
               ) : (
                 <Input
+                  aria-label={t('backup.dbName')}
                   value={draft.dbName}
-                  placeholder="例如：app_prod"
+                  placeholder={t('taskForm.dbExample')}
                   onChange={(value) => updateDraft({ dbName: value })}
                 />
               )}

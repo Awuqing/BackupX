@@ -1503,7 +1503,10 @@
     "sqliteExample": "例如：/data/app.db",
     "pathExample": "源路径 {{index}}，例如 /var/www/html",
     "removePath": "移除源路径 {{index}}",
-    "patternExample": "每行一条，例如\nnode_modules\n*.log"
+    "patternExample": "每行一条，例如\nnode_modules\n*.log",
+    "dbHostExample": "例如：127.0.0.1",
+    "dbUserExample": "例如：backup",
+    "dbExample": "例如：app_prod"
   },
   "databasePicker": {
     "placeholder": "数据库名称（多个以逗号分隔）",
