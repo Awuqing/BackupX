@@ -276,9 +276,13 @@ Changing an assigned channel through ordinary edit or delete, using a stale revi
 | `GET` | `/api/audit-logs/export` | Auth | Export audit records |
 | `GET` | `/api/events/stream` | Auth | Stream real-time application events with SSE |
 | `GET` | `/api/search` | Auth | Search supported resources |
-| `POST` | `/api/database/discover` | Auth | Discover databases from supplied connection details |
+| `POST` | `/api/database/discover` | Operator | List MySQL or PostgreSQL databases on the chosen node |
 
 Use the same `category`, `action`, `username`, `clientIp`, `targetType`, `targetId`, `keyword`, `dateFrom` and `dateTo` filters for audit lists and exports. Times use RFC 3339. Lists support `limit` and `offset`. CSV export returns up to 10,000 matching entries. Narrow the time range to export longer histories.
+
+Database discovery takes `type` (`mysql` or `postgresql`), `host`, `port` (1–65535), `user`, a fresh `password` and optional `nodeId`. The Master runs the query locally when the node is omitted, zero or the local node. A missing or offline remote node fails the request. Sign in as an administrator or operator. Password masks are invalid.
+
+Remote discovery and directory listings wait up to 15 seconds. Canceling the request withdraws queued work and discards late results. A query already running on a node may finish. The Master encrypts database connection details in the queue and clears the parameters when claimed or expired.
 
 ## Nodes
 

@@ -276,9 +276,13 @@ Master 本机的文件备份可先查看 `contents`，再按归档内的实际�
 | `GET` | `/api/audit-logs/export` | 已认证 | 导出审计记录 |
 | `GET` | `/api/events/stream` | 已认证 | 通过 SSE 输出实时应用事件 |
 | `GET` | `/api/search` | 已认证 | 搜索支持的资源 |
-| `POST` | `/api/database/discover` | 已认证 | 按提供的连接信息发现数据库 |
+| `POST` | `/api/database/discover` | 运维 | 在指定节点发现 MySQL 或 PostgreSQL 数据库 |
 
 审计列表与导出共用 `category`、`action`、`username`、`clientIp`、`targetType`、`targetId`、`keyword`、`dateFrom` 和 `dateTo`。时间格式为 RFC 3339。列表支持 `limit` 和 `offset`。CSV 最多导出 10000 条匹配记录，更长的历史请缩短时间区间分批导出。
+
+发现数据库时提交 `type`（`mysql` 或 `postgresql`）、`host`、`port`（1–65535）、`user`、重新填写的 `password` 和可选的 `nodeId`。省略节点、填 0 或指定本机时，由 Master 本地查询。指定的远程节点不存在或离线时，请求直接失败。此操作需要管理员或运维权限，不接受密码掩码。
+
+远程数据库发现和目录浏览最多等待 15 秒。取消请求会撤销排队中的查询并丢弃迟到结果。节点上已开始的查询仍可能执行完毕。Master 对排队中的数据库连接信息加密，节点领取或请求过期后清空参数。
 
 ## 节点
 
