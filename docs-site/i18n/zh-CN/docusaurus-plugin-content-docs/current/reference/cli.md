@@ -1,7 +1,7 @@
 ---
 sidebar_position: 2
 title: CLI 参考
-description: backupx 子命令 — server / agent / backint / reset-password。
+description: backupx 子命令 — server / agent / backint / otp-channels / reset-password。
 ---
 
 # CLI 参考
@@ -62,6 +62,25 @@ backupx backint -f <function> -i <input> -o <output> -p <params>
 | `-u / -c / -l / -v` | 接收但忽略（兼容 SAP 约定） |
 
 `-p` 参数文件必须定义 `STORAGE_TYPE`，并提供 `STORAGE_CONFIG_JSON` 或 `STORAGE_CONFIG`。可选项包括 `PARALLEL_FACTOR`、`COMPRESS`、`LOG_FILE`、`CATALOG_DB` 和 `KEY_PREFIX`。
+
+## `backupx otp-channels`
+
+用**新版**二进制和 Master 配置检查已有数据库。首次升级前也能运行只读检查。命令按验证方式统计启用账号数，列出邮件和 Webhook 的渠道 ID、名称、启用状态和登录投递绑定情况，不发送验证码。
+
+```bash
+backupx otp-channels --config /etc/backupx/config.yaml --check
+```
+
+不加 `--check` 时，缺少绑定会显示警告。加上后，如有启用账号依赖未指定的投递渠道，命令会返回非零状态。检查只覆盖绑定关系，实际收件仍需单独验证。升级前请确认管理员有其他可用登录方式。
+
+新版 Master 首次启动并完成表结构升级后，具备服务器权限的管理员也可离线指定已有的启用渠道。先停止 Master，将示例 ID 换成目标渠道 ID，从受保护的文件读取一行接收地址。邮件填写 `主机:端口`，IPv6 主机加方括号。短信填写可信网关的完整 HTTPS 地址，注意保护其中可能包含的凭据。
+
+```bash
+backupx otp-channels --config /etc/backupx/config.yaml \
+  --assign 7 --endpoint-stdin < /run/secrets/backupx-otp-endpoint
+```
+
+如需替换同类绑定，追加 `--previous-id` 和当前渠道 ID。输入地址必须与已保存配置一致。命令会同时写入新绑定和 CLI 审计记录。再次运行检查，重启 Master，验证登录成功后再关闭备用会话。
 
 ## `backupx reset-password`
 

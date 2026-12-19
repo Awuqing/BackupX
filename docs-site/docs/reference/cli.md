@@ -1,7 +1,7 @@
 ---
 sidebar_position: 2
 title: CLI Reference
-description: backupx subcommands — server, agent, backint, reset-password.
+description: backupx subcommands — server, agent, backint, otp-channels, reset-password.
 ---
 
 # CLI Reference
@@ -62,6 +62,25 @@ backupx backint -f <function> -i <input> -o <output> -p <params>
 | `-u / -c / -l / -v` | Accepted and ignored for SAP compatibility |
 
 The `-p` file must define `STORAGE_TYPE` and either `STORAGE_CONFIG_JSON` or `STORAGE_CONFIG`. Optional keys include `PARALLEL_FACTOR`, `COMPRESS`, `LOG_FILE`, `CATALOG_DB`, and `KEY_PREFIX`.
+
+## `backupx otp-channels`
+
+Check the existing database with the **new** binary and the Master configuration. This read-only command works before the first upgrade. It reports active account counts by method and lists email and Webhook channel IDs, names, enabled state and sign-in assignments. It does not send a code.
+
+```bash
+backupx otp-channels --config /etc/backupx/config.yaml --check
+```
+
+Without `--check`, missing assignments produce a warning. With `--check`, a missing assignment needed by an enabled account produces a nonzero exit status. This checks routing, not delivery. Arrange another working administrator sign-in method before upgrading.
+
+After the upgraded Master has initialized its schema, an administrator with server access can also assign an existing enabled channel offline. Stop the Master first. Substitute the intended ID and supply its endpoint on a single line from a protected file. For email, use `host:port` (bracket IPv6 hosts). For SMS, use the full trusted HTTPS gateway URL. A URL can contain credentials.
+
+```bash
+backupx otp-channels --config /etc/backupx/config.yaml \
+  --assign 7 --endpoint-stdin < /run/secrets/backupx-otp-endpoint
+```
+
+To replace an existing assignment of that type, add `--previous-id` with the current ID. The endpoint must match the saved configuration. The new binding and the CLI audit entry are written together. Repeat the check, restart the Master and verify sign-in before closing your other session.
 
 ## `backupx reset-password`
 
