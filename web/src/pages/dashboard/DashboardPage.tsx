@@ -1,5 +1,5 @@
 import { Alert, Button } from '@arco-design/web-react'
-import { useRef, type ReactNode } from 'react'
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 import { FilterTabs } from '../../components/common/FilterTabs'
@@ -20,38 +20,10 @@ import { DistributionPanels } from './DistributionPanels'
 import { ClusterPanel, CompliancePanel, PerformancePanel } from './HealthPanels'
 import { displayRate, recordRange, summarizeTimeline } from './overview'
 import { useDashboardData } from './useDashboardData'
-import '../../components/common/metrics.css'
+import { Metric } from '../../components/common/Metric'
 import './dashboard.css'
 
 const ranges = [7, 14, 30]
-
-function Metric({
-  label,
-  value,
-  detail,
-  icon,
-  to,
-  alert,
-}: {
-  label: string
-  value: string | number
-  detail: string
-  icon: ReactNode
-  to?: string
-  alert?: boolean
-}) {
-  const body = (
-    <>
-      <span>
-        {icon}
-        {label}
-      </span>
-      <span className={alert ? 'is-critical' : ''}>{value}</span>
-      <span className="bx-muted">{detail}</span>
-    </>
-  )
-  return to ? <Link to={to}>{body}</Link> : <div>{body}</div>
-}
 
 export function DashboardPage() {
   const { t } = useTranslation()
