@@ -45,9 +45,21 @@ func (r *GormSystemConfigRepository) ListByKeys(ctx context.Context, keys []stri
 	return items, nil
 }
 
-func (r *GormSystemConfigRepository) Upsert(ctx context.Context, item *model.SystemConfig) error {
-	return r.db.WithContext(ctx).Clauses(clause.OnConflict{
+func systemConfigConflict() clause.OnConflict {
+	return clause.OnConflict{
 		Columns:   []clause.Column{{Name: "key"}},
 		DoUpdates: clause.AssignmentColumns([]string{"value", "encrypted", "updated_at"}),
-	}).Create(item).Error
+	}
+}
+
+func (r *GormSystemConfigRepository) Upsert(ctx context.Context, item *model.SystemConfig) error {
+	return r.db.WithContext(ctx).Clauses(systemConfigConflict()).Create(item).Error
+}
+
+// UpsertMany 用同一条语句写入关联的配置项，避免地址和凭据只更新一半。
+func (r *GormSystemConfigRepository) UpsertMany(ctx context.Context, items []model.SystemConfig) error {
+	if len(items) == 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).Clauses(systemConfigConflict()).Create(&items).Error
 }
