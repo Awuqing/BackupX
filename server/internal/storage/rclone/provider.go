@@ -163,7 +163,7 @@ func (p *Provider) About(ctx context.Context) (*storage.StorageUsageInfo, error)
 	}
 	about := p.rfs.Features().About
 	if about == nil {
-		return nil, fmt.Errorf("rclone about: backend %s does not support About", p.providerType)
+		return nil, fmt.Errorf("rclone about %s: %w", p.providerType, storage.ErrCapacityUnsupported)
 	}
 	usage, err := about(ctx)
 	if err != nil {

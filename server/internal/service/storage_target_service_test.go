@@ -38,6 +38,19 @@ func TestStorageTargetUsageCountsOnlyAssignedRecords(t *testing.T) {
 	}
 }
 
+func TestStorageTargetUsagePreservesRecordCountWhenProviderFails(t *testing.T) {
+	svc, _, records, _, _, _ := newAgentServicePoolTestHarness(t)
+	targets := NewStorageTargetService(svc.storageRepo, nil, storage.NewRegistry(), svc.cipher)
+	targets.SetBackupRecordRepository(records)
+	usage, err := targets.GetUsage(context.Background(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usage.RecordCount != 1 || usage.DiskUsage != nil || usage.CapacityError == "" {
+		t.Fatalf("capacity failure lost record usage: %+v", usage)
+	}
+}
+
 func TestStorageTargetMinIOCapacityAndCredentials(t *testing.T) {
 	svc, _, _, _, owner, _ := newAgentServicePoolTestHarness(t)
 	var denied atomic.Bool

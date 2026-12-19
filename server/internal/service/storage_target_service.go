@@ -770,16 +770,29 @@ func (s *StorageTargetService) GetUsage(ctx context.Context, id uint) (*StorageT
 	}
 	// 尝试查询远端真实存储空间（部分后端如 local/Google Drive/WebDAV 支持）
 	configMap := map[string]any{}
-	if decryptErr := s.cipher.DecryptJSON(target.ConfigCiphertext, &configMap); decryptErr == nil {
-		if provider, createErr := s.registry.Create(ctx, target.Type, configMap); createErr == nil {
-			if abouter, ok := provider.(storage.StorageAbout); ok {
-				if diskUsage, aboutErr := abouter.About(ctx); aboutErr == nil {
-					result.DiskUsage = diskUsage
-				} else if storage.ParseProviderType(target.Type) == storage.TypeS3 && configMap["minioCapacity"] == true {
-					result.CapacityError = "MinIO 容量查询失败，请检查监控 Token、访问权限和网络连接。"
-				}
-			}
-		}
+	if decryptErr := s.cipher.DecryptJSON(target.ConfigCiphertext, &configMap); decryptErr != nil {
+		result.CapacityError = "无法读取存储配置，请检查目标配置。"
+		return result, nil
+	}
+	provider, createErr := s.registry.Create(ctx, storage.ParseProviderType(target.Type), configMap)
+	if createErr != nil {
+		result.CapacityError = "无法连接存储服务，请检查目标配置和网络连接。"
+		return result, nil
+	}
+	abouter, ok := provider.(storage.StorageAbout)
+	if !ok {
+		return result, nil
+	}
+	diskUsage, aboutErr := abouter.About(ctx)
+	switch {
+	case aboutErr == nil:
+		result.DiskUsage = diskUsage
+	case errors.Is(aboutErr, storage.ErrCapacityUnsupported):
+		// 未提供物理容量的后端仍可展示记录大小与软配额。
+	case storage.ParseProviderType(target.Type) == storage.TypeS3 && configMap["minioCapacity"] == true:
+		result.CapacityError = "MinIO 容量查询失败，请检查监控 Token、访问权限和网络连接。"
+	default:
+		result.CapacityError = "存储容量查询失败，请检查访问权限和网络连接。"
 	}
 	return result, nil
 }
