@@ -991,8 +991,8 @@
     "unused": "Never used",
     "missingMfa": "Enabled · no MFA",
     "mfa": "Enabled · MFA on",
-    "invalidName": "Enter at least 3 characters for the username.",
-    "invalidDisplay": "Enter a display name.",
+    "invalidName": "Use 3–64 characters for the username.",
+    "invalidDisplay": "Use 1–128 characters for the display name.",
     "invalidPassword": "Use at least 8 characters and include a non-space character.",
     "saveFailed": "Could not save this user",
     "newPassword": "New password (blank to keep)",
@@ -1004,7 +1004,7 @@
     "phone": "Phone",
     "accountState": "Account state",
     "nameHint": "At least 3 characters",
-    "passwordHint": "At least 8 characters",
+    "passwordHint": "At least 8 characters, up to 72 UTF-8 bytes",
     "contactHint": "This account uses one-time codes. Check the new recipient. Clearing a contact turns off that method.",
     "self": "You cannot disable your own account or change your own role.",
     "last": "At least one administrator must remain enabled.",
@@ -1083,7 +1083,8 @@
     "revokeHint": "Revocation is permanent. Programs using this key will lose access.",
     "cannotEnable": "Cannot be re-enabled",
     "days_one": "{{count}} day",
-    "days_other": "{{count}} days"
+    "days_other": "{{count}} days",
+    "passwordBytes": "The password cannot exceed 72 UTF-8 bytes."
   },
   "taskRemoval": {
     "title": "Review task deletion",
