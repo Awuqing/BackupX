@@ -296,8 +296,12 @@ func (s *AgentService) GetTaskSpec(ctx context.Context, node *model.Node, taskID
 			return nil, apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "备份记录不属于当前运行任务", nil)
 		}
 		record.BackupKind, record.BaseRecordID = model.BackupKindBinlog, baseID
-		if err := s.recordRepo.Update(ctx, record); err != nil {
+		updated, err := s.recordRepo.UpdateRunning(ctx, record)
+		if err != nil {
 			return nil, err
+		}
+		if !updated {
+			return nil, apperror.Conflict("BACKUP_RECORD_FINISHED", "备份记录已经结束", nil)
 		}
 	}
 	return &AgentTaskSpec{
@@ -642,7 +646,8 @@ func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recor
 		record.CompletedAt = &now
 		record.DurationSeconds = int(now.Sub(record.StartedAt).Seconds())
 	}
-	if err := s.recordRepo.Update(ctx, record); err != nil {
+	updated, err := s.recordRepo.UpdateRunning(ctx, record)
+	if err != nil || !updated {
 		return err
 	}
 	// 同步更新任务的 last_status
@@ -916,8 +921,12 @@ func (s *AgentService) failLinkedRecord(ctx context.Context, cmd *model.AgentCom
 		record.ErrorMessage = failureMessage
 		record.CompletedAt = &completedAt
 		record.DurationSeconds = int(completedAt.Sub(record.StartedAt).Seconds())
-		if err := s.recordRepo.Update(ctx, record); err != nil {
+		updated, err := s.recordRepo.UpdateRunning(ctx, record)
+		if err != nil {
 			return fmt.Errorf("update backup record %d: %w", record.ID, err)
+		}
+		if !updated {
+			return nil
 		}
 		if err := s.taskRepo.UpdateRunStatus(ctx, record); err != nil {
 			return fmt.Errorf("update backup task summary for record %d: %w", record.ID, err)

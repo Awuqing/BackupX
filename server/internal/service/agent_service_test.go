@@ -29,8 +29,8 @@ type failingUpdateBackupRecordRepository struct {
 	updateErr error
 }
 
-func (r *failingUpdateBackupRecordRepository) Update(context.Context, *model.BackupRecord) error {
-	return r.updateErr
+func (r *failingUpdateBackupRecordRepository) UpdateRunning(context.Context, *model.BackupRecord) (bool, error) {
+	return false, r.updateErr
 }
 
 func newAgentServicePoolTestHarness(t *testing.T) (*AgentService, *gorm.DB, repository.BackupRecordRepository, repository.AgentCommandRepository, *model.Node, *model.Node) {
@@ -924,5 +924,63 @@ func TestAgentEncryptionKeyIsRecordScopedAndOwnerOnly(t *testing.T) {
 	}
 	if _, err := svc.GetTaskSpec(ctx, owner, 1, 1); err == nil {
 		t.Fatal("completed record received backup key")
+	}
+}
+
+// 模拟超时检查和回执都已经读到 running，随后先后写回。
+type staleRunningRead struct {
+	repository.BackupRecordRepository
+	original model.BackupRecord
+}
+
+func (r *staleRunningRead) FindByID(ctx context.Context, id uint) (*model.BackupRecord, error) {
+	if id != r.original.ID {
+		return r.BackupRecordRepository.FindByID(ctx, id)
+	}
+	copy := r.original
+	return &copy, nil
+}
+
+func TestAgentServiceFirstTerminalUpdateWins(t *testing.T) {
+	for _, winner := range []string{"success", "failed"} {
+		t.Run(winner, func(t *testing.T) {
+			ctx := context.Background()
+			svc, _, records, _, owner, _ := newAgentServicePoolTestHarness(t)
+			initial, err := records.FindByID(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			svc.recordRepo = &staleRunningRead{BackupRecordRepository: records, original: *initial}
+			timeout := func() error {
+				return svc.failLinkedRecord(ctx, &model.AgentCommand{Type: model.AgentCommandTypeRunTask, Payload: `{"recordId":1}`})
+			}
+			report := func() error {
+				return svc.UpdateRecord(ctx, owner, 1, AgentRecordUpdate{Status: "success", FileName: "site.tar.gz"})
+			}
+			first, second := timeout, report
+			if winner == "success" {
+				first, second = report, timeout
+			}
+			if err := first(); err != nil {
+				t.Fatal(err)
+			}
+			if err := second(); err != nil {
+				t.Fatal(err)
+			}
+			if err := svc.UpdateRecord(ctx, owner, 1, AgentRecordUpdate{Status: "running", LogAppend: "late log"}); err != nil {
+				t.Fatal(err)
+			}
+			record, err := records.FindByID(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task, err := svc.taskRepo.FindByID(ctx, initial.TaskID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if record.Status != winner || record.CompletedAt == nil || task.LastStatus != winner || strings.Contains(record.LogContent, "late log") {
+				t.Fatalf("expected %q, got record=%q task=%q", winner, record.Status, task.LastStatus)
+			}
+		})
 	}
 }

@@ -50,6 +50,7 @@ type BackupRecordRepository interface {
 	FindRunningByTaskAndNode(context.Context, uint, uint) (*model.BackupRecord, error)
 	Create(context.Context, *model.BackupRecord) error
 	Update(context.Context, *model.BackupRecord) error
+	UpdateRunning(context.Context, *model.BackupRecord) (bool, error)
 	SetLocked(context.Context, uint, bool) (bool, error)
 	Delete(context.Context, uint) error
 	ListRecent(context.Context, int) ([]model.BackupRecord, error)
@@ -171,11 +172,21 @@ func (r *GormBackupRecordRepository) Create(ctx context.Context, item *model.Bac
 	return r.db.WithContext(ctx).Create(item).Error
 }
 
-func (r *GormBackupRecordRepository) Update(ctx context.Context, item *model.BackupRecord) error {
+func updateRecord(query *gorm.DB, item *model.BackupRecord) *gorm.DB {
 	// Task 与 StorageTarget 是查询时预加载的只读关联。更新记录字段时忽略它们，
 	// 避免已加载的旧关联把刚修改的外键（例如首个成功上传目标）覆盖回去。
-	result := r.db.WithContext(ctx).Model(item).Select("*").
+	return query.Model(item).Select("*").
 		Omit("ID", "CreatedAt", "Task", "StorageTarget", "Locked").Updates(item)
+}
+
+// UpdateRunning 在写入时再次判断终态，避免超时检查和 Agent 回执互相覆盖。
+func (r *GormBackupRecordRepository) UpdateRunning(ctx context.Context, item *model.BackupRecord) (bool, error) {
+	result := updateRecord(r.db.WithContext(ctx).Where("status = ? AND id = ?", model.BackupRecordStatusRunning, item.ID), item)
+	return result.RowsAffected > 0, result.Error
+}
+
+func (r *GormBackupRecordRepository) Update(ctx context.Context, item *model.BackupRecord) error {
+	result := updateRecord(r.db.WithContext(ctx), item)
 	if result.Error != nil {
 		return result.Error
 	}
