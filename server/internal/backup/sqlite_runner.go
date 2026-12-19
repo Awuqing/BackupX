@@ -60,6 +60,12 @@ func (r *SQLiteRunner) Restore(ctx context.Context, task TaskSpec, artifactPath 
 	if err != nil {
 		return err
 	}
+	if task.RestoreTargetPath != "" {
+		if err := ValidateNewSQLitePath(dbPath, task.RestoreTargetPath); err != nil {
+			return err
+		}
+		dbPath = task.RestoreTargetPath
+	}
 	source, err := os.Stat(artifactPath)
 	if err != nil {
 		return fmt.Errorf("stat sqlite artifact: %w", err)
@@ -74,6 +80,9 @@ func (r *SQLiteRunner) Restore(ctx context.Context, task TaskSpec, artifactPath 
 	if target != nil && (!target.Mode().IsRegular() || os.SameFile(source, target)) {
 		return fmt.Errorf("invalid SQLite restore destination")
 	}
+	if target != nil && task.RestoreTargetPath != "" {
+		return fmt.Errorf("SQLite restore destination already exists")
+	}
 	if _, err := VerifySQLiteIntegrity(ctx, artifactPath); err != nil {
 		return fmt.Errorf("validate SQLite before restore: %w", err)
 	}
@@ -86,6 +95,29 @@ func (r *SQLiteRunner) Restore(ctx context.Context, task TaskSpec, artifactPath 
 		return err
 	}
 	writer.WriteLine("SQLite 数据库已恢复")
+	return nil
+}
+
+// ValidateNewSQLitePath 校验本机并排恢复的独立文件路径。最终发布仍通过 Link 防止竞争覆盖。
+func ValidateNewSQLitePath(original, destination string) error {
+	if !filepath.IsAbs(destination) || filepath.Clean(destination) != destination || strings.ContainsRune(destination, 0) {
+		return fmt.Errorf("expected an absolute SQLite filename")
+	}
+	origin, err := filepath.Abs(strings.TrimSpace(original))
+	if err != nil {
+		return err
+	}
+	for _, suffix := range []string{"", "-shm", "-wal", "-journal"} {
+		if destination == origin+suffix {
+			return fmt.Errorf("SQLite destination conflicts with the original database")
+		}
+	}
+	if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("SQLite restore destination already exists")
+	}
 	return nil
 }
 

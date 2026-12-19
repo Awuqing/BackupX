@@ -3,7 +3,9 @@ package service
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -21,6 +23,7 @@ import (
 	"backupx/server/internal/storage"
 	"backupx/server/internal/storage/codec"
 	storageRclone "backupx/server/internal/storage/rclone"
+	"github.com/glebarez/sqlite"
 )
 
 // fakeDispatcher 捕获入队调用，用于验证远程路由。
@@ -855,5 +858,67 @@ func TestRestoreFirstTerminalUpdateWins(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRestoreSQLiteToNewFileOnly(t *testing.T) {
+	h := newRestoreTestHarness(t, false)
+	ctx := t.Context()
+	h.service.async = func(job func(context.Context)) bool { job(ctx); return true }
+	task, err := h.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.Type = model.BackupTaskTypeSQLite
+	task.DBPath = filepath.Join(h.sourceDir, "ledger.db")
+	if err := h.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open(sqlite.DriverName, task.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := db.ExecContext(ctx, "CREATE TABLE items(v TEXT); INSERT INTO items VALUES('before')"); err != nil {
+		t.Fatal(err)
+	}
+	record, err := h.execution.RunTaskByIDSync(ctx, task.ID)
+	if err != nil || record.Status != "success" {
+		t.Fatalf("source: %+v %v", record, err)
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE items SET v='after'"); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "new", "副本.db")
+	for _, path := range []string{"relative.db", task.DBPath, task.DBPath + "-wal", h.sourceDir, dst + "/", dst + "/../copy.db"} {
+		if _, err := h.service.StartSelective(ctx, record.ID, nil, path, "tester"); err == nil {
+			t.Fatalf("accepted %q", path)
+		}
+	}
+	got, err := h.service.StartSelective(ctx, record.ID, nil, dst, "tester")
+	if err != nil || got.Status != "success" || got.TargetPath != dst {
+		t.Fatalf("restore: %+v %v", got, err)
+	}
+	if _, err := h.service.StartSelective(ctx, record.ID, nil, dst, "tester"); err == nil {
+		t.Fatal("alternate file overwritten")
+	}
+	copyDB, err := sql.Open(sqlite.DriverName, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var current, restored string
+	queryErr := copyDB.QueryRowContext(ctx, "SELECT v FROM items").Scan(&restored)
+	if err := errors.Join(queryErr, copyDB.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT v FROM items").Scan(&current); err != nil {
+		t.Fatal(err)
+	}
+	if current != "after" || restored != "before" {
+		t.Fatalf("source=%q copy=%q", current, restored)
 	}
 }

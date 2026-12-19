@@ -18,7 +18,7 @@ type RestoreRecord struct {
 	TaskID         uint         `gorm:"column:task_id;index;not null" json:"taskId"`
 	Task           BackupTask   `json:"task,omitempty"`
 	NodeID         uint         `gorm:"column:node_id;index;default:0" json:"nodeId"`
-	// TargetPath 恢复到指定目录（仅文件类型本机恢复）；空 = 恢复到原始源路径。
+	// TargetPath 为本机文件恢复目录或 SQLite 新文件路径；空 = 恢复到原始位置。
 	TargetPath      string     `gorm:"column:target_path;size:500" json:"targetPath"`
 	Status          string     `gorm:"size:20;index;not null" json:"status"`
 	ErrorMessage    string     `gorm:"column:error_message;size:2000" json:"errorMessage"`
