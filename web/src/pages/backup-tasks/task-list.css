@@ -1,0 +1,23 @@
+.bx-task-filter-toggle {
+  display: none;
+}
+
+.bx-task-refinements {
+  display: contents;
+}
+
+@media (max-width: 640px) {
+  .bx-task-filters .bx-search-field {
+    display: flex;
+    gap: 8px;
+  }
+
+  .bx-task-filter-toggle {
+    display: block;
+    flex: none;
+  }
+
+  .bx-task-refinements[data-expanded='false'] {
+    display: none;
+  }
+}

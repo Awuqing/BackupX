@@ -12,7 +12,7 @@ import {
   Typography,
   Upload,
 } from '@arco-design/web-react'
-import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { retentionLabel } from '../../components/backup-tasks/retention-label'
 import { canScheduleVerification } from '../../utils/verification'
@@ -71,6 +71,7 @@ import { useAuthStore } from '../../stores/auth'
 import { resolveErrorMessage } from '../../utils/error'
 import { canWrite } from '../../utils/permissions'
 import { formatDateTime } from '../../utils/format'
+import './task-list.css'
 
 const TaskDependencyGraph = lazy(() =>
   import('../../components/backup-tasks/TaskDependencyGraph').then((module) => ({
@@ -95,6 +96,13 @@ export function BackupTasksPage() {
   const [localNodeId, setLocalNodeId] = useState<number | undefined>(undefined)
   const [nodes, setNodes] = useState<NodeSummary[]>([])
   const [filters, setFilters] = useSearchParams()
+  const [showFilters, setShowFilters] = useState(false)
+  const filterId = useId()
+  const activeFilters = [
+    filters.get('type'),
+    filters.get('protection'),
+    ...filters.getAll('tag'),
+  ].filter(Boolean).length
   const [selection, setSelectedIds] = useState<number[]>([])
   const [showGraph, setShowGraph] = useState(false)
   const [batchResult, setBatchResult] = useState<TaskBatch>()
@@ -555,7 +563,7 @@ export function BackupTasksPage() {
           }))}
           onChange={(value) => changeFilter('view', value)}
         />
-        <div className="bx-tools">
+        <div className="bx-tools bx-task-filters">
           <div className="bx-search-field">
             <Input
               aria-label="搜索任务"
@@ -565,37 +573,49 @@ export function BackupTasksPage() {
               value={filters.get('q') ?? ''}
               onChange={(value) => changeFilter('q', value)}
             />
+            <div className="bx-task-filter-toggle">
+              <Button
+                aria-expanded={showFilters}
+                aria-controls={filterId}
+                onClick={() => setShowFilters((value) => !value)}
+              >
+                {t('records.filters')}
+                {activeFilters > 0 && ' (' + activeFilters + ')'}
+              </Button>
+            </div>
           </div>
-          <Select
-            aria-label="备份类型"
-            allowClear
-            placeholder="全部类型"
-            style={{ width: 148 }}
-            options={[...backupTaskTypeOptions]}
-            value={filters.get('type') || undefined}
-            onChange={(value) => changeFilter('type', value)}
-          />
-          <Select
-            aria-label="保护配置"
-            allowClear
-            placeholder="保护配置"
-            style={{ width: 165 }}
-            options={protectionFilters}
-            value={filters.get('protection') || undefined}
-            onChange={(value) => changeFilter('protection', value)}
-          />
-          {availableTags.length > 0 && (
+          <div className="bx-tools bx-task-refinements" id={filterId} data-expanded={showFilters}>
             <Select
-              aria-label="任务标签"
-              mode="multiple"
-              placeholder="同时包含标签"
-              style={{ width: 190 }}
-              value={filters.getAll('tag')}
-              options={availableTags.map((tag) => ({ label: tag, value: tag }))}
-              onChange={(values) => changeFilter('tag', values)}
+              aria-label="备份类型"
               allowClear
+              placeholder="全部类型"
+              style={{ width: 148 }}
+              options={[...backupTaskTypeOptions]}
+              value={filters.get('type') || undefined}
+              onChange={(value) => changeFilter('type', value)}
             />
-          )}
+            <Select
+              aria-label="保护配置"
+              allowClear
+              placeholder="保护配置"
+              style={{ width: 165 }}
+              options={protectionFilters}
+              value={filters.get('protection') || undefined}
+              onChange={(value) => changeFilter('protection', value)}
+            />
+            {(availableTags.length > 0 || filters.has('tag')) && (
+              <Select
+                aria-label="任务标签"
+                mode="multiple"
+                placeholder="同时包含标签"
+                style={{ width: 190 }}
+                value={filters.getAll('tag')}
+                options={availableTags.map((tag) => ({ label: tag, value: tag }))}
+                onChange={(values) => changeFilter('tag', values)}
+                allowClear
+              />
+            )}
+          </div>
           {(
             [
               ['taskId', '任务'],
