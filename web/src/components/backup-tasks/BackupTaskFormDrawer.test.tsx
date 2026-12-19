@@ -156,12 +156,16 @@ it.each(['MongoDB', 'SAP HANA'])(
       fireEvent.change(screen.getByLabelText(label), { target: { value } })
     enter('数据库主机', 'db.invalid')
     enter('数据库用户', 'operator')
-    enter('数据库密码', 'fixture')
     enter('数据库名称', 'one,two')
+    enter('数据库密码', 'fixture')
     if (kind === 'MongoDB') {
       expect(screen.getByText(/Database Tools 100.3.0/)).toBeInTheDocument()
     } else {
       expect(screen.getByText(/实例编号仅用于日志/)).toBeInTheDocument()
+      fireEvent.click(screen.getByLabelText('通过 SYSTEMDB 连接'))
+      expect(screen.getByLabelText('数据库密码')).toHaveValue('')
+      expect(screen.getByText(/请使用系统库端口/)).toBeInTheDocument()
+      enter('数据库密码', 'system-fixture')
     }
     next()
     expect(screen.getByText(/每项任务仅支持一个库名/)).toBeVisible()

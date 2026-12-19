@@ -750,6 +750,19 @@ export function BackupTaskFormDrawer({
         <Divider style={{ margin: '8px 0' }} orientation="left">
           <Typography.Text type="secondary">{t('taskForm.hanaSettings')}</Typography.Text>
         </Divider>
+        <div>
+          <Space>
+            <Typography.Text>{t('taskForm.hanaViaSystem')}</Typography.Text>
+            <Switch
+              aria-label={t('taskForm.hanaViaSystem')}
+              checked={hana.viaSystemDB === true}
+              onChange={(viaSystemDB) => updateHanaExtraConfig({ viaSystemDB })}
+            />
+          </Space>
+          <div className="bx-muted">
+            {t(hana.viaSystemDB ? 'taskForm.hanaViaHint' : 'taskForm.hanaDirectHint')}
+          </div>
+        </div>
         <div className="bx-task-pair">
           <div>
             <Typography.Text>{t('taskForm.hanaType')}</Typography.Text>

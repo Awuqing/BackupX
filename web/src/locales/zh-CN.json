@@ -1545,7 +1545,10 @@
     "hanaName": "SAP HANA 库名仅支持字母、数字和下划线。",
     "mongoTools": "每项任务备份一个库。执行节点需安装 MongoDB Database Tools 100.3.0 或更高版本。",
     "hanaTenant": "填写一个租户库名或 SYSTEMDB，仅使用字母、数字和下划线。",
-    "hanaEndpoint": "实例编号仅用于日志，实际连接由主机和端口决定。"
+    "hanaEndpoint": "实例编号仅用于日志，实际连接由主机和端口决定。",
+    "hanaViaSystem": "通过 SYSTEMDB 连接",
+    "hanaViaHint": "请使用系统库端口和账号。恢复租户需要系统库连接，并且目标租户必须已离线。",
+    "hanaDirectHint": "使用目标库的端口和账号直连备份。恢复 SYSTEMDB 需使用 SAP 的离线恢复工具。"
   },
   "databasePicker": {
     "placeholder": "数据库名称（多个以逗号分隔）",

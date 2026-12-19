@@ -119,6 +119,7 @@ export function sapHanaBackupTypeOptions(t: TFunction) {
 
 /** SAP HANA 扩展配置默认值 */
 export interface SapHanaExtraConfig {
+  viaSystemDB?: boolean
   backupType?: 'data' | 'log'
   backupLevel?: 'full' | 'incremental' | 'differential'
   backupChannels?: number

@@ -2,7 +2,7 @@ import type { BackupTaskPayload } from '../../types/backup-tasks'
 
 type Login = Pick<
   BackupTaskPayload,
-  'type' | 'dbHost' | 'dbPort' | 'dbUser' | 'nodeId' | 'nodePoolTag' | 'extraConfig'
+  'type' | 'dbHost' | 'dbPort' | 'dbUser' | 'dbName' | 'nodeId' | 'nodePoolTag' | 'extraConfig'
 >
 
 // 与服务端 sameDatabaseLogin 保持一致。更换连接、实例或执行节点后不再保留旧密码。
@@ -25,8 +25,10 @@ export function sameDatabaseLogin(old: Login, next: Login) {
   }
   if (old.type === 'saphana') {
     return (
+      (old.extraConfig?.viaSystemDB === true) === (next.extraConfig?.viaSystemDB === true) &&
+      (old.extraConfig?.viaSystemDB === true || old.dbName.trim() === next.dbName.trim()) &&
       String(old.extraConfig?.instanceNumber ?? '').trim() ===
-      String(next.extraConfig?.instanceNumber ?? '').trim()
+        String(next.extraConfig?.instanceNumber ?? '').trim()
     )
   }
   return true
