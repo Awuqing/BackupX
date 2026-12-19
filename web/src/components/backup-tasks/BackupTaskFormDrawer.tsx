@@ -737,64 +737,73 @@ export function BackupTaskFormDrawer({
     return (
       <>
         <Divider style={{ margin: '8px 0' }} orientation="left">
-          <Typography.Text type="secondary">SAP HANA 扩展配置</Typography.Text>
+          <Typography.Text type="secondary">{t('taskForm.hanaSettings')}</Typography.Text>
         </Divider>
-        <div>
-          <Typography.Text>{t('backup.taskType')}</Typography.Text>
-          <Select
-            style={{ width: '100%' }}
-            value={hana.backupType}
-            options={[...sapHanaBackupTypeOptions]}
-            onChange={(value) =>
-              updateHanaExtraConfig({ backupType: value as SapHanaExtraConfig['backupType'] })
-            }
-          />
-        </div>
-        <div>
-          <Typography.Text>备份级别</Typography.Text>
-          <Select
-            style={{ width: '100%' }}
-            value={hana.backupLevel}
-            options={[...sapHanaBackupLevelOptions]}
-            disabled={hana.backupType === 'log'}
-            onChange={(value) =>
-              updateHanaExtraConfig({ backupLevel: value as SapHanaExtraConfig['backupLevel'] })
-            }
-          />
-          {hana.backupType === 'log' ? (
+        <div className="bx-task-pair">
+          <div>
+            <Typography.Text>{t('taskForm.hanaType')}</Typography.Text>
+            <Select
+              aria-label={t('taskForm.hanaType')}
+              style={{ width: '100%' }}
+              value={hana.backupType}
+              options={sapHanaBackupTypeOptions(t)}
+              onChange={(value) =>
+                updateHanaExtraConfig({ backupType: value as SapHanaExtraConfig['backupType'] })
+              }
+            />
+          </div>
+          <div>
+            <Typography.Text>{t('taskForm.hanaLevel')}</Typography.Text>
+            <Select
+              style={{ width: '100%' }}
+              aria-label={t('taskForm.hanaLevel')}
+              value={hana.backupLevel}
+              options={sapHanaBackupLevelOptions(t)}
+              disabled={hana.backupType === 'log'}
+              onChange={(value) =>
+                updateHanaExtraConfig({ backupLevel: value as SapHanaExtraConfig['backupLevel'] })
+              }
+            />
+            {hana.backupType === 'log' ? (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                {t('taskForm.hanaLevelHint')}
+              </Typography.Text>
+            ) : null}
+          </div>
+          <div>
+            <Typography.Text>{t('taskForm.hanaChannels')}</Typography.Text>
+            <InputNumber
+              style={{ width: '100%' }}
+              aria-label={t('taskForm.hanaChannels')}
+              precision={0}
+              value={hana.backupChannels}
+              min={1}
+              max={32}
+              onChange={(value) => updateHanaExtraConfig({ backupChannels: Number(value ?? 1) })}
+            />
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              日志备份不支持级别配置
+              {t('taskForm.hanaChannelsHint')}
             </Typography.Text>
-          ) : null}
+          </div>
+          <div>
+            <Typography.Text>{t('taskForm.hanaAttempts')}</Typography.Text>
+            <InputNumber
+              style={{ width: '100%' }}
+              aria-label={t('taskForm.hanaAttempts')}
+              precision={0}
+              value={hana.maxRetries}
+              min={1}
+              max={10}
+              onChange={(value) => updateHanaExtraConfig({ maxRetries: Number(value ?? 3) })}
+            />
+          </div>
         </div>
         <div>
-          <Typography.Text>并行通道数</Typography.Text>
-          <InputNumber
-            style={{ width: '100%' }}
-            value={hana.backupChannels}
-            min={1}
-            max={32}
-            onChange={(value) => updateHanaExtraConfig({ backupChannels: Number(value ?? 1) })}
-          />
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {'>'} 1 时启用 HANA 多路径并行备份
-          </Typography.Text>
-        </div>
-        <div>
-          <Typography.Text>失败重试次数</Typography.Text>
-          <InputNumber
-            style={{ width: '100%' }}
-            value={hana.maxRetries}
-            min={1}
-            max={10}
-            onChange={(value) => updateHanaExtraConfig({ maxRetries: Number(value ?? 3) })}
-          />
-        </div>
-        <div>
-          <Typography.Text>实例编号（可选）</Typography.Text>
+          <Typography.Text>{t('taskForm.hanaInstance')}</Typography.Text>
           <Input
+            aria-label={t('taskForm.hanaInstance')}
             value={hana.instanceNumber}
-            placeholder="留空将根据端口自动推断（例如 30015 → 0）"
+            placeholder={t('taskForm.hanaInstanceHint')}
             onChange={(value) => updateHanaExtraConfig({ instanceNumber: value })}
           />
         </div>

@@ -101,17 +101,21 @@ export function getCompressionLabel(compression: BackupCompression) {
 }
 
 /** SAP HANA 备份级别选项 */
-export const sapHanaBackupLevelOptions = [
-  { label: '完整备份 (Full)', value: 'full' },
-  { label: '增量备份 (Incremental)', value: 'incremental' },
-  { label: '差异备份 (Differential)', value: 'differential' },
-] as const
+export function sapHanaBackupLevelOptions(t: TFunction) {
+  return [
+    { label: t('taskForm.hanaFull'), value: 'full' },
+    { label: t('taskForm.hanaIncremental'), value: 'incremental' },
+    { label: t('taskForm.hanaDifferential'), value: 'differential' },
+  ]
+}
 
 /** SAP HANA 备份类型选项 */
-export const sapHanaBackupTypeOptions = [
-  { label: '数据备份 (Data)', value: 'data' },
-  { label: '日志备份 (Log)', value: 'log' },
-] as const
+export function sapHanaBackupTypeOptions(t: TFunction) {
+  return [
+    { label: t('taskForm.hanaData'), value: 'data' },
+    { label: t('taskForm.hanaLog'), value: 'log' },
+  ]
+}
 
 /** SAP HANA 扩展配置默认值 */
 export interface SapHanaExtraConfig {

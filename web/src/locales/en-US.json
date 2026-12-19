@@ -1518,7 +1518,21 @@
     "sqlTrust": "Trust the server certificate (self-signed only)",
     "sqlInfo": "Select the SQL Server host with VDI installed as the fixed source. Enter localhost or a loopback IP and use an account with sysadmin privileges. Each task creates a COPY_ONLY full backup of one database. Test recovery manually in an isolated environment.",
     "instanceHint": "e.g. SQLEXPRESS",
-    "sqlPort": "Leave blank for the default instance. Use the actual TCP port for this instance."
+    "sqlPort": "Leave blank for the default instance. Use the actual TCP port for this instance.",
+    "hanaSettings": "SAP HANA settings",
+    "hanaLevel": "Backup level",
+    "hanaLevelHint": "Backup levels apply to data backups only.",
+    "hanaChannels": "Parallel channels",
+    "hanaInstance": "Instance number (optional)",
+    "hanaInstanceHint": "Leave blank to infer from the port (30015 → 0)",
+    "hanaType": "Backup content",
+    "hanaChannelsHint": "Using multiple channels enables parallel backup paths.",
+    "hanaAttempts": "Maximum attempts (including the first)",
+    "hanaFull": "Full",
+    "hanaIncremental": "Incremental",
+    "hanaDifferential": "Differential",
+    "hanaData": "Data",
+    "hanaLog": "Log"
   },
   "databasePicker": {
     "placeholder": "Database names, separated by commas",

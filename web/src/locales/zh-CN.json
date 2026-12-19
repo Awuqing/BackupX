@@ -1518,7 +1518,21 @@
     "sqlTrust": "信任服务器证书（仅用于自签名证书）",
     "sqlInfo": "将源服务器固定为已安装 VDI 组件的 SQL Server 主机。主机填 localhost 或回环 IP，账号需要 sysadmin 权限。每项任务只能对一个数据库进行 COPY_ONLY 完整备份。请在隔离环境手动验证恢复。",
     "instanceHint": "例如 SQLEXPRESS",
-    "sqlPort": "默认实例留空。端口填写该实例的实际 TCP 端口。"
+    "sqlPort": "默认实例留空。端口填写该实例的实际 TCP 端口。",
+    "hanaSettings": "SAP HANA 扩展配置",
+    "hanaLevel": "备份级别",
+    "hanaLevelHint": "日志备份不支持级别配置",
+    "hanaChannels": "并行通道数",
+    "hanaInstance": "实例编号（可选）",
+    "hanaInstanceHint": "留空将根据端口自动推断（例如 30015 → 0）",
+    "hanaType": "备份内容",
+    "hanaChannelsHint": "超过 1 个通道时使用多路径并行备份。",
+    "hanaAttempts": "最大尝试次数（含首次）",
+    "hanaFull": "完整备份",
+    "hanaIncremental": "增量备份",
+    "hanaDifferential": "差异备份",
+    "hanaData": "数据备份",
+    "hanaLog": "日志备份"
   },
   "databasePicker": {
     "placeholder": "数据库名称（多个以逗号分隔）",

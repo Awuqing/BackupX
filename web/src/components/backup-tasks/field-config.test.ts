@@ -5,6 +5,8 @@ import {
   getBackupTaskStatusLabel,
   getBackupTaskTypeLabel,
   getDefaultPort,
+  sapHanaBackupLevelOptions,
+  sapHanaBackupTypeOptions,
   isDatabaseBackupTask,
   isFileBackupTask,
   isSQLiteBackupTask,
@@ -21,6 +23,23 @@ describe('backup task field config', () => {
   it('returns readable task labels', () => {
     expect(getBackupTaskTypeLabel('file', t)).toBe('文件目录')
     expect(getBackupTaskTypeLabel('postgresql', t)).toBe('PostgreSQL')
+  })
+
+  it('keeps HANA payloads stable when translating choices', () => {
+    expect(sapHanaBackupTypeOptions(en)).toEqual([
+      { label: 'Data', value: 'data' },
+      { label: 'Log', value: 'log' },
+    ])
+    expect(sapHanaBackupLevelOptions(t).map((item) => item.value)).toEqual([
+      'full',
+      'incremental',
+      'differential',
+    ])
+    expect(sapHanaBackupLevelOptions(en).map((item) => item.label)).toEqual([
+      'Full',
+      'Incremental',
+      'Differential',
+    ])
   })
 
   it('classifies task types correctly', () => {
