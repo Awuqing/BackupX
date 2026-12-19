@@ -42,6 +42,16 @@ BackupX 发送含 `title`、`body` 和 `fields` 的 JSON POST 请求。可选的
 | Bot Token | 在 [@BotFather](https://t.me/BotFather) 创建 |
 | Chat ID | 数字型，可通过 `/start` 后调 Bot 的 `getUpdates` 获取 |
 
+## 登录投递
+
+管理员可分别指定一个启用的 SMTP 渠道和一个可信的 HTTPS 短信 Webhook。进入「通知配置 → 登录投递」，选择验证方式和渠道，再次输入已保存的 SMTP 主机和端口或完整短信网关地址，核对后确认。指定渠道不会发送消息。修改普通告警订阅不会改变验证码投递目标。
+
+- 邮件验证码只发送到账号设置的单个邮箱。SMTP 在 465 端口直接使用 TLS，其他端口在服务端声明支持时协商 STARTTLS。投递总超时为 15 秒。
+- 短信网关通过 `fields.phone` 和 `fields.code` 获取手机号与验证码，`fields.purpose` 为 `login_otp`。仅选择受控网关，避免将请求体记入访问日志或工单。Webhook 只接受 2xx 响应，不跟随重定向。
+- 已绑定的渠道不能直接编辑或删除。变更地址时，先新建并测试替代渠道，再直接切换绑定。仍有账号使用此方式时，不允许单独解除绑定。
+
+旧版实例迁移前请阅读[升级检查清单](../operations/upgrade-recovery)。
+
 ## 事件规则
 
 每个渠道可通过 `eventTypes` 单独订阅以下事件。

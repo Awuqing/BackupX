@@ -42,6 +42,16 @@ BackupX sends a JSON POST with `title`, `body` and `fields`. The optional shared
 | Bot token | From [@BotFather](https://t.me/BotFather) |
 | Chat ID | Numeric — obtain via `/start` + bot's `getUpdates` |
 
+## Sign-in delivery
+
+An administrator can assign one enabled SMTP channel for email and one trusted HTTPS Webhook for SMS. In **Notifications → Sign-in delivery**, choose the method and channel. Enter the saved SMTP host and port or the complete SMS gateway URL again, then confirm. Assignment does not send a message. A change to ordinary alert subscriptions cannot redirect login codes.
+
+- Login email uses only the mailbox on the account. SMTP uses implicit TLS on port 465 and negotiates STARTTLS when advertised on other ports. Delivery has a 15-second time limit.
+- The SMS endpoint receives the phone number and code in `fields.phone` and `fields.code`, with `fields.purpose` set to `login_otp`. Use a gateway you control. Keep payloads out of access logs and ticketing systems. Webhook delivery accepts only a 2xx response and does not follow redirects.
+- Assigned channels cannot be edited or deleted. To change an endpoint, create and test a replacement, then assign it directly. Unassignment is blocked while accounts still use that method.
+
+See the [upgrade checklist](../operations/upgrade-recovery) before migrating older installations.
+
 ## Event rules
 
 Set `eventTypes` per channel. Select the events you want to receive.
