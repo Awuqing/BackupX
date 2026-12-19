@@ -29,7 +29,7 @@ type failingUpdateBackupRecordRepository struct {
 	updateErr error
 }
 
-func (r *failingUpdateBackupRecordRepository) UpdateRunning(context.Context, *model.BackupRecord) (bool, error) {
+func (r *failingUpdateBackupRecordRepository) UpdateRunning(context.Context, *model.BackupRecord, string) (bool, error) {
 	return false, r.updateErr
 }
 
@@ -1019,6 +1019,30 @@ func (r *staleRunningRead) FindByID(ctx context.Context, id uint) (*model.Backup
 	}
 	copy := r.original
 	return &copy, nil
+}
+
+func TestAgentProgressPreservesConcurrentLogsAndMetadata(t *testing.T) {
+	ctx := context.Background()
+	svc, _, records, _, owner, _ := newAgentServicePoolTestHarness(t)
+	before, err := records.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.recordRepo = &staleRunningRead{BackupRecordRepository: records, original: *before}
+	for _, update := range []AgentRecordUpdate{
+		{FileName: "archive.tar", LogAppend: "first\n"},
+		{LogAppend: "second\n"},
+		{Status: "success", LogAppend: "done"},
+		{LogAppend: "late"},
+	} {
+		if err := svc.UpdateRecord(ctx, owner, 1, update); err != nil {
+			t.Fatal(err)
+		}
+	}
+	final, err := records.FindByID(ctx, 1)
+	if err != nil || final.FileName != "archive.tar" || final.LogContent != "first\nsecond\ndone" || final.Status != "success" {
+		t.Fatalf("lost progress: %+v, %v", final, err)
+	}
 }
 
 func TestAgentServiceFirstTerminalUpdateWins(t *testing.T) {

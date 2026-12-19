@@ -590,6 +590,11 @@ func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recor
 	if update.Status == model.BackupRecordStatusSuccess && task.Encrypt && !strings.HasSuffix(strings.ToLower(update.FileName), ".enc") {
 		return apperror.BadRequest("AGENT_ENCRYPTION_REQUIRED", "加密任务不能上报未加密产物", nil)
 	}
+	patch := &model.BackupRecord{
+		ID: record.ID, Status: record.Status, FileName: update.FileName, FileSize: update.FileSize,
+		Checksum: update.Checksum, StoragePath: update.StoragePath, StorageTargetID: update.StorageTargetID,
+		StorageTransferMode: selectedTransferMode, ErrorMessage: update.ErrorMessage,
+	}
 	if update.MySQLCheckpoint != nil {
 		checkpoint := update.MySQLCheckpoint
 		if task.Type != model.BackupTaskTypeMySQL || !backup.MySQLPITREnabled(task.ExtraConfig) {
@@ -616,62 +621,51 @@ func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recor
 			if metadata.ServerUUID != checkpoint.ServerUUID || metadata.StartFile != checkpoint.StartFile || metadata.StartPosition != checkpoint.StartPosition || !metadata.BaselineAt.Equal(checkpoint.BaselineAt) {
 				return apperror.BadRequest("MYSQL_PITR_INVALID", "MySQL 日志与基线不匹配", nil)
 			}
-			record.BackupKind, record.BaseRecordID = model.BackupKindBinlog, base.ID
+			patch.BackupKind, patch.BaseRecordID = model.BackupKindBinlog, base.ID
 		} else {
-			record.BackupKind, record.BaseRecordID = model.BackupKindFull, 0
+			patch.BackupKind, patch.BaseRecordID = model.BackupKindFull, 0
 		}
 		metadata, err := json.Marshal(checkpoint)
 		if err != nil {
 			return err
 		}
-		record.MySQLCheckpoint = string(metadata)
+		patch.MySQLCheckpoint = string(metadata)
 	}
 	if update.Status != "" {
-		record.Status = update.Status
-	}
-	if update.FileName != "" {
-		record.FileName = update.FileName
-	}
-	if update.FileSize > 0 {
-		record.FileSize = update.FileSize
-	}
-	if update.Checksum != "" {
-		record.Checksum = update.Checksum
-	}
-	if update.StoragePath != "" {
-		record.StoragePath = update.StoragePath
-	}
-	if update.StorageTargetID > 0 {
-		record.StorageTargetID = update.StorageTargetID
-		record.StorageTransferMode = selectedTransferMode
+		patch.Status = update.Status
 	}
 	if len(update.StorageUploadResults) > 0 {
-		if resultsJSON, marshalErr := json.Marshal(update.StorageUploadResults); marshalErr == nil {
-			record.StorageUploadResults = string(resultsJSON)
+		resultsJSON, err := json.Marshal(update.StorageUploadResults)
+		if err != nil {
+			return fmt.Errorf("marshal storage upload results: %w", err)
 		}
+		patch.StorageUploadResults = string(resultsJSON)
 	}
-	if update.ErrorMessage != "" {
-		record.ErrorMessage = update.ErrorMessage
-	}
-	if update.LogAppend != "" {
-		if record.LogContent == "" {
-			record.LogContent = update.LogAppend
-		} else {
-			record.LogContent += update.LogAppend
-		}
-	}
-	if update.Status == model.BackupRecordStatusSuccess || update.Status == model.BackupRecordStatusFailed {
+	if isBackupRecordTerminal(patch.Status) {
 		now := time.Now().UTC()
-		record.CompletedAt = &now
-		record.DurationSeconds = int(now.Sub(record.StartedAt).Seconds())
+		patch.CompletedAt = &now
+		patch.DurationSeconds = int(now.Sub(record.StartedAt).Seconds())
 	}
-	updated, err := s.recordRepo.UpdateRunning(ctx, record)
+	updated, err := s.recordRepo.UpdateRunning(ctx, patch, update.LogAppend)
 	if err != nil || !updated {
 		return err
 	}
-	// 同步更新任务的 last_status
 	appendAgentLogs(s.backupLogHub, record.ID, update.LogAppend)
-	if update.Status == model.BackupRecordStatusSuccess || update.Status == model.BackupRecordStatusFailed {
+	if isBackupRecordTerminal(patch.Status) {
+		record.Status = patch.Status
+		record.CompletedAt = patch.CompletedAt
+		record.DurationSeconds = patch.DurationSeconds
+		if patch.StorageTargetID > 0 {
+			record.StorageTargetID = patch.StorageTargetID
+			record.StorageTransferMode = patch.StorageTransferMode
+		}
+		if patch.StoragePath != "" {
+			record.StoragePath = patch.StoragePath
+		}
+		if patch.MySQLCheckpoint != "" {
+			record.BackupKind, record.BaseRecordID = patch.BackupKind, patch.BaseRecordID
+		}
+
 		if s.backupLogHub != nil {
 			s.backupLogHub.Complete(record.ID, record.Status)
 		}
@@ -958,7 +952,10 @@ func (s *AgentService) failLinkedRecord(ctx context.Context, cmd *model.AgentCom
 		record.ErrorMessage = failureMessage
 		record.CompletedAt = &completedAt
 		record.DurationSeconds = int(completedAt.Sub(record.StartedAt).Seconds())
-		updated, err := s.recordRepo.UpdateRunning(ctx, record)
+		updated, err := s.recordRepo.UpdateRunning(ctx, &model.BackupRecord{
+			ID: record.ID, Status: record.Status, CompletedAt: record.CompletedAt,
+			ErrorMessage: record.ErrorMessage, DurationSeconds: record.DurationSeconds,
+		}, "")
 		if err != nil {
 			return fmt.Errorf("update backup record %d: %w", record.ID, err)
 		}

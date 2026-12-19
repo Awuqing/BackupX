@@ -53,7 +53,7 @@ type BackupRecordRepository interface {
 	FindRunningByTaskAndNode(context.Context, uint, uint) (*model.BackupRecord, error)
 	Create(context.Context, *model.BackupRecord) error
 	Update(context.Context, *model.BackupRecord) error
-	UpdateRunning(context.Context, *model.BackupRecord) (bool, error)
+	UpdateRunning(context.Context, *model.BackupRecord, string) (bool, error)
 	SetLocked(context.Context, uint, bool) (bool, error)
 	Delete(context.Context, uint) error
 	ListRecent(context.Context, int) ([]model.BackupRecord, error)
@@ -179,9 +179,46 @@ func updateRecord(query *gorm.DB, item *model.BackupRecord) *gorm.DB {
 		Omit("ID", "CreatedAt", "Task", "StorageTarget", "Locked").Updates(item)
 }
 
-// UpdateRunning 在写入时再次判断终态，避免超时检查和 Agent 回执互相覆盖。
-func (r *GormBackupRecordRepository) UpdateRunning(ctx context.Context, item *model.BackupRecord) (bool, error) {
-	result := updateRecord(r.db.WithContext(ctx).Where("status = ? AND id = ?", model.BackupRecordStatusRunning, item.ID), item)
+// UpdateRunning 仅写入 Agent 本次上报的字段。用 SQL 在最新日志末尾追加，
+// 不用早先读取的副本覆盖其他请求已经写入的日志、基线或存储位置。
+func (r *GormBackupRecordRepository) UpdateRunning(ctx context.Context, patch *model.BackupRecord, logAppend string) (bool, error) {
+	fields := map[string]any{"status": patch.Status}
+	if patch.CompletedAt != nil {
+		fields["completed_at"] = patch.CompletedAt
+		fields["duration_seconds"] = patch.DurationSeconds
+	}
+	if patch.FileName != "" {
+		fields["file_name"] = patch.FileName
+	}
+	if patch.FileSize > 0 {
+		fields["file_size"] = patch.FileSize
+	}
+	if patch.Checksum != "" {
+		fields["checksum"] = patch.Checksum
+	}
+	if patch.StoragePath != "" {
+		fields["storage_path"] = patch.StoragePath
+	}
+	if patch.StorageTargetID > 0 {
+		fields["storage_target_id"] = patch.StorageTargetID
+		fields["storage_transfer_mode"] = patch.StorageTransferMode
+	}
+	if patch.StorageUploadResults != "" {
+		fields["storage_upload_results"] = patch.StorageUploadResults
+	}
+	if patch.ErrorMessage != "" {
+		fields["error_message"] = patch.ErrorMessage
+	}
+	if patch.MySQLCheckpoint != "" {
+		fields["mysql_checkpoint"] = patch.MySQLCheckpoint
+		fields["backup_kind"] = patch.BackupKind
+		fields["base_record_id"] = patch.BaseRecordID
+	}
+	if logAppend != "" {
+		fields["log_content"] = gorm.Expr("COALESCE(log_content, '') || ?", logAppend)
+	}
+	result := r.db.WithContext(ctx).Model(&model.BackupRecord{}).
+		Where("status = ? AND id = ?", model.BackupRecordStatusRunning, patch.ID).Updates(fields)
 	return result.RowsAffected > 0, result.Error
 }
 
