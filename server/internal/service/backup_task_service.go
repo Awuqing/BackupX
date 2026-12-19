@@ -697,7 +697,7 @@ func (s *BackupTaskService) validateInput(ctx context.Context, existing *model.B
 			return apperror.BadRequest("BACKUP_TASK_INVALID", "依赖关系会形成循环", nil)
 		}
 	}
-	passwordRequired := existing == nil || existing.DBPasswordCiphertext == ""
+	passwordRequired := existing == nil || existing.DBPasswordCiphertext == "" || normalizeBackupTaskType(existing.Type) != normalizeBackupTaskType(input.Type)
 	return validateTaskTypeSpecificFields(input, passwordRequired)
 }
 
@@ -724,7 +724,7 @@ func validateTaskTypeSpecificFields(input BackupTaskUpsertInput, passwordRequire
 		if strings.TrimSpace(input.DBUser) == "" {
 			return apperror.BadRequest("BACKUP_TASK_INVALID", "数据库用户名不能为空", nil)
 		}
-		if passwordRequired && strings.TrimSpace(input.DBPassword) == "" {
+		if password := strings.TrimSpace(input.DBPassword); passwordRequired && (password == "" || password == backupTaskMaskedValue) {
 			return apperror.BadRequest("BACKUP_TASK_INVALID", "数据库密码不能为空", nil)
 		}
 		if strings.TrimSpace(input.DBName) == "" {
@@ -762,15 +762,17 @@ func (s *BackupTaskService) buildTask(existing *model.BackupTask, input BackupTa
 		return nil, apperror.BadRequest("BACKUP_TASK_INVALID", "源路径格式不合法", err)
 	}
 	passwordCiphertext := ""
-	if existing != nil {
-		passwordCiphertext = existing.DBPasswordCiphertext
-	}
-	if text := strings.TrimSpace(input.DBPassword); text != "" && text != backupTaskMaskedValue {
-		ciphertext, encryptErr := s.cipher.Encrypt([]byte(text))
-		if encryptErr != nil {
-			return nil, apperror.Internal("BACKUP_TASK_ENCRYPT_FAILED", "无法保存数据库密码", encryptErr)
+	kind := normalizeBackupTaskType(input.Type)
+	if kind != model.BackupTaskTypeFile && kind != model.BackupTaskTypeSQLite {
+		if text := strings.TrimSpace(input.DBPassword); text != "" && text != backupTaskMaskedValue {
+			ciphertext, encryptErr := s.cipher.Encrypt([]byte(text))
+			if encryptErr != nil {
+				return nil, apperror.Internal("BACKUP_TASK_ENCRYPT_FAILED", "无法保存数据库密码", encryptErr)
+			}
+			passwordCiphertext = ciphertext
+		} else if existing != nil && normalizeBackupTaskType(existing.Type) == kind {
+			passwordCiphertext = existing.DBPasswordCiphertext
 		}
-		passwordCiphertext = ciphertext
 	}
 	compression := strings.TrimSpace(input.Compression)
 	if compression == "" {

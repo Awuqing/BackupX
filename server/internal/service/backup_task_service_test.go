@@ -342,6 +342,35 @@ func TestBackupTaskServiceKeepsMaskedPasswordOnUpdate(t *testing.T) {
 	}
 }
 
+func TestDatabasePasswordPlaceholderRequiresMatchingTask(t *testing.T) {
+	svc, targets, _ := newBackupTaskServiceForTest(t)
+	ctx := t.Context()
+	if err := targets.Create(ctx, &model.StorageTarget{Name: "local", Type: "local_disk", Enabled: true, ConfigCiphertext: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	input := BackupTaskUpsertInput{Name: "db", Type: "mysql", DBHost: "localhost", DBPort: 3306, DBUser: "backup", DBName: "app", DBPassword: " " + backupTaskMaskedValue + " ", StorageTargetID: 1}
+	if _, err := svc.Create(ctx, input); err == nil {
+		t.Fatal("mask cannot supply the initial password")
+	}
+	input.DBPassword = "fixture"
+	task, err := svc.Create(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.DBPassword = backupTaskMaskedValue
+	input.Type = "postgresql"
+	if _, err := svc.Update(ctx, task.ID, input); err == nil {
+		t.Fatal("another database type must not inherit a password")
+	}
+	input.Type = "file"
+	input.SourcePath = "/srv/site"
+	input.DBPassword = "irrelevant"
+	switched, err := svc.Update(ctx, task.ID, input)
+	if err != nil || len(switched.MaskedFields) != 0 {
+		t.Fatalf("file task must not keep credentials: %v", err)
+	}
+}
+
 func TestSQLServerTaskValidation(t *testing.T) {
 	input := BackupTaskUpsertInput{Type: "sqlserver", DBHost: "localhost", DBPort: 1433, DBUser: "backup", DBPassword: "secret", DBName: "app", ExtraConfig: map[string]any{"instanceName": "SQLEXPRESS", "trustServerCertificate": true}}
 	if err := validateTaskTypeSpecificFields(input, true); err != nil {
