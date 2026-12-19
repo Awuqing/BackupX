@@ -8,6 +8,9 @@
 .bx-upload-progress strong {
   font-weight: 500;
 }
+.bx-upload-progress .bx-panel-heading {
+  padding: 0;
+}
 .bx-record-log .bx-log-search {
   margin: 12px 0;
 }

@@ -35,7 +35,8 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.bx-detail-status {
+.bx-detail-drawer .bx-detail-status {
+  padding: 0;
   margin: 0 0 14px;
 }
 .bx-detail-drawer .arco-alert {
@@ -56,5 +57,12 @@
 @media (max-width: 540px) {
   .bx-detail-drawer .arco-drawer-content {
     padding: 14px;
+  }
+  .bx-detail-drawer dl {
+    grid-template-columns: 102px minmax(0, 1fr);
+    column-gap: 8px;
+  }
+  .bx-detail-drawer dt {
+    font-size: 12px;
   }
 }
