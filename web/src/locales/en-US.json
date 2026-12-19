@@ -1454,5 +1454,10 @@
     "expected": "Next trigger · {{time}}",
     "outside": "{{skipped}} of {{count}} outside window",
     "visit": "View next {{count}}"
+  },
+  "taskForm": {
+    "keepPassword": "Leave blank to keep the password",
+    "password": "Enter the database password",
+    "replacePassword": "The database connection or execution location changed. Enter the password again."
   }
 }

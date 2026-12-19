@@ -19,6 +19,7 @@ import { IconDelete, IconPlus } from '../icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { resolveErrorMessage } from '../../utils/error'
 import { CronInput } from '../CronInput'
+import { hasDatabasePassword, sameDatabaseLogin } from './database-login'
 import '../common/edit-drawer.css'
 import './task-editor.css'
 import { RetentionFields } from './RetentionFields'
@@ -155,8 +156,8 @@ export function BackupTaskFormDrawer({
   const browseNodeId = hasPool ? undefined : draft.nodeId || localNodeId
   const mysqlPitrEnabled = draft.type === 'mysql' && draft.extraConfig?.mysqlPitr === true
   const canVerify = supportsVerification(draft.type, mysqlPitrEnabled)
-  const keepsPassword =
-    initialValue?.type === draft.type && initialValue.maskedFields?.includes('dbPassword')
+  const storedPassword = initialValue?.maskedFields?.includes('dbPassword')
+  const keepsPassword = initialValue && storedPassword && sameDatabaseLogin(initialValue, draft)
 
   useEffect(() => {
     if (!visible) {
@@ -254,7 +255,11 @@ export function BackupTaskFormDrawer({
   }, [storageTargets])
 
   function updateDraft(patch: Partial<BackupTaskPayload>) {
-    setDraft((current) => ({ ...current, ...patch }))
+    setDraft((current) => {
+      const next = { ...current, ...patch }
+      if (current.dbPassword && !sameDatabaseLogin(current, next)) next.dbPassword = ''
+      return next
+    })
   }
 
   function updateTaskType(value: BackupTaskType) {
@@ -292,13 +297,12 @@ export function BackupTaskFormDrawer({
 
   // 更新 SAP HANA 扩展配置的辅助函数
   function updateHanaExtraConfig(patch: Partial<SapHanaExtraConfig>) {
-    setDraft((current) => {
-      const merged: SapHanaExtraConfig = {
+    updateDraft({
+      extraConfig: {
         ...defaultSapHanaExtraConfig(),
-        ...(current.extraConfig as SapHanaExtraConfig | undefined),
+        ...draft.extraConfig,
         ...patch,
-      }
-      return { ...current, extraConfig: merged as unknown as Record<string, unknown> }
+      },
     })
   }
 
@@ -348,8 +352,8 @@ export function BackupTaskFormDrawer({
       if (!value.dbUser.trim()) {
         return '请输入数据库用户名'
       }
-      if (!keepsPassword && (!value.dbPassword.trim() || value.dbPassword.trim() === '********')) {
-        return '请输入数据库密码'
+      if (!keepsPassword && !hasDatabasePassword(value.dbPassword)) {
+        return t(storedPassword ? 'taskForm.replacePassword' : 'taskForm.password')
       }
       if (!mysqlPitrEnabled && !value.dbName.trim()) {
         return '请输入数据库名称'
@@ -604,14 +608,18 @@ export function BackupTaskFormDrawer({
               />
             </div>
             <div>
-              <Typography.Text>数据库密码</Typography.Text>
+              <Typography.Text>{t('backup.dbPassword')}</Typography.Text>
               <Input.Password
-                aria-label="数据库密码"
+                aria-label={t('backup.dbPassword')}
                 autoComplete="new-password"
                 value={draft.dbPassword}
-                placeholder={keepsPassword ? '留空表示保持原密码' : '请输入数据库密码'}
+                maxLength={255}
+                placeholder={t(keepsPassword ? 'taskForm.keepPassword' : 'taskForm.password')}
                 onChange={(value) => updateDraft({ dbPassword: value })}
               />
+              {storedPassword && !keepsPassword && !draft.dbPassword && (
+                <div className="bx-muted">{t('taskForm.replacePassword')}</div>
+              )}
             </div>
             {draft.type === 'mysql' && (
               <div>

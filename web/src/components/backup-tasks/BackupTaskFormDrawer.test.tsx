@@ -121,6 +121,11 @@ it('uses the new database default port and keeps a scoped MySQL name across PITR
   fireEvent.click(screen.getByRole('button', { name: '下一步' }))
   expect(screen.getByDisplayValue('5432')).toBeInTheDocument()
   fireEvent.change(screen.getByLabelText('数据库密码'), { target: { value: 'postgres-only' } })
+  fireEvent.change(screen.getByPlaceholderText('例如：127.0.0.1'), {
+    target: { value: 'db.invalid' },
+  })
+  expect(screen.getByLabelText('数据库密码')).toHaveValue('')
+  fireEvent.change(screen.getByLabelText('数据库密码'), { target: { value: 'new-password' } })
   fireEvent.click(screen.getByRole('button', { name: '上一步' }))
   fireEvent.click(screen.getByText('PostgreSQL'))
   fireEvent.click(await screen.findByText('MySQL'))

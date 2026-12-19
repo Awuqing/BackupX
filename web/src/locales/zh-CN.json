@@ -1454,5 +1454,10 @@
     "expected": "预计触发 {{time}}",
     "outside": "未来 {{count}} 次中 {{skipped}} 次在窗口外",
     "visit": "查看 {{count}} 次"
+  },
+  "taskForm": {
+    "keepPassword": "留空表示保持原密码",
+    "password": "请输入数据库密码",
+    "replacePassword": "数据库连接或执行位置已变更，请重新填写密码。"
   }
 }
