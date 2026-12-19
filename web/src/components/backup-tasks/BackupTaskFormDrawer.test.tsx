@@ -158,7 +158,13 @@ it.each(['MongoDB', 'SAP HANA'])(
     enter('数据库用户', 'operator')
     enter('数据库密码', 'fixture')
     enter('数据库名称', 'one,two')
+    if (kind === 'MongoDB') {
+      expect(screen.getByText(/Database Tools 100.3.0/)).toBeInTheDocument()
+    } else {
+      expect(screen.getByText(/实例编号仅用于日志/)).toBeInTheDocument()
+    }
     next()
+    expect(screen.getByText(/每项任务仅支持一个库名/)).toBeVisible()
     expect(screen.getByLabelText('数据库名称')).toHaveValue('one,two')
     enter('数据库名称', '名'.repeat(256))
     next()

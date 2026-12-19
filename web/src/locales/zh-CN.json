@@ -1542,7 +1542,10 @@
     "mysqlName": "MySQL 库名不能以短横线开头。",
     "pgName": "此处只填 PostgreSQL 库名，请将连接参数填入主机、端口和账号字段。",
     "mongoName": "请填写 MongoDB 库名，不含集合名、路径、空格、双引号或美元符号。",
-    "hanaName": "SAP HANA 库名仅支持字母、数字和下划线。"
+    "hanaName": "SAP HANA 库名仅支持字母、数字和下划线。",
+    "mongoTools": "每项任务备份一个库。执行节点需安装 MongoDB Database Tools 100.3.0 或更高版本。",
+    "hanaTenant": "填写一个租户库名或 SYSTEMDB，仅使用字母、数字和下划线。",
+    "hanaEndpoint": "实例编号仅用于日志，实际连接由主机和端口决定。"
   },
   "databasePicker": {
     "placeholder": "数据库名称（多个以逗号分隔）",

@@ -694,9 +694,8 @@ export function BackupTaskFormDrawer({
                 />
               )}
             </div>
-            {(draft.type === 'mongodb' || draft.type === 'saphana') && (
-              <div className="bx-muted">{t('taskForm.oneDatabase')}</div>
-            )}
+            {draft.type === 'mongodb' && <div className="bx-muted">{t('taskForm.mongoTools')}</div>}
+            {draft.type === 'saphana' && <div className="bx-muted">{t('taskForm.hanaTenant')}</div>}
             {draft.type === 'sqlserver' ? (
               <>
                 <Alert type="info" content={t('taskForm.sqlInfo')} />
@@ -808,6 +807,7 @@ export function BackupTaskFormDrawer({
             placeholder={t('taskForm.hanaInstanceHint')}
             onChange={(value) => updateHanaExtraConfig({ instanceNumber: value })}
           />
+          <div className="bx-muted">{t('taskForm.hanaEndpoint')}</div>
         </div>
       </>
     )

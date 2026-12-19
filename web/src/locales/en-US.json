@@ -1542,7 +1542,10 @@
     "mysqlName": "MySQL database names cannot start with a hyphen.",
     "pgName": "Enter only PostgreSQL database names here. Use the host, port and account fields for connection details.",
     "mongoName": "Enter the MongoDB database name without collection names, paths, spaces, double quotes or dollar signs.",
-    "hanaName": "Use letters, numbers and underscores for the SAP HANA database name."
+    "hanaName": "Use letters, numbers and underscores for the SAP HANA database name.",
+    "mongoTools": "Back up one database per task. Install MongoDB Database Tools 100.3.0 or later on the execution node.",
+    "hanaTenant": "Enter one tenant database name or SYSTEMDB using letters, numbers and underscores.",
+    "hanaEndpoint": "The instance number appears in logs only. The host and port determine the connection."
   },
   "databasePicker": {
     "placeholder": "Database names, separated by commas",
