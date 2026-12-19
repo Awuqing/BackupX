@@ -69,7 +69,10 @@ interface BackupTaskFormDrawerProps {
 }
 
 function createEmptyDraft(storageTargets?: StorageTargetSummary[]): BackupTaskPayload {
-  const defaultIds = storageTargets && storageTargets.length > 0 ? [storageTargets[0].id] : []
+  const preferred =
+    storageTargets?.find((target) => target.enabled && target.starred) ??
+    storageTargets?.find((target) => target.enabled)
+  const defaultIds = preferred ? [preferred.id] : []
   return {
     name: '',
     type: 'file',
@@ -725,7 +728,13 @@ export function BackupTaskFormDrawer({
               placeholder="请选择存储目标（可多选）"
               options={storageTargetOptions}
               onChange={(values: number[]) =>
-                updateDraft({ storageTargetIds: values, storageTargetId: values[0] ?? 0 })
+                updateDraft({
+                  storageTargetIds: values,
+                  storageTargetId: values[0] ?? 0,
+                  replicationTargetIds: draft.replicationTargetIds.filter(
+                    (id) => !values.includes(id),
+                  ),
+                })
               }
             />
             {onCreateStorageTarget && (

@@ -68,3 +68,24 @@ it('preserves the current step and draft when a second storage target is created
     undefined,
   )
 })
+
+it('defaults to an enabled favorite and refuses an all-disabled target list', async () => {
+  const props = setup()
+  const disabled = { ...target(1), enabled: false, starred: true }
+  const favorite = { ...target(3), starred: true }
+  const first = render(
+    <BackupTaskFormDrawer {...props} storageTargets={[disabled, target(2), favorite]} />,
+  )
+  await fill()
+  fireEvent.click(screen.getByRole('button', { name: '保存任务' }))
+  expect(props.onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({ storageTargetId: 3, storageTargetIds: [3] }),
+    undefined,
+  )
+  first.unmount()
+  render(<BackupTaskFormDrawer {...props} storageTargets={[disabled]} />)
+  await fill()
+  fireEvent.click(screen.getByRole('button', { name: '保存任务' }))
+  expect(screen.getByText('请选择至少一个存储目标')).toBeInTheDocument()
+  expect(props.onSubmit).toHaveBeenCalledOnce()
+})
