@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -14,7 +13,6 @@ import (
 	"backupx/server/internal/backup"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
-	"backupx/server/internal/storage"
 	"backupx/server/internal/storage/codec"
 )
 
@@ -144,13 +142,12 @@ type BackupTaskScheduler interface {
 }
 
 type BackupTaskService struct {
-	tasks           repository.BackupTaskRepository
-	targets         repository.StorageTargetRepository
-	records         repository.BackupRecordRepository
-	nodes           repository.NodeRepository
-	storageRegistry *storage.Registry
-	cipher          *codec.ConfigCipher
-	scheduler       BackupTaskScheduler
+	tasks     repository.BackupTaskRepository
+	targets   repository.StorageTargetRepository
+	execution *BackupExecutionService
+	nodes     repository.NodeRepository
+	cipher    *codec.ConfigCipher
+	scheduler BackupTaskScheduler
 }
 
 func NewBackupTaskService(
@@ -161,10 +158,9 @@ func NewBackupTaskService(
 	return &BackupTaskService{tasks: tasks, targets: targets, cipher: cipher}
 }
 
-// SetRecordsAndStorage 注入备份记录仓库和存储注册表，用于任务删除时清理远端文件。
-func (s *BackupTaskService) SetRecordsAndStorage(records repository.BackupRecordRepository, registry *storage.Registry) {
-	s.records = records
-	s.storageRegistry = registry
+// SetExecutionService 让整项任务清理复用单条备份的存储路由和独占锁。
+func (s *BackupTaskService) SetExecutionService(execution *BackupExecutionService) {
+	s.execution = execution
 }
 
 // SetNodeRepository 注入节点仓库用于校验任务绑定的 NodeID 合法。
@@ -289,7 +285,7 @@ func (s *BackupTaskService) hasCyclicDependency(ctx context.Context, taskID uint
 // TriggerDependents 上游任务成功后找出所有 depends_on 中含有 upstreamID 的下游任务。
 // 供 BackupExecutionService 调用，避免后者直接触达 backup_task_repository。
 func (s *BackupTaskService) TriggerDependents(ctx context.Context, upstreamID uint) ([]uint, error) {
-	items, err := s.tasks.List(ctx, repository.BackupTaskListOptions{})
+	items, err := s.tasks.List(ctx, repository.BackupTaskListOptions{DependenciesOnly: true})
 	if err != nil {
 		return nil, err
 	}
@@ -423,132 +419,6 @@ func (s *BackupTaskService) Update(ctx context.Context, id uint, input BackupTas
 		}
 	}
 	return s.Get(ctx, item.ID)
-}
-
-// DeleteResult 描述任务删除的结果信息，用于审计日志。
-type DeleteResult struct {
-	TaskName     string
-	RecordCount  int
-	CleanedFiles int
-}
-
-func (s *BackupTaskService) Delete(ctx context.Context, id uint) (*DeleteResult, error) {
-	release := s.tasks.TryRemove(id)
-	if release == nil {
-		return nil, apperror.Conflict("BACKUP_TASK_IN_USE", "该任务正在执行、修改或删除，请稍后重试", nil)
-	}
-	defer release()
-	existing, err := s.tasks.FindByID(ctx, id)
-	if err != nil {
-		return nil, apperror.Internal("BACKUP_TASK_GET_FAILED", "无法获取备份任务详情", err)
-	}
-	if existing == nil {
-		return nil, apperror.New(http.StatusNotFound, "BACKUP_TASK_NOT_FOUND", "备份任务不存在", fmt.Errorf("backup task %d not found", id))
-	}
-	if s.scheduler != nil {
-		if err := s.scheduler.RemoveTask(ctx, id); err != nil {
-			rollbackCtx, cancel := finalizationContext(ctx)
-			rollbackErr := s.scheduler.SyncTask(rollbackCtx, existing)
-			cancel()
-			if rollbackErr != nil {
-				err = errors.Join(err, fmt.Errorf("restore task schedule: %w", rollbackErr))
-			}
-			return nil, apperror.Internal("BACKUP_TASK_UNSCHEDULE_FAILED", "无法移除备份任务调度", err)
-		}
-	}
-
-	// 清理远端存储文件（尽力而为，不阻止删除）
-	result := &DeleteResult{TaskName: existing.Name}
-	result.RecordCount, result.CleanedFiles = s.cleanupRemoteFiles(ctx, id)
-
-	if err := s.tasks.Delete(ctx, id); err != nil {
-		if s.scheduler != nil {
-			rollbackCtx, cancel := finalizationContext(ctx)
-			rollbackErr := s.scheduler.SyncTask(rollbackCtx, existing)
-			cancel()
-			if rollbackErr != nil {
-				err = errors.Join(err, fmt.Errorf("restore task schedule: %w", rollbackErr))
-			}
-		}
-		return nil, apperror.Internal("BACKUP_TASK_DELETE_FAILED", "无法删除备份任务", err)
-	}
-	return result, nil
-}
-
-// cleanupRemoteFiles 尽力删除任务相关的远端备份文件，返回记录数和成功删除的文件数。
-func (s *BackupTaskService) cleanupRemoteFiles(ctx context.Context, taskID uint) (recordCount int, cleanedFiles int) {
-	if s.records == nil || s.storageRegistry == nil {
-		return 0, 0
-	}
-	records, err := s.records.ListByTask(ctx, taskID)
-	if err != nil {
-		return 0, 0
-	}
-	recordCount = len(records)
-	// 缓存 provider 避免同一存储目标重复创建连接
-	providerCache := make(map[uint]storage.StorageProvider)
-	repositoryProviders := make(map[uint]storage.StorageProvider)
-	for _, record := range records {
-		copies := []StorageUploadResultItem{{
-			StorageTargetID: record.StorageTargetID,
-			Status:          model.BackupRecordStatusSuccess,
-			StoragePath:     record.StoragePath,
-		}}
-		if strings.TrimSpace(record.StorageUploadResults) != "" {
-			var storedCopies []StorageUploadResultItem
-			if unmarshalErr := json.Unmarshal([]byte(record.StorageUploadResults), &storedCopies); unmarshalErr == nil {
-				copies = storedCopies
-			}
-		}
-		seenTargets := make(map[uint]struct{}, len(copies))
-		for _, copy := range copies {
-			if !strings.EqualFold(copy.Status, model.BackupRecordStatusSuccess) || strings.TrimSpace(copy.StoragePath) == "" {
-				continue
-			}
-			if _, seen := seenTargets[copy.StorageTargetID]; seen {
-				continue
-			}
-			seenTargets[copy.StorageTargetID] = struct{}{}
-			provider, ok := providerCache[copy.StorageTargetID]
-			if !ok {
-				provider, err = s.resolveStorageProvider(ctx, copy.StorageTargetID)
-				if err != nil {
-					continue
-				}
-				providerCache[copy.StorageTargetID] = provider
-			}
-			if err := provider.Delete(ctx, copy.StoragePath); err == nil {
-				cleanedFiles++
-				if record.BackupKind == model.BackupKindRepository {
-					repositoryProviders[copy.StorageTargetID] = provider
-				}
-			}
-		}
-	}
-	for _, provider := range repositoryProviders {
-		pruned, pruneErr := backup.NewRepositoryStore(s.cipher.Key()).Prune(ctx, provider)
-		if pruneErr != nil {
-			continue
-		}
-		cleanedFiles += pruned.DeletedIndexes + pruned.DeletedPacks
-	}
-	return recordCount, cleanedFiles
-}
-
-func (s *BackupTaskService) resolveStorageProvider(ctx context.Context, targetID uint) (storage.StorageProvider, error) {
-	target, err := s.targets.FindByID(ctx, targetID)
-	if err != nil || target == nil {
-		return nil, fmt.Errorf("target %d not found", targetID)
-	}
-	configMap := map[string]any{}
-	if err := s.cipher.DecryptJSON(target.ConfigCiphertext, &configMap); err != nil {
-		return nil, err
-	}
-	provider, err := s.storageRegistry.Create(ctx, target.Type, configMap)
-	if err != nil {
-		return nil, err
-	}
-	return provider, nil
 }
 
 func (s *BackupTaskService) Toggle(ctx context.Context, id uint, enabled bool) (*BackupTaskSummary, error) {

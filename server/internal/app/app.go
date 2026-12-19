@@ -81,7 +81,6 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	storageTargetService.SetBackupTaskRepository(backupTaskRepo)
 	storageTargetService.SetBackupRecordRepository(backupRecordRepo)
 	backupTaskService := service.NewBackupTaskService(backupTaskRepo, storageTargetRepo, configCipher)
-	backupTaskService.SetRecordsAndStorage(backupRecordRepo, storageRegistry)
 	// nodeRepo 在下方 Cluster 节点管理区块才实例化，这里延后注入
 	backupRunnerRegistry := backup.NewDefaultRegistry()
 	logHub := backup.NewLogHub()
@@ -100,6 +99,7 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 
 	backupExecutionService := service.NewBackupExecutionService(backupTaskRepo, backupRecordRepo, storageTargetRepo, storageRegistry, backupRunnerRegistry, logHub, retentionService, configCipher, notificationService, cfg.Backup.TempDir, cfg.Backup.MaxConcurrent, cfg.Backup.Retries, cfg.Backup.BandwidthLimit)
 	backupExecutionService.SetBackgroundRunner(background)
+	backupTaskService.SetExecutionService(backupExecutionService)
 	backupExecutionService.SetLogger(appLogger)
 	backupExecutionService.SetBroadcaster(eventBroadcaster)
 	schedulerService := scheduler.NewService(backupTaskRepo, backupExecutionService, appLogger)

@@ -126,7 +126,7 @@ func (h *BackupTaskHandler) Delete(c *gin.Context) {
 		return
 	}
 	recordAudit(c, h.auditService, "backup_task", "delete", "backup_task", fmt.Sprintf("%d", id), result.TaskName,
-		fmt.Sprintf("删除备份任务「%s」(ID: %d)，关联记录 %d 条，已清理远端文件 %d 个", result.TaskName, id, result.RecordCount, result.CleanedFiles))
+		fmt.Sprintf("删除备份任务「%s」(ID: %d)，清理记录 %d 条，删除文件 %d 个，已排队的 Agent 文件清理 %d 个", result.TaskName, id, result.RecordCount, result.CleanedFiles, result.QueuedFiles))
 	response.Success(c, gin.H{"deleted": true})
 }
 
