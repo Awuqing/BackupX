@@ -625,5 +625,19 @@
     "diffWarning": "先应用全量基线，再覆盖变更并移除差异清单中已删除的路径。请先备份目标位置。",
     "warning": "目标位置的同名数据会被覆盖，无法撤销。请确认已保留副本。",
     "unavailable": "任务和备份信息不匹配或备份未成功，请重新打开记录。"
+  },
+  "contents": {
+    "title": "备份内容 #{{id}}",
+    "loadFailed": "加载备份内容失败",
+    "approximate": "旧版差异备份仅有全量基线 #{{id}} 的清单，后续新增、删除和大小变更未反映在列表中。",
+    "truncated": "仅展示前 {{listed}} 项，共 {{total}} 项。搜索范围限于已展示的清单。",
+    "search": "按归档路径搜索",
+    "onlySelected": "只看已选",
+    "page": "全选本页",
+    "matches": "显示 {{count}} / {{total}} 项",
+    "folder": "目录",
+    "empty": "没有匹配的路径",
+    "clear": "清空选择",
+    "restore": "恢复选中 ({{count}})"
   }
 }

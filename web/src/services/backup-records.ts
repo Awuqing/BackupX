@@ -58,9 +58,10 @@ export async function getBackupRecord(id: number, signal?: AbortSignal) {
 }
 
 // getBackupRecordContents 获取备份记录的文件清单（内容浏览，只读）。
-export async function getBackupRecordContents(id: number) {
+export async function getBackupRecordContents(id: number, signal?: AbortSignal) {
   const response = await http.get<ApiEnvelope<BackupRecordContents>>(
     `/backup/records/${id}/contents`,
+    { signal },
   )
   return unwrapApiEnvelope(response.data)
 }

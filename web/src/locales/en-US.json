@@ -625,5 +625,19 @@
     "diffWarning": "The full baseline is applied first, then changes and deletions. Back up the destination first.",
     "warning": "Matching data at the destination will be overwritten. Keep a copy before continuing. This cannot be undone.",
     "unavailable": "This task and backup do not match or the backup did not succeed. Reopen the record."
+  },
+  "contents": {
+    "title": "Backup contents #{{id}}",
+    "loadFailed": "Could not load the file list",
+    "approximate": "This older differential backup only includes the list from baseline #{{id}}. Later additions, deletions and size changes are not shown.",
+    "truncated": "Showing {{listed}} of {{total}} items. Search covers the loaded entries only.",
+    "search": "Search archive paths",
+    "onlySelected": "Selected only",
+    "page": "Select page",
+    "matches": "Showing {{count}} / {{total}} entries",
+    "folder": "Folder",
+    "empty": "No matching paths",
+    "clear": "Clear selection",
+    "restore": "Restore selected ({{count}})"
   }
 }
