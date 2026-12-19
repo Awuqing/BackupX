@@ -93,6 +93,28 @@ func TestMongoDBRunnerRestoreUsesMongorestore(t *testing.T) {
 	}
 }
 
+func TestMongoDBRunnerRestoreLimitsArchiveToSelectedDatabase(t *testing.T) {
+	executor := &fakeCommandExecutor{}
+	runner := NewMongoDBRunner(executor)
+	artifact := filepathJoinTempFile(t, "dump.archive", "fixture")
+	task := TaskSpec{Type: "mongodb", Database: DatabaseSpec{Names: []string{"orders"}}}
+	if err := runner.Restore(t.Context(), task, artifact, NopLogWriter{}); err != nil {
+		t.Fatal(err)
+	}
+	args := executor.lastArgs
+	i := argIndex(args, "--nsInclude")
+	if i < 0 || i+1 >= len(args) || args[i+1] != "orders.*" || argIndex(args, "--stopOnError") < 0 {
+		t.Fatal("missing database filter or fail-fast flag")
+	}
+	for _, name := range []string{"orders.archive", "orders*", "db name", "a\\b", "a/b", "$test"} {
+		task.Database.Names = []string{name}
+		executor.lastName = ""
+		if err := runner.Restore(t.Context(), task, artifact, NopLogWriter{}); err == nil || executor.lastName != "" {
+			t.Errorf("invalid database accepted: %s", name)
+		}
+	}
+}
+
 func TestMongoDBRunnerRunReturnsLookupError(t *testing.T) {
 	runner := NewMongoDBRunner(&fakeCommandExecutor{lookupErr: errors.New("missing")})
 	_, err := runner.Run(context.Background(), TaskSpec{Name: "mongo", Type: "mongodb", Database: DatabaseSpec{Host: "127.0.0.1", Port: 27017, Names: []string{"app"}}}, NopLogWriter{})

@@ -82,7 +82,8 @@ func (r *MongoDBRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter
 }
 
 func (r *MongoDBRunner) Restore(ctx context.Context, task TaskSpec, artifactPath string, writer LogWriter) error {
-	if _, err := singleDatabaseName(r.Type(), task.Database.Names, ""); err != nil {
+	name, err := singleDatabaseName(r.Type(), task.Database.Names, "")
+	if err != nil {
 		return err
 	}
 	if _, err := r.executor.LookPath("mongorestore"); err != nil {
@@ -96,7 +97,11 @@ func (r *MongoDBRunner) Restore(ctx context.Context, task TaskSpec, artifactPath
 
 	args := mongoConnArgs(task.Database)
 	// --drop：恢复前删除同名集合，保证恢复后与归档一致（与 mysql 恢复的整库覆盖语义对齐）。
-	args = append(args, "--drop", "--archive")
+	args = append(args, "--drop", "--archive", "--stopOnError")
+	// 旧版多库任务的归档可能包含其他库。仅允许恢复任务指定的命名空间。
+	if name != "" {
+		args = append(args, "--nsInclude", name+".*")
+	}
 	stderr := &bytes.Buffer{}
 	writer.WriteLine("开始执行 mongorestore")
 	if err := r.executor.Run(ctx, "mongorestore", args, CommandOptions{Stdin: input, Stderr: stderr}); err != nil {

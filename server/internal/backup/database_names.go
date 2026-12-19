@@ -14,6 +14,9 @@ func ValidateDatabaseScope(kind, name string) error {
 	if name == "" || strings.ContainsAny(name, ",;\r\n\x00*") {
 		return errors.New("MongoDB 和 SAP HANA 每项任务只能指定一个数据库，请按库拆分任务")
 	}
+	if kind == "mongodb" && strings.ContainsAny(name, ".\\/$ \"") {
+		return errors.New("MongoDB 数据库名称不能包含集合名、路径或空格")
+	}
 	return nil
 }
 
