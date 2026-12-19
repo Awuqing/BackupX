@@ -43,6 +43,9 @@ func (r *fakeTaskRepository) CountByStorageTargetID(context.Context, uint) (int6
 func (r *fakeTaskRepository) CountByNodeID(context.Context, uint) (int64, error) {
 	return 0, nil
 }
+func (r *fakeTaskRepository) FixedNodeTaskCounts(context.Context) (map[uint]int64, error) {
+	return nil, nil
+}
 func (r *fakeTaskRepository) ListByNodeID(context.Context, uint) ([]model.BackupTask, error) {
 	return nil, nil
 }

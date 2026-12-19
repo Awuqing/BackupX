@@ -254,20 +254,25 @@ func (s *DashboardService) ClusterOverview(ctx context.Context) (*ClusterOvervie
 		TotalNodes:    len(nodes),
 		Nodes:         make([]ClusterNodeSummary, 0, len(nodes)),
 	}
-	for i := range nodes {
-		node := nodes[i]
-		var taskCount int64
-		if s.tasks != nil {
-			if c, err := s.tasks.CountByNodeID(ctx, node.ID); err == nil {
-				taskCount = c
-			}
+	var taskCounts map[uint]int64
+	if s.tasks != nil && len(nodes) > 0 {
+		taskCounts, err = s.tasks.FixedNodeTaskCounts(ctx)
+		if err != nil {
+			return nil, apperror.Internal("DASHBOARD_CLUSTER_FAILED", "无法统计节点任务", err)
+		}
+	}
+	now := time.Now().UTC()
+	for _, node := range nodes {
+		taskCount := taskCounts[node.ID]
+		if node.IsLocal && node.ID != 0 {
+			taskCount += taskCounts[0]
 		}
 		versionStatus := resolveVersionStatus(node, s.masterVersion)
 		summary := ClusterNodeSummary{
 			ID:            node.ID,
 			Name:          node.Name,
 			Hostname:      node.Hostname,
-			Status:        node.Status,
+			Status:        node.EffectiveStatus(now),
 			IsLocal:       node.IsLocal,
 			AgentVersion:  node.AgentVer,
 			VersionStatus: versionStatus,
@@ -275,7 +280,7 @@ func (s *DashboardService) ClusterOverview(ctx context.Context) (*ClusterOvervie
 			TaskCount:     taskCount,
 		}
 		out.Nodes = append(out.Nodes, summary)
-		switch node.Status {
+		switch summary.Status {
 		case model.NodeStatusOnline:
 			out.OnlineNodes++
 		case model.NodeStatusOffline:

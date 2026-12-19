@@ -35,6 +35,7 @@ type BackupTaskRepository interface {
 	CountEnabled(context.Context) (int64, error)
 	CountByStorageTargetID(context.Context, uint) (int64, error)
 	CountByNodeID(context.Context, uint) (int64, error)
+	FixedNodeTaskCounts(context.Context) (map[uint]int64, error)
 	ListByNodeID(context.Context, uint) ([]model.BackupTask, error)
 	DistinctTags(context.Context) ([]string, error)
 	Create(context.Context, *model.BackupTask) error
@@ -232,6 +233,25 @@ func (r *GormBackupTaskRepository) CountByStorageTargetID(ctx context.Context, s
 		return 0, err
 	}
 	return count, nil
+}
+
+// FixedNodeTaskCounts 只统计固定绑定的任务。动态节点池和未显式指定的本机任务共用 node_id=0。
+func (r *GormBackupTaskRepository) FixedNodeTaskCounts(ctx context.Context) (map[uint]int64, error) {
+	var rows []struct {
+		NodeID uint
+		Total  int64
+	}
+	if err := r.db.WithContext(ctx).Model(&model.BackupTask{}).
+		Select("node_id, COUNT(*) AS total").
+		Where("COALESCE(TRIM(node_pool_tag), '') = ''").
+		Group("node_id").Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	counts := make(map[uint]int64, len(rows))
+	for _, row := range rows {
+		counts[row.NodeID] = row.Total
+	}
+	return counts, nil
 }
 
 // CountByNodeID 统计绑定到指定节点的任务数。用于删除节点前的引用检查。
