@@ -1065,6 +1065,19 @@
     "enable": "Enable",
     "disable": "Disable",
     "revoke": "Revoke",
-    "noKeys": "No matching API keys"
+    "noKeys": "No matching API keys",
+    "loadKeys": "Could not load API keys",
+    "enableDone": "API key enabled",
+    "disableDone": "API key disabled",
+    "revokeDone": "API key revoked",
+    "keyAudit": "Key history",
+    "totalKeys": "All keys",
+    "unusedCount": "Never used · {{count}}",
+    "unlimitedCount": "No expiry · {{count}}",
+    "expiringOnly": "Active keys only",
+    "searchKeys": "Name, prefix, creator or ID",
+    "enableHint": "Programs using this key will regain access with its assigned role.",
+    "disableHint": "Programs using this key will lose access until it is re-enabled. Expired keys cannot be enabled.",
+    "revokeHint": "Revocation is permanent. Programs using this key will lose access."
   }
 }

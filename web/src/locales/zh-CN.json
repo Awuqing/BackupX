@@ -1065,6 +1065,19 @@
     "enable": "启用",
     "disable": "停用",
     "revoke": "撤销",
-    "noKeys": "暂无符合条件的 API Key"
+    "noKeys": "暂无符合条件的 API Key",
+    "loadKeys": "无法加载 API Key",
+    "enableDone": "API Key 已启用",
+    "disableDone": "API Key 已停用",
+    "revokeDone": "API Key 已撤销",
+    "keyAudit": "密钥审计",
+    "totalKeys": "密钥总数",
+    "unusedCount": "从未使用 {{count}} 个",
+    "unlimitedCount": "无到期时间 {{count}} 个",
+    "expiringOnly": "仅统计可用密钥",
+    "searchKeys": "搜索名称、前缀、创建人或编号",
+    "enableHint": "启用后，持有该密钥的程序将能再次按原角色访问系统。",
+    "disableHint": "使用该密钥的程序将暂停访问。到期前仍可重新启用。",
+    "revokeHint": "撤销后无法恢复，使用该密钥的程序将失去访问权限。"
   }
 }
