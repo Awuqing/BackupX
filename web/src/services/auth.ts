@@ -188,6 +188,7 @@ export interface WebAuthnCredential {
 
 export interface TrustedDevice {
   id: string
+  current?: boolean
   name: string
   createdAt: string
   lastUsedAt: string
@@ -271,9 +272,10 @@ export async function beginWebAuthnLogin(payload: { username: string; password: 
   return response.data.data
 }
 
-export async function listWebAuthnCredentials() {
+export async function listWebAuthnCredentials(signal?: AbortSignal) {
   const response = await http.get<{ code: string; message: string; data: WebAuthnCredential[] }>(
     '/auth/webauthn/credentials',
+    { signal },
   )
   return response.data.data
 }
@@ -286,9 +288,10 @@ export async function deleteWebAuthnCredential(id: string, payload: { currentPas
   return response.data.data
 }
 
-export async function listTrustedDevices() {
+export async function listTrustedDevices(signal?: AbortSignal) {
   const response = await http.get<{ code: string; message: string; data: TrustedDevice[] }>(
     '/auth/trusted-devices',
+    { signal },
   )
   return response.data.data
 }
