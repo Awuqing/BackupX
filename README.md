@@ -56,16 +56,16 @@ The screenshots use sample data. Select an image to view it at full size.
 | **Security** | JWT + bcrypt + AES-256-GCM encrypted config + optional backup encryption + full audit log |
 | **Notifications** | Subscribe to events by email, webhook or Telegram. Assign sign-in code delivery separately. |
 | **Observability** | Prometheus `/metrics` endpoint + `/health` + `/ready` probes + SLA breach gauge |
-| **Audit Webhook** | HMAC-SHA256 signed forwarding to SIEM / WORM storage for compliance (SOC2 / GDPR) |
+| **Audit delivery** | Administrators can forward signed events to a trusted webhook. The receiver URL and secret are encrypted on save. |
 | **Flow Control** | Per-node bandwidth cap + per-node concurrency limit — tune big/small nodes independently |
 | **Deployment** | Single binary + embedded SQLite; no external control-plane database (database backup tools are required on the execution host) |
 
 ## Quick Start
 
 > [!IMPORTANT]
-    > **Before upgrading**, back up the complete data directory, configuration and encryption keys. If you use email or SMS codes, confirm an administrator has another way to sign in. Run the new `backupx otp-channels --check` against a protected database copy. After migration, assign channels under **Notifications → Sign-in delivery** and test a fresh sign-in. The [upgrade guide](docs-site/docs/operations/upgrade-recovery.md) links to offline assignment instructions.
-    >
-    > Save existing database task templates again to encrypt their stored configuration. Keep older snapshots private. See [security guidance](docs-site/docs/operations/security.md).
+> **Before upgrading**, back up the complete data directory, configuration and encryption keys. If you use email or SMS codes, confirm an administrator has another way to sign in. Run the new `backupx otp-channels --check` against a protected database copy. After migration, assign channels under **Notifications → Sign-in delivery** and test a fresh sign-in. The [upgrade guide](docs-site/docs/operations/upgrade-recovery.md) links to offline assignment instructions.
+>
+> Save existing database task templates again. If audit forwarding is enabled, verify the receiver and re-enter the URL and signing secret to encrypt the stored configuration. Keep older snapshots private. See [security guidance](docs-site/docs/operations/security.md).
 
 Docker Compose (recommended):
 

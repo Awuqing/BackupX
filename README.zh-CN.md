@@ -56,16 +56,16 @@
 | **安全** | JWT + bcrypt + AES-256-GCM 加密配置 + 可选备份文件加密 + 完整审计日志 |
 | **通知** | 按事件订阅邮件、Webhook 或 Telegram 告警，单独指定登录验证码投递渠道。 |
 | **可观测性** | Prometheus `/metrics` 端点 + `/health` + `/ready` 探针 + SLA 违约监控 |
-| **审计外输** | HMAC-SHA256 签名 Webhook，对接 SIEM / WORM 存储满足 SOC2 / GDPR 合规 |
+| **审计推送** | 管理员可配置带签名的 Webhook，将新事件转发到可信接收端，接收地址和密钥加密保存。 |
 | **流控** | 节点级带宽限速 + 节点级并发控制，大小节点分别配置，避免小内存 Agent 被挤爆 |
 | **部署** | 单二进制 + 内嵌 SQLite，无需外部控制面数据库（数据库备份工具需安装在任务执行主机） |
 
 ## 快速开始
 
 > [!IMPORTANT]
-    > **已有实例升级前**，请先备份完整数据目录、配置和加密密钥。使用邮件或短信验证码的实例需确保至少一名管理员有其他登录方式。请用新版 `backupx otp-channels --check` 检查受保护的数据库副本，升级后在「通知配置 → 登录投递」指定渠道并测试登录。[升级与恢复](docs-site/i18n/zh-CN/docusaurus-plugin-content-docs/current/operations/upgrade-recovery.md)包含离线指定步骤的链接。
-    >
-    > 升级后请重新保存旧数据库任务模板以加密存量配置，历史快照仍需妥善保管。详见[安全说明](docs-site/i18n/zh-CN/docusaurus-plugin-content-docs/current/operations/security.md)。
+> **已有实例升级前**，请先备份完整数据目录、配置和加密密钥。使用邮件或短信验证码的实例需确保至少一名管理员有其他登录方式。请用新版 `backupx otp-channels --check` 检查受保护的数据库副本，升级后在「通知配置 → 登录投递」指定渠道并测试登录。[升级与恢复](docs-site/i18n/zh-CN/docusaurus-plugin-content-docs/current/operations/upgrade-recovery.md)包含离线指定步骤的链接。
+>
+> 升级后请重新保存旧数据库任务模板。如已启用审计推送，请核对接收方，重新填写地址和签名密钥并保存，以加密旧配置。妥善保管历史快照。详见[安全说明](docs-site/i18n/zh-CN/docusaurus-plugin-content-docs/current/operations/security.md)。
 
 Docker Compose（推荐）：
 
