@@ -6,6 +6,8 @@ export interface ComplianceTaskRow {
   type: string
   enabled: boolean
   nodeName: string
+  nodeId?: number
+  nodePoolTag?: string
   cronExpr: string
   encrypted: boolean
   retentionDays: number
@@ -15,6 +17,13 @@ export interface ComplianceTaskRow {
   failures: number
   successRate: number
   lastStatus: string
+  lastRecordId?: number
+  lastSuccessId?: number
+  verificationId?: number
+  verificationStatus?: 'running' | 'failed' | 'success'
+  verificationMode?: 'quick' | 'deep'
+  verificationAt?: string
+  riskReason?: 'never_succeeded' | 'rpo_exceeded'
   lastRunAt?: string
   lastSuccessAt?: string
   protectedBytes: number
@@ -37,4 +46,10 @@ export interface ComplianceReport {
   rangeDays: number
   summary: ComplianceSummary
   tasks: ComplianceTaskRow[]
+}
+
+export interface ReportFilters {
+  risk?: ComplianceRisk
+  verification?: 'running' | 'failed' | 'success' | 'missing' | 'no_backup'
+  q?: string
 }
