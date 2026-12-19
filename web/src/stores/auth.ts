@@ -9,6 +9,7 @@ import {
   type UserInfo,
 } from '../services/auth'
 import { setAccessToken, setUnauthorizedHandler } from '../services/http'
+import { useEventStore } from './events'
 
 type AuthStatus = 'unknown' | 'loading' | 'anonymous' | 'authenticated'
 
@@ -27,6 +28,7 @@ interface AuthState {
 
 function clearAuthState(set: (partial: Partial<AuthState>) => void) {
   setAccessToken('')
+  useEventStore.getState().clear()
   set({ token: '', user: null, status: 'anonymous', bootstrapped: true })
 }
 
@@ -53,9 +55,10 @@ export const useAuthStore = create<AuthState>()(
         set({ status: 'loading' })
         try {
           const user = await fetchProfile()
+          if (get().token !== token) return
           set({ user, status: 'authenticated', bootstrapped: true })
         } catch {
-          clearAuthState(set)
+          if (get().token === token) clearAuthState(set)
         }
       },
       login: async (payload) => {
@@ -70,6 +73,7 @@ export const useAuthStore = create<AuthState>()(
         clearAuthState(set)
       },
       applyAuth: (token, user) => {
+        if (token !== get().token || user.id !== get().user?.id) useEventStore.getState().clear()
         setAccessToken(token)
         set({ token, user, status: 'authenticated', bootstrapped: true })
       },
