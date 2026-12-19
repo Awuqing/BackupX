@@ -8,6 +8,13 @@ export interface BackupLogEvent {
   timestamp: string
   completed: boolean
   status: string
+  progress?: {
+    targetName: string
+    bytesSent: number
+    totalBytes: number
+    speedBps: number
+    percent: number
+  }
 }
 
 export interface BackupRecordSummary {

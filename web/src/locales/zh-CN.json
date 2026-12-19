@@ -558,5 +558,23 @@
     "noMatch": "没有匹配的存储目标",
     "empty": "没有可用的副本目标。已排除停用的存储和本次备份已写入的存储。",
     "overwrite": "我已核对目标「{{target}}」，同一路径的已有文件可能被覆盖。"
+  },
+  "logs": {
+    "title": "执行日志",
+    "streamStopped": "实时连接已断开，仍会定期更新记录。",
+    "reconnect": "重新连接",
+    "search": "搜索日志",
+    "warn": "只看警告和错误",
+    "matching": "{{count}} / {{total}} 行",
+    "copy": "复制当前结果",
+    "copied": "已复制日志",
+    "cannotCopy": "无法访问剪贴板，请手动选择日志内容。",
+    "none": "没有匹配的日志",
+    "empty": "暂无日志输出",
+    "recent": "当前只显示最近的实时事件，完成后可查看保存的日志。",
+    "upload": "上传进度",
+    "transfer": "{{sent}} / {{total}} · {{speed}}/s",
+    "last": "跳至末尾",
+    "utc": "实时日志时间为 UTC"
   }
 }

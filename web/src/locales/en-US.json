@@ -558,5 +558,23 @@
     "noMatch": "No matching targets",
     "empty": "No destination is available. Disabled storage and original backup locations are excluded.",
     "overwrite": "I checked “{{target}}”. An existing file at the same path may be overwritten."
+  },
+  "logs": {
+    "title": "Execution log",
+    "streamStopped": "Live connection lost. Periodic updates are still active.",
+    "reconnect": "Reconnect",
+    "search": "Search log",
+    "warn": "Warnings and errors",
+    "matching": "{{count}} of {{total}} lines",
+    "copy": "Copy visible lines",
+    "copied": "Log copied",
+    "cannotCopy": "Clipboard is unavailable. Select and copy the log text manually.",
+    "none": "No matching lines",
+    "empty": "No log output yet",
+    "recent": "Showing recent live events. The saved log will be available after completion.",
+    "upload": "Upload progress",
+    "transfer": "{{sent}} of {{total}} · {{speed}}/s",
+    "last": "Jump to end",
+    "utc": "Live timestamps use UTC"
   }
 }
