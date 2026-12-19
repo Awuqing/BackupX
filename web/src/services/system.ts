@@ -37,9 +37,10 @@ export async function checkUpdate() {
   return response.data.data
 }
 
-export async function fetchSettings() {
+export async function fetchSettings(signal?: AbortSignal) {
   const response = await http.get<{ code: string; message: string; data: Record<string, string> }>(
     '/settings',
+    { signal },
   )
   return response.data.data
 }

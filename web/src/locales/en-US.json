@@ -702,5 +702,19 @@
     "loadFailed": "Could not load the report",
     "search": "Task, type, node or #ID",
     "allChecks": "All check results"
+  },
+  "retention": {
+    "title": "Audit retention",
+    "label": "Audit retention in days",
+    "unit": "days",
+    "help": "Enter 0–3650 whole days. Use 0 to keep logs indefinitely. Cleanup runs every 6 hours and only affects audit logs.",
+    "forever": "Audit logs are currently kept indefinitely",
+    "current": "Current audit retention is {{count}} days",
+    "warning": "The next cleanup will permanently delete logs older than {{count}} days. Export any records you need first.",
+    "acknowledge": "I understand that older logs will be permanently deleted",
+    "saved": "Audit retention updated",
+    "failed": "Could not load audit retention",
+    "invalidCurrent": "The stored retention value is invalid. Check the server settings.",
+    "saveFailed": "Could not save audit retention"
   }
 }
