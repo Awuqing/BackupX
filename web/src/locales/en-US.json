@@ -1230,6 +1230,15 @@
     "lastUsed": "Last used {{time}}",
     "created": "Registered {{time}}",
     "expires": "Expires {{time}}",
-    "loadFailed": "Could not load this list."
+    "loadFailed": "Could not load this list.",
+    "otp": "Email & SMS",
+    "email": "Email codes",
+    "sms": "SMS codes",
+    "otpHint": "Check that your administrator has set up delivery and keep another sign-in method available.",
+    "turnOn": "Enable",
+    "turnOff": "Disable",
+    "saveContact": "Update recipient",
+    "confirmContact": "Sign-in codes will be sent to {{contact}}. Confirm you can receive them.",
+    "stopContact": "You will no longer be able to use {{method}} to sign in."
   }
 }

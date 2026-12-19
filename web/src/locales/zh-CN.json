@@ -1230,6 +1230,15 @@
     "lastUsed": "最近使用 {{time}}",
     "created": "注册于 {{time}}",
     "expires": "到期 {{time}}",
-    "loadFailed": "设备列表加载失败。"
+    "loadFailed": "设备列表加载失败。",
+    "otp": "邮件与短信",
+    "email": "邮件验证码",
+    "sms": "短信验证码",
+    "otpHint": "启用前，请确认管理员已配置投递渠道，并保留一种备用登录方式。",
+    "turnOn": "启用",
+    "turnOff": "停用",
+    "saveContact": "更新接收地址",
+    "confirmContact": "登录验证码将发往 {{contact}}。请确认你可以接收。",
+    "stopContact": "停用{{method}}后，将不能再通过此方式完成登录。"
   }
 }
