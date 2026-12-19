@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Modal, Steps, Button, Space, Message, Spin } from '@arco-design/web-react'
+import { Modal, Steps, Button, Message, Spin } from '@arco-design/web-react'
 import { Step1NodeName, type Mode } from './wizard/Step1NodeName'
 import {
   Step2DeployOptions,
@@ -69,6 +69,11 @@ export function AgentInstallWizard({
   const [singleNodeInfo, setSingleNodeInfo] = useState<{ id: number; name: string } | null>(null)
   const [batchRows, setBatchRows] = useState<BatchCommandRow[]>([])
   const [submitting, setSubmitting] = useState(false)
+  const start = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const body = start.current?.closest('.arco-modal-content')
+    if (body) body.scrollTop = 0
+  }, [step])
 
   function handleClose() {
     if (!submitting) onClose()
@@ -199,18 +204,48 @@ export function AgentInstallWizard({
       title={fixedNode ? `为「${fixedNode.name}」生成安装命令` : '添加节点'}
       visible={visible}
       onCancel={handleClose}
-      footer={null}
+      footer={
+        <div className="bx-node-wizard-actions">
+          {step < 2 ? (
+            <>
+              <Button disabled={submitting} onClick={handleClose}>
+                取消
+              </Button>
+              {step === 1 && !fixedNode && (
+                <Button disabled={submitting} onClick={() => setStep(0)}>
+                  上一步
+                </Button>
+              )}
+              {step === 0 ? (
+                <Button type="primary" onClick={handleNextFromStep1}>
+                  下一步
+                </Button>
+              ) : (
+                <Button type="primary" onClick={handleGenerate} loading={submitting}>
+                  生成安装命令
+                </Button>
+              )}
+            </>
+          ) : (
+            <Button type="primary" onClick={handleClose} disabled={submitting}>
+              完成
+            </Button>
+          )}
+        </div>
+      }
       className="bx-node-wizard"
       style={{ width: 'min(760px, calc(100vw - 24px))' }}
       maskClosable={false}
       closable={!submitting}
       unmountOnExit
     >
-      <Steps current={stepsCurrent} size="small" style={{ marginBottom: 24 }}>
-        {!fixedNode && <Step title="节点信息" />}
-        <Step title="部署参数" />
-        <Step title="安装命令" />
-      </Steps>
+      <div ref={start}>
+        <Steps current={stepsCurrent} size="small" style={{ marginBottom: 24 }}>
+          {!fixedNode && <Step title="节点信息" />}
+          <Step title="部署参数" />
+          <Step title="安装命令" />
+        </Steps>
+      </div>
 
       {submitting && (
         <div style={{ textAlign: 'center', padding: 32 }}>
@@ -228,29 +263,12 @@ export function AgentInstallWizard({
             batchText={batchText}
             onBatchTextChange={setBatchText}
           />
-          <div style={{ marginTop: 24, textAlign: 'right' }}>
-            <Space wrap>
-              <Button onClick={handleClose}>取消</Button>
-              <Button type="primary" onClick={handleNextFromStep1}>
-                下一步
-              </Button>
-            </Space>
-          </div>
         </>
       )}
 
       {!submitting && step === 1 && (
         <>
           <Step2DeployOptions masterVersion={masterVersion} value={deploy} onChange={setDeploy} />
-          <div style={{ marginTop: 24, textAlign: 'right' }}>
-            <Space wrap>
-              {!fixedNode && <Button onClick={() => setStep(0)}>上一步</Button>}
-              <Button onClick={handleClose}>取消</Button>
-              <Button type="primary" onClick={handleGenerate} loading={submitting}>
-                生成安装命令
-              </Button>
-            </Space>
-          </div>
         </>
       )}
 
@@ -268,11 +286,6 @@ export function AgentInstallWizard({
           {batchRows.length > 0 && (
             <BatchCommandTable rows={batchRows} onRetryNode={retryBatchNode} />
           )}
-          <div style={{ marginTop: 24, textAlign: 'right' }}>
-            <Button type="primary" onClick={handleClose}>
-              完成
-            </Button>
-          </div>
         </>
       )}
     </Modal>
