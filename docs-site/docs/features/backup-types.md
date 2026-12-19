@@ -33,13 +33,13 @@ Common file-task options:
 
 Uses `mysqldump` under the hood. Requires `mysqldump` to be on `$PATH` of the host running the task (Master or Agent).
 
-- **Host / port / user / password / database** — multi-database allowed (comma-separated)
+- **Host / port / user / password / database** — separate database names with commas. The list is limited to 255 characters. Omit names that start with a hyphen.
 - Output: `.sql` or `.sql.gz`
 - Default flags: `--single-transaction --routines --triggers --events`
 
 ## PostgreSQL
 
-Uses `pg_dump`. Same connection fields as MySQL plus database name.
+Enter the host, port, account and password separately. Use comma-separated database names (up to 255 characters total). Omit connection URIs, `key=value` options, semicolons and line breaks. The runner checks for output from `pg_dump` for each database. During restore, `psql` skips startup files and stops on the first script error. Earlier statements may already have taken effect. Inspect the destination before retrying.
 
 ## SQLite
 
