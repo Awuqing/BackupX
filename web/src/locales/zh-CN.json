@@ -1019,6 +1019,24 @@
     "sessions": "结束登录",
     "resetMfa": "重置 MFA",
     "noSelfDelete": "不能删除当前账号",
-    "noUsers": "暂无符合条件的账号"
+    "noUsers": "暂无符合条件的账号",
+    "loadUsers": "加载账号失败",
+    "updated": "账号已更新",
+    "created": "账号已创建",
+    "signedOut": "全部登录已结束，请重新登录。",
+    "sessionsDone": "已结束该账号的登录",
+    "resetMfaDone": "已重置多因素认证",
+    "removeUserDone": "账号已删除",
+    "removeUser": "删除账号",
+    "sessionsHint": "将结束该账号在所有设备上的登录并移除可信设备。密码、已配置的多因素认证和独立 API Key 会保留。",
+    "removeUserHint": "删除后无法恢复，该账号将失去访问权限。独立签发的 API Key 需要单独撤销。",
+    "userAudit": "用户审计",
+    "totalUsers": "账号总数",
+    "enabledUsers": "启用账号",
+    "disabledCount": "已停用 {{count}} 个",
+    "enabledAdmins": "已启用的管理员",
+    "unprotected": "未开启 MFA",
+    "coverage": "已覆盖 {{count}} / {{total}} 个启用账号",
+    "searchUsers": "搜索用户名、名称、联系方式或编号"
   }
 }

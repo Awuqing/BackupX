@@ -1019,6 +1019,24 @@
     "sessions": "Sign out",
     "resetMfa": "Reset MFA",
     "noSelfDelete": "You cannot delete your own account",
-    "noUsers": "No matching accounts"
+    "noUsers": "No matching accounts",
+    "loadUsers": "Could not load users",
+    "updated": "User updated",
+    "created": "User created",
+    "signedOut": "All sessions ended. Sign in again.",
+    "sessionsDone": "All sessions for this user ended",
+    "resetMfaDone": "MFA reset",
+    "removeUserDone": "User deleted",
+    "removeUser": "Delete user",
+    "sessionsHint": "Sign out this user on all devices and remove trusted devices. The password, MFA methods and independent API keys will be kept.",
+    "removeUserHint": "Deletion is permanent and removes account access. Revoke independent API keys separately.",
+    "userAudit": "User history",
+    "totalUsers": "All users",
+    "enabledUsers": "Enabled users",
+    "disabledCount": "Disabled · {{count}}",
+    "enabledAdmins": "Enabled admins",
+    "unprotected": "Missing MFA",
+    "coverage": "Enabled users with MFA · {{count}} / {{total}}",
+    "searchUsers": "Username, name, contact or ID"
   }
 }
