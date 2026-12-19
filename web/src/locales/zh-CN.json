@@ -24,7 +24,9 @@
     "refresh": "刷新",
     "reset": "重置筛选",
     "retry": "重试",
-    "viewAll": "查看全部"
+    "viewAll": "查看全部",
+    "failedToLoad": "暂时无法显示这部分内容，请重新加载页面。",
+    "reloadPage": "重新加载页面"
   },
   "menu": {
     "dashboard": "仪表盘",

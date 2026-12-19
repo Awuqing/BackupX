@@ -13,7 +13,7 @@ import {
   Typography,
   Upload,
 } from '@arco-design/web-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { retentionLabel } from '../../components/backup-tasks/retention-label'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -30,7 +30,7 @@ import {
 } from './task-filters'
 import { BackupTaskDetailDrawer } from '../../components/backup-tasks/BackupTaskDetailDrawer'
 import { BackupTaskFormDrawer } from '../../components/backup-tasks/BackupTaskFormDrawer'
-import { TaskDependencyGraph } from '../../components/backup-tasks/TaskDependencyGraph'
+import { DeferredContent } from '../../components/common/DeferredContent'
 import {
   backupTaskTypeOptions,
   getBackupTaskStatusColor,
@@ -70,6 +70,12 @@ import { useAuthStore } from '../../stores/auth'
 import { resolveErrorMessage } from '../../utils/error'
 import { canWrite } from '../../utils/permissions'
 import { formatDateTime } from '../../utils/format'
+
+const TaskDependencyGraph = lazy(() =>
+  import('../../components/backup-tasks/TaskDependencyGraph').then((module) => ({
+    default: module.TaskDependencyGraph,
+  })),
+)
 
 export function BackupTasksPage() {
   const { t } = useTranslation()
@@ -562,7 +568,11 @@ export function BackupTasksPage() {
           }
         />
       )}
-      {showGraph && <TaskDependencyGraph tasks={tasks} />}
+      {showGraph && (
+        <DeferredContent>
+          <TaskDependencyGraph tasks={tasks} />
+        </DeferredContent>
+      )}
 
       <section className="bx-panel">
         <FilterTabs

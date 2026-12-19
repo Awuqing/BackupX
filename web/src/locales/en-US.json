@@ -24,7 +24,9 @@
     "refresh": "Refresh",
     "reset": "Reset filters",
     "retry": "Retry",
-    "viewAll": "View all"
+    "viewAll": "View all",
+    "failedToLoad": "This section could not be displayed. Reload the page to try again.",
+    "reloadPage": "Reload page"
   },
   "menu": {
     "dashboard": "Dashboard",
