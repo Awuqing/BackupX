@@ -34,6 +34,7 @@ import { resolveErrorMessage } from '../../utils/error'
 import { formatBytes, formatDateTime, formatDuration } from '../../utils/format'
 import { RestoreConfirmModal } from '../restore-records/RestoreConfirmModal'
 import { RecordStatus } from './RecordStatus'
+import { ReplicationConfirmModal } from './ReplicationConfirmModal'
 import { BackupRecordContentsModal } from './BackupRecordContentsModal'
 
 interface BackupRecordLogDrawerProps {
@@ -72,6 +73,7 @@ export function BackupRecordLogDrawer({
   const [restorePreparing, setRestorePreparing] = useState(false)
   const [verifyLoading, setVerifyLoading] = useState(false)
   const [contentsVisible, setContentsVisible] = useState(false)
+  const [copyVisible, setCopyVisible] = useState(false)
 
   useEffect(() => {
     if (!visible || !recordId) {
@@ -368,6 +370,12 @@ export function BackupRecordLogDrawer({
                 验证
               </Button>
             )}
+            {writable &&
+              record.status === 'success' &&
+              record.backupKind !== 'repository' &&
+              record.storagePath && (
+                <Button onClick={() => setCopyVisible(true)}>{t('copies.action')}</Button>
+              )}
             {writable && (
               <Button
                 disabled={record.locked || record.status === 'running'}
@@ -414,6 +422,13 @@ export function BackupRecordLogDrawer({
           </div>
         </Space>
       ) : null}
+      {writable && copyVisible && record && (
+        <ReplicationConfirmModal
+          key={record.id}
+          record={record}
+          onCancel={() => setCopyVisible(false)}
+        />
+      )}
       <RestoreConfirmModal
         visible={restoreModalVisible}
         loading={restoreLoading}

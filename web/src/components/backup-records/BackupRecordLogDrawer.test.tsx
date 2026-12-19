@@ -3,6 +3,8 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import '../../i18n'
 import { useAuthStore } from '../../stores/auth'
+import { startReplication } from '../../services/replication-records'
+import { listStorageTargets } from '../../services/storage-targets'
 import { BackupRecordLogDrawer } from './BackupRecordLogDrawer'
 
 vi.mock('../../services/backup-records', () => ({
@@ -13,8 +15,28 @@ vi.mock('../../services/backup-records', () => ({
     taskName: 'CRM',
     fileName: 'orders.tar',
     locked: true,
+    storageTargetId: 1,
+    storageTargetName: 'Source',
+    storagePath: 'example/orders.tar',
+    storageUploadResults: [
+      { storageTargetId: 2, status: 'success' },
+      { storageTargetId: 4, status: 'failed' },
+    ],
+    backupKind: 'differential',
     checksum: 'c'.repeat(64),
   }),
+}))
+vi.mock('../../services/replication-records', () => ({
+  startReplication: vi.fn(async () => ({ id: 9 })),
+}))
+vi.mock('../../services/storage-targets', () => ({
+  listStorageTargets: vi.fn(async () => [
+    { id: 1, name: 'Original', enabled: true },
+    { id: 2, name: 'Written', enabled: true },
+    { id: 3, name: 'Offline', enabled: false },
+    { id: 4, name: 'Retry', enabled: true },
+    { id: 5, name: 'Archive', enabled: true },
+  ]),
 }))
 vi.mock('../../services/verification-records', () => ({
   startVerifyByRecord: async () => ({ id: 8 }),
@@ -53,6 +75,7 @@ function openDrawer() {
 
 afterEach(() => {
   cleanup()
+  vi.clearAllMocks()
   useAuthStore.setState({ user: null })
 })
 
@@ -68,6 +91,31 @@ it('lets a viewer follow the source backup across operations without write actio
     ]),
   )
   expect(screen.queryByRole('button', { name: /^恢复$|^验证$|^复制到存储$|^删除$/ })).toBeNull()
+})
+
+it('requires explicit confirmation for the selected destination and opens the new copy', async () => {
+  openDrawer()
+  fireEvent.click(await screen.findByRole('button', { name: '复制到存储' }))
+  await screen.findByText('Archive')
+  expect(listStorageTargets).toHaveBeenCalledOnce()
+  expect(screen.queryByText('Original')).toBeNull()
+  expect(screen.queryByText('Written')).toBeNull()
+  expect(screen.queryByText('Offline')).toBeNull()
+  expect(screen.getByText(/恢复还需要对应的全量基线/)).toBeInTheDocument()
+  const start = screen.getByRole('button', { name: '开始复制' })
+  expect(start).toBeDisabled()
+  fireEvent.click(screen.getByText('Retry'))
+  fireEvent.click(screen.getByRole('checkbox'))
+  expect(start).toBeEnabled()
+  fireEvent.click(screen.getByText('Archive'))
+  expect(start).toBeDisabled()
+  expect(startReplication).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('checkbox'))
+  fireEvent.click(start)
+  expect(
+    await screen.findByText('/replication/records?backupRecordId=4&replicationId=9'),
+  ).toBeInTheDocument()
+  expect(startReplication).toHaveBeenCalledWith(4, 5)
 })
 
 it('keeps the verification detail URL after triggering a check', async () => {

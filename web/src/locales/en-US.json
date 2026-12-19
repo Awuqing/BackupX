@@ -545,5 +545,18 @@
     "copyDetail": "Replication #{{id}}",
     "auto": "Automatic replication",
     "related": "Related records"
+  },
+  "copies": {
+    "action": "Copy to storage",
+    "title": "Copy backup #{{id}}",
+    "start": "Start copy",
+    "loadError": "Could not load storage targets",
+    "submitError": "Could not start the copy",
+    "chain": "Only this object will be copied. Recovery also requires the full backup and related archives.",
+    "search": "Find by name, type or ID",
+    "testFailed": "Last check failed",
+    "noMatch": "No matching targets",
+    "empty": "No destination is available. Disabled storage and original backup locations are excluded.",
+    "overwrite": "I checked “{{target}}”. An existing file at the same path may be overwritten."
   }
 }
