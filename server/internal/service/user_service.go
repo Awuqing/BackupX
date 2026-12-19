@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"backupx/server/internal/apperror"
@@ -118,6 +119,11 @@ func (s *UserService) Update(ctx context.Context, id uint, input UserUpsertInput
 			return nil, apperror.Conflict("USER_USERNAME_EXISTS", "用户名已存在", nil)
 		}
 	}
+	if input.Disabled || input.Role != model.UserRoleAdmin {
+		if err := s.allowRemovingAdmin(ctx, existing); err != nil {
+			return nil, err
+		}
+	}
 	passwordChanged := strings.TrimSpace(input.Password) != ""
 	disabledChanged := input.Disabled && !existing.Disabled
 	emailChanged := strings.TrimSpace(input.Email) != strings.TrimSpace(existing.Email)
@@ -156,6 +162,9 @@ func (s *UserService) Update(ctx context.Context, id uint, input UserUpsertInput
 	}
 	clearTrustedDevicesIfMFAOff(existing)
 	if err := s.users.Update(ctx, existing); err != nil {
+		if errors.Is(err, repository.ErrUserChanged) {
+			return nil, userChanged()
+		}
 		return nil, apperror.Internal("USER_UPDATE_FAILED", "无法更新用户", err)
 	}
 	summary := toUserSummary(existing)
@@ -170,17 +179,34 @@ func (s *UserService) Delete(ctx context.Context, id uint) error {
 	if existing == nil {
 		return apperror.New(404, "USER_NOT_FOUND", "用户不存在", nil)
 	}
-	// 禁止删除系统中最后一个 admin（防止系统失权）
-	if existing.Role == model.UserRoleAdmin {
-		count, err := s.users.CountByRole(ctx, model.UserRoleAdmin)
-		if err != nil {
-			return apperror.Internal("USER_COUNT_FAILED", "无法统计管理员数量", err)
-		}
-		if count <= 1 {
-			return apperror.BadRequest("USER_LAST_ADMIN", "不能删除系统最后一个管理员", nil)
-		}
+	if err := s.allowRemovingAdmin(ctx, existing); err != nil {
+		return err
 	}
-	return s.users.Delete(ctx, id)
+	if err := s.users.Delete(ctx, id); err != nil {
+		if errors.Is(err, repository.ErrUserChanged) {
+			return userChanged()
+		}
+		return apperror.Internal("USER_DELETE_FAILED", "无法删除用户", err)
+	}
+	return nil
+}
+
+func userChanged() error {
+	return apperror.Conflict("USER_CHANGED", "账号或管理员状态已变更，请刷新后重试", nil)
+}
+
+func (s *UserService) allowRemovingAdmin(ctx context.Context, existing *model.User) error {
+	if existing.Role != model.UserRoleAdmin || existing.Disabled {
+		return nil
+	}
+	count, err := s.users.CountByRole(ctx, model.UserRoleAdmin)
+	if err != nil {
+		return apperror.Internal("USER_COUNT_FAILED", "无法统计管理员数量", err)
+	}
+	if count <= 1 {
+		return apperror.BadRequest("USER_LAST_ADMIN", "请至少保留一个已启用的管理员账号", nil)
+	}
+	return nil
 }
 
 func (s *UserService) ResetTwoFactor(ctx context.Context, id uint) (*UserSummary, error) {

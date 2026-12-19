@@ -8,6 +8,25 @@ import (
 	"backupx/server/internal/security"
 )
 
+func TestUserServiceKeepsEnabledAdmin(t *testing.T) {
+	ctx := t.Context()
+	users := &fakeUserRepository{users: []*model.User{
+		{ID: 1, Username: "admin", Role: "admin"}, {ID: 2, Username: "former", Role: "admin", Disabled: true},
+	}}
+	svc := NewUserService(users)
+	for _, input := range []UserUpsertInput{{Username: "admin", DisplayName: "Admin", Role: "admin", Disabled: true}, {Username: "admin", DisplayName: "Admin", Role: "operator"}} {
+		if _, err := svc.Update(ctx, 1, input); err == nil {
+			t.Fatal("removed the only active admin")
+		}
+	}
+	if err := svc.Delete(ctx, 1); err == nil {
+		t.Fatal("deleted the only active admin")
+	}
+	if err := svc.Delete(ctx, 2); err != nil {
+		t.Fatalf("disabled account: %v", err)
+	}
+}
+
 func TestUserServiceUpdatePasswordClearsTrustedDeviceState(t *testing.T) {
 	hash, err := security.HashPassword("old-password")
 	if err != nil {

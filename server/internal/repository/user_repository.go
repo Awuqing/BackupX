@@ -55,9 +55,26 @@ func (r *GormUserRepository) List(ctx context.Context) ([]model.User, error) {
 	return items, nil
 }
 
-// Delete 物理删除用户。调用方应先在 service 层检查最后 admin。
+var ErrUserChanged = errors.New("user changed or last enabled administrator")
+
+// 和停用、降级或删除写入放在同一条语句中，避免两个管理员同时失去访问权。
+func keepEnabledAdmin(query *gorm.DB, id uint) *gorm.DB {
+	return query.Where("(role <> ? OR disabled = ? OR EXISTS (SELECT 1 FROM users AS other WHERE other.id <> ? AND other.role = ? AND other.disabled = ?))",
+		model.UserRoleAdmin, true, id, model.UserRoleAdmin, false)
+}
+
+func checkUserWrite(result *gorm.DB) error {
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return ErrUserChanged
+	}
+	return nil
+}
+
 func (r *GormUserRepository) Delete(ctx context.Context, id uint) error {
-	return r.db.WithContext(ctx).Delete(&model.User{}, id).Error
+	return checkUserWrite(keepEnabledAdmin(r.db.WithContext(ctx), id).Where("id = ?", id).Delete(&model.User{}))
 }
 
 func (r *GormUserRepository) Create(ctx context.Context, user *model.User) error {
@@ -65,7 +82,12 @@ func (r *GormUserRepository) Create(ctx context.Context, user *model.User) error
 }
 
 func (r *GormUserRepository) Update(ctx context.Context, user *model.User) error {
-	return r.db.WithContext(ctx).Save(user).Error
+	// 登录和账户管理都会更新用户，不能用旧的 MFA 快照覆盖新的权限或恢复已删除的用户。
+	query := r.db.WithContext(ctx).Model(user).Where("id = ? AND updated_at = ?", user.ID, user.UpdatedAt)
+	if user.Disabled || user.Role != model.UserRoleAdmin {
+		query = keepEnabledAdmin(query, user.ID)
+	}
+	return checkUserWrite(query.Select("*").Omit("ID", "CreatedAt").Updates(user))
 }
 
 func (r *GormUserRepository) FindByUsername(ctx context.Context, username string) (*model.User, error) {
