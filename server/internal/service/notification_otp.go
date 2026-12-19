@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/mail"
 	"net/url"
+
+	"backupx/server/internal/notify"
 	"strings"
 	"time"
 
@@ -86,4 +89,40 @@ func (s *NotificationService) loginDeliveryConfig(item *model.Notification) (map
 		}
 	}
 	return config, nil
+}
+
+// SMTP 告警允许逗号分隔多个地址，登录验证码只允许发送给账号本人的单一地址。
+func validOTPEmail(value string) bool {
+	value = strings.TrimSpace(value)
+	addr, err := mail.ParseAddress(value)
+	return err == nil && addr.Address == value && !strings.ContainsAny(value, ",;\r\n")
+}
+
+func validOTPPhone(value string) bool {
+	return strings.TrimSpace(value) != "" && !strings.ContainsAny(value, ",;\r\n")
+}
+
+func (s *NotificationService) loginOTPConfig(ctx context.Context, kind string) (map[string]any, error) {
+	items, err := s.notifications.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		item := &items[i]
+		if item.LoginOTP && item.Enabled && item.Type == kind {
+			return s.loginDeliveryConfig(item)
+		}
+	}
+	return nil, fmt.Errorf("no login channel assigned for %s", kind)
+}
+
+func (s *NotificationService) sendLoginOTP(ctx context.Context, kind string, override map[string]any, message notify.Message) error {
+	config, err := s.loginOTPConfig(ctx, kind)
+	if err != nil {
+		return err
+	}
+	for k, v := range override {
+		config[k] = v
+	}
+	return s.registry.Send(ctx, kind, config, message)
 }
