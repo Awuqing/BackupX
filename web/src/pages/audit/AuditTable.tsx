@@ -6,6 +6,7 @@ import type { AuditLog } from '../../types/audit'
 import { formatUtcTime } from '../../utils/format'
 import { auditTarget, type AuditFilters } from './audit-filters'
 import { useAuditLabels } from './useAuditLabels'
+import './audit.css'
 
 interface Props {
   items: AuditLog[]
@@ -45,7 +46,6 @@ export function AuditTable({ items, loading, narrow }: Props) {
     {
       title: t('audit.event'),
       dataIndex: 'action',
-      className: 'bx-row-main',
       width: '18%',
       render: (_, row) => (
         <div className="bx-stack">
@@ -73,6 +73,7 @@ export function AuditTable({ items, loading, narrow }: Props) {
       width: '17%',
       render: (_, row) => (
         <div className="bx-stack">
+          <span className="bx-mobile-label">{t('audit.who')}</span>
           {row.username ? (
             <button
               className="bx-link"
@@ -139,7 +140,7 @@ export function AuditTable({ items, loading, narrow }: Props) {
   ]
   return (
     <Table
-      className="bx-data-table"
+      className="bx-data-table bx-audit-events"
       rowKey="id"
       data={items}
       columns={columns}
