@@ -681,6 +681,15 @@ func validateTaskTypeSpecificFields(input BackupTaskUpsertInput, passwordRequire
 		if err := validateDatabaseScope(input.Type, input.DBName); err != nil {
 			return err
 		}
+		if normalizeBackupTaskType(input.Type) == model.BackupTaskTypeSAPHANA {
+			raw, err := encodeExtraConfig(input.ExtraConfig)
+			if err != nil {
+				return apperror.BadRequest("BACKUP_TASK_INVALID", "SAP HANA 配置不合法", err)
+			}
+			if _, err := backup.ValidateSAPHANAOptions(backup.DatabaseSpec{ExtraConfig: raw}); err != nil {
+				return apperror.BadRequest("BACKUP_TASK_INVALID", err.Error(), err)
+			}
+		}
 		if normalizeBackupTaskType(input.Type) == "sqlserver" {
 			extra, err := json.Marshal(input.ExtraConfig)
 			if err != nil {
