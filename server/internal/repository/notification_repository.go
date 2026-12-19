@@ -13,6 +13,7 @@ type NotificationRepository interface {
 	ListEnabledForEvent(context.Context, bool) ([]model.Notification, error)
 	FindByID(context.Context, uint) (*model.Notification, error)
 	FindByName(context.Context, string) (*model.Notification, error)
+	FindLoginOTP(context.Context, string) (*model.Notification, error)
 	Create(context.Context, *model.Notification) error
 	Update(context.Context, *model.Notification) error
 	Delete(context.Context, uint) error

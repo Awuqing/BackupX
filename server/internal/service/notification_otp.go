@@ -7,13 +7,12 @@ import (
 	"net"
 	"net/mail"
 	"net/url"
-
-	"backupx/server/internal/notify"
 	"strings"
 	"time"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
+	"backupx/server/internal/notify"
 	"backupx/server/internal/repository"
 )
 
@@ -103,15 +102,12 @@ func validOTPPhone(value string) bool {
 }
 
 func (s *NotificationService) loginOTPConfig(ctx context.Context, kind string) (map[string]any, error) {
-	items, err := s.notifications.List(ctx)
+	item, err := s.notifications.FindLoginOTP(ctx, kind)
 	if err != nil {
 		return nil, err
 	}
-	for i := range items {
-		item := &items[i]
-		if item.LoginOTP && item.Enabled && item.Type == kind {
-			return s.loginDeliveryConfig(item)
-		}
+	if item != nil {
+		return s.loginDeliveryConfig(item)
 	}
 	return nil, fmt.Errorf("no login channel assigned for %s", kind)
 }

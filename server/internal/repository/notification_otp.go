@@ -13,6 +13,18 @@ var (
 	ErrLoginOTPInUse   = errors.New("login notification in use")
 )
 
+func (r *GormNotificationRepository) FindLoginOTP(ctx context.Context, kind string) (*model.Notification, error) {
+	var item model.Notification
+	err := r.db.WithContext(ctx).Where("type = ? AND enabled = 1 AND login_otp = 1", kind).Take(&item).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
 // SetLoginOTP 在同一事务切换指定渠道。普通编辑、删除不能改动已指定渠道，
 // 调用方必须提供查看时的渠道 ID 和目标版本，避免基于过期页面替换接收方。
 func (r *GormNotificationRepository) SetLoginOTP(ctx context.Context, item *model.Notification, previousID uint, enabled bool) error {
