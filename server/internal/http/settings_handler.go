@@ -2,6 +2,7 @@ package http
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"backupx/server/internal/apperror"
@@ -29,9 +30,9 @@ func (h *SettingsHandler) Get(c *gin.Context) {
 }
 
 func (h *SettingsHandler) Update(c *gin.Context) {
-	var input map[string]string
-	if err := c.ShouldBindJSON(&input); err != nil {
-		response.Error(c, apperror.BadRequest("SETTINGS_INVALID", "设置参数不合法", err))
+	input, ok := decodeSettings(c.Request.Body)
+	if !ok {
+		response.Error(c, apperror.BadRequest("SETTINGS_INVALID", "设置参数不合法", nil))
 		return
 	}
 	settings, err := h.settingsService.Update(c.Request.Context(), input)
@@ -39,10 +40,13 @@ func (h *SettingsHandler) Update(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	keys := make([]string, 0, len(input))
+	keys := make([]string, 0, len(settings)+2)
 	for k := range input {
-		keys = append(keys, k)
+		if _, visible := settings[k]; visible || k == service.SettingKeyAuditWebhookURL || k == service.SettingKeyAuditWebhookSecret {
+			keys = append(keys, k)
+		}
 	}
+	sort.Strings(keys)
 	recordAudit(c, h.auditService, "settings", "update", "settings", "", "", fmt.Sprintf("修改设置: %s", strings.Join(keys, ", ")))
 	response.Success(c, settings)
 }

@@ -284,6 +284,7 @@ func newTestHTTPRouter(t *testing.T) (http.Handler, *service.AuthService) {
 		UserService:          service.NewUserService(userRepo),
 		AuditService:         audit,
 		NotificationService:  notifications,
+		SettingsService:      service.NewSettingsService(systemConfigRepo, cipher),
 		StorageTargetService: storageService,
 		BackupTaskService:    taskService,
 		TaskExportService:    service.NewTaskExportService(taskService, tasks, targets, nodes),
