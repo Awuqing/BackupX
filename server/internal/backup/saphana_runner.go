@@ -170,7 +170,7 @@ func (r *SAPHANARunner) Restore(ctx context.Context, task TaskSpec, artifactPath
 	}
 
 	// Find the backup prefix by locating backup data files.
-	prefix, err := findBackupPrefix(restoreDir)
+	prefix, err := findBackupPrefix(ctx, restoreDir, tenantDB)
 	if err != nil {
 		return fmt.Errorf("find backup prefix: %w", err)
 	}
@@ -326,33 +326,4 @@ func buildHdbsqlArgs(host string, port int, user, password, database, sql string
 		"-xC", // suppress column headers and separator
 		sql,
 	}
-}
-
-// findBackupPrefix locates the backup prefix by scanning for HANA backup data files.
-// HANA creates files like <prefix>_databackup_0_1, <prefix>_databackup_1_1, etc.
-func findBackupPrefix(dir string) (string, error) {
-	var prefix string
-	err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
-			return err
-		}
-		name := info.Name()
-		if idx := strings.Index(name, "_databackup_"); idx > 0 {
-			prefix = filepath.Join(filepath.Dir(path), name[:idx])
-			return filepath.SkipAll
-		}
-		// Also check for the complete backup file pattern without _databackup_
-		if strings.HasPrefix(name, "hana_") {
-			prefix = filepath.Join(filepath.Dir(path), strings.TrimSuffix(name, filepath.Ext(name)))
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	if err != nil && err != filepath.SkipAll {
-		return "", err
-	}
-	if prefix == "" {
-		return "", fmt.Errorf("未在归档中找到 HANA 备份数据文件")
-	}
-	return prefix, nil
 }
