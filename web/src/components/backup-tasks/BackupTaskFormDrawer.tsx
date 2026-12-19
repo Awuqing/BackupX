@@ -12,6 +12,12 @@ import {
   Typography,
   Grid,
 } from '@arco-design/web-react'
+import { useTranslation } from 'react-i18next'
+import {
+  VerificationModePicker,
+  supportsDeepMode,
+  supportsVerification,
+} from '../verification-records/VerificationModePicker'
 import { IconDelete, IconPlus } from '../icons'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { resolveErrorMessage } from '../../utils/error'
@@ -141,10 +147,12 @@ export function BackupTaskFormDrawer({
   const [quickCreateTesting, setQuickCreateTesting] = useState(false)
   const draftId = useRef<number>()
   const stepHeader = useRef<HTMLDivElement>(null)
+  const { t } = useTranslation()
   const hasPool = Boolean(draft.nodePoolTag?.trim())
   const usesAgent = (draft.nodeId > 0 && draft.nodeId !== localNodeId) || hasPool
   const browseNodeId = hasPool ? undefined : draft.nodeId || localNodeId
   const mysqlPitrEnabled = draft.type === 'mysql' && draft.extraConfig?.mysqlPitr === true
+  const canVerify = supportsVerification(draft.type, mysqlPitrEnabled)
 
   useEffect(() => {
     if (!visible) {
@@ -258,7 +266,8 @@ export function BackupTaskFormDrawer({
       dbPort: getDefaultPort(value),
       backupMode: 'full',
       nodePoolTag: value === 'sqlserver' ? '' : current.nodePoolTag,
-      verifyEnabled: value === 'sqlserver' ? false : current.verifyEnabled,
+      verifyEnabled: supportsVerification(value) && current.verifyEnabled,
+      verifyMode: supportsDeepMode(value) ? current.verifyMode : 'quick',
       dbUser: isDatabaseBackupTask(value) ? current.dbUser : '',
       dbPassword: isDatabaseBackupTask(value) ? current.dbPassword : '',
       dbName: '',
@@ -300,6 +309,7 @@ export function BackupTaskFormDrawer({
       if (!value.storageTargetIds || value.storageTargetIds.length === 0) {
         return '请选择至少一个存储目标'
       }
+      if (value.verifyEnabled && !canVerify) return t('records.verifyUnsupported')
       if (value.verifyEnabled && !value.verifyCronExpr.trim()) return '请填写验证 Cron 表达式'
       if (value.retentionDays < 0) {
         return '保留天数不能小于 0'
@@ -359,6 +369,7 @@ export function BackupTaskFormDrawer({
     const nextValue: BackupTaskPayload = {
       ...draft,
       dbName: mysqlPitrEnabled ? '*' : draft.dbName,
+      verifyMode: supportsDeepMode(draft.type) ? draft.verifyMode : 'quick',
       sourcePaths: validSourcePaths,
       sourcePath: validSourcePaths[0] ?? draft.sourcePath,
       excludePatterns: excludePatternsText
@@ -1069,22 +1080,22 @@ export function BackupTaskFormDrawer({
         </div>
 
         <Divider style={{ margin: '8px 0' }} orientation="left">
-          <Typography.Text type="secondary">验证演练（可恢复性保证）</Typography.Text>
+          <Typography.Text type="secondary">{t('menu.verification')}</Typography.Text>
         </Divider>
         <Space align="center" size="medium">
-          <Typography.Text>
-            启用定时验证{mysqlPitrEnabled ? '（PITR 请在隔离实例演练）' : ''}
-          </Typography.Text>
+          <Typography.Text>{t('checks.schedule')}</Typography.Text>
           <Switch
-            disabled={draft.type === 'sqlserver' || mysqlPitrEnabled}
+            aria-label={t('checks.schedule')}
+            disabled={!canVerify && !draft.verifyEnabled}
             checked={draft.verifyEnabled}
             onChange={(checked) => updateDraft({ verifyEnabled: checked })}
           />
         </Space>
-        {draft.verifyEnabled && (
+        {!canVerify && <Alert type="info" content={t('records.verifyUnsupported')} />}
+        {draft.verifyEnabled && canVerify && (
           <>
             <div>
-              <Typography.Text>验证 Cron 表达式</Typography.Text>
+              <Typography.Text>{t('checks.cron')}</Typography.Text>
               <CronInput
                 allowManual={false}
                 value={draft.verifyCronExpr}
@@ -1092,17 +1103,18 @@ export function BackupTaskFormDrawer({
               />
               {visible && <SchedulePreview expr={draft.verifyCronExpr} />}
               <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-                验证使用最新成功的备份，独立于备份维护窗口。
+                {t('checks.scheduleHint')}
               </Typography.Paragraph>
             </div>
-            <div>
-              <Typography.Text>验证模式</Typography.Text>
-              <Select
-                value={draft.verifyMode}
-                options={[{ label: 'Quick（快速格式与完整性校验）', value: 'quick' }]}
-                onChange={(value) => updateDraft({ verifyMode: value as 'quick' | 'deep' })}
-              />
-            </div>
+            <VerificationModePicker
+              taskType={draft.type}
+              repository={draft.backupMode === 'repository'}
+              value={draft.verifyMode}
+              onChange={(verifyMode) => updateDraft({ verifyMode })}
+            />
+            {draft.verifyMode === 'deep' && supportsDeepMode(draft.type) && (
+              <Alert type="info" content={t('checks.temporary')} />
+            )}
           </>
         )}
       </Space>

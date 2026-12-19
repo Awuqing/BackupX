@@ -1,3 +1,4 @@
+import '../../i18n'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { StorageTargetDetail } from '../../types/storage-targets'
@@ -152,4 +153,23 @@ it('keeps invalid entries on their step and preserves edits when the server reje
   fireEvent.click(screen.getByRole('button', { name: '上一步' }))
   expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.getByDisplayValue('/srv/project')).toBeInTheDocument()
+})
+
+it('saves an independent deep file verification schedule', async () => {
+  const props = setup()
+  render(<BackupTaskFormDrawer {...props} />)
+  await fill()
+  fireEvent.click(screen.getByLabelText('启用定时验证'))
+  fireEvent.click(screen.getByRole('button', { name: '每天 02:00' }))
+  fireEvent.click(screen.getByText('深度验证'))
+  expect(screen.getByText(/请预留下载和解压/)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '保存任务' }))
+  expect(props.onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      verifyEnabled: true,
+      verifyMode: 'deep',
+      verifyCronExpr: expect.stringContaining('2'),
+    }),
+    undefined,
+  )
 })

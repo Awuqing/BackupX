@@ -652,6 +652,9 @@
     "repository": "Verify the CDC snapshot and every referenced block.",
     "files": "Rehearse the full restore chain in a temporary directory and compare paths, entry types and sizes when a complete manifest is available.",
     "sqlite": "Run SQLite integrity_check on a read-only copy to check database pages and indexes.",
-    "temporary": "Allow space for downloads and extraction on the Master. The original data is untouched."
+    "temporary": "Allow space for downloads and extraction on the Master. The original data is untouched.",
+    "schedule": "Schedule verification",
+    "cron": "Verification cron expression",
+    "scheduleHint": "Checks the latest successful backup, independently of the backup maintenance window."
   }
 }
