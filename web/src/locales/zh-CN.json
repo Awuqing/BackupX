@@ -974,6 +974,18 @@
     "audit": "访问审计",
     "intro": "管理登录账号、多因素认证和自动化凭据。",
     "sections": "访问管理分区",
-    "denied": "当前账号无权进入访问管理（仅管理员）"
+    "denied": "当前账号无权进入访问管理（仅管理员）",
+    "role": "角色",
+    "allRoles": "全部角色",
+    "allStatus": "全部状态",
+    "active": "当前可用",
+    "enabled": "已启用",
+    "disabled": "已停用",
+    "expired": "已过期",
+    "expiring": "7 天内到期",
+    "unlimited": "永不过期",
+    "unused": "从未使用",
+    "missingMfa": "已启用 · 无 MFA",
+    "mfa": "已启用 · 有 MFA"
   }
 }

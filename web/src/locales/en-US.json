@@ -974,6 +974,18 @@
     "audit": "Audit log",
     "intro": "Manage users, multi-factor authentication and access for automation.",
     "sections": "Access sections",
-    "denied": "Only administrators can manage access."
+    "denied": "Only administrators can manage access.",
+    "role": "Role",
+    "allRoles": "All roles",
+    "allStatus": "All states",
+    "active": "Active",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "expired": "Expired",
+    "expiring": "Expires in 7 days",
+    "unlimited": "No expiry",
+    "unused": "Never used",
+    "missingMfa": "Enabled · no MFA",
+    "mfa": "Enabled · MFA on"
   }
 }
