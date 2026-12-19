@@ -95,6 +95,9 @@ func TestSAPHANARunnerRun_TenantDatabase(t *testing.T) {
 	executor := &fakeCommandExecutor{
 		runFunc: func(name string, args []string, options CommandOptions) error {
 			capturedSQL = args[len(args)-1]
+			if !strings.Contains(strings.Join(args, " "), "-d SYSTEMDB ") {
+				t.Fatal("expected a connection to SYSTEMDB")
+			}
 			// Simulate HANA creating backup files.
 			startIdx := strings.Index(capturedSQL, "('") + 2
 			endIdx := strings.Index(capturedSQL, "')")
@@ -112,11 +115,12 @@ func TestSAPHANARunnerRun_TenantDatabase(t *testing.T) {
 		Name: "hana-tenant",
 		Type: "saphana",
 		Database: DatabaseSpec{
-			Host:     "10.0.0.1",
-			Port:     30015,
-			User:     "SYSTEM",
-			Password: "secret",
-			Names:    []string{"HDB"},
+			ExtraConfig: `{"viaSystemDB":true}`,
+			Host:        "10.0.0.1",
+			Port:        30015,
+			User:        "SYSTEM",
+			Password:    "secret",
+			Names:       []string{"HDB"},
 		},
 	}, NopLogWriter{})
 
@@ -347,6 +351,9 @@ func TestSAPHANARunnerRun_IncrementalBackup(t *testing.T) {
 	executor := &fakeCommandExecutor{
 		runFunc: func(name string, args []string, options CommandOptions) error {
 			capturedSQL = args[len(args)-1]
+			if !strings.Contains(strings.Join(args, " "), "-d HDB ") {
+				t.Fatal("expected a connection directly to HDB")
+			}
 			startIdx := strings.Index(capturedSQL, "('") + 2
 			endIdx := strings.Index(capturedSQL, "')")
 			if startIdx > 1 && endIdx > startIdx {
@@ -377,8 +384,8 @@ func TestSAPHANARunnerRun_IncrementalBackup(t *testing.T) {
 	}
 	defer os.RemoveAll(result.TempDir)
 
-	if !strings.Contains(capturedSQL, "INCREMENTAL FOR HDB USING FILE") {
-		t.Fatalf("expected INCREMENTAL before FOR in SQL, got: %s", capturedSQL)
+	if !strings.Contains(capturedSQL, "BACKUP DATA INCREMENTAL USING FILE") {
+		t.Fatalf("direct tenant connection must omit FOR, got: %s", capturedSQL)
 	}
 }
 
@@ -414,7 +421,7 @@ func TestSAPHANARunnerRun_LogBackup(t *testing.T) {
 	}
 	defer os.RemoveAll(result.TempDir)
 
-	if !strings.Contains(capturedSQL, "BACKUP LOG FOR HDB USING FILE") {
+	if !strings.Contains(capturedSQL, "BACKUP LOG USING FILE") {
 		t.Fatalf("expected log backup SQL, got: %s", capturedSQL)
 	}
 }

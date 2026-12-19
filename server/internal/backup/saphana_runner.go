@@ -95,12 +95,16 @@ func (r *SAPHANARunner) Run(ctx context.Context, task TaskSpec, writer LogWriter
 		return nil, err
 	}
 
-	// Build SQL based on backup type and level.
-	backupSQL := buildBackupSQL(tenantDB, prefixes, backupType, backupLevel)
+	// 只有在显式选择系统库连接时才携带 FOR 子句。旧任务继续使用原租户的登录信息。
+	connectionDB, target := tenantDB, ""
+	if options.ViaSystemDB {
+		connectionDB, target = "SYSTEMDB", tenantDB
+	}
+	backupSQL := buildBackupSQL(target, prefixes, backupType, backupLevel)
 	writer.WriteLine(fmt.Sprintf("生成 SQL: %s", backupSQL))
 
 	// Construct hdbsql connection arguments.
-	args := buildHdbsqlArgs(task.Database.Host, port, task.Database.User, task.Database.Password, tenantDB, backupSQL)
+	args := buildHdbsqlArgs(task.Database.Host, port, task.Database.User, task.Database.Password, connectionDB, backupSQL)
 
 	writer.WriteLine("开始执行 SAP HANA 备份命令")
 
@@ -259,7 +263,7 @@ func hanaFileLiteral(path string) string {
 //	日志备份:        BACKUP LOG [FOR <tenant>] USING FILE ('...')
 func buildBackupSQL(tenantDB string, prefixes []string, backupType, backupLevel string) string {
 	tenantClause := ""
-	if strings.ToUpper(tenantDB) != "SYSTEMDB" {
+	if tenantDB != "" && !strings.EqualFold(tenantDB, "SYSTEMDB") {
 		tenantClause = fmt.Sprintf(" FOR %s", tenantDB)
 	}
 
