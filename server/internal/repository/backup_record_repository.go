@@ -42,6 +42,7 @@ type BackupRecordRepository interface {
 	ListSuccessfulByTask(context.Context, uint) ([]model.BackupRecord, error)
 	CountDependentDifferentials(context.Context, uint) (int64, error)
 	Count(context.Context) (int64, error)
+	CountByStatus(context.Context, BackupRecordListOptions) (map[string]int64, error)
 	CountSince(context.Context, time.Time) (int64, error)
 	CountSuccessSince(context.Context, time.Time) (int64, error)
 	SumFileSize(context.Context) (int64, error)
@@ -57,9 +58,8 @@ func NewBackupRecordRepository(db *gorm.DB) *GormBackupRecordRepository {
 	return &GormBackupRecordRepository{db: db}
 }
 
-func (r *GormBackupRecordRepository) List(ctx context.Context, options BackupRecordListOptions) ([]model.BackupRecord, error) {
-	// Omit("Manifest")：列表不需要可能很大的清单 JSON，避免每行拖出该 TEXT 列。
-	query := r.db.WithContext(ctx).Model(&model.BackupRecord{}).Omit("Manifest").Preload("Task").Preload("StorageTarget").Preload("Task.StorageTarget").Order("started_at desc")
+func (r *GormBackupRecordRepository) filteredRecords(ctx context.Context, options BackupRecordListOptions) *gorm.DB {
+	query := r.db.WithContext(ctx).Model(&model.BackupRecord{})
 	if options.TaskID != nil {
 		query = query.Where("task_id = ?", *options.TaskID)
 	}
@@ -72,6 +72,27 @@ func (r *GormBackupRecordRepository) List(ctx context.Context, options BackupRec
 	if options.DateTo != nil {
 		query = query.Where("started_at <= ?", options.DateTo.UTC())
 	}
+	return query
+}
+
+func (r *GormBackupRecordRepository) CountByStatus(ctx context.Context, options BackupRecordListOptions) (map[string]int64, error) {
+	var rows []struct {
+		Status string
+		Total  int64
+	}
+	if err := r.filteredRecords(ctx, options).Select("status, COUNT(*) AS total").Group("status").Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	counts := make(map[string]int64, len(rows))
+	for _, row := range rows {
+		counts[row.Status] = row.Total
+	}
+	return counts, nil
+}
+
+func (r *GormBackupRecordRepository) List(ctx context.Context, options BackupRecordListOptions) ([]model.BackupRecord, error) {
+	// Omit("Manifest")：列表不需要可能很大的清单 JSON，避免每行拖出该 TEXT 列。
+	query := r.filteredRecords(ctx, options).Omit("Manifest").Preload("Task").Preload("StorageTarget").Preload("Task.StorageTarget").Order("started_at desc, id desc")
 	if options.Limit > 0 {
 		query = query.Limit(options.Limit)
 	}

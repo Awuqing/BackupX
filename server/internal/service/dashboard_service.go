@@ -322,47 +322,43 @@ func (s *DashboardService) Breakdown(ctx context.Context, days int) (*BreakdownS
 		ByStatus:  []BreakdownItem{},
 		ByStorage: []BreakdownItem{},
 	}
-	// 按状态（最近 days 天记录）
-	statusCounts, err := s.countRecordsByStatus(ctx, since)
-	if err == nil {
-		result.ByStatus = statusCounts
+	// 分组统计只读聚合值，不把每条备份日志和关联对象载入内存。
+	counts, err := s.records.CountByStatus(ctx, repository.BackupRecordListOptions{DateFrom: &since})
+	if err != nil {
+		return nil, apperror.Internal("DASHBOARD_BREAKDOWN_FAILED", "无法统计执行状态", err)
 	}
-	// 按存储目标（含字节数）
-	if s.records != nil {
-		storageItems, _ := s.records.StorageUsage(ctx)
-		if s.targets != nil {
-			targetNames := map[uint]string{}
-			if targetList, err := s.targets.List(ctx); err == nil {
-				for _, t := range targetList {
-					targetNames[t.ID] = t.Name
-				}
-			}
-			for _, item := range storageItems {
-				name := targetNames[item.StorageTargetID]
-				if name == "" {
-					name = fmt.Sprintf("存储 #%d", item.StorageTargetID)
-				}
-				result.ByStorage = append(result.ByStorage, BreakdownItem{
-					Key:       fmt.Sprintf("%d", item.StorageTargetID),
-					Label:     name,
-					TotalSize: item.TotalSize,
-				})
-			}
+	result.ByStatus = []BreakdownItem{
+		{Key: "success", Label: "成功", Count: counts[model.BackupRecordStatusSuccess]},
+		{Key: "failed", Label: "失败", Count: counts[model.BackupRecordStatusFailed]},
+		{Key: "running", Label: "执行中", Count: counts[model.BackupRecordStatusRunning]},
+	}
+	if s.targets == nil {
+		return result, nil
+	}
+	storageItems, err := s.records.StorageUsage(ctx)
+	if err != nil {
+		return nil, apperror.Internal("DASHBOARD_BREAKDOWN_FAILED", "无法统计存储用量", err)
+	}
+	targetList, err := s.targets.List(ctx)
+	if err != nil {
+		return nil, apperror.Internal("DASHBOARD_BREAKDOWN_FAILED", "无法获取存储目标", err)
+	}
+	targetNames := make(map[uint]string, len(targetList))
+	for _, target := range targetList {
+		targetNames[target.ID] = target.Name
+	}
+	for _, item := range storageItems {
+		name := targetNames[item.StorageTargetID]
+		if name == "" {
+			name = fmt.Sprintf("存储 #%d", item.StorageTargetID)
 		}
+		result.ByStorage = append(result.ByStorage, BreakdownItem{
+			Key:       fmt.Sprintf("%d", item.StorageTargetID),
+			Label:     name,
+			TotalSize: item.TotalSize,
+		})
 	}
 	return result, nil
-}
-
-// countRecordsByStatus 最近 since 起的记录按状态分组。
-func (s *DashboardService) countRecordsByStatus(ctx context.Context, since time.Time) ([]BreakdownItem, error) {
-	running, _ := s.records.List(ctx, repository.BackupRecordListOptions{Status: "running", DateFrom: &since})
-	success, _ := s.records.List(ctx, repository.BackupRecordListOptions{Status: "success", DateFrom: &since})
-	failed, _ := s.records.List(ctx, repository.BackupRecordListOptions{Status: "failed", DateFrom: &since})
-	return []BreakdownItem{
-		{Key: "success", Label: "成功", Count: int64(len(success))},
-		{Key: "failed", Label: "失败", Count: int64(len(failed))},
-		{Key: "running", Label: "执行中", Count: int64(len(running))},
-	}, nil
 }
 
 // makeBreakdown 把 map[string]int64 转为排序好的 BreakdownItem 列表。

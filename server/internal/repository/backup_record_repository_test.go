@@ -142,3 +142,19 @@ func TestBackupRecordRepositoryQueries(t *testing.T) {
 		t.Fatalf("Delete returned error: %v", err)
 	}
 }
+
+func TestCountByStatusUsesFiltersWithoutPagination(t *testing.T) {
+	repo := newBackupRecordTestRepository(t)
+	ctx := context.Background()
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for i, status := range []string{"failed", "success", "failed", "success", "running"} {
+		item := &model.BackupRecord{TaskID: 1, StorageTargetID: 1, Status: status, StartedAt: start.Add(time.Duration(i-1) * time.Hour)}
+		if err := repo.Create(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+	}
+	counts, err := repo.CountByStatus(ctx, BackupRecordListOptions{DateFrom: &start, Limit: 1, Offset: 2})
+	if err != nil || counts["success"] != 2 || counts["failed"] != 1 || counts["running"] != 1 {
+		t.Fatalf("incorrect counts: %v, %v", counts, err)
+	}
+}
