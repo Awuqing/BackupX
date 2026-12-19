@@ -733,8 +733,8 @@
     "partialDiffWarning": "Only selected paths are restored from the baseline. Changes and deletions apply within that selection. Back up the destination first.",
     "hanaSystem": "Recover SYSTEMDB offline using SAP HANA cockpit or recoverSys.py.",
     "hanaLogin": "In the task, select “Connect through SYSTEMDB”, check its port and enter the system credentials. Then reopen this dialog.",
-    "hanaWarning": "Only a full backup of this tenant can be restored. CLEAR LOG erases the target log area without replaying incremental, differential or log backups. Keep a copy of the current data first.",
-    "hanaConfirm": "I confirm that tenant {{tenant}} is offline and agree to clear its log area.",
+    "hanaWarning": "Full backups only. CLEAR LOG permanently clears the target log area without replaying later changes.",
+    "hanaConfirm": "Tenant {{tenant}} is offline. I agree to clear its log area.",
     "hanaAccepted": "The operator confirmed the tenant was offline and consented to clearing the log area."
   },
   "contents": {
