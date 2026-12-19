@@ -24,6 +24,14 @@ export function summarizeTimeline(points: BackupTimelinePoint[]) {
   }
 }
 
+// 非零的失败率即使小于显示精度，也不能显示成全部成功。
+export function displayRate(rate?: number | null) {
+  if (rate == null) return '—'
+  if (rate > 0.999 && rate < 1) return '>99.9%'
+  if (rate > 0 && rate < 0.001) return '<0.1%'
+  return (rate * 100).toFixed(1) + '%'
+}
+
 export function recordRange(first: string, last = first) {
   return '/backup/records?' + new URLSearchParams({ from: first, to: last }).toString()
 }

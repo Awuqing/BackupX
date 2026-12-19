@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { BackupTaskSummary } from '../../types/backup-tasks'
-import { nextTriggers, recordRange, summarizeTimeline } from './overview'
+import { displayRate, nextTriggers, recordRange, summarizeTimeline } from './overview'
 
 describe('dashboard overview', () => {
+  it('never rounds partial success to either extreme', () => {
+    expect(displayRate(9999 / 10000)).toBe('>99.9%')
+    expect(displayRate(1 / 10000)).toBe('<0.1%')
+    expect(displayRate(1)).toBe('100.0%')
+    expect(displayRate(null)).toBe('—')
+  })
+
   it('excludes running records from the success denominator and keeps zero days accessible', () => {
     expect(
       summarizeTimeline([

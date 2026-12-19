@@ -186,7 +186,7 @@
     "master": "本机",
     "agentVersion": "Agent 版本",
     "lastSeen": "最后心跳（本地时间）",
-    "perfHint": "最近 30 天，平均耗时与备份量只统计成功记录。",
+    "perfHint": "最近 30 天，成功率按已结束的备份计算，平均耗时与备份量只统计成功记录。",
     "runs": "运行次数",
     "averageDuration": "平均耗时",
     "size": "备份量",

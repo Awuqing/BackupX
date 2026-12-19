@@ -9,7 +9,8 @@ import type {
   SLAComplianceReport,
   SLAViolation,
 } from '../../types/dashboard'
-import { formatBytes, formatDateTime, formatPercent } from '../../utils/format'
+import { formatBytes, formatDateTime } from '../../utils/format'
+import { displayRate } from './overview'
 import { useNodePerformance } from './useDashboardData'
 
 function healthColumn<T>(title: string, content: (item: T) => ReactNode, main = false) {
@@ -48,7 +49,7 @@ export function CompliancePanel({ data, failed }: { data?: SLAComplianceReport; 
                 compliant: data.compliant,
                 total: data.totalTasksWithSla,
               })}{' '}
-              · {formatPercent(data.coverageRate)}
+              · {displayRate(data.coverageRate)}
             </Tag>
             <Tag color={data.violated ? 'red' : 'gray'}>
               {t('dashboard.violated', { count: data.violated })}
@@ -205,9 +206,10 @@ export function PerformancePanel({ revision, refresh }: { revision: number; refr
           column(t('dashboard.runs'), (item) => item.totalRuns),
           column(t('records.statusSuccess'), (item) => item.successRuns),
           column(t('records.statusFailed'), (item) => item.failedRuns),
-          column(t('dashboard.successRate'), (item) =>
-            item.totalRuns ? formatPercent(item.successRate) : '—',
-          ),
+          column(t('dashboard.successRate'), (item) => {
+            const completed = item.successRuns + item.failedRuns
+            return displayRate(completed ? item.successRuns / completed : null)
+          }),
           column(t('dashboard.averageDuration'), (item) =>
             item.successRuns
               ? t('records.seconds', { count: Math.round(item.avgDurationSecs) })

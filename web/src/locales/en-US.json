@@ -186,7 +186,7 @@
     "master": "Local",
     "agentVersion": "Agent version",
     "lastSeen": "Last heartbeat (local time)",
-    "perfHint": "Last 30 days. Duration and size include successful runs only.",
+    "perfHint": "Last 30 days. Success rate uses finished runs. Duration and size include successful runs only.",
     "runs": "Runs",
     "averageDuration": "Mean duration",
     "size": "Backup size",

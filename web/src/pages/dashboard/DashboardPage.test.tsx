@@ -112,7 +112,7 @@ it('opens the requested panel, deferring the performance query until requested',
   expect(await screen.findByText('worker.host')).toBeVisible()
   expect(fetchDashboardNodePerformance).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: '节点表现' }))
-  await screen.findByText(/最近 30 天，平均耗时/)
+  await screen.findByText(/最近 30 天，成功率按已结束的备份计算/)
   expect(fetchDashboardNodePerformance).toHaveBeenCalledOnce()
 })
 

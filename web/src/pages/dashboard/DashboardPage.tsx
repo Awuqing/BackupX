@@ -18,7 +18,7 @@ import { ProtectionPanel, RecentPanel, UpcomingPanel } from './ActivityPanels'
 import { BackupTrend } from './BackupTrend'
 import { DistributionPanels } from './DistributionPanels'
 import { ClusterPanel, CompliancePanel, PerformancePanel } from './HealthPanels'
-import { recordRange, summarizeTimeline } from './overview'
+import { displayRate, recordRange, summarizeTimeline } from './overview'
 import { useDashboardData } from './useDashboardData'
 import './dashboard.css'
 
@@ -66,9 +66,6 @@ export function DashboardPage() {
   const range = points?.length
     ? recordRange(points[0].date, points[points.length - 1].date)
     : undefined
-  const rate = summary?.rate
-  const rateText =
-    rate == null ? '—' : rate > 0.999 && rate < 1 ? '>99.9%' : (rate * 100).toFixed(1) + '%'
 
   function select(key: string, value: string) {
     const next = new URLSearchParams(params)
@@ -143,7 +140,7 @@ export function DashboardPage() {
         <Metric
           icon={<IconCheckCircle />}
           label={t('dashboard.successRate')}
-          value={rateText}
+          value={displayRate(summary?.rate)}
           to={range && range + '&status=success'}
           detail={summary ? t('dashboard.completedCount', { days, count: summary.completed }) : '—'}
         />
