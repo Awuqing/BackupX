@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"backupx/server/internal/model"
@@ -18,6 +19,34 @@ func newTaskTransfer(t *testing.T, names ...string) *TaskExportService {
 		}
 	}
 	return NewTaskExportService(svc, tasks, targets, nodes)
+}
+
+func TestTransferExcludesSecretsAndRejectsIncompleteReferences(t *testing.T) {
+	ctx := t.Context()
+	s := newTaskTransfer(t, "primary")
+	task, err := s.tasks.Create(ctx, BackupTaskUpsertInput{
+		Name: "mysql", Type: "mysql", StorageTargetID: 1, DBHost: "edge", DBPort: 3306, DBUser: "backup",
+		DBPassword: "not-for-export", DBName: "*", NodeID: 5,
+		ExtraConfig: map[string]any{"mysqlPitr": true, "token": "not-for-export", "nested": map[string]string{"password": "not-for-export"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := s.Export(ctx, []uint{task.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil || strings.Contains(string(raw), "not-for-export") || !strings.Contains(string(raw), `"mysqlPitr":true`) || payload.Tasks[0].NodeName != "edge" {
+		t.Fatalf("unexpected fields in export: %v", err)
+	}
+	if _, err := s.Export(ctx, []uint{task.ID, 999}); err == nil {
+		t.Fatal("silently dropped selected ID")
+	}
+	s.nodes = &nodeRepoStub{}
+	if _, err := s.Export(ctx, nil); err == nil {
+		t.Fatal("exported a missing fixed node as the Master")
+	}
 }
 
 func TestTransferKeepsBackupModeRetentionAndNodePool(t *testing.T) {
