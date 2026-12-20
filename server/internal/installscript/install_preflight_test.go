@@ -94,6 +94,7 @@ func TestBinaryInstallChecksBeforeConfigChanges(t *testing.T) {
 	ctx.Arch = model.InstallArchAmd64
 	for _, tc := range []struct{ name, fixture, result string }{
 		{"download", `curl() { echo 'download interrupted' >&2; return 1; }`, "download interrupted"},
+		{"missing checksum", `curl() { case "$*" in *.sha256*) return 1;; esac; }`, "无法下载 SHA-256 校验文件"},
 		{"digest", `curl() { return 0; }
 sha256sum() { echo 'checksum mismatch' >&2; return 1; }`, "checksum mismatch"},
 		{"archive", `curl() { return 0; }

@@ -101,17 +101,17 @@ trap 'rm -rf "$RELEASE_DIR"' 0
 trap 'exit 1' HUP INT TERM
 echo "[1/4] 下载 ${URL}"
 download_file "$URL" "$RELEASE_DIR/$ARCHIVE"
-if download_file "${URL}.sha256" "$RELEASE_DIR/$ARCHIVE.sha256" 2>/dev/null; then
-    if command -v sha256sum >/dev/null 2>&1; then
-        (cd "$RELEASE_DIR" && sha256sum -c "$ARCHIVE.sha256")
-    elif command -v shasum >/dev/null 2>&1; then
-        (cd "$RELEASE_DIR" && shasum -a 256 -c "$ARCHIVE.sha256")
-    else
-        echo "已下载校验文件，但系统缺少 sha256sum 或 shasum，拒绝未校验安装" >&2
-        exit 1
-    fi
+if ! download_file "${URL}.sha256" "$RELEASE_DIR/$ARCHIVE.sha256"; then
+    echo "无法下载 SHA-256 校验文件，已停止安装。请检查版本及下载源。" >&2
+    exit 1
+fi
+if command -v sha256sum >/dev/null 2>&1; then
+    (cd "$RELEASE_DIR" && sha256sum -c "$ARCHIVE.sha256")
+elif command -v shasum >/dev/null 2>&1; then
+    (cd "$RELEASE_DIR" && shasum -a 256 -c "$ARCHIVE.sha256")
 else
-    echo "[WARN] 当前版本未提供 SHA-256 校验文件，继续兼容安装" >&2
+    echo "系统缺少 sha256sum 或 shasum，拒绝未校验安装" >&2
+    exit 1
 fi
 tar xzf "$RELEASE_DIR/$ARCHIVE" -C "$RELEASE_DIR"
 
