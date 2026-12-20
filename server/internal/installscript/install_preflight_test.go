@@ -88,3 +88,36 @@ docker() {
 		t.Fatalf("installer must not remove existing containers: %v", err)
 	}
 }
+
+func TestBinaryInstallChecksBeforeConfigChanges(t *testing.T) {
+	ctx := testCtx
+	ctx.Arch = model.InstallArchAmd64
+	for _, tc := range []struct{ name, fixture, result string }{
+		{"download", `curl() { echo 'download interrupted' >&2; return 1; }`, "download interrupted"},
+		{"digest", `curl() { return 0; }
+sha256sum() { echo 'checksum mismatch' >&2; return 1; }`, "checksum mismatch"},
+		{"archive", `curl() { return 0; }
+sha256sum() { return 0; }
+tar() { echo 'corrupt archive' >&2; return 1; }`, "corrupt archive"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			output := runInstallerFailure(t, ctx, `
+mktemp() { printf '%s' "$TMPDIR"; }
+rm() { echo 'fixture cleanup'; }
+`+tc.fixture)
+			if !strings.Contains(output, tc.result) || !strings.Contains(output, "fixture cleanup") {
+				t.Fatalf("missing %s rejection or cleanup", tc.name)
+			}
+		})
+	}
+}
+
+func TestInstallerMissingPrivateCAStopsBeforeDownload(t *testing.T) {
+	ctx := testCtx
+	ctx.Arch = model.InstallArchAmd64
+	ctx.CACertFile = "/etc/not-provisioned.pem"
+	output := runInstallerFailure(t, ctx, "")
+	if !strings.Contains(output, "无法读取 CA 证书") {
+		t.Fatal("missing CA not detected")
+	}
+}
