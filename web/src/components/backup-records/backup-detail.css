@@ -72,3 +72,12 @@
   justify-content: space-between;
   gap: 8px;
 }
+
+.bx-backup-actions[hidden] {
+  display: none;
+}
+.bx-download-fallback {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}

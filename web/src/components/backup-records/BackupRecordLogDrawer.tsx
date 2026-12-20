@@ -266,8 +266,53 @@ export function BackupRecordLogDrawer({
           {writable && !canVerify && success && !remoteDisk && (
             <Alert type="info" content={t('records.verifyUnsupported')} />
           )}
+          {progress && (
+            <div className="bx-archive-download">
+              <div className="bx-archive-download-line">
+                <span role="status">
+                  {t('records.downloading')} · {formatBytes(progress.loaded)}
+                  {progress.total
+                    ? ' / ' + formatBytes(progress.total) + ' (' + percent + '%)'
+                    : ''}
+                </span>
+                <Button size="small" onClick={download.cancel}>
+                  {t('records.cancelDownload')}
+                </Button>
+              </div>
+              {percent !== undefined && (
+                <Progress percent={percent} size="small" showText={false} />
+              )}
+              <span className="bx-muted">{t('records.downloadCloseHint')}</span>
+            </div>
+          )}
+          {download.error && (
+            <Alert
+              type="error"
+              content={
+                download.error === 'picker' ? (
+                  <div className="bx-download-fallback">
+                    <span>{t('records.downloadPicker')}</span>
+                    <Button
+                      size="small"
+                      disabled={disabled}
+                      onClick={() => void download.start(true)}
+                    >
+                      {t('records.downloadCompatibility')}
+                    </Button>
+                  </div>
+                ) : (
+                  t(
+                    download.error === 'length'
+                      ? 'records.downloadMismatch'
+                      : 'records.downloadError',
+                  )
+                )
+              }
+            />
+          )}
           <div
             className="bx-actions bx-backup-actions"
+            hidden={!!progress}
             role="group"
             aria-label={t('common.actions')}
           >
@@ -325,48 +370,6 @@ export function BackupRecordLogDrawer({
               </Button>
             )}
           </div>
-          {progress && (
-            <div className="bx-archive-download">
-              <div className="bx-archive-download-line">
-                <span role="status">
-                  {t('records.downloading')} · {formatBytes(progress.loaded)}
-                  {progress.total
-                    ? ' / ' + formatBytes(progress.total) + ' (' + percent + '%)'
-                    : ''}
-                </span>
-                <Button size="small" onClick={download.cancel}>
-                  {t('records.cancelDownload')}
-                </Button>
-              </div>
-              {percent !== undefined && (
-                <Progress percent={percent} size="small" showText={false} />
-              )}
-              <span className="bx-muted">{t('records.downloadCloseHint')}</span>
-            </div>
-          )}
-          {download.error && (
-            <Alert
-              type="error"
-              content={t(
-                download.error === 'picker'
-                  ? 'records.downloadPicker'
-                  : download.error === 'length'
-                    ? 'records.downloadMismatch'
-                    : 'records.downloadError',
-              )}
-              action={
-                download.error === 'picker' && (
-                  <Button
-                    size="small"
-                    disabled={disabled}
-                    onClick={() => void download.start(true)}
-                  >
-                    {t('records.downloadCompatibility')}
-                  </Button>
-                )
-              }
-            />
-          )}
           <dl>
             <BackupSourceFields record={record} />
             <dt>{t('backup.storageTarget')}</dt>

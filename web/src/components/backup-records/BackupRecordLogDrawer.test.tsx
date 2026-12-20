@@ -254,10 +254,11 @@ it('cancels, retries and ignores stale progress after a record is closed', async
   const download = await screen.findByRole('button', { name: '下载' })
   fireEvent.click(download)
   expect(await screen.findByText(/1 B \/ 4 B \(25%\)/)).toBeVisible()
-  expect(download).toBeDisabled()
+  expect(download).not.toBeVisible()
   const first = save.mock.calls[0]
   await act(async () => fireEvent.click(screen.getByRole('button', { name: '取消下载' })))
   expect(first[1].aborted).toBe(true)
+  expect(download).toBeVisible()
   expect(download).toBeEnabled()
   fireEvent.click(download)
   const second = save.mock.calls[1]
