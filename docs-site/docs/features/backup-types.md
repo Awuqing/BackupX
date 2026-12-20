@@ -77,6 +77,12 @@ For a successful file backup on the Master, open its contents and select the ent
 
 Historical restores follow the node recorded on the backup. Moving the task does not move its history. Selective recovery and alternate destinations are available on the Master only.
 
+### Save a backup locally
+
+Open a successful backup record and choose **Download**. In a supported browser on HTTPS or localhost, select the destination first. BackupX streams bytes to the selected file, checks the available length before finishing and shows progress in the drawer. Cancel there, or close the drawer to stop the download. If the browser does not support direct writes, the browser download buffers the entire file in memory. Use this option only for archives that fit.
+
+Regular downloads preserve the stored bytes, including encryption and compression. Compare the downloaded file with the SHA-256 on the record. A differential archive still needs its baseline. A CDC download creates a new tar on the Master and needs additional space. Its size and digest differ from the stored snapshot metadata. An unrelayed Agent-local disk requires access on the original node.
+
 ### Recover from another storage target
 
 If the original storage is offline, open the successful backup record and select **Restore → Choose a copy**. A target must be enabled and have a matching write for every archive in the chain. For example, copying only a differential archive leaves one of two required objects missing. Copy its full baseline to the same target while the original is available.

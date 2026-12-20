@@ -200,6 +200,12 @@ The four `/records/page` endpoints return `data.items`, `counts`, `total`, `page
 - Use `partial=true` on the backup page to find successful jobs with both successful and failed direct writes. Omit `status` or use `success`. List, dashboard and detail responses expose `uploadedTargets` and `failedTargets` when nonzero. Older records may lack this information. Open the detail for the errors in `storageUploadResults`. Asynchronous replicas have their own history.
 - The other three lists accept `backupRecordId`. Restores also accept `nodeId` (0 for Master). Replications accept `destTargetId`.
 
+### Archive download
+
+`GET /api/backup/records/:id/download` returns a private, non-cacheable attachment. Authenticate by header and read the response as binary. For ordinary archives the recorded byte count is sent when available. For CDC the length comes from the exported tar. Reject partial transfers. Check ordinary files against the record checksum. A transfer error after streaming starts does not append a JSON error to the payload.
+
+A queued local restore checks the task revision again after obtaining its execution slot. If the task has changed, the restore ends with a failed status before storage is opened. Refresh the task and confirm the destination again.
+
 ### Recovery operations
 
 Send `{"mode":"quick"}` or `{"mode":"deep"}` for verification. Deep verification supports files and SQLite. Use `{"destTargetId":12}` to replicate an artifact.

@@ -200,6 +200,12 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 - 备份分页可用 `partial=true` 查找直写目标有成功也有失败的记录。此时 `status` 留空或传 `success`。列表、仪表盘和详情会返回非零的 `uploadedTargets` 与 `failedTargets`。旧记录可能没有这些数据。各目标的失败原因见详情中的 `storageUploadResults`。异步副本仍单独统计。
 - 其他三类记录可按 `backupRecordId` 查询。恢复支持 `nodeId`，0 表示 Master。复制支持 `destTargetId`。
 
+### 下载归档
+
+`GET /api/backup/records/:id/download` 返回禁止缓存的私有附件。通过请求头认证，并按二进制接收。普通归档在已知时返回记录的字节数，CDC 返回实际导出 tar 的长度。应拒绝不完整的传输，并按记录中的摘要核对普通归档。开始传输后发生故障时，接口不会在文件末尾追加 JSON 错误。
+
+本地恢复取得执行槽后会复核任务版本。如果排队期间配置已改变，恢复记录将在读取存储之前进入失败状态。请刷新任务，重新确认目标。
+
 ### 恢复相关操作
 
 验证请求可传 `{"mode":"quick"}` 或 `{"mode":"deep"}`。文件与 SQLite 支持深度验证。复制请求使用 `{"destTargetId":12}` 指定目标。
