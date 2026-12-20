@@ -594,3 +594,49 @@ func formatUint(u uint) string {
 	}
 	return string(buf[i:])
 }
+
+func TestInstallLinksWithoutEmbeddedCredentials(t *testing.T) {
+	router, jwt := setupInstallFlowRouter(t)
+	request := func(method, path, body string, status int) []byte {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if method == http.MethodPost {
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+jwt)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != status {
+			t.Fatalf("request returned %d, expected %d", rec.Code, status)
+		}
+		if status == http.StatusOK && rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("cacheable credential response")
+		}
+		return rec.Body.Bytes()
+	}
+	request(http.MethodPost, "/api/nodes", `{"name":"manual"}`, http.StatusOK)
+	batch := httptest.NewRequest(http.MethodPost, "/api/nodes/batch", strings.NewReader(`{"names":["only-links"]}`))
+	batch.Header.Set("Content-Type", "application/json")
+	batch.Header.Set("Authorization", "Bearer "+jwt)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, batch)
+	var nodes struct{ Data []struct{ ID uint } }
+	if err := json.Unmarshal(rec.Body.Bytes(), &nodes); err != nil || len(nodes.Data) != 1 {
+		t.Fatalf("batch: %v", err)
+	}
+	endpoint := "/api/nodes/" + formatUint(nodes.Data[0].ID)
+	issue := func() string {
+		t.Helper()
+		data := request(http.MethodPost, endpoint+"/install-tokens", `{"mode":"docker","agentVersion":"v2.6.0","includeEmbedded":false}`, http.StatusOK)
+		var links struct{ Data struct{ InstallToken string } }
+		if err := json.Unmarshal(data, &links); err != nil || links.Data.InstallToken == "" || bytes.Contains(data, []byte("scriptBase64")) {
+			t.Fatalf("expected only one-time links, err=%v", err)
+		}
+		return links.Data.InstallToken
+	}
+	script, compose := issue(), issue()
+	request(http.MethodPost, endpoint+"/rotate-token", "", http.StatusOK)
+	request(http.MethodGet, "/api/install/"+script, "", http.StatusGone)
+	request(http.MethodGet, "/install/"+compose+"/compose.yml", "", http.StatusGone)
+	request(http.MethodGet, "/api/install/"+issue()+"/compose.yml", "", http.StatusOK)
+}

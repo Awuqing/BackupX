@@ -84,6 +84,7 @@ func (h *NodeHandler) Get(c *gin.Context) {
 }
 
 func (h *NodeHandler) Create(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	var input service.NodeCreateInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(stdhttp.StatusBadRequest, gin.H{"code": "INVALID_INPUT", "message": err.Error()})
@@ -222,14 +223,15 @@ func (h *NodeHandler) CreateInstallToken(c *gin.Context) {
 		return
 	}
 	var input struct {
-		Mode           string `json:"mode"`
-		Arch           string `json:"arch"`
-		AgentVersion   string `json:"agentVersion"`
-		DownloadSrc    string `json:"downloadSrc"`
-		TTLSeconds     int    `json:"ttlSeconds"`
-		AgentMasterURL string `json:"agentMasterUrl"`
-		ProxyURL       string `json:"proxyUrl"`
-		CACertFile     string `json:"caCertFile"`
+		Mode            string `json:"mode"`
+		Arch            string `json:"arch"`
+		AgentVersion    string `json:"agentVersion"`
+		DownloadSrc     string `json:"downloadSrc"`
+		TTLSeconds      int    `json:"ttlSeconds"`
+		IncludeEmbedded *bool  `json:"includeEmbedded"`
+		AgentMasterURL  string `json:"agentMasterUrl"`
+		ProxyURL        string `json:"proxyUrl"`
+		CACertFile      string `json:"caCertFile"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(stdhttp.StatusBadRequest, gin.H{"code": "INVALID_INPUT", "message": err.Error()})
@@ -282,9 +284,12 @@ func (h *NodeHandler) CreateInstallToken(c *gin.Context) {
 		"expiresAt":          out.ExpiresAt,
 		"url":                out.URL,
 		"fallbackUrl":        out.FallbackURL,
-		"scriptBase64":       out.ScriptBase64,
 		"composeUrl":         out.ComposeURL,
 		"fallbackComposeUrl": out.FallbackComposeURL,
+	}
+	// 旧版调用方依赖此字段。控制台默认只请求短期链接，避免下发完整节点凭据。
+	if input.IncludeEmbedded == nil || *input.IncludeEmbedded {
+		body["scriptBase64"] = out.ScriptBase64
 	}
 	c.Header("Cache-Control", "no-store")
 	response.Success(c, body)
@@ -293,6 +298,7 @@ func (h *NodeHandler) CreateInstallToken(c *gin.Context) {
 // PreviewScript 预览安装脚本（token 字段用 <AGENT_TOKEN> 占位，不消费 install token）。
 // 用于 UI Step 3 展开"脚本预览"。
 func (h *NodeHandler) PreviewScript(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	mode := c.DefaultQuery("mode", "systemd")
 	arch := c.DefaultQuery("arch", "auto")
 	ver := c.Query("agentVersion")
