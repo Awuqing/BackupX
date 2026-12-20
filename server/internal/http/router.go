@@ -64,7 +64,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 	if err := engine.SetTrustedProxies(deps.Config.Server.TrustedProxies); err != nil {
 		panic("invalid trusted proxy configuration: " + err.Error())
 	}
-	engine.Use(gin.Recovery())
+	engine.Use(requestRecovery(deps.Logger))
 	engine.Use(ForwardedHeadersMiddleware(deps.Config.Server.TrustedProxies))
 	engine.Use(CORSMiddleware())
 	engine.Use(requestLogger(deps.Logger))
@@ -420,13 +420,26 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 	return engine
 }
 
+// 请求路径可能包含一次性安装令牌。仅记录路由模板，也不打印 panic 值和原始请求头。
+func requestRecovery(logger *zap.Logger) gin.HandlerFunc {
+	return gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, _ any) {
+		if logger != nil {
+			logger.Error("http request panic", zap.String("method", c.Request.Method), zap.String("path", c.FullPath()))
+		}
+		c.AbortWithStatus(stdhttp.StatusInternalServerError)
+	})
+}
+
 func requestLogger(logger *zap.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		response.SetLogger(c, logger)
 		c.Next()
+		if logger == nil {
+			return
+		}
 		logger.Info("http request",
 			zap.String("method", c.Request.Method),
-			zap.String("path", c.Request.URL.Path),
+			zap.String("path", c.FullPath()),
 			zap.Int("status", c.Writer.Status()),
 			zap.String("client_ip", c.ClientIP()),
 		)
