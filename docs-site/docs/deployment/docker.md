@@ -85,6 +85,18 @@ environment:
 
 The image's internal port is fixed at `8340`; change only the published host port with `BACKUPX_PORT`.
 
+## Build both architectures from source
+
+Use a BuildKit builder with Linux amd64 and arm64 support and the OCI exporter. Check the builder's platforms and run the following commands at the repository root. Choose an unused output filename. This creates a local archive without pushing an image.
+
+```bash
+docker buildx inspect
+docker buildx build --platform linux/amd64,linux/arm64 \
+  --output type=oci,dest=../backupx-images.tar .
+```
+
+On a single builder, the web bundle and Go module download are shared across targets. Go cross-compiles the server for each platform. The final Alpine stage installs the matching database clients, so its `RUN` steps still require native workers or emulation for both platforms. See [Docker multi-platform builds](https://docs.docker.com/build/building/multi-platform/).
+
 ## Upgrade prerequisites
 
 ```bash
