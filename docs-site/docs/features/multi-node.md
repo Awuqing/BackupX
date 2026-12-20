@@ -91,13 +91,15 @@ Transfer only `agent-7.sh` to the corresponding host, inspect it, then run `sudo
 The installer:
 
 1. Detects `linux/amd64` or `linux/arm64`.
-2. Downloads the selected Release archive through the explicit proxy when configured, otherwise using the host's normal direct/environment-proxy route, and verifies its SHA-256 sidecar when the release provides one.
+2. For a binary installation, downloads the selected release and its `.sha256` file through the chosen route and checks the exact archive name and digest. In Docker mode it checks for an existing `backupx-agent` container, then pulls the image through the Docker daemon.
 3. Writes `/etc/backupx-agent/config.yaml` and `/etc/backupx-agent/agent.token` with mode `0600`.
 4. Keeps the Token out of the systemd unit and Docker environment metadata.
 5. Starts the Agent and checks `/api/v1/agent/self` for up to 30 seconds.
 6. Returns non-zero with systemd or Docker diagnostics when the node does not become online.
 
-Older releases without checksum sidecars remain installable with a warning. New releases should always publish and verify the sidecar.
+Automatic binary installation stops if the checksum is unavailable or does not match. Use a trusted release source and `sha256sum` or `shasum`. For an older release without a checksum file, verify the package independently and install it manually. The status check sends the token through standard input using curl with `-H @-` support or GNU Wget with `--config=/dev/stdin`. A proxy or a private CA requires curl.
+
+A running or stopped `backupx-agent` container blocks one-click installation. Use its original deployment method to upgrade and preserve custom mounts. If the image pull, binary download or checksum verification fails, the installer stops before writing the Agent credentials.
 
 ### Installed systemd configuration
 

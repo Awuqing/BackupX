@@ -91,13 +91,15 @@ Agent 必须直接配置最终 API 地址，不能依赖 HTTP 跳转到 HTTPS。
 安装器会：
 
 1. 检测 `linux/amd64` 或 `linux/arm64`。
-2. 配置显式代理时始终通过该代理下载 Release；否则使用主机的正常直连或环境代理路径，并在该版本提供 SHA-256 旁车文件时进行校验。
+2. 二进制安装按指定网络路径下载发布包和对应的 `.sha256` 文件，核对归档名和摘要。Docker 模式先检查同名容器 `backupx-agent`，再由 Docker 服务拉取镜像。
 3. 以 `0600` 权限写入 `/etc/backupx-agent/config.yaml` 和 `/etc/backupx-agent/agent.token`。
 4. 不把 Token 写入 systemd unit 或 Docker 环境元数据。
 5. 启动 Agent，并在 30 秒内轮询 `/api/v1/agent/self`。
 6. 节点未上线时返回非零状态，并输出 systemd 或 Docker 排查命令。
 
-旧版本如果没有校验文件，会显示兼容性警告后继续安装；新版本应始终发布并校验该文件。
+校验文件不可用或核对失败会停止自动安装。请使用可信发布源，并准备 `sha256sum` 或 `shasum`。没有校验文件的旧版需要独立核验安装包并手动部署。上线探测通过标准输入传递令牌，需要支持 `-H @-` 的 curl 或支持 `--config=/dev/stdin` 的 GNU Wget。显式代理或私有 CA 场景需要 curl。
+
+已有同名容器 `backupx-agent` 时，即使已停止，一键安装也会退出。请使用原部署方式升级，保留自定义挂载。镜像拉取、二进制下载或摘要校验失败时，安装器会在写入 Agent 凭据前停止。
 
 ### systemd 安装结果
 
