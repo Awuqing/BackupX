@@ -2,29 +2,17 @@ package service
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"backupx/server/internal/config"
-	"backupx/server/internal/database"
-	"backupx/server/internal/logger"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 )
 
 func newApiKeyTestService(t *testing.T) *ApiKeyService {
 	t.Helper()
-	log, err := logger.New(config.LogConfig{Level: "error"})
-	if err != nil {
-		t.Fatalf("logger.New: %v", err)
-	}
-	db, err := database.Open(config.DatabaseConfig{Path: filepath.Join(t.TempDir(), "backupx.db")}, log)
-	if err != nil {
-		t.Fatalf("database.Open: %v", err)
-	}
-	closeTestDatabase(t, db)
+	db := newServiceTestDatabase(t)
 	return NewApiKeyService(repository.NewApiKeyRepository(db))
 }
 

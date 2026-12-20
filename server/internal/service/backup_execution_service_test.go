@@ -16,9 +16,6 @@ import (
 
 	"backupx/server/internal/backup"
 	backupretention "backupx/server/internal/backup/retention"
-	"backupx/server/internal/config"
-	"backupx/server/internal/database"
-	"backupx/server/internal/logger"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
@@ -140,19 +137,7 @@ func newExecutionTestServices(t *testing.T) (*BackupExecutionService, *BackupRec
 	if err := os.WriteFile(filepath.Join(sourceDir, "index.html"), []byte("hello"), 0o644); err != nil {
 		t.Fatalf("WriteFile returned error: %v", err)
 	}
-	log, err := logger.New(config.LogConfig{Level: "error"})
-	if err != nil {
-		t.Fatalf("logger.New returned error: %v", err)
-	}
-	db, err := database.Open(config.DatabaseConfig{Path: filepath.Join(baseDir, "backupx.db")}, log)
-	if err != nil {
-		t.Fatalf("database.Open returned error: %v", err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatalf("db.DB returned error: %v", err)
-	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
+	db := newServiceTestDatabase(t)
 	cipher := codec.NewConfigCipher("execution-secret")
 	tasks := repository.NewBackupTaskRepository(db)
 	targets := repository.NewStorageTargetRepository(db)

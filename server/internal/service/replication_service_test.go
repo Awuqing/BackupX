@@ -9,9 +9,6 @@ import (
 	"time"
 
 	"backupx/server/internal/backup"
-	"backupx/server/internal/config"
-	"backupx/server/internal/database"
-	"backupx/server/internal/logger"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
@@ -39,19 +36,7 @@ func newReplicationTestHarness(t *testing.T) *replicationTestHarness {
 	if err := os.WriteFile(filepath.Join(sourceData, "index.html"), []byte("hello-replicate"), 0o644); err != nil {
 		t.Fatalf("write data: %v", err)
 	}
-	log, err := logger.New(config.LogConfig{Level: "error"})
-	if err != nil {
-		t.Fatalf("logger.New: %v", err)
-	}
-	db, err := database.Open(config.DatabaseConfig{Path: filepath.Join(baseDir, "backupx.db")}, log)
-	if err != nil {
-		t.Fatalf("database.Open: %v", err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatalf("db.DB: %v", err)
-	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
+	db := newServiceTestDatabase(t)
 	cipher := codec.NewConfigCipher("replicate-secret")
 	targets := repository.NewStorageTargetRepository(db)
 	tasks := repository.NewBackupTaskRepository(db)

@@ -2,12 +2,8 @@ package service
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
-	"backupx/server/internal/config"
-	"backupx/server/internal/database"
-	"backupx/server/internal/logger"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 	"backupx/server/internal/storage/codec"
@@ -21,15 +17,7 @@ func (hook *settingsWebhook) SetWebhook(url, secret string) { hook.url, hook.sec
 
 func settingsTestStore(t *testing.T) *repository.GormSystemConfigRepository {
 	t.Helper()
-	log, err := logger.New(config.LogConfig{Level: "error"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := database.Open(config.DatabaseConfig{Path: filepath.Join(t.TempDir(), "settings.db")}, log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	closeTestDatabase(t, db)
+	db := newServiceTestDatabase(t)
 	return repository.NewSystemConfigRepository(db)
 }
 

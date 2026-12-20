@@ -2,14 +2,10 @@ package service
 
 import (
 	"encoding/json"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"backupx/server/internal/config"
-	"backupx/server/internal/database"
-	"backupx/server/internal/logger"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 	"backupx/server/internal/storage/codec"
@@ -17,15 +13,7 @@ import (
 
 func templateHarness(t *testing.T) *TaskTemplateService {
 	t.Helper()
-	log, err := logger.New(config.LogConfig{Level: "error"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := database.Open(config.DatabaseConfig{Path: filepath.Join(t.TempDir(), "templates.db")}, log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	closeTestDatabase(t, db)
+	db := newServiceTestDatabase(t)
 	targets := repository.NewStorageTargetRepository(db)
 	if err := targets.Create(t.Context(), &model.StorageTarget{Name: "local", Type: "local_disk", Enabled: true, ConfigCiphertext: "fixture"}); err != nil {
 		t.Fatal(err)
