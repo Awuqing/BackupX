@@ -147,5 +147,15 @@ export function Step2DeployOptions({
 }
 
 export function isReleaseVersion(version: string | null) {
-  return !!version && /^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)
+  return (
+    !!version &&
+    isAgentTag(version) &&
+    /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version)
+  )
+}
+
+export function isAgentTag(tag: string, mode?: InstallMode) {
+  // Makefile 的 git describe 默认产物不能直接用作下载地址。
+  if (/(?:-dirty|-\d+-g[0-9a-f]+)$/i.test(tag)) return false
+  return /^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,63}$/.test(tag) && (mode !== 'docker' || !tag.includes('+'))
 }

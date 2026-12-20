@@ -84,3 +84,14 @@ it('validates names before creating nodes and counts Unicode characters', () => 
   expect(next).toBeEnabled()
   expect(batchCreateNodes).not.toHaveBeenCalled()
 })
+
+it('does not create nodes until a source build has a valid release tag', async () => {
+  render(<AgentInstallWizard {...props} masterVersion="v2.6.0-714-gcb12e90" />)
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'deploy-test' } })
+  fireEvent.click(screen.getByText('下一步'))
+  const field = screen.getByRole('textbox')
+  expect(field).toHaveValue('')
+  fireEvent.change(field, { target: { value: 'v2.6.0/invalid' } })
+  fireEvent.click(screen.getByText('生成安装命令'))
+  expect(batchCreateNodes).not.toHaveBeenCalled()
+})

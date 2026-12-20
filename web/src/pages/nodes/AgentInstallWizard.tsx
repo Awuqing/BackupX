@@ -4,6 +4,7 @@ import { Modal, Steps, Button, Message, Spin } from '@arco-design/web-react'
 import { Step1NodeName, type Mode } from './wizard/Step1NodeName'
 import {
   Step2DeployOptions,
+  isAgentTag,
   isReleaseVersion,
   type DeployOptions,
 } from './wizard/Step2DeployOptions'
@@ -88,7 +89,7 @@ export function AgentInstallWizard({
 
   const handleGenerate = async () => {
     if (submitting) return
-    if (!deploy.agentVersion.trim()) {
+    if (!isAgentTag(deploy.agentVersion.trim(), deploy.mode)) {
       Message.warning('请填写 Agent 版本号（形如 v1.7.0）')
       return
     }
@@ -179,7 +180,7 @@ export function AgentInstallWizard({
   const previewParams = {
     mode: deploy.mode,
     arch: deploy.arch,
-    agentVersion: deploy.agentVersion,
+    agentVersion: deploy.agentVersion.trim(),
     downloadSrc: deploy.downloadSrc,
     agentMasterUrl: deploy.connectionMode === 'restricted' ? deploy.agentMasterUrl.trim() : '',
     proxyUrl: deploy.connectionMode === 'restricted' ? deploy.proxyUrl.trim() : '',
