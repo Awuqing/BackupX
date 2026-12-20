@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
 	"backupx/server/internal/model"
 	"gorm.io/gorm"
@@ -17,7 +18,8 @@ type StorageTargetRepository interface {
 	UpdateIfCurrent(context.Context, *model.StorageTarget, *model.StorageTarget) (bool, error)
 	SaveTestResult(context.Context, *model.StorageTarget) (bool, error)
 	ToggleStar(context.Context, uint) error
-	Delete(context.Context, uint) error
+	References(context.Context, uint) (*StorageReferences, error)
+	DeleteIfUnused(context.Context, uint, *time.Time) (bool, error)
 }
 
 type GormStorageTargetRepository struct {
@@ -111,6 +113,15 @@ func (r *GormStorageTargetRepository) ToggleStar(ctx context.Context, id uint) e
 	return r.db.WithContext(ctx).Model(&model.StorageTarget{}).Where("id = ?", id).UpdateColumn("starred", gorm.Expr("NOT starred")).Error
 }
 
-func (r *GormStorageTargetRepository) Delete(ctx context.Context, id uint) error {
-	return r.db.WithContext(ctx).Delete(&model.StorageTarget{}, id).Error
+func (r *GormStorageTargetRepository) DeleteIfUnused(ctx context.Context, id uint, expected *time.Time) (bool, error) {
+	// 与预览使用相同条件，单条语句避免检查和删除之间插入新的引用。
+	query := `DELETE FROM storage_targets WHERE id = @target AND
+		(SELECT ` + storageRemovable + ` FROM (` + storageReferenceCounts + `))`
+	args := storageReferenceArgs(id)
+	if expected != nil {
+		query += " AND updated_at = @revision"
+		args["revision"] = *expected
+	}
+	result := r.db.WithContext(ctx).Exec(query, args)
+	return result.RowsAffected == 1, result.Error
 }

@@ -59,7 +59,6 @@ type StorageTargetDetail struct {
 type StorageTargetService struct {
 	targets       repository.StorageTargetRepository
 	oauthSessions repository.OAuthSessionRepository
-	backupTasks   repository.BackupTaskRepository
 	records       repository.BackupRecordRepository
 	registry      *storage.Registry
 	cipher        *codec.ConfigCipher
@@ -73,10 +72,6 @@ func NewStorageTargetService(
 	cipher *codec.ConfigCipher,
 ) *StorageTargetService {
 	return &StorageTargetService{targets: targets, oauthSessions: oauthSessions, registry: registry, cipher: cipher}
-}
-
-func (s *StorageTargetService) SetBackupTaskRepository(tasks repository.BackupTaskRepository) {
-	s.backupTasks = tasks
 }
 
 func (s *StorageTargetService) SetBackupRecordRepository(records repository.BackupRecordRepository) {
@@ -172,27 +167,47 @@ func storageTargetChanged() error {
 	return apperror.Conflict("STORAGE_TARGET_CHANGED", "存储目标已更新，请重新打开并核对最新配置", nil)
 }
 
+func (s *StorageTargetService) RemovalPreview(ctx context.Context, id uint) (*repository.StorageReferences, error) {
+	stats, err := s.targets.References(ctx, id)
+	if err != nil {
+		return nil, apperror.Internal("STORAGE_TARGET_REF_CHECK_FAILED", "无法检查存储目标引用关系", err)
+	}
+	if stats == nil {
+		return nil, apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", nil)
+	}
+	return stats, nil
+}
+
 func (s *StorageTargetService) Delete(ctx context.Context, id uint) error {
+	return s.DeleteIfUnchanged(ctx, id, nil)
+}
+
+func (s *StorageTargetService) DeleteIfUnchanged(ctx context.Context, id uint, expected *time.Time) error {
 	existing, err := s.targets.FindByID(ctx, id)
 	if err != nil {
 		return apperror.Internal("STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
 	}
 	if existing == nil {
-		return apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", fmt.Errorf("storage target %d not found", id))
+		return apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", nil)
 	}
-	if s.backupTasks != nil {
-		count, countErr := s.backupTasks.CountByStorageTargetID(ctx, id)
-		if countErr != nil {
-			return apperror.Internal("STORAGE_TARGET_REF_CHECK_FAILED", "无法检查存储目标引用关系", countErr)
-		}
-		if count > 0 {
-			return apperror.Conflict("STORAGE_TARGET_IN_USE", "当前存储目标已被备份任务引用，无法删除", nil)
-		}
+	if expected != nil && !existing.UpdatedAt.Equal(*expected) {
+		return storageTargetChanged()
 	}
-	if err := s.targets.Delete(ctx, id); err != nil {
+	deleted, err := s.targets.DeleteIfUnused(ctx, id, &existing.UpdatedAt)
+	if err != nil {
 		return apperror.Internal("STORAGE_TARGET_DELETE_FAILED", "无法删除存储目标", err)
 	}
-	return nil
+	if deleted {
+		return nil
+	}
+	stats, err := s.RemovalPreview(ctx, id)
+	if err != nil {
+		return err
+	}
+	if stats.CanDelete || !stats.UpdatedAt.Equal(existing.UpdatedAt) {
+		return storageTargetChanged()
+	}
+	return apperror.Conflict("STORAGE_TARGET_IN_USE", "仍有任务、备份记录、副本或运行中的操作依赖此目标，请重新检查关联", nil)
 }
 
 func (s *StorageTargetService) ToggleStar(ctx context.Context, id uint) (*StorageTargetSummary, error) {

@@ -78,7 +78,6 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	storageRegistry := storageRclone.NewDefaultRegistry()
 	storageTargetService := service.NewStorageTargetService(storageTargetRepo, oauthSessionRepo, storageRegistry, configCipher)
 	storageTargetService.SetBackgroundRunner(background)
-	storageTargetService.SetBackupTaskRepository(backupTaskRepo)
 	storageTargetService.SetBackupRecordRepository(backupRecordRepo)
 	backupTaskService := service.NewBackupTaskService(backupTaskRepo, storageTargetRepo, configCipher)
 	// nodeRepo 在下方 Cluster 节点管理区块才实例化，这里延后注入

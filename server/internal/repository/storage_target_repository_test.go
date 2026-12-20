@@ -85,7 +85,7 @@ func TestStorageTestResultCannotOverwriteSettingsOrRecreateTarget(t *testing.T) 
 	if err != nil || stored == nil || !stored.Starred || stored.QuotaBytes != 1024 || stored.ConfigCiphertext != "current" || stored.LastTestedAt == nil || !stored.LastTestedAt.Equal(now) {
 		t.Fatalf("target configuration or test result changed, err=%v", err)
 	}
-	if err := repo.Delete(ctx, item.ID); err != nil {
+	if deleted, err := repo.DeleteIfUnused(ctx, item.ID, nil); err != nil || !deleted {
 		t.Fatal(err)
 	}
 	save(*item, now.Add(time.Minute), false)
@@ -136,7 +136,7 @@ func TestStorageTargetRepositoryCRUD(t *testing.T) {
 	if len(items) != 1 || items[0].Description != "updated" {
 		t.Fatalf("unexpected list result: %#v", items)
 	}
-	if err := repo.Delete(ctx, item.ID); err != nil {
+	if deleted, err := repo.DeleteIfUnused(ctx, item.ID, nil); err != nil || !deleted {
 		t.Fatalf("Delete returned error: %v", err)
 	}
 	deleted, err := repo.FindByID(ctx, item.ID)

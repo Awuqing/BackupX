@@ -3,6 +3,7 @@ package repository
 import (
 	"backupx/server/internal/model"
 	"testing"
+	"time"
 )
 
 func TestStorageReferencesIncludeHistoricalWritesAndActiveOperations(t *testing.T) {
@@ -52,5 +53,55 @@ func TestStorageReferencesIncludeHistoricalWritesAndActiveOperations(t *testing.
 	want.UpdatedAt = got.UpdatedAt
 	if *got != want {
 		t.Fatalf("got %+v, want %+v", *got, want)
+	}
+}
+
+func TestStorageDeleteRechecksDependenciesAndRevision(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		dependency any
+		detached   bool
+	}{
+		{"legacy", &model.BackupTask{Name: "legacy", StorageTargetID: 1}, false},
+		{"direct", &model.BackupRecord{TaskID: 1, StorageTargetID: 1, Status: "success"}, false},
+		{"other copy", &model.BackupRecord{TaskID: 1, StorageTargetID: 2, StorageUploadResults: `[{"storageTargetId":1,"status":"success"}]`}, false},
+		{"replication", &model.ReplicationRecord{BackupRecordID: 1, DestTargetID: 1, Status: "success"}, false},
+		{"pending", &model.ReplicationRecord{BackupRecordID: 3, DestTargetID: 1, Status: "running"}, false},
+		{"restore", &model.RestoreRecord{BackupRecordID: 1, SourceTargetID: 1, Status: "running"}, false},
+		{"retained history", &model.ReplicationRecord{BackupRecordID: 3, DestTargetID: 1, Status: "success"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStorageTestRepository(t)
+			ctx := t.Context()
+			item := &model.StorageTarget{Name: "archive", Type: "local_disk", ConfigCiphertext: "fixture"}
+			if err := s.Create(ctx, item); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.db.Create(&model.BackupRecord{TaskID: 1, StorageTargetID: 2, Status: "success"}).Error; err != nil {
+				t.Fatal(err)
+			}
+			before, err := s.References(ctx, item.ID)
+			if err != nil || before == nil || !before.CanDelete {
+				t.Fatalf("unused: %+v %v", before, err)
+			}
+			obsolete := before.UpdatedAt.Add(-time.Second)
+			if ok, err := s.DeleteIfUnused(ctx, item.ID, &obsolete); err != nil || ok {
+				t.Fatalf("deleted stale target: %v %v", ok, err)
+			}
+			if err := s.db.Create(tc.dependency).Error; err != nil {
+				t.Fatal(err)
+			}
+			after, err := s.References(ctx, item.ID)
+			if err != nil || after == nil || after.CanDelete != tc.detached {
+				t.Fatalf("incorrect preview: %+v %v", after, err)
+			}
+			if ok, err := s.DeleteIfUnused(ctx, item.ID, &before.UpdatedAt); err != nil || ok != tc.detached {
+				t.Fatalf("unexpected delete: %v %v", ok, err)
+			}
+			saved, err := s.FindByID(ctx, item.ID)
+			if err != nil || (saved == nil) != tc.detached {
+				t.Fatal("unexpected storage state")
+			}
+		})
 	}
 }

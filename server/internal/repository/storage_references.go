@@ -8,6 +8,7 @@ import (
 
 // StorageReferences 区分仍依赖配置的记录，以及原备份已清理、只保留复制历史的记录。
 type StorageReferences struct {
+	CanDelete       bool      `json:"canDelete"`
 	ID              uint      `json:"id"`
 	Name            string    `json:"name"`
 	UpdatedAt       time.Time `json:"updatedAt"`
@@ -18,6 +19,8 @@ type StorageReferences struct {
 	RunningCount    int64     `json:"runningCount"`
 	DetachedCount   int64     `json:"detachedCount"`
 }
+
+const storageRemovable = "task_count + primary_count + additional_count + replica_count + running_count = 0"
 
 const storageTaskReferences = `storage_target_id = @target
 	OR id IN (SELECT backup_task_id FROM backup_task_storage_targets WHERE storage_target_id = @target)
@@ -50,7 +53,7 @@ func storageReferenceArgs(id uint) map[string]any {
 
 func (r *GormStorageTargetRepository) References(ctx context.Context, id uint) (*StorageReferences, error) {
 	var stats StorageReferences
-	err := r.db.WithContext(ctx).Raw(`SELECT t.id,t.name,t.updated_at,refs.*,
+	err := r.db.WithContext(ctx).Raw(`SELECT t.id,t.name,t.updated_at,refs.*, (`+storageRemovable+`) AS can_delete,
 		(SELECT count(DISTINCT r.backup_record_id) FROM replication_records r
 			WHERE r.dest_target_id = @target AND r.status = 'success'
 			AND NOT EXISTS (SELECT 1 FROM backup_records b WHERE b.id=r.backup_record_id)) AS detached_count
