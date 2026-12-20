@@ -534,3 +534,34 @@ func TestBackupTaskListNextTriggersAndMaintenanceWindow(t *testing.T) {
 		t.Fatal("disabled task leaked a stale schedule")
 	}
 }
+
+func TestBackupTaskRechecksDisabledStorageBeforeEnabling(t *testing.T) {
+	ctx := context.Background()
+	s, targets, _ := newBackupTaskServiceForTest(t)
+	for _, name := range []string{"primary", "replica"} {
+		if err := targets.Create(ctx, &model.StorageTarget{Name: name, Type: "local_disk", Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	input := BackupTaskUpsertInput{Name: "files", Type: "file", SourcePath: "/srv", StorageTargetIDs: []uint{1}, ReplicationTargetIDs: []uint{2}}
+	task, err := s.Create(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []uint{1, 2} {
+		setWriteTargetEnabled(t, targets, id, false)
+		if err := s.validateInput(ctx, nil, input); err == nil {
+			t.Fatalf("accepted disabled storage %d", id)
+		}
+		if _, err := s.Toggle(ctx, task.ID, true); err == nil {
+			t.Fatalf("enabled task with disabled storage %d", id)
+		}
+		if paused, err := s.Toggle(ctx, task.ID, false); err != nil || paused.Enabled {
+			t.Fatalf("could not pause: %v", err)
+		}
+		setWriteTargetEnabled(t, targets, id, true)
+	}
+	if active, err := s.Toggle(ctx, task.ID, true); err != nil || !active.Enabled {
+		t.Fatalf("could not reactivate: %v", err)
+	}
+}

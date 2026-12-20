@@ -470,6 +470,9 @@ func (s *BackupTaskService) setEnabled(ctx context.Context, id uint, enabled boo
 		if err := validateTaskSchedule(item.CronExpr, item.VerifyEnabled, item.VerifyCronExpr, item.MaintenanceWindows); err != nil {
 			return nil, err
 		}
+		if err := s.validateStorageSelection(ctx, collectTargetIDs(item), parseUintCSV(item.ReplicationTargetIDs)); err != nil {
+			return nil, err
+		}
 	}
 	updated, err := s.tasks.SetEnabled(ctx, id, item.UpdatedAt, enabled)
 	if err != nil {
@@ -503,16 +506,11 @@ func (s *BackupTaskService) validateInput(ctx context.Context, existing *model.B
 	return s.validateConfiguration(ctx, existing, input, passwordRequired)
 }
 
-// 导入预览可以先校验配置，在用户确认时再收集数据库密码。写入始终通过 validateInput。
-func (s *BackupTaskService) validateConfiguration(ctx context.Context, existing *model.BackupTask, input BackupTaskUpsertInput, passwordRequired bool) error {
-	if strings.TrimSpace(input.Name) == "" {
-		return apperror.BadRequest("BACKUP_TASK_INVALID", "任务名称不能为空", nil)
-	}
-	targetIDs := resolveStorageTargetIDs(input)
+func (s *BackupTaskService) validateStorageSelection(ctx context.Context, targetIDs, replicas []uint) error {
 	if len(targetIDs) == 0 {
 		return apperror.BadRequest("BACKUP_TASK_INVALID", "请选择至少一个存储目标", nil)
 	}
-	selected := make(map[uint]bool, len(targetIDs)+len(input.ReplicationTargetIDs))
+	selected := make(map[uint]bool, len(targetIDs)+len(replicas))
 	for _, tid := range targetIDs {
 		if tid == 0 || selected[tid] {
 			return apperror.BadRequest("BACKUP_STORAGE_TARGET_INVALID", "存储目标无效或重复", nil)
@@ -525,6 +523,33 @@ func (s *BackupTaskService) validateConfiguration(ctx context.Context, existing 
 		if target == nil {
 			return apperror.BadRequest("BACKUP_STORAGE_TARGET_INVALID", fmt.Sprintf("关联的存储目标 %d 不存在", tid), nil)
 		}
+		if err := checkWriteTarget(target); err != nil {
+			return err
+		}
+	}
+	for _, tid := range replicas {
+		if tid == 0 || selected[tid] {
+			return apperror.BadRequest("BACKUP_REPLICA_TARGET_INVALID", "副本目标不能重复或与备份存储相同", nil)
+		}
+		selected[tid] = true
+		target, err := s.targets.FindByID(ctx, tid)
+		if err != nil {
+			return apperror.Internal("BACKUP_TASK_STORAGE_LOOKUP_FAILED", "无法检查副本目标", err)
+		}
+		if target == nil || !target.Enabled {
+			return apperror.BadRequest("BACKUP_REPLICA_TARGET_INVALID", fmt.Sprintf("副本目标 %d 不存在或已停用", tid), nil)
+		}
+	}
+	return nil
+}
+
+// 导入预览可以先校验配置，在用户确认时再收集数据库密码。写入始终通过 validateInput。
+func (s *BackupTaskService) validateConfiguration(ctx context.Context, existing *model.BackupTask, input BackupTaskUpsertInput, passwordRequired bool) error {
+	if strings.TrimSpace(input.Name) == "" {
+		return apperror.BadRequest("BACKUP_TASK_INVALID", "任务名称不能为空", nil)
+	}
+	if err := s.validateStorageSelection(ctx, resolveStorageTargetIDs(input), input.ReplicationTargetIDs); err != nil {
+		return err
 	}
 	var fixedNode *model.Node
 	if input.NodeID > 0 && s.nodes != nil {
@@ -581,19 +606,6 @@ func (s *BackupTaskService) validateConfiguration(ctx context.Context, existing 
 		}
 		if len(input.ReplicationTargetIDs) > 0 {
 			return apperror.BadRequest("BACKUP_TASK_REPOSITORY_REPLICATION_UNSUPPORTED", "CDC 仓库快照不能使用对象级复制；请直接为任务选择多个存储目标以生成完整仓库副本。", nil)
-		}
-	}
-	for _, tid := range input.ReplicationTargetIDs {
-		if tid == 0 || selected[tid] {
-			return apperror.BadRequest("BACKUP_REPLICA_TARGET_INVALID", "副本目标不能重复或与备份存储相同", nil)
-		}
-		selected[tid] = true
-		target, err := s.targets.FindByID(ctx, tid)
-		if err != nil {
-			return apperror.Internal("BACKUP_TASK_STORAGE_LOOKUP_FAILED", "无法检查副本目标", err)
-		}
-		if target == nil || !target.Enabled {
-			return apperror.BadRequest("BACKUP_REPLICA_TARGET_INVALID", fmt.Sprintf("副本目标 %d 不存在或已停用", tid), nil)
 		}
 	}
 	if input.RetentionDays < 0 {
