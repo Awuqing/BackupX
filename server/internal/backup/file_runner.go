@@ -205,21 +205,14 @@ func (r *FileRunner) Restore(ctx context.Context, task TaskSpec, artifactPath st
 		return fmt.Errorf("open tar artifact: %w", err)
 	}
 	defer func() { err = errors.Join(err, artifactFile.Close()) }()
-	// 恢复目标：优先取 SourcePaths 的第一个路径的父目录，回退 SourcePath
-	restoreSource := task.SourcePath
-	if len(task.SourcePaths) > 0 {
-		restoreSource = task.SourcePaths[0]
+	targetParent, err := fileRestoreDirectory(task)
+	if err != nil {
+		return err
 	}
-	targetParent := filepath.Dir(filepath.Clean(strings.TrimSpace(restoreSource)))
-	// 恢复到指定位置：非空时归档解压到用户指定目录，而非原始源父目录。
-	if override := strings.TrimSpace(task.RestoreTargetPath); override != "" {
-		targetParent = filepath.Clean(override)
+	if strings.TrimSpace(task.RestoreTargetPath) != "" {
 		writer.WriteLine(fmt.Sprintf("恢复到指定目录：%s", targetParent))
 	}
-	if err := os.MkdirAll(targetParent, 0o755); err != nil {
-		return fmt.Errorf("create restore parent: %w", err)
-	}
-	root, err := os.OpenRoot(targetParent)
+	root, err := openRestoreRoot(targetParent, true)
 	if err != nil {
 		return fmt.Errorf("open restore root: %w", err)
 	}

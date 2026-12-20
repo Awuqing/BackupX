@@ -394,23 +394,11 @@ func (s *RepositoryStore) Restore(ctx context.Context, provider storage.StorageP
 	if err != nil {
 		return err
 	}
-	restoreSource := strings.TrimSpace(task.SourcePath)
-	if len(task.SourcePaths) > 0 {
-		restoreSource = strings.TrimSpace(task.SourcePaths[0])
+	targetRoot, err := fileRestoreDirectory(task)
+	if err != nil {
+		return err
 	}
-	targetRoot := strings.TrimSpace(task.RestoreTargetPath)
-	if targetRoot == "" {
-		if restoreSource == "" {
-			return fmt.Errorf("repository restore source path is required when no restore target is provided")
-		}
-		targetRoot = filepath.Dir(filepath.Clean(restoreSource))
-	} else {
-		targetRoot = filepath.Clean(targetRoot)
-	}
-	if !filepath.IsAbs(targetRoot) {
-		return fmt.Errorf("repository restore target must be absolute: %s", targetRoot)
-	}
-	restoreRoot, err := s.openRestoreRoot(targetRoot)
+	restoreRoot, err := openRestoreRoot(targetRoot, true)
 	if err != nil {
 		return fmt.Errorf("open repository restore root: %w", err)
 	}
@@ -1280,42 +1268,6 @@ func (s *RepositoryStore) normalizeCompression(value string) (string, error) {
 	default:
 		return "", fmt.Errorf("unsupported repository compression %q", value)
 	}
-}
-
-func (s *RepositoryStore) openRestoreRoot(target string) (*os.Root, error) {
-	cleanTarget := filepath.Clean(target)
-	if !filepath.IsAbs(cleanTarget) {
-		return nil, fmt.Errorf("restore target must be absolute: %s", target)
-	}
-	volume := filepath.VolumeName(cleanTarget)
-	if strings.Contains(volume, "..") || strings.ContainsRune(volume, 0) {
-		return nil, fmt.Errorf("invalid restore target volume: %s", target)
-	}
-	volumeRootPath := string(filepath.Separator)
-	relativeTarget := strings.TrimLeft(cleanTarget, string(filepath.Separator))
-	if volume != "" {
-		volumeRootPath = volume + string(filepath.Separator)
-		relativeTarget = strings.TrimLeft(strings.TrimPrefix(cleanTarget, volume), string(filepath.Separator))
-	}
-	if relativeTarget != "" && !filepath.IsLocal(relativeTarget) {
-		return nil, fmt.Errorf("restore target is not local to its volume: %s", target)
-	}
-	volumeRoot, err := os.OpenRoot(volumeRootPath)
-	if err != nil {
-		return nil, fmt.Errorf("open restore volume: %w", err)
-	}
-	if relativeTarget == "" {
-		return volumeRoot, nil
-	}
-	if err := volumeRoot.MkdirAll(relativeTarget, 0o755); err != nil {
-		return nil, errors.Join(fmt.Errorf("create repository restore root: %w", err), volumeRoot.Close())
-	}
-	restoreRoot, openErr := volumeRoot.OpenRoot(relativeTarget)
-	closeErr := volumeRoot.Close()
-	if openErr != nil || closeErr != nil {
-		return nil, errors.Join(openErr, closeErr)
-	}
-	return restoreRoot, nil
 }
 
 func compactPaths(items []string) []string {

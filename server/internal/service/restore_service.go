@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -270,8 +269,8 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 		if task.Type != model.BackupTaskTypeFile && task.Type != model.BackupTaskTypeSQLite {
 			return nil, apperror.BadRequest("RESTORE_TARGET_UNSUPPORTED", "仅文件或 SQLite 备份支持恢复到指定位置", nil)
 		}
-		if !filepath.IsAbs(targetPath) {
-			return nil, apperror.BadRequest("RESTORE_TARGET_INVALID", "恢复目标必须是绝对路径", nil)
+		if err := backup.ValidateRestoreDirectory(targetPath); err != nil {
+			return nil, apperror.BadRequest("RESTORE_TARGET_INVALID", "恢复目标必须是无上级目录跳转的绝对路径", err)
 		}
 		if remoteNode != nil {
 			return nil, apperror.BadRequest("RESTORE_TARGET_REMOTE_UNSUPPORTED", "远程节点暂不支持指定恢复位置", nil)
