@@ -1,5 +1,7 @@
+import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { resolveErrorMessage } from '../../utils/error'
 import { reviewNodeNames } from './node-names'
-import React, { useEffect, useRef, useState } from 'react'
 import { Modal, Steps, Button, Message, Spin } from '@arco-design/web-react'
 import { Step1NodeName, type Mode } from './wizard/Step1NodeName'
 import {
@@ -34,6 +36,7 @@ export function AgentInstallWizard({
   masterVersion,
   fixedNode,
 }: Props) {
+  const { t } = useTranslation()
   const [step, setStep] = useState(fixedNode ? 1 : 0)
   const [mode, setMode] = useState<Mode>('single')
   const [singleName, setSingleName] = useState('')
@@ -90,7 +93,9 @@ export function AgentInstallWizard({
   const handleGenerate = async () => {
     if (submitting) return
     if (!isAgentTag(deploy.agentVersion.trim(), deploy.mode)) {
-      Message.warning('请填写 Agent 版本号（形如 v1.7.0）')
+      Message.warning(
+        t(deploy.mode === 'docker' ? 'deploy.invalidDocker' : 'deploy.invalidVersion'),
+      )
       return
     }
     const connectionError = validateAgentConnection(deploy)
@@ -115,14 +120,14 @@ export function AgentInstallWizard({
         if (!mountedRef.current) return
         setBatchRows(toBatchRows(result.rows))
         if (result.status === 'partialFailed') {
-          Message.warning('部分节点安装命令生成失败，可在结果表中查看')
+          Message.warning(t('deploy.partial'))
         }
       }
       if (!mountedRef.current) return
       setStep(2)
       onSuccess()
-    } catch (e: any) {
-      if (mountedRef.current) Message.error(e?.message || '操作失败')
+    } catch (e) {
+      if (mountedRef.current) Message.error(resolveErrorMessage(e, t('deploy.linkFailed')))
     } finally {
       if (mountedRef.current) setSubmitting(false)
     }
@@ -140,10 +145,10 @@ export function AgentInstallWizard({
       if (row.status === 'ready' && row.installToken) {
         setSingleToken(row.installToken)
       } else {
-        Message.error(row.errorMessage || '重新生成失败')
+        Message.error(row.errorMessage || t('deploy.linkFailed'))
       }
-    } catch (e: any) {
-      if (mountedRef.current) Message.error(e?.message || '重新生成失败')
+    } catch (e) {
+      if (mountedRef.current) Message.error(resolveErrorMessage(e, t('deploy.linkFailed')))
     } finally {
       if (mountedRef.current) setSubmitting(false)
     }
@@ -166,12 +171,12 @@ export function AgentInstallWizard({
         rows.map((item) => (item.nodeId === row.nodeId ? toBatchRows([next])[0] : item)),
       )
       if (next.status === 'ready') {
-        Message.success(`节点「${row.nodeName}」安装命令已重新生成`)
+        Message.success(t('deploy.renewed', { name: row.nodeName }))
       } else {
-        Message.error(next.errorMessage || '重试失败')
+        Message.error(next.errorMessage || t('deploy.linkFailed'))
       }
-    } catch (e: any) {
-      if (mountedRef.current) Message.error(e?.message || '重试失败')
+    } catch (e) {
+      if (mountedRef.current) Message.error(resolveErrorMessage(e, t('deploy.linkFailed')))
     } finally {
       if (mountedRef.current) setRetrying(undefined)
     }
@@ -193,7 +198,7 @@ export function AgentInstallWizard({
 
   return (
     <Modal
-      title={fixedNode ? `为「${fixedNode.name}」生成安装命令` : '添加节点'}
+      title={fixedNode ? t('deploy.installAt', { name: fixedNode.name }) : t('nodes.add')}
       visible={visible}
       onCancel={handleClose}
       footer={
@@ -201,26 +206,26 @@ export function AgentInstallWizard({
           {step < 2 ? (
             <>
               <Button disabled={submitting} onClick={handleClose}>
-                取消
+                {t('common.cancel')}
               </Button>
               {step === 1 && !fixedNode && (
                 <Button disabled={submitting} onClick={() => setStep(0)}>
-                  上一步
+                  {t('deploy.back')}
                 </Button>
               )}
               {step === 0 ? (
                 <Button type="primary" disabled={!!review.error} onClick={() => setStep(1)}>
-                  下一步
+                  {t('deploy.next')}
                 </Button>
               ) : (
                 <Button type="primary" onClick={handleGenerate} loading={submitting}>
-                  生成安装命令
+                  {t('nodes.install')}
                 </Button>
               )}
             </>
           ) : (
             <Button type="primary" onClick={handleClose} disabled={busy}>
-              完成
+              {t('deploy.done')}
             </Button>
           )}
         </div>
@@ -233,10 +238,17 @@ export function AgentInstallWizard({
     >
       <div ref={start}>
         <Steps current={stepsCurrent} size="small" style={{ marginBottom: 24 }}>
-          {!fixedNode && <Step title="节点信息" />}
-          <Step title="部署参数" />
-          <Step title="安装命令" />
+          {!fixedNode && <Step title={t('deploy.stepNames')} />}
+          <Step title={t('deploy.stepOptions')} />
+          <Step title={t('deploy.stepResult')} />
         </Steps>
+        {step === 1 && !fixedNode && (
+          <div className="bx-install-selection">
+            {mode === 'single'
+              ? review.names[0]
+              : t('deploy.batchCount', { count: review.names.length })}
+          </div>
+        )}
       </div>
 
       {submitting && (
@@ -309,7 +321,7 @@ export function AgentInstallWizard({
     setSingleNodeInfo(null)
     setSingleToken(null)
     setBatchRows(toBatchRows(rows))
-    Message.error(row.errorMessage || '安装命令生成失败')
+    Message.error(row.errorMessage || t('deploy.linkFailed'))
   }
 }
 

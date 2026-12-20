@@ -128,3 +128,11 @@
 .bx-install-guide[open] summary {
   margin-bottom: 6px;
 }
+
+.bx-install-selection {
+  background: #f4f7fc;
+  padding: 8px 12px;
+  color: var(--bx-navy);
+  margin: -6px 0 16px;
+  border-radius: 3px;
+}

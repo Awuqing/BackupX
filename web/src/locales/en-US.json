@@ -1852,6 +1852,18 @@
     "maxNodes": "Create up to 50 nodes at a time.",
     "duplicateName": "Duplicate node name “{{name}}”",
     "nameIssue": "Node {{index}} · {{issue}}",
-    "linkFailed": "Could not generate the install command."
+    "linkFailed": "Could not generate the install command.",
+    "invalidVersion": "Enter a valid Agent release tag, such as v2.6.0.",
+    "invalidDocker": "Enter a valid Docker image tag, such as v2.6.0.",
+    "partial": "Some links failed. Retry those nodes in the list.",
+    "renewed": "New command created for {{name}}.",
+    "installAt": "Install on {{name}}",
+    "back": "Back",
+    "next": "Next",
+    "done": "Done",
+    "stepNames": "Nodes",
+    "stepOptions": "Options",
+    "stepResult": "Commands",
+    "batchCount": "Create a separate install command for each of {{count}} new nodes"
   }
 }
