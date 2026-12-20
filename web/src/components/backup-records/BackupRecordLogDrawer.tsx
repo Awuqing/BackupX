@@ -21,6 +21,7 @@ import type { BackupTaskDetail } from '../../types/backup-tasks'
 import { resolveErrorMessage } from '../../utils/error'
 import { formatBytes } from '../../utils/format'
 import { RestoreConfirmModal } from '../restore-records/RestoreConfirmModal'
+import { BackupSourceFields } from './BackupSourceFields'
 import { partialWrite, RecordStatus } from './RecordStatus'
 import { RecordDrawer, RecordTimingFields } from './RecordDrawer'
 import { RecordLogViewer } from './RecordLogViewer'
@@ -82,10 +83,12 @@ export function BackupRecordLogDrawer({
     remote &&
     record?.storageTargetType === 'local_disk' &&
     record.storageTransferMode !== 'master_relay'
-  const canVerify = supportsVerification(
-    record?.taskType,
-    !!record?.mysqlCheckpoint || record?.backupKind === 'binlog',
-  )
+  const canVerify =
+    !record?.sourceInvalid &&
+    supportsVerification(
+      record?.taskType,
+      !!record?.mysqlCheckpoint || record?.backupKind === 'binlog',
+    )
   const canBrowse =
     success &&
     (record.hasManifest ||
@@ -229,7 +232,7 @@ export function BackupRecordLogDrawer({
       title={t('records.detailTitle', { id: recordId })}
       badges={
         <>
-          {success && record?.backupKind && (
+          {success && record?.backupKind && !record.source?.hanaKind && (
             <Tag size="small">{t('records.' + record.backupKind)}</Tag>
           )}
           {record?.locked && (
@@ -331,6 +334,7 @@ export function BackupRecordLogDrawer({
             )}
           </div>
           <dl>
+            <BackupSourceFields record={record} />
             <dt>{t('backup.storageTarget')}</dt>
             <dd>
               <Link

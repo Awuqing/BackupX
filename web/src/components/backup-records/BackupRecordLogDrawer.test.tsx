@@ -29,6 +29,7 @@ vi.mock('../../services/backup-records', () => ({
     status: 'success',
     taskName: 'CRM',
     taskType: 'file',
+    source: { type: 'file', sourcePaths: ['/srv/orders', '/srv/invoices'] },
     fileName: 'orders.tar',
     locked: source.locked,
     storageTargetId: 1,
@@ -127,6 +128,8 @@ it('lets a viewer follow the source backup across operations without write actio
   useAuthStore.setState({ user: { id: 2, role: 'viewer', username: 'view', displayName: 'View' } })
   openDrawer()
   await screen.findByText('CRM')
+  fireEvent.click(screen.getByText('2 个源路径'))
+  expect(screen.getByText('/srv/invoices')).toBeVisible()
   expect(screen.getByText('部分写入 2/3')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '查看目标' }))
   expect(screen.getByRole('heading', { name: '存储目标上传结果' })).toHaveFocus()
