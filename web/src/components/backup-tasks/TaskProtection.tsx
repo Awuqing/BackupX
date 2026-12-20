@@ -19,6 +19,7 @@ import { VerificationModePicker } from '../verification-records/VerificationMode
 import { backupCompressionOptions, isFileBackupTask } from './field-config'
 import { PolicySection } from './PolicySection'
 import { RetentionFields } from './RetentionFields'
+import { removeTargets, unavailableTargets } from './task-destinations'
 import { SchedulePreview } from './SchedulePreview'
 
 interface Props {
@@ -45,6 +46,7 @@ export function TaskProtection({
   onCreateTarget,
 }: Props) {
   const { t } = useTranslation()
+  const unavailable = unavailableTargets(draft, storageTargets)
   const storageTargetOptions = useMemo(() => {
     const sorted = [...storageTargets].sort((a, b) => {
       if (a.starred !== b.starred) return a.starred ? -1 : 1
@@ -94,6 +96,30 @@ export function TaskProtection({
             </Button>
           )}
         </div>
+        {unavailable.length > 0 && (
+          <Alert
+            type="warning"
+            style={{ marginTop: 8 }}
+            content={
+              <div className="bx-stack">
+                <span>
+                  {t('taskForm.invalidTargets', {
+                    names: unavailable
+                      .map((id) => storageTargets.find((item) => item.id === id)?.name ?? '#' + id)
+                      .join(t('cron.separator')),
+                  })}
+                </span>
+                <Button
+                  size="small"
+                  type="outline"
+                  onClick={() => updateDraft(removeTargets(draft, unavailable))}
+                >
+                  {t('taskForm.removeUnavailable')}
+                </Button>
+              </div>
+            }
+          />
+        )}
         {usesAgent ? (
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
             {t('taskForm.remoteHint')}

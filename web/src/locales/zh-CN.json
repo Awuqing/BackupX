@@ -1588,7 +1588,10 @@
     "selectedCount": "已选 {{count}} 项",
     "independent": "独立任务",
     "everyFailure": "每次失败",
-    "policyShort": "策略"
+    "policyShort": "策略",
+    "checkTargets": "请先处理不可用的存储目标。",
+    "invalidTargets": "以下存储已停用或不存在：{{names}}。可在存储管理中重新启用，或从草稿移除。",
+    "removeUnavailable": "移除不可用目标"
   },
   "databasePicker": {
     "placeholder": "数据库名称（多个以逗号分隔）",

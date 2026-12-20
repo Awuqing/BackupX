@@ -24,6 +24,7 @@ import '../common/edit-drawer.css'
 import './task-editor.css'
 import { MaintenanceWindows } from './MaintenanceWindows'
 import { PolicySection } from './PolicySection'
+import { unavailableTargets } from './task-destinations'
 import { TaskProtection } from './TaskProtection'
 import { SchedulePreview } from './SchedulePreview'
 import type {
@@ -238,6 +239,7 @@ export function BackupTaskFormDrawer({
   }, [currentStep, visible])
 
   function updateDraft(patch: Partial<BackupTaskPayload>) {
+    setError('')
     setDraft((current) => {
       const next = { ...current, ...patch }
       if (current.dbPassword && !sameDatabaseLogin(current, next)) next.dbPassword = ''
@@ -301,6 +303,7 @@ export function BackupTaskFormDrawer({
       if (!value.storageTargetIds || value.storageTargetIds.length === 0) {
         return t('taskForm.targetRequired')
       }
+      if (unavailableTargets(value, storageTargets).length) return t('taskForm.checkTargets')
       if (value.verifyEnabled && !canVerify) return t('records.verifyUnsupported')
       if (value.verifyEnabled && !value.verifyCronExpr.trim()) return t('taskForm.verifyRequired')
       if (value.retentionDays < 0) {

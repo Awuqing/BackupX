@@ -1588,7 +1588,10 @@
     "selectedCount": "{{count}} selected",
     "independent": "Independent",
     "everyFailure": "Every failure",
-    "policyShort": "Policy"
+    "policyShort": "Policy",
+    "checkTargets": "Resolve the unavailable destinations first.",
+    "invalidTargets": "Disabled or missing destinations include {{names}}. Re-enable them in storage settings or remove them from this draft.",
+    "removeUnavailable": "Remove unavailable targets"
   },
   "databasePicker": {
     "placeholder": "Database names, separated by commas",

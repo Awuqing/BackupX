@@ -780,7 +780,7 @@ export function BackupTasksPage() {
         visible={drawerVisible}
         loading={submitting}
         initialValue={editingTask}
-        storageTargets={enabledStorageTargets}
+        storageTargets={storageTargets}
         localNodeId={localNodeId}
         nodes={nodes}
         allTasks={tasks.map((t) => ({ id: t.id, name: t.name }))}

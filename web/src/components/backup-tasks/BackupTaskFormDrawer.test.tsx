@@ -326,3 +326,23 @@ it('keeps chosen maintenance hours when reviewing the source before saving', asy
     undefined,
   )
 })
+
+it('names an unavailable destination and waits for an explicit correction', async () => {
+  const props = setup()
+  const { rerender } = render(<BackupTaskFormDrawer {...props} />)
+  await fill()
+  rerender(
+    <BackupTaskFormDrawer
+      {...props}
+      storageTargets={[{ ...target(1), enabled: false }, target(2)]}
+    />,
+  )
+  expect(screen.getByText(/停用或不存在.*archive 1/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '保存任务' }))
+  expect(props.onSubmit).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '移除不可用目标' }))
+  expect(screen.queryByText(/停用或不存在.*archive 1/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '保存任务' }))
+  expect(screen.getByText('请选择至少一个存储目标')).toBeVisible()
+  expect(props.onSubmit).not.toHaveBeenCalled()
+})
