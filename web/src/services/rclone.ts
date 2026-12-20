@@ -5,6 +5,7 @@ export interface RcloneBackendOption {
   label: string
   required: boolean
   isPassword: boolean
+  sensitive?: boolean
 }
 
 export interface RcloneBackendInfo {

@@ -18,9 +18,11 @@ export interface StorageTargetSummary {
   quotaBytes?: number
 }
 
+export type StorageConfig = Record<string, string | number | boolean | null>
+
 export interface StorageTargetDetail extends StorageTargetSummary {
   configVersion?: number
-  config: Record<string, string | boolean>
+  config: StorageConfig
   maskedFields?: string[]
 }
 
@@ -30,7 +32,7 @@ export interface StorageTargetPayload {
   type: StorageTargetType
   description: string
   enabled: boolean
-  config: Record<string, string | boolean>
+  config: StorageConfig
   /** 软配额（字节），0 = 不限制 */
   quotaBytes?: number
 }
