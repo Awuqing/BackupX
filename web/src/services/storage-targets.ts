@@ -78,13 +78,26 @@ export async function testSavedStorageTarget(id: number, signal?: AbortSignal) {
   return unwrap(response.data)
 }
 
-export async function startGoogleDriveAuth(payload: StorageTargetPayload, targetId?: number) {
+export async function startGoogleDriveAuth(
+  payload: StorageTargetPayload,
+  targetId?: number,
+  signal?: AbortSignal,
+) {
   const response = await http.post<ApiEnvelope<GoogleDriveAuthStartResult>>(
     '/storage-targets/google-drive/auth-url',
     {
       ...payload,
       targetId,
     },
+    { signal },
+  )
+  return unwrap(response.data)
+}
+
+export async function cancelGoogleDriveAuth(state: string) {
+  const response = await http.post<ApiEnvelope<{ cancelled: boolean }>>(
+    '/storage-targets/google-drive/cancel',
+    { state },
   )
   return unwrap(response.data)
 }

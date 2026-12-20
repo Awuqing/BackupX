@@ -1,6 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import {
   completeGoogleDriveAuth,
+  cancelGoogleDriveAuth,
+  startGoogleDriveAuth,
   createStorageTarget,
   testStorageTarget,
   updateStorageTarget,
@@ -55,4 +57,27 @@ it('keeps authorization codes and state out of request URLs', async () => {
     { state: 'one-use-state', code: 'single-use-code' },
     { timeout: 30000 },
   )
+})
+
+it('binds a new authorization to the submitted draft and cancels by POST', async () => {
+  const draft = {
+    name: 'Drive',
+    type: 'google_drive',
+    enabled: false,
+    quotaBytes: 2048,
+    description: '',
+    expectedUpdatedAt: '2026-01-01T01:02:03Z',
+    config: { folderId: '' },
+  }
+  const signal = new AbortController().signal
+  await startGoogleDriveAuth(draft, 4, signal)
+  expect(api.post).toHaveBeenCalledWith(
+    '/storage-targets/google-drive/auth-url',
+    { ...draft, targetId: 4 },
+    { signal },
+  )
+  await cancelGoogleDriveAuth('single-use')
+  expect(api.post).toHaveBeenLastCalledWith('/storage-targets/google-drive/cancel', {
+    state: 'single-use',
+  })
 })
