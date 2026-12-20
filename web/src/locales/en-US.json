@@ -1682,7 +1682,13 @@
     "reauthorize": "Reconnect Google Drive",
     "authorize": "Connect Google Drive",
     "required": "Enter {{field}}",
-    "advanced": "Advanced settings ({{count}} optional)"
+    "advanced": "Advanced settings ({{count}} optional)",
+    "reenter": "Re-enter {{fields}}",
+    "reserved": "Enter a new value for {{field}} instead of the mask.",
+    "invalidPort": "Enter a whole number from 1 to 65535 for the FTP port.",
+    "changed": "Connection changed. Enter a new value.",
+    "stored": "Saved. Leave blank to keep it.",
+    "credentials": "The connection changed. Re-enter {{fields}} before testing or saving."
   },
   "storageFields": {
     "basePath": "Base directory",

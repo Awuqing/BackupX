@@ -87,3 +87,58 @@ it('aborts a stale test and ignores a late response after changing the path', as
   expect(screen.queryByText('旧结果')).toBeNull()
   expect(screen.getByText('已完成测试')).toBeVisible()
 })
+
+function savedWebDAV(): StorageTargetDetail {
+  return {
+    id: 5,
+    name: 'Drive',
+    type: 'webdav',
+    enabled: true,
+    starred: false,
+    description: '',
+    updatedAt: '2026-12-09T00:00:00Z',
+    lastTestStatus: 'success',
+    config: { endpoint: 'https://old.invalid', username: '********', password: '********' },
+    maskedFields: ['username', 'password'],
+  }
+}
+
+it('does not display masks as typed credentials or use old passwords for new hosts', async () => {
+  const props = open(savedWebDAV())
+  const password = await screen.findByLabelText('密码')
+  const username = screen.getByLabelText('用户名')
+  expect(password).toHaveValue('')
+  expect(username).toHaveValue('')
+  fireEvent.change(password, { target: { value: 'first password' } })
+  fireEvent.change(screen.getByLabelText('WebDAV 地址'), {
+    target: { value: 'https://new.invalid' },
+  })
+  expect(password).toHaveValue('')
+  fireEvent.click(screen.getByRole('button', { name: '测试当前修改' }))
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  expect(props.onTest).not.toHaveBeenCalled()
+  expect(props.onSubmit).not.toHaveBeenCalled()
+  expect(screen.getByText(/请重新填写用户名, 密码$/)).toBeInTheDocument()
+  fireEvent.change(username, { target: { value: 'new user' } })
+  fireEvent.change(password, { target: { value: ' new password ' } })
+  fireEvent.click(screen.getByRole('button', { name: '测试当前修改' }))
+  await screen.findByText('已完成测试')
+  expect(props.onTest.mock.calls[0][0].config).toMatchObject({
+    username: 'new user',
+    password: ' new password ',
+  })
+})
+
+it('shows saved FTP ports and rejects invalid numbers before contacting the server', async () => {
+  const props = open({
+    ...savedWebDAV(),
+    type: 'ftp',
+    config: { host: 'host.invalid', port: 2121, username: 'alice', password: 'local' },
+  })
+  const port = await screen.findByLabelText('端口')
+  expect(port).toHaveValue('2121')
+  fireEvent.change(port, { target: { value: '-21' } })
+  fireEvent.click(screen.getByRole('button', { name: '测试当前修改' }))
+  expect(screen.getByText(/FTP 端口必须/)).toBeVisible()
+  expect(props.onTest).not.toHaveBeenCalled()
+})

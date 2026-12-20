@@ -1682,7 +1682,13 @@
     "reauthorize": "重新授权 Google Drive",
     "authorize": "发起 Google Drive 授权",
     "required": "请填写{{field}}",
-    "advanced": "高级配置（{{count}} 个可选项）"
+    "advanced": "高级配置（{{count}} 个可选项）",
+    "reenter": "请重新填写{{fields}}",
+    "reserved": "{{field}}不能使用掩码作为新值",
+    "invalidPort": "FTP 端口必须是 1 到 65535 的整数",
+    "changed": "连接已改变，请重新输入",
+    "stored": "已保存，留空沿用",
+    "credentials": "连接信息已变更。测试或保存前，请重新填写{{fields}}。"
   },
   "storageFields": {
     "basePath": "基础目录",

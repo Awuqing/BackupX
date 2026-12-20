@@ -13,6 +13,7 @@ import {
 } from '@arco-design/web-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { connectionReview, isMask, updateStorageOption, usesStoredValue } from './storage-draft'
 import { resolveErrorMessage } from '../../utils/error'
 import '../common/edit-drawer.css'
 import {
@@ -22,6 +23,7 @@ import {
   buildAllTypeOptions,
 } from './field-config'
 import type {
+  StorageConfig,
   StorageConnectionTestResult,
   StorageTester,
   StorageTargetDetail,
@@ -130,34 +132,62 @@ export function StorageTargetFormDrawer({
     return rcloneBackends.find((b) => b.name === draft.type) || null
   }, [isDynamicType, draft.type, rcloneBackends])
 
-  const saved =
-    !!initialValue &&
-    draft.type === initialValue.type &&
-    Object.keys(draft.config).length === Object.keys(initialValue.config).length &&
-    Object.entries(draft.config).every(([key, value]) => initialValue.config[key] === value)
+  const { saved, changed, pending } = connectionReview(initialValue, draft)
+  const needsEntry = pending.filter(
+    (key) => draft.type !== 'google_drive' || key !== 'refreshToken',
+  )
+  const passwordKeys = isDynamicType
+    ? (dynamicBackend?.options ?? [])
+        .filter(
+          (opt) =>
+            opt.isPassword ||
+            (opt.sensitive &&
+              ![
+                'user',
+                'username',
+                'host',
+                'account',
+                'endpoint',
+                'client_id',
+                'access_key_id',
+              ].includes(opt.key)),
+        )
+        .map((opt) => opt.key)
+    : staticFields.filter((field) => field.type === 'password').map((field) => field.key)
+
+  function fieldLabel(key: string) {
+    return staticFields.find((field) => field.key === key)?.label ?? key
+  }
   function invalidateTest() {
     testRequest.current?.abort()
     setTesting(false)
     setTestResult(null)
     setError('')
   }
-  function updateConfig(key: string, value: string | boolean) {
+  function updateConfig(key: string, value: StorageConfig[string]) {
     invalidateTest()
-    setDraft((c) => ({ ...c, config: { ...c.config, [key]: value } }))
+    setDraft((current) => updateStorageOption(current, key, value, passwordKeys))
   }
 
   function validate(value: StorageTargetPayload) {
     if (!value.name.trim()) return t('storageForm.nameRequired')
     if (!value.type.trim()) return t('storageForm.typeRequired')
-    if (isBuiltinType(value.type)) {
-      for (const field of staticFields) {
-        if (!field.required || field.type === 'switch') continue
-        const v = value.config[field.key]
-        if (initialValue?.maskedFields?.includes(field.key) && initialValue.config[field.key] && !v)
-          continue
-        if (typeof v !== 'string' || !v.trim())
-          return t('storageForm.required', { field: field.label })
-      }
+    if (value.type === 'ftp' && value.config.port != null) {
+      const port = String(value.config.port).trim()
+      if (port && (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535))
+        return t('storageForm.invalidPort')
+    }
+    if (needsEntry.length)
+      return t('storageForm.reenter', { fields: needsEntry.map(fieldLabel).join(', ') })
+    const fields = dynamicBackend?.options ?? staticFields
+    for (const field of fields) {
+      const key = field.key
+      if (usesStoredValue(initialValue, value.config, key)) continue
+      const v = value.config[key]
+      if (isMask(v) && (('sensitive' in field && field.sensitive) || passwordKeys.includes(key)))
+        return t('storageForm.reserved', { field: fieldLabel(key) })
+      if (field.required && !(typeof v === 'string' ? v.trim() : v != null))
+        return t('storageForm.required', { field: fieldLabel(key) })
     }
     return ''
   }
@@ -214,14 +244,14 @@ export function StorageTargetFormDrawer({
   function renderStaticFields() {
     return staticFields.map((field) => {
       const value = draft.config[field.key]
-      const normalized =
-        typeof value === 'boolean'
-          ? value
-          : typeof value === 'string'
-            ? value
-            : field.type === 'switch'
-              ? false
-              : ''
+      const stored = usesStoredValue(initialValue, draft.config, field.key)
+      const requiredAgain = needsEntry.includes(field.key)
+      const normalized = stored ? '' : (value ?? '')
+      const placeholder = requiredAgain
+        ? t('storageForm.changed')
+        : stored
+          ? t('storageForm.stored')
+          : field.placeholder
       return (
         <div key={field.key}>
           <Typography.Text>
@@ -230,23 +260,30 @@ export function StorageTargetFormDrawer({
           </Typography.Text>
           {field.type === 'switch' ? (
             <Space align="center" size="medium">
-              <Switch checked={Boolean(normalized)} onChange={(v) => updateConfig(field.key, v)} />
+              <Switch
+                aria-label={field.label}
+                checked={Boolean(normalized)}
+                onChange={(v) => updateConfig(field.key, v)}
+              />
               {field.description && (
                 <Typography.Text type="secondary">{field.description}</Typography.Text>
               )}
             </Space>
           ) : field.type === 'password' ? (
             <Input.Password
+              autoComplete="new-password"
               aria-label={field.label}
               value={String(normalized)}
-              placeholder={field.placeholder}
+              placeholder={placeholder}
+              aria-invalid={requiredAgain}
               onChange={(v) => updateConfig(field.key, v)}
             />
           ) : (
             <Input
               aria-label={field.label}
               value={String(normalized)}
-              placeholder={field.placeholder}
+              placeholder={placeholder}
+              aria-invalid={requiredAgain}
               onChange={(v) => updateConfig(field.key, v)}
             />
           )}
@@ -255,13 +292,7 @@ export function StorageTargetFormDrawer({
               {field.description}
             </Typography.Paragraph>
           )}
-          {initialValue?.maskedFields?.includes(field.key) &&
-            initialValue.config[field.key] &&
-            !draft.config[field.key] && (
-              <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-                {t('storageForm.keep')}
-              </Typography.Paragraph>
-            )}
+          {requiredAgain && <div className="bx-form-error">{t('storageForm.changed')}</div>}
         </div>
       )
     })
@@ -275,18 +306,36 @@ export function StorageTargetFormDrawer({
           {opt.key}
           {opt.required ? ' *' : ''}
         </Typography.Text>
-        {opt.isPassword ? (
+        {opt.isPassword || opt.sensitive ? (
           <Input.Password
             aria-label={opt.key}
-            value={(draft.config[opt.key] as string) || ''}
-            placeholder={opt.label}
+            value={
+              usesStoredValue(initialValue, draft.config, opt.key)
+                ? ''
+                : String(draft.config[opt.key] ?? '')
+            }
+            aria-invalid={needsEntry.includes(opt.key)}
+            placeholder={
+              usesStoredValue(initialValue, draft.config, opt.key)
+                ? t(needsEntry.includes(opt.key) ? 'storageForm.changed' : 'storageForm.stored')
+                : opt.label
+            }
             onChange={(v) => updateConfig(opt.key, v)}
           />
         ) : (
           <Input
             aria-label={opt.key}
-            value={(draft.config[opt.key] as string) || ''}
-            placeholder={opt.label}
+            value={
+              usesStoredValue(initialValue, draft.config, opt.key)
+                ? ''
+                : String(draft.config[opt.key] ?? '')
+            }
+            aria-invalid={needsEntry.includes(opt.key)}
+            placeholder={
+              usesStoredValue(initialValue, draft.config, opt.key)
+                ? t(needsEntry.includes(opt.key) ? 'storageForm.changed' : 'storageForm.stored')
+                : opt.label
+            }
             onChange={(v) => updateConfig(opt.key, v)}
           />
         )}
@@ -385,8 +434,14 @@ export function StorageTargetFormDrawer({
     >
       <Space direction="vertical" size="large" style={{ width: '100%' }}>
         <Alert
-          type="info"
-          content={initialValue ? t('storageForm.editHint') : t('storageForm.newHint')}
+          type={changed && needsEntry.length ? 'warning' : 'info'}
+          content={
+            changed && needsEntry.length
+              ? t('storageForm.credentials', { fields: needsEntry.map(fieldLabel).join(', ') })
+              : initialValue
+                ? t('storageForm.editHint')
+                : t('storageForm.newHint')
+          }
         />
         <div>
           <Typography.Text>{t('common.name')}</Typography.Text>
