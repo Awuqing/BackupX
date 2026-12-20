@@ -377,3 +377,67 @@ func TestReplicationRechecksQueuedDestination(t *testing.T) {
 		})
 	}
 }
+
+func TestReplicationQuotaAllowsReplacementButRejectsNewCopies(t *testing.T) {
+	h := newReplicationTestHarness(t)
+	ctx := t.Context()
+	h.repl.async = func(job func(context.Context)) bool { job(ctx); return true }
+	run := func(id uint, status string) {
+		t.Helper()
+		start, err := h.repl.Start(ctx, id, 2, "tester")
+		if err != nil {
+			t.Fatal(err)
+		}
+		final, err := h.repl.Get(ctx, start.ID)
+		if err != nil || final.Status != status || (status == "failed" && !strings.Contains(final.ErrorMessage, "配额")) {
+			t.Fatalf("replication: %+v %v", final, err)
+		}
+	}
+	first, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil || first.FileSize < 1 {
+		t.Fatalf("backup: %+v %v", first, err)
+	}
+	setStorageQuota(t, h.repl.targets, 2, first.FileSize)
+	run(first.ID, "success")
+	run(first.ID, "success")
+	second, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(second.ID, "failed")
+	if sum, err := fileSHA256(filepath.Join(h.destDir, filepath.FromSlash(first.StoragePath))); err != nil || sum != first.Checksum {
+		t.Fatalf("lost original: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(h.destDir, filepath.FromSlash(second.StoragePath))); !os.IsNotExist(err) {
+		t.Fatalf("unexpected new replica: %v", err)
+	}
+}
+
+func TestAutomaticReplicationQuotaUsesActualSizeWhenMissing(t *testing.T) {
+	h := newReplicationTestHarness(t)
+	ctx := t.Context()
+	h.repl.async = func(job func(context.Context)) bool { job(ctx); return true }
+	detail, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := h.records.FindByID(ctx, detail.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.FileSize = 0
+	if err := h.records.Update(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	setStorageQuota(t, h.repl.targets, 2, 1)
+	task, err := h.execution.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.ReplicationTargetIDs = "2"
+	h.repl.TriggerAutoReplication(ctx, task, record)
+	copies, err := h.repl.List(ctx, ReplicationRecordListInput{BackupRecordID: &record.ID})
+	if err != nil || len(copies) != 1 || copies[0].Status != "failed" || !strings.Contains(copies[0].ErrorMessage, "配额") || countFiles(t, h.destDir) != 0 {
+		t.Fatalf("auto copy: %+v %v", copies, err)
+	}
+}

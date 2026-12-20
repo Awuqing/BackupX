@@ -282,8 +282,8 @@ func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.
 	}
 	defer func() { <-s.semaphore }()
 
-	if err := recheckWriteTarget(ctx, s.targets, dest); err != nil {
-		errMessage = err.Error()
+	if err := s.checkReplicationWrite(ctx, dest, rep.BackupRecordID, expectedSize); err != nil {
+		errMessage = appErrorMessage(err)
 		return
 	}
 	sourceProvider, err := s.resolveProvider(ctx, rep.SourceTargetID)
@@ -331,8 +331,9 @@ func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.
 		errMessage = fmt.Sprintf("读取复制临时文件失败: %v", err)
 		return
 	}
-	if err := recheckWriteTarget(ctx, s.targets, dest); err != nil {
-		errMessage = err.Error()
+	// 排队、下载期间其他任务可能写入同一目标。旧记录的大小也可能缺失。
+	if err := s.checkReplicationWrite(ctx, dest, rep.BackupRecordID, size); err != nil {
+		errMessage = appErrorMessage(err)
 		return
 	}
 	destProvider, err := storageProviderFromTarget(ctx, s.storageRegistry, s.cipher, dest)
@@ -356,6 +357,14 @@ func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.
 	fileSize = size
 	rep.Checksum = checksum
 	status = model.ReplicationStatusSuccess
+}
+
+func (s *ReplicationService) checkReplicationWrite(ctx context.Context, dest *model.StorageTarget, recordID uint, size int64) error {
+	if err := recheckWriteTarget(ctx, s.targets, dest); err != nil {
+		return err
+	}
+	// 相同备份重试时覆盖原副本，不重复扣减其额度。
+	return checkTargetQuota(ctx, s.records, dest, recordID, size)
 }
 
 func (s *ReplicationService) resolveProvider(ctx context.Context, targetID uint) (storage.StorageProvider, error) {
