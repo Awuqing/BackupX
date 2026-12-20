@@ -1657,5 +1657,31 @@
     "tooLong": "格式化后超过 {{max}} 个字符，请减少时段或星期选择。",
     "hours": "服务器时间，包含开始时刻，不含结束时刻。满足任一时段即可执行。",
     "overnight": "跨午夜的两段都按所选星期判断。例如只选周六时，周日凌晨不开放。"
+  },
+  "storageForm": {
+    "nameRequired": "请输入存储目标名称",
+    "typeRequired": "请选择存储类型",
+    "keep": "已存在敏感配置，留空则保持不变。",
+    "root": "远端路径",
+    "rootExample": "如 /backups 或 bucket 名",
+    "rootHint": "远端根路径、桶名或挂载点，留空使用根目录",
+    "testSaved": "测试已保存配置",
+    "testDraft": "测试当前修改",
+    "edit": "编辑存储目标",
+    "editHint": "修改连接参数后可先测试草稿。测试可能创建目标目录，不会保存草稿或覆盖上次测试结果。",
+    "newHint": "先测试连接，确认服务端能访问目标位置。保存后即可在备份任务中选择此目标。",
+    "example": "例如：生产环境 MinIO",
+    "type": "存储类型",
+    "search": "搜索存储类型...",
+    "note": "可选描述",
+    "quotaLabel": "容量配额（GB，0 = 不限制）",
+    "quota": "容量配额",
+    "quotaHint": "新备份会使累计大小超过配额时，系统将拒绝上传。",
+    "enabled": "启用",
+    "settings": "环境配置",
+    "reauthorize": "重新授权 Google Drive",
+    "authorize": "发起 Google Drive 授权",
+    "required": "请填写{{field}}",
+    "advanced": "高级配置（{{count}} 个可选项）"
   }
 }

@@ -1657,5 +1657,31 @@
     "tooLong": "Formatted windows exceed {{max}} characters. Shorten the selection.",
     "hours": "Server time, including the start and excluding the end. Any matching window allows a run.",
     "overnight": "Both parts use the selected days. Selecting Saturday alone excludes early Sunday."
+  },
+  "storageForm": {
+    "nameRequired": "Enter a storage name",
+    "typeRequired": "Choose a storage type",
+    "keep": "Leave blank to keep the saved value.",
+    "root": "Remote path",
+    "rootExample": "e.g. /backups or a bucket name",
+    "rootHint": "Enter a directory, bucket or mount point. Leave blank for the root.",
+    "testSaved": "Test saved settings",
+    "testDraft": "Test changes",
+    "edit": "Edit storage target",
+    "editHint": "Test changes before saving. A test can create the target directory. Draft tests leave the saved configuration and last result intact.",
+    "newHint": "Check that the server can access the destination before adding it to a backup task.",
+    "example": "e.g. Production MinIO",
+    "type": "Storage type",
+    "search": "Find a storage type…",
+    "note": "Optional description",
+    "quotaLabel": "Backup quota (GB, 0 for unlimited)",
+    "quota": "Backup quota",
+    "quotaHint": "A backup that would exceed this quota is rejected.",
+    "enabled": "Enabled",
+    "settings": "Connection",
+    "reauthorize": "Reconnect Google Drive",
+    "authorize": "Connect Google Drive",
+    "required": "Enter {{field}}",
+    "advanced": "Advanced settings ({{count}} optional)"
   }
 }

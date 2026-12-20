@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import '../../i18n'
 import { StorageTargetFormDrawer } from './StorageTargetFormDrawer'
 import type { StorageTargetDetail, StorageTester } from '../../types/storage-targets'
 

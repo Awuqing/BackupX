@@ -12,6 +12,7 @@ import {
   Typography,
 } from '@arco-design/web-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { resolveErrorMessage } from '../../utils/error'
 import '../common/edit-drawer.css'
 import {
@@ -63,6 +64,7 @@ export function StorageTargetFormDrawer({
   onTest,
   onGoogleDriveAuth,
 }: StorageTargetFormDrawerProps) {
+  const { t } = useTranslation()
   const [draft, setDraft] = useState<StorageTargetPayload>(createEmptyDraft())
   const [error, setError] = useState('')
   const testRequest = useRef<AbortController>()
@@ -145,15 +147,16 @@ export function StorageTargetFormDrawer({
   }
 
   function validate(value: StorageTargetPayload) {
-    if (!value.name.trim()) return '请输入存储目标名称'
-    if (!value.type.trim()) return '请选择存储类型'
+    if (!value.name.trim()) return t('storageForm.nameRequired')
+    if (!value.type.trim()) return t('storageForm.typeRequired')
     if (isBuiltinType(value.type)) {
       for (const field of staticFields) {
         if (!field.required || field.type === 'switch') continue
         const v = value.config[field.key]
         if (initialValue?.maskedFields?.includes(field.key) && initialValue.config[field.key] && !v)
           continue
-        if (typeof v !== 'string' || !v.trim()) return `请填写${field.label}`
+        if (typeof v !== 'string' || !v.trim())
+          return t('storageForm.required', { field: field.label })
       }
     }
     return ''
@@ -256,7 +259,7 @@ export function StorageTargetFormDrawer({
             initialValue.config[field.key] &&
             !draft.config[field.key] && (
               <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-                已存在敏感配置，留空则保持不变。
+                {t('storageForm.keep')}
               </Typography.Paragraph>
             )}
         </div>
@@ -308,14 +311,14 @@ export function StorageTargetFormDrawer({
     return (
       <>
         <div>
-          <Typography.Text>远端路径</Typography.Text>
+          <Typography.Text>{t('storageForm.root')}</Typography.Text>
           <Input
             value={(draft.config.root as string) || ''}
-            placeholder="如 /backups 或 bucket 名"
+            placeholder={t('storageForm.rootExample')}
             onChange={(v) => updateConfig('root', v)}
           />
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            远端根路径、桶名或挂载点，留空使用根目录
+            {t('storageForm.rootHint')}
           </Typography.Paragraph>
         </div>
         {requiredOptions.map(renderDynamicOption)}
@@ -324,7 +327,7 @@ export function StorageTargetFormDrawer({
             <Collapse.Item
               header={
                 <Typography.Text type="secondary">
-                  高级配置（{optionalOptions.length} 个可选项）
+                  {t('storageForm.advanced', { count: optionalOptions.length })}
                 </Typography.Text>
               }
               name="advanced"
@@ -355,20 +358,24 @@ export function StorageTargetFormDrawer({
           )}
           <div className="bx-edit-actions">
             <Button onClick={onCancel} disabled={loading}>
-              取消
+              {t('common.cancel')}
             </Button>
             {onTest && (
               <Button loading={testing} disabled={loading} onClick={handleTest}>
-                {saved ? '测试已保存配置' : initialValue ? '测试当前修改' : '测试连接'}
+                {saved
+                  ? t('storageForm.testSaved')
+                  : initialValue
+                    ? t('storageForm.testDraft')
+                    : t('storage.testConnection')}
               </Button>
             )}
             <Button type="primary" loading={loading} disabled={testing} onClick={handleSubmit}>
-              保存
+              {t('common.save')}
             </Button>
           </div>
         </>
       }
-      title={initialValue ? '编辑存储目标' : '新建存储目标'}
+      title={initialValue ? t('storageForm.edit') : t('storage.newTarget')}
       visible={visible}
       onCancel={onCancel}
       escToExit={!loading}
@@ -379,30 +386,26 @@ export function StorageTargetFormDrawer({
       <Space direction="vertical" size="large" style={{ width: '100%' }}>
         <Alert
           type="info"
-          content={
-            initialValue
-              ? '修改连接参数后可先测试草稿。测试可能创建目标目录，不会保存草稿或覆盖上次测试结果。'
-              : '先测试连接，确认服务端能访问目标位置。保存后即可在备份任务中选择此目标。'
-          }
+          content={initialValue ? t('storageForm.editHint') : t('storageForm.newHint')}
         />
         <div>
-          <Typography.Text>名称</Typography.Text>
+          <Typography.Text>{t('common.name')}</Typography.Text>
           <Input
-            aria-label="名称"
+            aria-label={t('common.name')}
             value={draft.name}
-            placeholder="例如：生产环境 MinIO"
+            placeholder={t('storageForm.example')}
             onChange={(v) => setDraft((c) => ({ ...c, name: v }))}
           />
         </div>
 
         <div>
-          <Typography.Text>存储类型</Typography.Text>
+          <Typography.Text>{t('storageForm.type')}</Typography.Text>
           <Select
             showSearch
-            aria-label="存储类型"
+            aria-label={t('storageForm.type')}
             disabled={!!initialValue}
             value={draft.type || undefined}
-            placeholder="搜索存储类型..."
+            placeholder={t('storageForm.search')}
             filterOption={(input, option) => {
               const label = String(option?.props?.children ?? option?.props?.label ?? '')
               return label.toLowerCase().includes(input.toLowerCase())
@@ -427,20 +430,20 @@ export function StorageTargetFormDrawer({
         </div>
 
         <div>
-          <Typography.Text>描述</Typography.Text>
+          <Typography.Text>{t('common.description')}</Typography.Text>
           <Input.TextArea
-            aria-label="描述"
+            aria-label={t('common.description')}
             value={draft.description}
-            placeholder="可选描述"
+            placeholder={t('storageForm.note')}
             onChange={(v) => setDraft((c) => ({ ...c, description: v }))}
           />
         </div>
         <div>
-          <Typography.Text>容量配额（GB，0 = 不限制）</Typography.Text>
+          <Typography.Text>{t('storageForm.quotaLabel')}</Typography.Text>
           <InputNumber
             style={{ width: '100%' }}
             min={0}
-            aria-label="容量配额"
+            aria-label={t('storageForm.quota')}
             value={(draft.quotaBytes ?? 0) / (1024 * 1024 * 1024)}
             onChange={(v) => {
               const gb = Number(v ?? 0)
@@ -451,19 +454,19 @@ export function StorageTargetFormDrawer({
             }}
           />
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            新备份会使累计大小超过配额时，系统将拒绝上传。
+            {t('storageForm.quotaHint')}
           </Typography.Paragraph>
         </div>
 
         <Space align="center" size="medium">
-          <Typography.Text>启用</Typography.Text>
+          <Typography.Text>{t('storageForm.enabled')}</Typography.Text>
           <Switch
             checked={draft.enabled}
             onChange={(v) => setDraft((c) => ({ ...c, enabled: v }))}
           />
         </Space>
 
-        <Divider orientation="left">环境配置</Divider>
+        <Divider orientation="left">{t('storageForm.settings')}</Divider>
 
         <div>
           <Typography.Title heading={6} style={{ marginTop: 0, color: 'var(--color-text-2)' }}>
@@ -476,7 +479,7 @@ export function StorageTargetFormDrawer({
 
         {draft.type === 'google_drive' && (
           <Button type="outline" onClick={handleGoogleDriveAuth}>
-            {initialValue ? '重新授权 Google Drive' : '发起 Google Drive 授权'}
+            {initialValue ? t('storageForm.reauthorize') : t('storageForm.authorize')}
           </Button>
         )}
       </Space>
