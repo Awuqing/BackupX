@@ -571,7 +571,7 @@ func (e *Executor) prepareRestoreArtifact(ctx context.Context, restoreRecordID u
 			e.reportRestoreFailure(ctx, restoreRecordID, fmt.Sprintf("创建存储客户端失败: %v", providerErr))
 			return "", providerErr
 		}
-		reader, err = provider.Download(ctx, spec.StoragePath)
+		reader, err = storage.OpenDownload(ctx, provider, spec.StoragePath)
 	}
 	if err != nil {
 		e.reportRestoreFailure(ctx, restoreRecordID, fmt.Sprintf("下载备份失败: %v", err))

@@ -310,6 +310,7 @@ func (s *BackupExecutionService) openDownload(ctx context.Context, recordID uint
 		return nil, err
 	}
 	if record.BackupKind == model.BackupKindRepository {
+		defer closeStorage(ctx, provider, s.logger)
 		tempDir, err := os.MkdirTemp(s.tempDir, "repository-download-*")
 		if err != nil {
 			return nil, apperror.Internal("BACKUP_RECORD_DOWNLOAD_FAILED", "无法创建 CDC 导出目录", err)
@@ -328,7 +329,7 @@ func (s *BackupExecutionService) openDownload(ctx context.Context, recordID uint
 		}
 		return &DownloadedArtifact{FileName: exportName, Reader: &temporaryArtifactReader{File: file, directory: tempDir}}, nil
 	}
-	reader, err := provider.Download(ctx, record.StoragePath)
+	reader, err := storage.OpenDownload(ctx, provider, record.StoragePath)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_RECORD_DOWNLOAD_FAILED", "无法下载备份文件", err)
 	}

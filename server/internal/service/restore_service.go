@@ -979,7 +979,7 @@ func (s *RestoreService) DownloadAgentArtifact(ctx context.Context, node *model.
 	if err != nil {
 		return nil, fmt.Errorf("create master relay provider: %w", err)
 	}
-	reader, err := provider.Download(ctx, record.StoragePath)
+	reader, err := storage.OpenDownload(ctx, provider, record.StoragePath)
 	if err != nil {
 		return nil, fmt.Errorf("open master relay artifact: %w", err)
 	}
