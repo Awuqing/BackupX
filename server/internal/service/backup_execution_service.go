@@ -696,7 +696,7 @@ type repositoryTaskResult struct {
 	providers       map[uint]storage.StorageProvider
 }
 
-func (s *BackupExecutionService) executeRepositoryTask(ctx context.Context, task *model.BackupTask, recordID uint, startedAt time.Time, spec backup.TaskSpec, logger *backup.ExecutionLogger) (*repositoryTaskResult, error) {
+func (s *BackupExecutionService) executeRepositoryTask(ctx context.Context, task *model.BackupTask, recordID uint, startedAt time.Time, spec backup.TaskSpec, destinations []backupDestination, logger *backup.ExecutionLogger) (*repositoryTaskResult, error) {
 	store := backup.NewRepositoryStore(s.cipher.Key())
 	plan, err := store.BuildPlan(ctx, spec, logger)
 	if err != nil {
@@ -711,10 +711,6 @@ func (s *BackupExecutionService) executeRepositoryTask(ctx context.Context, task
 	if err != nil {
 		return nil, fmt.Errorf("encode repository manifest: %w", err)
 	}
-	targetIDs := collectTargetIDs(task)
-	if len(targetIDs) == 0 {
-		return nil, fmt.Errorf("没有关联的存储目标")
-	}
 	storageUsage, usageErr := s.storageUsageSnapshot(ctx)
 	if usageErr != nil {
 		logger.Warnf("读取存储目标用量失败，跳过本次软配额校验：%v", usageErr)
@@ -727,17 +723,15 @@ func (s *BackupExecutionService) executeRepositoryTask(ctx context.Context, task
 		logicalSize:   plan.LogicalSize,
 		storagePath:   snapshotKey,
 		manifestJSON:  string(manifestBytes),
-		uploadResults: make([]StorageUploadResultItem, 0, len(targetIDs)),
+		uploadResults: make([]StorageUploadResultItem, 0, len(destinations)),
 		providers:     make(map[uint]storage.StorageProvider),
 	}
 	var failures []string
-	for _, targetID := range targetIDs {
+	for _, destination := range destinations {
+		target := destination.target
+		targetID, targetName := target.ID, target.Name
 		unlock := s.acquireRepositoryLock(targetID)
-		target, provider, resolveErr := s.uploadDestination(ctx, targetID, task.NodeID)
-		targetName := fmt.Sprintf("target-%d", targetID)
-		if target != nil {
-			targetName = target.Name
-		}
+		provider, resolveErr := s.uploadProvider(ctx, destination, task.NodeID)
 		if resolveErr != nil {
 			unlock()
 			result.uploadResults = append(result.uploadResults, StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: resolveErr.Error()})
@@ -929,6 +923,13 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 	s.metrics.IncTaskRunning()
 	defer s.metrics.DecTaskRunning()
 
+	destinations, failures, err := s.planBackupUploads(ctx, task)
+	if err != nil {
+		uploadResults = failures
+		errMessage = err.Error()
+		logger.Errorf("检查存储目标失败：%v", err)
+		return
+	}
 	spec, err := s.buildTaskSpec(task, startedAt)
 	if err != nil {
 		errMessage = err.Error()
@@ -937,7 +938,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 	}
 	if task.Type == model.BackupTaskTypeFile && strings.EqualFold(task.BackupMode, model.BackupModeRepository) {
 		backupKind = model.BackupKindRepository
-		repositoryResult, repositoryErr := s.executeRepositoryTask(ctx, task, recordID, startedAt, spec, logger)
+		repositoryResult, repositoryErr := s.executeRepositoryTask(ctx, task, recordID, startedAt, spec, destinations, logger)
 		if repositoryErr != nil {
 			errMessage = repositoryErr.Error()
 			logger.Errorf("执行 CDC 仓库备份失败：%v", repositoryErr)
@@ -1078,13 +1079,6 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 	fileName = filepath.Base(finalPath)
 	storagePath = backup.BuildRecordStorageKey(task.Type, startedAt, recordID, fileName)
 
-	// 收集所有存储目标
-	targetIDs := collectTargetIDs(task)
-	if len(targetIDs) == 0 {
-		errMessage = "没有关联的存储目标"
-		logger.Errorf("没有关联的存储目标")
-		return
-	}
 	storageUsage, err := s.storageUsageSnapshot(ctx)
 	if err != nil {
 		logger.Warnf("读取存储目标用量失败，跳过本次软配额校验：%v", err)
@@ -1092,26 +1086,24 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 	}
 
 	// 并行上传到所有目标
-	uploadResults = make([]StorageUploadResultItem, len(targetIDs))
-	uploaded := make([]storage.StorageProvider, len(targetIDs))
+	uploadResults = make([]StorageUploadResultItem, len(destinations))
+	uploaded := make([]storage.StorageProvider, len(destinations))
 	var checksumOnce sync.Once
 	var wg sync.WaitGroup
-	for i, tid := range targetIDs {
+	for i, destination := range destinations {
 		wg.Add(1)
-		go func(index int, targetID uint) {
+		go func(index int, destination backupDestination) {
 			defer wg.Done()
-			target, provider, resolveErr := s.uploadDestination(ctx, targetID, task.NodeID)
-			targetName := fmt.Sprintf("target-%d", targetID)
-			if target != nil {
-				targetName = target.Name
-			}
+			target := destination.target
+			targetID, targetName := target.ID, target.Name
+			provider, resolveErr := s.uploadProvider(ctx, destination, task.NodeID)
 			if resolveErr != nil {
 				uploadResults[index] = StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: resolveErr.Error()}
 				logger.Warnf("存储目标 %s 创建客户端失败：%v", targetName, resolveErr)
 				return
 			}
 			// 软限额校验：QuotaBytes > 0 时，已累计 + 本次 > 配额 → 拒绝上传
-			if target != nil && target.QuotaBytes > 0 {
+			if target.QuotaBytes > 0 {
 				currentUsed := storageUsage[targetID]
 				if currentUsed+fileSize > target.QuotaBytes {
 					quotaMsg := fmt.Sprintf("超出存储目标 %s 的配额（%d + %d > %d）", targetName, currentUsed, fileSize, target.QuotaBytes)
@@ -1180,7 +1172,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			uploadResults[index] = StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "success", StoragePath: storagePath, FileSize: fileSize}
 			logger.Infof("存储目标 %s 上传成功 (%d bytes, SHA-256=%s)", targetName, fileSize, targetChecksum)
 			uploaded[index] = provider
-		}(i, tid)
+		}(i, destination)
 	}
 	wg.Wait()
 
@@ -1188,7 +1180,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 	anySuccess := false
 	var failedMessages []string
 	// 上传全部结束后再汇总。历史记录只在新记录提交成功后统一清理一次。
-	retentionProviders = make(map[uint]storage.StorageProvider, len(targetIDs))
+	retentionProviders = make(map[uint]storage.StorageProvider, len(destinations))
 	for i, r := range uploadResults {
 		if r.Status == "success" {
 			retentionProviders[r.StorageTargetID] = uploaded[i]
@@ -1343,19 +1335,6 @@ func waitForUploadRetry(ctx context.Context, delay time.Duration) error {
 
 func (s *BackupExecutionService) resolveProvider(ctx context.Context, targetID uint) (storage.StorageProvider, error) {
 	return resolveStorageProvider(s.transferContext(ctx, 0), s.targets, s.storageRegistry, s.cipher, targetID)
-}
-
-// 配额、启用状态和客户端使用同一份配置，避免重复查询时命中不同版本。
-func (s *BackupExecutionService) uploadDestination(ctx context.Context, targetID, nodeID uint) (*model.StorageTarget, storage.StorageProvider, error) {
-	target, err := loadStorageTarget(ctx, s.targets, targetID)
-	if err != nil {
-		return nil, nil, err
-	}
-	if err := checkWriteTarget(target); err != nil {
-		return target, nil, err
-	}
-	provider, err := storageProviderFromTarget(s.transferContext(ctx, nodeID), s.storageRegistry, s.cipher, target)
-	return target, provider, err
 }
 
 // Master 传输按节点配置覆盖全局带宽限制。Agent 在独立的运行环境中应用配置。

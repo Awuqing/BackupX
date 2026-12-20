@@ -143,3 +143,51 @@ func TestAgentDisabledStorageHidesConnectionAndRejectsRelay(t *testing.T) {
 		t.Fatal("unexpected configuration for enabled and disabled targets")
 	}
 }
+
+func TestNoWritableTargetsFailsBeforeSourceRead(t *testing.T) {
+	s, _, tasks, targets, _, _, _ := newExecutionTestServices(t)
+	ctx := context.Background()
+	task, err := tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.SourcePath = filepath.Join(t.TempDir(), "missing")
+	if err := tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	setWriteTargetEnabled(t, targets, 1, false)
+	record, err := s.RunTaskByIDSync(ctx, 1)
+	if err != nil || record.Status != model.BackupRecordStatusFailed || !strings.Contains(record.ErrorMessage, "已停用") || len(record.StorageUploadResults) != 1 {
+		t.Fatalf("unexpected failure: %+v, %v", record, err)
+	}
+}
+
+func TestQueuedBackupPinsAssignmentDuringPacking(t *testing.T) {
+	s, _, tasks, targets, _, _, _ := newExecutionTestServices(t)
+	ctx := context.Background()
+	task, err := tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, _, err := s.planBackupUploads(ctx, task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := targets.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.ConfigCiphertext, err = s.cipher.EncryptJSON(map[string]any{"basePath": t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := targets.Update(ctx, target); err != nil {
+		t.Fatal(err)
+	}
+	if provider, err := s.uploadProvider(ctx, plan[0], 0); err == nil || provider != nil || !strings.Contains(err.Error(), "配置已变更") {
+		t.Fatalf("destination changed after read: %v", err)
+	}
+	if _, _, err := s.planBackupUploads(ctx, task); err == nil || !strings.Contains(err.Error(), "配置已变更") {
+		t.Fatalf("destination changed while queued: %v", err)
+	}
+}
