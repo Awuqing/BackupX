@@ -76,3 +76,54 @@ func TestOAuthSessionRepositoryCRUDAndDeleteExpired(t *testing.T) {
 		t.Fatalf("expected session to be deleted, got %#v", deleted)
 	}
 }
+
+func TestConcurrentOAuthClaimsConsumeOneUnexpiredPayload(t *testing.T) {
+	repo, ctx := newOAuthSessionTestRepository(t), t.Context()
+	now := time.Now().UTC()
+	session := &model.OAuthSession{ProviderType: "google_drive", State: "single-use", PayloadCiphertext: "encrypted", ExpiresAt: now.Add(time.Minute)}
+	if err := repo.Create(ctx, session); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		changed bool
+		at      time.Time
+	}{
+		{false, session.ExpiresAt}, {false, session.ExpiresAt.Add(time.Hour)}, {true, now},
+	} {
+		stale := *session
+		if test.changed {
+			stale.PayloadCiphertext = "different"
+		}
+		if ok, err := repo.Claim(ctx, &stale, test.at); err != nil || ok {
+			t.Fatalf("invalid claim: %v %v", ok, err)
+		}
+	}
+	type response struct {
+		ok  bool
+		err error
+	}
+	replies := make(chan response, 8)
+	for i := 0; i < cap(replies); i++ {
+		go func() {
+			ok, err := repo.Claim(ctx, session, now)
+			replies <- response{ok, err}
+		}()
+	}
+	claimed := 0
+	for i := 0; i < cap(replies); i++ {
+		res := <-replies
+		if res.err != nil {
+			t.Error(res.err)
+		}
+		if res.ok {
+			claimed++
+		}
+	}
+	if claimed != 1 {
+		t.Fatalf("expected one claim, got %d", claimed)
+	}
+	item, err := repo.FindByState(ctx, session.State)
+	if err != nil || item == nil || item.UsedAt == nil || item.PayloadCiphertext != "" {
+		t.Fatal("used payload was retained")
+	}
+}
