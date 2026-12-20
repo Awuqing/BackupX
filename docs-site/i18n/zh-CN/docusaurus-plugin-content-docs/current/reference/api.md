@@ -329,6 +329,10 @@ Master 本机的文件备份可先查看 `contents`，再按归档内的实际�
 | `GET` | `/api/nodes/:id/install-script-preview` | 管理员 | 预览安装材料 |
 | `POST` | `/api/nodes/:id/rotate-token` | 管理员 | 轮换长期节点 Token |
 
+调用 `POST /api/nodes/:id/install-tokens` 时在 JSON 请求体传入 `includeEmbedded: false` 可省略 `scriptBase64`。为兼容旧版，省略此选项时仍返回该字段，内容包含长期凭据。脚本下载和对应的 Docker Compose 地址共享一次使用机会。过期、已使用或已失效的链接返回 `410`。安装和轮换仅适用于远程节点。
+
+`POST /api/nodes/:id/rotate-token` 默认保留旧令牌 24 小时。追加 `?revokePrevious=true` 可立即撤销当前令牌和仍在过渡期内的上一枚令牌。请妥善保存响应中的 `newToken`，仅在收到 `previousRevoked: true` 后认定立即撤销已生效。两种方式都会让此前签发的一次性链接失效。
+
 ## Agent 协议
 
 这些路由供 `backupx agent` 使用，Handler 内部通过节点 Token 认证。

@@ -329,6 +329,10 @@ Remote discovery and directory listings wait up to 15 seconds. Canceling the req
 | `GET` | `/api/nodes/:id/install-script-preview` | Admin | Preview generated install material |
 | `POST` | `/api/nodes/:id/rotate-token` | Admin | Rotate the long-lived node token |
 
+Use `includeEmbedded: false` in the JSON body of `POST /api/nodes/:id/install-tokens` to omit `scriptBase64`. Legacy callers that omit the option still receive this field containing a long-lived credential. A script download and the corresponding Docker Compose URL share one use. An expired, consumed or superseded link returns `410`. Installation and rotation apply to remote nodes only.
+
+`POST /api/nodes/:id/rotate-token` keeps the previous Agent credential valid for 24 hours. Append `?revokePrevious=true` for immediate revocation of both existing credentials. Save the returned `newToken` privately and require `previousRevoked: true` before assuming immediate revocation. Both modes invalidate earlier one-time links.
+
 ## Agent protocol
 
 These routes are for the `backupx agent` process and authenticate inside the handler with the node token.
