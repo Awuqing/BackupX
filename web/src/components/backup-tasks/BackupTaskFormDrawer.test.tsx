@@ -304,15 +304,22 @@ it('requires an explicit correction before saving an old multi-prefix HANA task'
 it('keeps chosen maintenance hours when reviewing the source before saving', async () => {
   const props = setup()
   render(<BackupTaskFormDrawer {...props} />)
-  await fill()
+  fireEvent.change(await screen.findByLabelText('任务名称'), { target: { value: 'Site A' } })
   const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  fireEvent.click(screen.getByText('维护窗口'))
   click('选择时段')
   click('周末')
   click('应用时段')
-  click('上一步')
   click('下一步')
+  fireEvent.change(await screen.findByPlaceholderText(/源路径 1/), {
+    target: { value: '/srv/site' },
+  })
+  click('上一步')
   const raw = 'days=sat|sun,time=22:00-06:00'
   expect(screen.getByLabelText('允许执行的时段')).toHaveValue(raw)
+  expect(screen.getByLabelText('允许执行的时段')).toBeVisible()
+  click('下一步')
+  click('下一步')
   click('保存任务')
   expect(props.onSubmit).toHaveBeenCalledWith(
     expect.objectContaining({ maintenanceWindows: raw }),

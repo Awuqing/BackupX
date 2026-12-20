@@ -22,6 +22,8 @@ import { databaseNameError } from './database-name'
 import { hasDatabasePassword, sameDatabaseLogin } from './database-login'
 import '../common/edit-drawer.css'
 import './task-editor.css'
+import { MaintenanceWindows } from './MaintenanceWindows'
+import { PolicySection } from './PolicySection'
 import { TaskProtection } from './TaskProtection'
 import { SchedulePreview } from './SchedulePreview'
 import type {
@@ -454,6 +456,18 @@ export function BackupTaskFormDrawer({
             value={draft.cronExpr}
             onChange={(value) => updateDraft({ cronExpr: value })}
           />
+          <PolicySection
+            title={t('backup.window')}
+            summary={
+              draft.maintenanceWindows.trim() ? t('backup.configured') : t('backup.noRetention')
+            }
+            initiallyOpen={!!draft.maintenanceWindows.trim()}
+          >
+            <MaintenanceWindows
+              value={draft.maintenanceWindows}
+              onChange={(maintenanceWindows) => updateDraft({ maintenanceWindows })}
+            />
+          </PolicySection>
           {visible && <SchedulePreview expr={draft.cronExpr} windows={draft.maintenanceWindows} />}
         </div>
         <Space align="center" size="medium">

@@ -19,7 +19,6 @@ import { IconPlus } from '../icons'
 import { StorageTargetName } from '../storage-targets/StorageTargetName'
 import { VerificationModePicker } from '../verification-records/VerificationModePicker'
 import { backupCompressionOptions, isFileBackupTask } from './field-config'
-import { MaintenanceWindows } from './MaintenanceWindows'
 import { RetentionFields } from './RetentionFields'
 import { SchedulePreview } from './SchedulePreview'
 
@@ -200,17 +199,6 @@ export function TaskProtection({
         <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
           {t('taskForm.failHint')}
         </Typography.Paragraph>
-      </div>
-
-      <Divider style={{ margin: '8px 0' }} orientation="left">
-        <Typography.Text type="secondary">{t('backup.window')}</Typography.Text>
-      </Divider>
-      <div>
-        <MaintenanceWindows
-          value={draft.maintenanceWindows}
-          onChange={(maintenanceWindows) => updateDraft({ maintenanceWindows })}
-        />
-        {visible && <SchedulePreview expr={draft.cronExpr} windows={draft.maintenanceWindows} />}
       </div>
 
       <Divider style={{ margin: '8px 0' }} orientation="left">
