@@ -924,3 +924,43 @@ func TestRestoreSQLiteToNewFileOnly(t *testing.T) {
 		t.Fatalf("source=%q copy=%q", current, restored)
 	}
 }
+
+func TestQueuedLocalRestoreRejectsTaskEditBeforeReadingStorage(t *testing.T) {
+	h := newRestoreTestHarness(t, false)
+	ctx := t.Context()
+	source, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil || source.Status != "success" {
+		t.Fatalf("backup: %+v, %v", source, err)
+	}
+	var pending func(context.Context)
+	h.service.async = func(job func(context.Context)) bool { pending = job; return true }
+	queued, err := h.service.Start(ctx, source.ID, "tester")
+	if err != nil || pending == nil {
+		t.Fatalf("queue: %v", err)
+	}
+	task, err := h.tasks.FindByID(ctx, 1)
+	if err != nil || task == nil {
+		t.Fatalf("find task: %v", err)
+	}
+	task.SourcePath = filepath.Join(t.TempDir(), "changed")
+	if err := h.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	original := filepath.Join(h.sourceDir, "index.html")
+	if err := os.WriteFile(original, []byte("active"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	clients := trackLocalProviders(h.service.storageRegistry)
+	pending(ctx)
+	result, err := h.service.Get(ctx, queued.ID)
+	if err != nil || result.Status != model.RestoreRecordStatusFailed || !strings.Contains(result.ErrorMessage, "任务配置已变更") {
+		t.Fatalf("unexpected restore: %+v, %v", result, err)
+	}
+	clients.checkReleased(t, 0)
+	if data, err := os.ReadFile(original); err != nil || string(data) != "active" {
+		t.Fatalf("original file was touched: %q, %v", data, err)
+	}
+	if _, err := os.Stat(task.SourcePath); !os.IsNotExist(err) {
+		t.Fatalf("unexpected new path: %v", err)
+	}
+}

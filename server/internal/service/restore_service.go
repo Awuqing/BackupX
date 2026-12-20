@@ -450,6 +450,20 @@ func (s *RestoreService) executeLocally(ctx context.Context, restore model.Resto
 	defer func() { <-s.semaphore }()
 
 	logger.Infof("开始在本地执行恢复（备份记录 #%d）", backupRecord.ID)
+	if restore.TaskUpdatedAt != nil {
+		// 排队后必须重新核对用户确认的任务版本，不能按旧地址写入，也不能自动改投新地址。
+		current, err := s.tasks.FindByID(ctx, restore.TaskID)
+		if err != nil {
+			errMessage = "执行前无法核对任务配置，已停止恢复"
+			logger.Errorf("%s：%v", errMessage, err)
+			return
+		}
+		if current == nil || !current.UpdatedAt.Equal(*restore.TaskUpdatedAt) {
+			errMessage = "恢复排队后任务配置已变更，请重新核对恢复目标"
+			logger.Errorf("%s", errMessage)
+			return
+		}
+	}
 	if restore.SourceTargetID != 0 {
 		// 等待并发槽期间，目标可能被停用，或同一对象开始了新一轮复制。
 		if _, err := s.selectSource(ctx, chain, restore.SourceTargetID); err != nil {
