@@ -175,6 +175,22 @@ func (h *StorageTargetHandler) StartGoogleDriveOAuth(c *gin.Context) {
 	response.Success(c, gin.H{"authUrl": result.AuthorizationURL, "flowId": result.FlowID, "expiresAt": result.ExpiresAt})
 }
 
+func (h *StorageTargetHandler) CancelGoogleDriveOAuth(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	var input struct {
+		State string `json:"state" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.Error(c, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_INVALID", "Google Drive 授权参数不合法", nil))
+		return
+	}
+	if err := h.service.CancelGoogleDriveOAuth(c.Request.Context(), c.GetString(contextAuthSubjectKey), input.State); err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, gin.H{"cancelled": true})
+}
+
 func (h *StorageTargetHandler) CompleteGoogleDriveOAuth(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	var input service.GoogleDriveAuthCompleteInput

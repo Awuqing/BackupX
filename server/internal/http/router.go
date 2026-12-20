@@ -135,6 +135,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		storageTargets.POST("", RequireNotViewer(), storageTargetHandler.Create)
 		storageTargets.POST("/test", RequireNotViewer(), storageTargetHandler.TestConnection)
 		storageTargets.POST("/google-drive/auth-url", RequireNotViewer(), storageTargetHandler.StartGoogleDriveOAuth)
+		storageTargets.POST("/google-drive/cancel", RequireNotViewer(), storageTargetHandler.CancelGoogleDriveOAuth)
 		storageTargets.POST("/google-drive/complete", RequireNotViewer(), storageTargetHandler.CompleteGoogleDriveOAuth)
 		storageTargets.GET("/google-drive/callback", RequireNotViewer(), storageTargetHandler.HandleGoogleDriveCallback)
 		rcloneHandler := NewRcloneHandler()

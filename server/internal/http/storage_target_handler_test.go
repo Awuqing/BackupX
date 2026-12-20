@@ -82,6 +82,14 @@ func TestGoogleDriveAuthorizationUsesAuthenticatedIdentity(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "SUBJECT_MISMATCH") || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("untrusted callback owner")
 	}
+	payload := fmt.Sprintf(`{"state":%q}`, state)
+	doAccountRequest(t, router, key.Data.PlainKey, "POST", path+"cancel", payload, 403)
+	doAccountRequest(t, router, admin.Token, "POST", path+"cancel", payload, 200)
+	doAccountRequest(t, router, admin.Token, "POST", path+"cancel", payload, 400)
+	rec = doAccountRequest(t, router, admin.Token, "POST", path+"complete", fmt.Sprintf(`{"state":%q,"code":"fixture"}`, state), 400)
+	if !strings.Contains(rec.Body.String(), "STATE_INVALID") {
+		t.Fatal("cancelled link can still exchange a code")
+	}
 	rec = doAccountRequest(t, router, admin.Token, "GET", path+"callback?error=private-error", "", 200)
 	if strings.Contains(rec.Body.String(), "private-error") {
 		t.Fatal("reflected callback error")
