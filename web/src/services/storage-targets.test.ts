@@ -1,6 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import {
   completeGoogleDriveAuth,
+  previewStorageRemoval,
+  deleteStorageTarget,
   cancelGoogleDriveAuth,
   startGoogleDriveAuth,
   createStorageTarget,
@@ -8,7 +10,7 @@ import {
   updateStorageTarget,
 } from './storage-targets'
 
-const api = vi.hoisted(() => ({ post: vi.fn(), put: vi.fn() }))
+const api = vi.hoisted(() => ({ post: vi.fn(), put: vi.fn(), get: vi.fn(), delete: vi.fn() }))
 vi.mock('./http', () => ({ http: api }))
 
 beforeEach(() => {
@@ -79,5 +81,19 @@ it('binds a new authorization to the submitted draft and cancels by POST', async
   await cancelGoogleDriveAuth('single-use')
   expect(api.post).toHaveBeenLastCalledWith('/storage-targets/google-drive/cancel', {
     state: 'single-use',
+  })
+})
+
+it('checks storage references without mutating the target and binds delete to the exact preview', async () => {
+  const signal = new AbortController().signal
+  const updatedAt = '2026-12-20T09:00:00.123456789+08:00'
+  api.get.mockResolvedValue({ data: { data: { updatedAt } } })
+  api.delete.mockResolvedValue({ data: { data: { deleted: true } } })
+  const preview = await previewStorageRemoval(2, signal)
+  expect(api.get).toHaveBeenCalledWith('/storage-targets/2/delete-preview', { signal })
+  expect(api.delete).not.toHaveBeenCalled()
+  await deleteStorageTarget(2, preview.updatedAt)
+  expect(api.delete).toHaveBeenCalledWith('/storage-targets/2', {
+    params: { expectedUpdatedAt: updatedAt },
   })
 })

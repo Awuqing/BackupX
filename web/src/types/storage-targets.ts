@@ -72,3 +72,16 @@ export interface StorageTargetFieldConfig {
   description?: string
   sensitive?: boolean
 }
+
+export interface StorageRemovalPreview {
+  id: number
+  name: string
+  updatedAt: string
+  canDelete: boolean
+  taskCount: number
+  primaryCount: number
+  additionalCount: number
+  replicaCount: number
+  runningCount: number
+  detachedCount: number
+}

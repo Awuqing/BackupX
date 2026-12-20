@@ -3,6 +3,7 @@ import type {
   GoogleDriveAuthStartResult,
   GoogleDriveCallbackResult,
   StorageConnectionTestResult,
+  StorageRemovalPreview,
   StorageTestOptions,
   StorageTargetDetail,
   StorageTargetPayload,
@@ -51,8 +52,18 @@ export async function updateStorageTarget(id: number, payload: StorageTargetPayl
   return unwrap(response.data)
 }
 
-export async function deleteStorageTarget(id: number) {
-  const response = await http.delete<ApiEnvelope<{ deleted: boolean }>>(`/storage-targets/${id}`)
+export async function previewStorageRemoval(id: number, signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<StorageRemovalPreview>>(
+    `/storage-targets/${id}/delete-preview`,
+    { signal },
+  )
+  return unwrap(response.data)
+}
+
+export async function deleteStorageTarget(id: number, expectedUpdatedAt?: string) {
+  const response = await http.delete<ApiEnvelope<{ deleted: boolean }>>(`/storage-targets/${id}`, {
+    params: { expectedUpdatedAt },
+  })
   return unwrap(response.data)
 }
 
