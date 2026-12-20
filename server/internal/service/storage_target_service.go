@@ -672,7 +672,7 @@ func (s *StorageTargetService) buildGoogleDriveDraft(ctx context.Context, input 
 		RedirectURI:  strings.TrimRight(origin, "/") + "/storage-targets/google-drive/callback",
 	}
 	if input.TargetID == nil {
-		if draft.Name == "" || draft.ClientID == "" || draft.ClientSecret == "" {
+		if draft.Name == "" || draft.ClientID == "" || draft.ClientSecret == "" || codec.IsMaskedString(draft.ClientID) || codec.IsMaskedString(draft.ClientSecret) {
 			return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_INVALID", "Google Drive 授权参数不完整", nil)
 		}
 		return draft, nil
@@ -702,6 +702,9 @@ func (s *StorageTargetService) buildGoogleDriveDraft(ctx context.Context, input 
 		draft.ClientID = cfg.ClientID
 	}
 	if draft.ClientSecret == "" || codec.IsMaskedString(draft.ClientSecret) {
+		if draft.ClientID != cfg.ClientID {
+			return nil, apperror.BadRequest("STORAGE_CREDENTIAL_REQUIRED", "Google Drive 客户端已变更，请重新输入客户端密钥", nil)
+		}
 		draft.ClientSecret = cfg.ClientSecret
 	}
 	if draft.FolderID == "" {

@@ -121,3 +121,35 @@ func TestStorageCredentialsCheckedBeforeDraftTestAndSave(t *testing.T) {
 		t.Fatalf("rejected changes were applied: %v", err)
 	}
 }
+
+func TestGoogleDriveDraftRequiresMatchingClientSecret(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, _, _, _ := newAgentServicePoolTestHarness(t)
+	s := NewStorageTargetService(svc.storageRepo, nil, storageRclone.NewDefaultRegistry(), svc.cipher)
+	target, err := s.targets.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.Type = "google_drive"
+	target.ConfigCiphertext, err = svc.cipher.EncryptJSON(map[string]any{"clientId": "client", "clientSecret": "saved"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.targets.Update(ctx, target); err != nil {
+		t.Fatal(err)
+	}
+	request := GoogleDriveAuthStartInput{TargetID: &target.ID, ClientID: "********", ClientSecret: "********"}
+	draft, err := s.buildGoogleDriveDraft(ctx, request, "https://backup.invalid")
+	if err != nil || draft.ClientSecret != "saved" {
+		t.Fatalf("existing client: %v", err)
+	}
+	request.ClientID = "other"
+	if draft, err := s.buildGoogleDriveDraft(ctx, request, "https://backup.invalid"); err == nil || draft != nil {
+		t.Fatal("old secret accepted for another client")
+	}
+	request.ClientSecret = "replacement"
+	draft, err = s.buildGoogleDriveDraft(ctx, request, "https://backup.invalid")
+	if err != nil || draft.ClientSecret != "replacement" {
+		t.Fatalf("updated client: %v", err)
+	}
+}
