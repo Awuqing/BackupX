@@ -88,14 +88,26 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 | `GET` | `/api/storage-targets/rclone/backends` | 已认证 | 可用 rclone 后端 |
 | `POST` | `/api/storage-targets/google-drive/auth-url` | 运维 | 开始 Google Drive 授权 |
 | `POST` | `/api/storage-targets/google-drive/complete` | 运维 | 完成 Google Drive 授权 |
-| `GET` | `/api/storage-targets/google-drive/callback` | 已认证 | 处理 OAuth 回调 |
+| `POST` | `/api/storage-targets/google-drive/cancel` | 运维 | 撤销未使用的授权链接 |
+| `GET` | `/api/storage-targets/google-drive/callback` | 运维 | 兼容旧版回调，建议改用 `POST /complete` |
 | `GET` | `/api/storage-targets/:id` | 已认证 | 读取目标 |
 | `PUT` | `/api/storage-targets/:id` | 运维 | 更新目标 |
 | `DELETE` | `/api/storage-targets/:id` | 运维 | 删除目标 |
 | `PUT` | `/api/storage-targets/:id/star` | 运维 | 切换收藏 |
 | `POST` | `/api/storage-targets/:id/test` | 运维 | 测试已保存目标 |
+| `POST` | `/api/storage-targets/:id/test-draft` | 运维 | 测试当前修改，不覆盖已有配置和测试状态 |
 | `GET` | `/api/storage-targets/:id/usage` | 已认证 | 读取已记录用量 |
 | `GET` | `/api/storage-targets/:id/google-drive/profile` | 已认证 | 读取已连接 Google Drive 账号 |
+
+### 存储凭据与授权
+
+更新目标或测试修改时提交完整配置，将详情中的 `updatedAt` 原样传入 `expectedUpdatedAt`，保留时间精度。收到 `409 STORAGE_TARGET_CHANGED` 后先重新读取详情。测试已保存的连接会更新测试状态。测试草稿也会实际连接存储，并可能创建测试目录。
+
+通过 HTTPS 提交新输入的 WebDAV、FTP 或 rclone 密码选项时，请设置 `passwordFormat` 为 `plain`。省略该字段或使用 `rclone` 时沿用旧版 rclone 格式。请勿将掩码当成新密码。连接身份变化时需要重新输入凭据，可用 JSON `null` 清除可选凭据。
+
+向 `/api/storage-targets/google-drive/auth-url` 提交 Google Drive 草稿，包含 `config.clientId`、`config.clientSecret` 及可选的 `config.folderId`。续授权时一并提交 `targetId` 和 `expectedUpdatedAt`。续授权时省略启用状态、配额、描述或文件夹会保留原值，显式传入空文件夹 ID 会切换到根目录。响应返回 `authUrl`、`flowId` 和 `expiresAt`。
+
+使用发起时的同一账号或 API Key。向 `/api/storage-targets/google-drive/complete` 提交 `state` 和 `code`，或向 `/api/storage-targets/google-drive/cancel` 提交 `state` 撤销链接。链接十分钟内仅可使用一次。成功时返回脱敏的目标详情及同一个 `flowId`。该标识用于区分浏览器标签页，不能替代 `state`。若结果不确定，请先核对目标列表再决定是否重新授权。
 
 ## 备份任务
 

@@ -88,14 +88,26 @@ Use an interactive JWT for account security. Once the password is accepted, `AUT
 | `GET` | `/api/storage-targets/rclone/backends` | Auth | List available rclone backends |
 | `POST` | `/api/storage-targets/google-drive/auth-url` | Operator | Start Google Drive authorization |
 | `POST` | `/api/storage-targets/google-drive/complete` | Operator | Complete Google Drive authorization |
-| `GET` | `/api/storage-targets/google-drive/callback` | Auth | Handle the OAuth callback |
+| `POST` | `/api/storage-targets/google-drive/cancel` | Operator | Revoke an unused link |
+| `GET` | `/api/storage-targets/google-drive/callback` | Operator | Legacy signed-in callback. Prefer `POST /complete` |
 | `GET` | `/api/storage-targets/:id` | Auth | Read a target |
 | `PUT` | `/api/storage-targets/:id` | Operator | Update a target |
 | `DELETE` | `/api/storage-targets/:id` | Operator | Delete a target |
 | `PUT` | `/api/storage-targets/:id/star` | Operator | Toggle favorite state |
 | `POST` | `/api/storage-targets/:id/test` | Operator | Test a saved target |
+| `POST` | `/api/storage-targets/:id/test-draft` | Operator | Test edits without saving the settings or test result |
 | `GET` | `/api/storage-targets/:id/usage` | Auth | Read recorded usage |
 | `GET` | `/api/storage-targets/:id/google-drive/profile` | Auth | Read the connected Google Drive profile |
+
+### Storage credentials and authorization
+
+For updates and draft tests, send the full target payload with `expectedUpdatedAt` copied from the detail response. Preserve the original timestamp precision. On `409 STORAGE_TARGET_CHANGED`, load the latest detail before retrying. A saved test updates connection status. A draft test still contacts the destination and may create a test directory.
+
+For WebDAV, FTP and rclone password options, set `passwordFormat` to `plain` when supplying newly typed passwords over HTTPS. Omitting this field or setting it to `rclone` retains the existing rclone representation. Never submit the mask as a replacement secret. When the connection identity changes, supply fresh credentials or clear optional ones with JSON `null`.
+
+To connect Google Drive, post the draft with `config.clientId`, `config.clientSecret` and optional `config.folderId` to `/api/storage-targets/google-drive/auth-url`. Include `targetId` and `expectedUpdatedAt` for renewals. Omitting `enabled`, `quotaBytes`, `description` or the folder during renewal preserves its saved value. An empty folder selects the root. The response contains `authUrl`, `flowId` and `expiresAt`.
+
+Use the initiating account or API key for both steps. Post only `state` and `code` to `/api/storage-targets/google-drive/complete`, or `state` to `/api/storage-targets/google-drive/cancel`. The link is single-use for ten minutes. Completion returns the masked target and the same `flowId`. This identifier correlates browser tabs and cannot replace `state`. After an uncertain result, check the target list before restarting.
 
 ## Backup tasks
 
