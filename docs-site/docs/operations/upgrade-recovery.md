@@ -41,6 +41,10 @@ After upgrading Master, regenerate pending one-time installation links. Legacy l
 
 Older access logs may include the full path of a one-time link, including requests that failed before consumption. Restrict access to historical logs. Exclude or mask both `/install/` and `/api/install/` paths and authorization callback queries at proxies and log collectors. BackupX now logs HTTP route patterns, status and error types without raw URL parameters, exception values or request dumps.
 
+### Task node references
+
+When no actual node has ID 0, the upgrade stores unassigned task references as SQL `NULL` in `backup_tasks.node_id`. Custom queries should use `COALESCE(node_id, 0)` to read both versions. The API still returns `nodeId: 0` for the default Master and dynamic pools. Check the pool tag to distinguish them. Fixed node IDs and historical execution records stay unchanged.
+
 ### Backup history
 
 An upgrade leaves historical source metadata empty. Before restoring an older backup, confirm the original type, database or source paths, execution node and destination. Retain your original configuration and keys. The first differential file run without a matching recorded source creates a new full baseline. Allow time and space for that backup. A change to any source path also starts a new baseline.
