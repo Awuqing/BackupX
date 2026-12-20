@@ -4,9 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"path/filepath"
 	"strings"
 
+	"backupx/server/internal/database"
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
@@ -22,11 +22,11 @@ func withExistingDatabase(path string, writable bool, run func(*gorm.DB) error) 
 		}
 	} else {
 		filename, query, _ := strings.Cut(path, "?")
-		absolute, err := filepath.Abs(filename)
+		uri, err = database.FileURI(filename)
 		if err != nil {
 			return err
 		}
-		uri = &url.URL{Scheme: "file", Path: filepath.ToSlash(absolute), RawQuery: query}
+		uri.RawQuery = query
 	}
 	options, err := url.ParseQuery(uri.RawQuery)
 	if err != nil {

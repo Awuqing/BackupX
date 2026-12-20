@@ -5,9 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/url"
-	"path/filepath"
 
+	"backupx/server/internal/database"
 	"github.com/glebarez/sqlite"
 )
 
@@ -17,11 +16,11 @@ func VerifySQLiteIntegrity(ctx context.Context, artifact string) (report *Verify
 	if err != nil {
 		return report, err
 	}
-	path, err := filepath.Abs(artifact)
+	uri, err := database.FileURI(artifact)
 	if err != nil {
 		return nil, err
 	}
-	uri := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=ro&immutable=1"}
+	uri.RawQuery = "mode=ro&immutable=1"
 	db, err := sql.Open(sqlite.DriverName, uri.String())
 	if err != nil {
 		return nil, err
