@@ -177,6 +177,7 @@ type TaskSpec struct {
 // StorageTargetConfig 与 service.AgentStorageTargetConfig 对齐
 type StorageTargetConfig struct {
 	ID           uint            `json:"id"`
+	Disabled     bool            `json:"disabled,omitempty"`
 	Type         string          `json:"type"`
 	Name         string          `json:"name"`
 	Config       json.RawMessage `json:"config"`

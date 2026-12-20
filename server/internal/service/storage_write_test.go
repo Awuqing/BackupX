@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"backupx/server/internal/backup"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 )
@@ -94,5 +95,51 @@ func TestUploadRetryRequiresSameEnabledDestination(t *testing.T) {
 	setWriteTargetEnabled(t, targets, target.ID, false)
 	if err := s.waitForUploadRetry(ctx, &changed, 0); err == nil || !strings.Contains(err.Error(), "停用") {
 		t.Fatalf("expected disabled target, got %v", err)
+	}
+}
+
+func TestAgentDisabledStorageHidesConnectionAndRejectsRelay(t *testing.T) {
+	s, _, _, _, owner, _ := newAgentServicePoolTestHarness(t)
+	ctx := context.Background()
+	setWriteTargetEnabled(t, s.storageRepo, 1, false)
+	if spec, err := s.GetTaskSpec(ctx, owner, 1, 1); err == nil || spec != nil || !strings.Contains(err.Error(), "没有启用") {
+		t.Fatalf("expected disabled target rejection: %v", err)
+	}
+	record, err := s.recordRepo.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := backup.BuildRecordStorageKey("file", record.StartedAt, record.ID, "artifact.tar")
+	input := strings.NewReader("archive")
+	if err := s.UploadArtifact(ctx, owner, 1, 1, key, input.Size(), strings.Repeat("0", 64), input); err == nil || !strings.Contains(err.Error(), "已停用") {
+		t.Fatalf("expected disabled relay rejection: %v", err)
+	}
+
+	if input.Len() != 7 {
+		t.Fatal("disabled relay consumed the artifact")
+	}
+	config, err := s.cipher.EncryptJSON(map[string]any{"basePath": t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := &model.StorageTarget{Name: "second", Type: "local_disk", Enabled: true, ConfigCiphertext: config}
+	if err := s.storageRepo.Create(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.taskRepo.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.StorageTargets = []model.StorageTarget{{ID: 1}, {ID: second.ID}}
+	if err := s.taskRepo.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := s.GetTaskSpec(ctx, owner, 1, 1)
+	if err != nil || len(spec.StorageTargets) != 2 {
+		t.Fatalf("mixed targets rejected: %v", err)
+	}
+	off, on := spec.StorageTargets[0], spec.StorageTargets[1]
+	if !off.Disabled || off.ID != 1 || off.Type != "" || off.TransferMode != "" || len(off.Config) != 0 || on.Disabled || on.ID != second.ID || len(on.Config) == 0 {
+		t.Fatal("unexpected configuration for enabled and disabled targets")
 	}
 }

@@ -244,6 +244,7 @@ type AgentTaskSpec struct {
 // AgentStorageTargetConfig 存储目标配置（已解密）
 type AgentStorageTargetConfig struct {
 	ID           uint            `json:"id"`
+	Disabled     bool            `json:"disabled,omitempty"`
 	Type         string          `json:"type"`
 	Name         string          `json:"name"`
 	Config       json.RawMessage `json:"config"`
@@ -305,14 +306,18 @@ func (s *AgentService) GetTaskSpec(ctx context.Context, node *model.Node, taskID
 	// 解密存储目标配置
 	targets := collectTargetIDs(task)
 	storageTargets := make([]AgentStorageTargetConfig, 0, len(targets))
+	enabledTargets := 0
 	for _, tid := range targets {
-		target, err := s.storageRepo.FindByID(ctx, tid)
+		target, err := loadStorageTarget(ctx, s.storageRepo, tid)
 		if err != nil {
 			return nil, err
 		}
-		if target == nil {
+		if !target.Enabled {
+			// 保留逐目标失败结果，不下发类型、传输路径和连接凭据。
+			storageTargets = append(storageTargets, AgentStorageTargetConfig{ID: target.ID, Name: target.Name, Disabled: true})
 			continue
 		}
+		enabledTargets++
 		configRaw, err := s.cipher.Decrypt(target.ConfigCiphertext)
 		if err != nil {
 			return nil, fmt.Errorf("decrypt storage config: %w", err)
@@ -338,6 +343,9 @@ func (s *AgentService) GetTaskSpec(ctx context.Context, node *model.Node, taskID
 			Config:       json.RawMessage(configRaw),
 			TransferMode: transferMode,
 		})
+	}
+	if enabledTargets == 0 {
+		return nil, apperror.BadRequest("BACKUP_STORAGE_TARGET_DISABLED", "没有启用的存储目标，请先检查备份任务", nil)
 	}
 	baseID, mysqlBase, err := resolveMySQLBase(ctx, s.recordRepo, task, node.ID, time.Now().UTC())
 	if err != nil {
@@ -419,6 +427,9 @@ func (s *AgentService) UploadArtifact(ctx context.Context, node *model.Node, rec
 	}
 	if target == nil || !strings.EqualFold(target.Type, storage.TypeLocalDisk) {
 		return apperror.BadRequest("AGENT_ARTIFACT_RELAY_UNSUPPORTED", "仅 Master 本地磁盘目标需要中转上传", nil)
+	}
+	if err := checkWriteTarget(target); err != nil {
+		return err
 	}
 	configMap := map[string]any{}
 	if err := s.cipher.DecryptJSON(target.ConfigCiphertext, &configMap); err != nil {

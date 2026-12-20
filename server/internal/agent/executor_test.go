@@ -506,3 +506,12 @@ func TestEncryptedAgentBackupAndRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("roundtrip: %q %v success=%v", actual, err, restored)
 	}
 }
+
+func TestDisabledTargetCannotOpenArtifactOrRelay(t *testing.T) {
+	exec := &Executor{}
+	target := StorageTargetConfig{ID: 7, Disabled: true, TransferMode: storage.TransferModeMasterRelay}
+	err := exec.uploadToTarget(context.Background(), 1, target, "", "", 0, "", 1)
+	if err == nil || !strings.Contains(err.Error(), "已停用") {
+		t.Fatalf("unexpected upload error: %v", err)
+	}
+}
