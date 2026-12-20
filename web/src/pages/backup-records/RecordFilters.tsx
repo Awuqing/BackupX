@@ -93,129 +93,136 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
 
   return (
     <div className="bx-record-options" data-expanded={expanded || optionsFailed}>
-      <div className="bx-tools bx-record-filters">
-        <form
-          className="bx-search-field"
-          onSubmit={(event) => {
-            event.preventDefault()
-            submit()
-          }}
-        >
-          <Input
-            value={keyword}
-            placeholder={placeholder}
-            aria-label={placeholder}
-            inputMode={operation ? 'numeric' : undefined}
-            maxLength={operation ? 11 : 128}
-            allowClear
-            onChange={(value) => {
-              setKeyword(value)
-              if (!value && term) onChange({ [field]: undefined })
+      <div className="bx-tools bx-record-filters" data-backup={!!backup}>
+        <div className="bx-record-identity">
+          <form
+            className="bx-search-field"
+            onSubmit={(event) => {
+              event.preventDefault()
+              submit()
             }}
-          />
-          <Button htmlType="submit" aria-label={t('common.search')} icon={<IconSearch />} />
-          <Button
-            className="bx-filter-toggle"
-            aria-expanded={expanded || optionsFailed}
-            onClick={() => setExpanded(!expanded)}
           >
-            {t('records.filters')}
-            {activeFilters > 0 && ' (' + activeFilters + ')'}
-          </Button>
-        </form>
-        <Select
-          allowClear
-          showSearch
-          aria-label={t('records.allTasks')}
-          placeholder={t('records.allTasks')}
-          style={{ width: 188 }}
-          options={tasks}
-          value={query.taskId}
-          onChange={(taskId) => onChange({ taskId })}
-        />
-        {(!kind || kind === 'restore') && (
+            <Input
+              value={keyword}
+              placeholder={placeholder}
+              aria-label={placeholder}
+              inputMode={operation ? 'numeric' : undefined}
+              maxLength={operation ? 11 : 128}
+              allowClear
+              onChange={(value) => {
+                setKeyword(value)
+                if (!value && term) onChange({ [field]: undefined })
+              }}
+            />
+            <Button htmlType="submit" aria-label={t('common.search')} icon={<IconSearch />} />
+            <Button
+              className="bx-filter-toggle"
+              aria-expanded={expanded || optionsFailed}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {t('records.filters')}
+              {activeFilters > 0 && ' (' + activeFilters + ')'}
+            </Button>
+          </form>
           <Select
             allowClear
             showSearch
-            aria-label={t('records.allNodes')}
-            placeholder={t('records.allNodes')}
-            style={{ width: 190 }}
-            options={nodeOptions}
-            value={query.nodeId}
-            onChange={(nodeId) => onChange({ nodeId })}
+            aria-label={t('records.allTasks')}
+            placeholder={t('records.allTasks')}
+            style={{ width: backup ? '100%' : 'min(188px, 100%)' }}
+            options={tasks}
+            value={query.taskId}
+            onChange={(taskId) => onChange({ taskId })}
           />
-        )}
-        {operation?.kind === 'replication' && (
-          <Select
-            allowClear
-            showSearch
-            aria-label={t('records.destinations')}
-            placeholder={t('records.destinations')}
-            style={{ width: 190 }}
-            options={targets}
-            value={operation.destTargetId}
-            onChange={(destTargetId) => onChange({ destTargetId })}
-          />
-        )}
+          {(!kind || kind === 'restore') && (
+            <Select
+              allowClear
+              showSearch
+              aria-label={t('records.allNodes')}
+              placeholder={t('records.allNodes')}
+              style={{ width: backup ? '100%' : 'min(190px, 100%)' }}
+              options={nodeOptions}
+              value={query.nodeId}
+              onChange={(nodeId) => onChange({ nodeId })}
+            />
+          )}
+          {operation?.kind === 'replication' && (
+            <Select
+              allowClear
+              showSearch
+              aria-label={t('records.destinations')}
+              placeholder={t('records.destinations')}
+              style={{ width: 'min(190px, 100%)' }}
+              options={targets}
+              value={operation.destTargetId}
+              onChange={(destTargetId) => onChange({ destTargetId })}
+            />
+          )}
+        </div>
         {backup && (
           <>
-            <Select
-              allowClear
-              showSearch
-              aria-label={t('records.primaryStorage')}
-              placeholder={t('records.primaryStorage')}
-              style={{ width: 168 }}
-              options={targets.filter((target) => target.value !== backup.additionalTargetId)}
-              value={backup.storageTargetId}
-              onChange={(storageTargetId) => onChange({ storageTargetId })}
-            />
-            <Select
-              allowClear
-              showSearch
-              aria-label={t('records.additionalStorage')}
-              placeholder={t('records.additionalStorage')}
-              style={{ width: 184 }}
-              options={targets.filter((target) => target.value !== backup.storageTargetId)}
-              value={backup.additionalTargetId}
-              onChange={(additionalTargetId) => onChange({ additionalTargetId })}
-            />
-            <Select
-              allowClear
-              aria-label={t('records.kind')}
-              placeholder={t('records.kind')}
-              style={{ width: 146 }}
-              options={backupKinds.map((value) => ({ value, label: t('records.' + value) }))}
-              value={backup.backupKind}
-              onChange={(backupKind) => onChange({ backupKind })}
-            />
-            <Select
-              allowClear
-              aria-label={t('records.retention')}
-              placeholder={t('records.retention')}
-              style={{ width: 140 }}
-              options={[
-                { value: 'true', label: t('records.locked') },
-                { value: 'false', label: t('records.unlocked') },
-              ]}
-              value={backup.locked?.toString()}
-              onChange={(locked) => onChange({ locked })}
-            />
+            <div className="bx-record-pair bx-record-targets">
+              <Select
+                allowClear
+                showSearch
+                aria-label={t('records.primaryStorage')}
+                placeholder={t('records.primaryStorage')}
+                style={{ width: '100%' }}
+                options={targets.filter((target) => target.value !== backup.additionalTargetId)}
+                value={backup.storageTargetId}
+                onChange={(storageTargetId) => onChange({ storageTargetId })}
+              />
+              <Select
+                allowClear
+                showSearch
+                aria-label={t('records.additionalStorage')}
+                placeholder={t('records.additionalStorage')}
+                style={{ width: '100%' }}
+                options={targets.filter((target) => target.value !== backup.storageTargetId)}
+                value={backup.additionalTargetId}
+                onChange={(additionalTargetId) => onChange({ additionalTargetId })}
+              />
+            </div>
+            <div className="bx-record-pair bx-record-attributes">
+              <Select
+                allowClear
+                aria-label={t('records.kind')}
+                placeholder={t('records.kind')}
+                style={{ width: '100%' }}
+                options={backupKinds.map((value) => ({ value, label: t('records.' + value) }))}
+                value={backup.backupKind}
+                onChange={(backupKind) => onChange({ backupKind })}
+              />
+              <Select
+                allowClear
+                aria-label={t('records.retention')}
+                placeholder={t('records.retention')}
+                style={{ width: '100%' }}
+                options={[
+                  { value: 'true', label: t('records.locked') },
+                  { value: 'false', label: t('records.unlocked') },
+                ]}
+                value={backup.locked?.toString()}
+                onChange={(locked) => onChange({ locked })}
+              />
+            </div>
           </>
         )}
-      </div>
-      <div className="bx-tools bx-record-dates">
-        <RecordDates query={query} onChange={onChange} />
-        <Button
-          type="text"
-          onClick={() => {
-            setKeyword('')
-            onReset()
-          }}
-        >
-          {t('common.reset')}
-        </Button>
+        <div className="bx-record-dates">
+          <RecordDates query={query} onChange={onChange} />
+          <Button
+            className="bx-record-reset"
+            type="text"
+            onClick={() => {
+              setKeyword('')
+              onReset()
+            }}
+          >
+            {t('common.reset')}
+          </Button>
+        </div>
         {optionsFailed && (
-          <span role="alert">
+          <span role="alert" className="bx-record-filter-error">
             {t('records.filterFailed')}{' '}
             <button type="button" className="bx-link" onClick={() => setAttempt(attempt + 1)}>
               {t('common.retry')}
