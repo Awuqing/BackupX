@@ -9,9 +9,10 @@ interface Props {
   command: string
   expiresAt?: string
   warning?: string
+  status?: React.ReactNode
 }
 
-export function InstallCommandBlock({ label, command, expiresAt, warning }: Props) {
+export function InstallCommandBlock({ label, command, expiresAt, warning, status }: Props) {
   const { t } = useTranslation()
   const [visible, setVisible] = useState(false)
   function canUse() {
@@ -34,6 +35,7 @@ export function InstallCommandBlock({ label, command, expiresAt, warning }: Prop
       <div className="bx-install-row">
         <span>{label}</span>
         <div className="bx-install-buttons">
+          {status}
           <Button
             size="small"
             type="text"

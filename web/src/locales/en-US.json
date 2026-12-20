@@ -1837,6 +1837,10 @@
     "fallback": "Embedded fallback",
     "regenerate": "Generate a new link",
     "export": "Export links ({{count}})",
-    "exportHint": "Keep the bundle private on the management host. Run (umask 077 && sh bundle.sh {{id}} > agent-{{id}}.sh) and transfer only the resulting script to that node."
+    "exportHint": "Keep the bundle private on the management host. Run (umask 077 && sh {{filename}} {{id}} > agent-{{id}}.sh) and send only the resulting script to that node.",
+    "readyCount": "{{ready}} of {{total}} links ready",
+    "issuesOnly": "Needs attention ({{count}})",
+    "failed": "Failed",
+    "instructions": "How to distribute scripts safely"
   }
 }

@@ -28,11 +28,7 @@ export function buildBatchExport(rows: BatchCommandRow[]) {
   return [
     '#!/bin/sh',
     '# BackupX · Keep this file private on the management host.',
-    '# Example: (umask 077 && sh "$0" ' +
-      active[0].nodeId +
-      ' > agent-' +
-      active[0].nodeId +
-      '.sh)',
+    `# (umask 077 && sh bundle.sh ${active[0].nodeId} > agent-${active[0].nodeId}.sh)`,
     ...active.map(
       (row) => '# ' + row.nodeId + '  ' + row.nodeName.replace(/[^\p{L}\p{N} ._@-]/gu, ' '),
     ),

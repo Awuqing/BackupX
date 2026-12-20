@@ -120,3 +120,11 @@
   overflow: auto;
   white-space: pre-wrap;
 }
+
+.bx-install-guide summary {
+  color: #1856cd;
+  cursor: pointer;
+}
+.bx-install-guide[open] summary {
+  margin-bottom: 6px;
+}
