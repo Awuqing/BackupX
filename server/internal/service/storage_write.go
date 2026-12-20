@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"backupx/server/internal/apperror"
 	"backupx/server/internal/backup"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
@@ -89,11 +90,22 @@ func (s *BackupExecutionService) planBackupUploads(ctx context.Context, task *mo
 	return plan, nil, nil
 }
 
-func (s *BackupExecutionService) uploadProvider(ctx context.Context, destination backupDestination, nodeID uint) (storage.StorageProvider, error) {
+// 配额和历史统计使用相同的记录大小。CDC 计入快照逻辑大小，与去重后新增的块大小无关。
+func checkStorageQuota(target *model.StorageTarget, used, size int64) error {
+	if target.QuotaBytes > 0 && (used < 0 || size < 0 || size > target.QuotaBytes-used) {
+		return apperror.BadRequest("BACKUP_STORAGE_QUOTA_EXCEEDED", fmt.Sprintf("超出存储目标配额（当前 %d，新增 %d，配额 %d）", used, size, target.QuotaBytes), nil)
+	}
+	return nil
+}
+
+func (s *BackupExecutionService) uploadProvider(ctx context.Context, destination backupDestination, nodeID uint, used, size int64) (storage.StorageProvider, error) {
 	if destination.err != nil {
 		return nil, destination.err
 	}
 	if err := recheckWriteTarget(ctx, s.targets, destination.target); err != nil {
+		return nil, err
+	}
+	if err := checkStorageQuota(destination.target, used, size); err != nil {
 		return nil, err
 	}
 	return storageProviderFromTarget(s.transferContext(ctx, nodeID), s.storageRegistry, s.cipher, destination.target)

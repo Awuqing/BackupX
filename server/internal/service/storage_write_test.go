@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -207,10 +208,65 @@ func TestQueuedBackupPinsAssignmentDuringPacking(t *testing.T) {
 	if err := targets.Update(ctx, target); err != nil {
 		t.Fatal(err)
 	}
-	if provider, err := s.uploadProvider(ctx, plan[0], 0); err == nil || provider != nil || !strings.Contains(err.Error(), "配置已变更") {
+	if provider, err := s.uploadProvider(ctx, plan[0], 0, 0, 1); err == nil || provider != nil || !strings.Contains(err.Error(), "配置已变更") {
 		t.Fatalf("destination changed after read: %v", err)
 	}
 	if _, _, err := s.planBackupUploads(ctx, task); err == nil || !strings.Contains(err.Error(), "配置已变更") {
 		t.Fatalf("destination changed while queued: %v", err)
+	}
+}
+
+func setStorageQuota(t *testing.T, repo repository.StorageTargetRepository, id uint, quota int64) {
+	t.Helper()
+	target, err := repo.FindByID(t.Context(), id)
+	if err != nil || target == nil {
+		t.Fatalf("target %d: %v", id, err)
+	}
+	target.QuotaBytes = quota
+	if err := repo.Update(t.Context(), target); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStorageQuotaHandlesOverflow(t *testing.T) {
+	target := &model.StorageTarget{QuotaBytes: math.MaxInt64}
+	if checkStorageQuota(target, math.MaxInt64-2, 3) == nil || checkStorageQuota(target, math.MaxInt64-2, 2) != nil {
+		t.Fatal("quota comparison exceeded int64")
+	}
+}
+
+func TestStorageQuotaIncludesPreviousAdditionalWrites(t *testing.T) {
+	for _, mode := range []string{"full", model.BackupModeRepository} {
+		t.Run(mode, func(t *testing.T) {
+			s, paths := newDualTargetTask(t)
+			ctx := t.Context()
+			task, err := s.tasks.FindByID(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task.BackupMode = mode
+			if err := s.tasks.Update(ctx, task); err != nil {
+				t.Fatal(err)
+			}
+			// 文件内容只有五字节，CDC 块和快照元数据的物理大小与配额无关。
+			if mode == model.BackupModeRepository {
+				setStorageQuota(t, s.targets, 2, 5)
+			}
+			first, err := s.RunTaskByIDSync(ctx, 1)
+			if err != nil || first.Status != "success" || first.FileSize == 0 || len(first.StorageUploadResults) != 2 || first.StorageUploadResults[1].Status != "success" {
+				t.Fatalf("first backup: %+v %v", first, err)
+			}
+			setStorageQuota(t, s.targets, 2, first.FileSize)
+			next, err := s.RunTaskByIDSync(ctx, 1)
+			if err != nil || next.Status != "success" || len(next.StorageUploadResults) != 2 || !strings.Contains(next.StorageUploadResults[1].Error, "配额") {
+				t.Fatalf("second backup: %+v %v", next, err)
+			}
+			if _, err := os.Stat(filepath.Join(paths[1], filepath.FromSlash(next.StoragePath))); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unexpected second write: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(paths[1], filepath.FromSlash(first.StoragePath))); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

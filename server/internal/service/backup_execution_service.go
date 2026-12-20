@@ -727,7 +727,7 @@ func (s *BackupExecutionService) executeRepositoryTask(ctx context.Context, task
 		target := destination.target
 		targetID, targetName := target.ID, target.Name
 		unlock := s.acquireRepositoryLock(targetID)
-		provider, resolveErr := s.uploadProvider(ctx, destination, task.NodeID)
+		provider, resolveErr := s.uploadProvider(ctx, destination, task.NodeID, storageUsage[targetID], plan.LogicalSize)
 		if resolveErr != nil {
 			unlock()
 			result.uploadResults = append(result.uploadResults, StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: resolveErr.Error()})
@@ -735,20 +735,6 @@ func (s *BackupExecutionService) executeRepositoryTask(ctx context.Context, task
 			continue
 		}
 		logger.Infof("同步 CDC 仓库到存储目标：%s", targetName)
-		estimatedSize, estimateErr := store.EstimateUploadSize(ctx, provider, plan)
-		if estimateErr != nil {
-			unlock()
-			result.uploadResults = append(result.uploadResults, StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: estimateErr.Error()})
-			failures = append(failures, fmt.Sprintf("%s: %v", targetName, estimateErr))
-			continue
-		}
-		if target.QuotaBytes > 0 && storageUsage[targetID]+estimatedSize > target.QuotaBytes {
-			unlock()
-			message := fmt.Sprintf("超出存储目标配额（%d + 预计 %d > %d）", storageUsage[targetID], estimatedSize, target.QuotaBytes)
-			result.uploadResults = append(result.uploadResults, StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: message})
-			failures = append(failures, fmt.Sprintf("%s: %s", targetName, message))
-			continue
-		}
 		if err := recheckWriteTarget(ctx, s.targets, target); err != nil {
 			unlock()
 			result.uploadResults = append(result.uploadResults, StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: err.Error()})
@@ -1088,21 +1074,11 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			defer wg.Done()
 			target := destination.target
 			targetID, targetName := target.ID, target.Name
-			provider, resolveErr := s.uploadProvider(ctx, destination, task.NodeID)
+			provider, resolveErr := s.uploadProvider(ctx, destination, task.NodeID, storageUsage[targetID], fileSize)
 			if resolveErr != nil {
 				uploadResults[index] = StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: resolveErr.Error()}
-				logger.Warnf("存储目标 %s 创建客户端失败：%v", targetName, resolveErr)
+				logger.Warnf("存储目标 %s 无法写入：%v", targetName, resolveErr)
 				return
-			}
-			// 软限额校验：QuotaBytes > 0 时，已累计 + 本次 > 配额 → 拒绝上传
-			if target.QuotaBytes > 0 {
-				currentUsed := storageUsage[targetID]
-				if currentUsed+fileSize > target.QuotaBytes {
-					quotaMsg := fmt.Sprintf("超出存储目标 %s 的配额（%d + %d > %d）", targetName, currentUsed, fileSize, target.QuotaBytes)
-					uploadResults[index] = StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: quotaMsg}
-					logger.Warnf("%s", quotaMsg)
-					return
-				}
 			}
 			logger.Infof("开始上传备份到存储目标：%s", targetName)
 			// 上传级重试：最多 3 次，等待时间随 context 取消及时退出。

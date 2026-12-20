@@ -379,33 +379,6 @@ func (s *RepositoryStore) Upload(ctx context.Context, provider storage.StoragePr
 	}, nil
 }
 
-// EstimateUploadSize returns a target-aware soft-quota estimate. Existing
-// chunks are excluded so a nearly full repository can still accept a snapshot
-// that is almost entirely deduplicated.
-func (s *RepositoryStore) EstimateUploadSize(ctx context.Context, provider storage.StorageProvider, plan *RepositoryPlan) (int64, error) {
-	if provider == nil || plan == nil {
-		return 0, fmt.Errorf("repository provider and plan are required")
-	}
-	locations, err := s.loadIndex(ctx, provider)
-	if err != nil {
-		return 0, err
-	}
-	snapshotBytes, err := s.encodeSnapshot(plan.snapshot)
-	if err != nil {
-		return 0, err
-	}
-	estimate := int64(len(snapshotBytes))
-	for _, chunkID := range plan.chunkOrder {
-		if _, exists := locations[chunkID]; exists {
-			continue
-		}
-		// Compression generally lowers this value. The small allowance covers
-		// encryption tags and index metadata while keeping the check conservative.
-		estimate += plan.chunks[chunkID].Size + 256
-	}
-	return estimate, nil
-}
-
 func (s *RepositoryStore) Restore(ctx context.Context, provider storage.StorageProvider, snapshotKey, expectedChecksum string, task TaskSpec, writer LogWriter) (err error) {
 	if writer == nil {
 		writer = NopLogWriter{}
