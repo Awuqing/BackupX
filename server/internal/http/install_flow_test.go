@@ -513,12 +513,18 @@ func TestInstallFlowComposeModeMismatch(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for mode mismatch, got %d: %s", rec.Code, rec.Body.String())
 	}
+	if rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Fatal("failed request must protect an unused link")
+	}
 	// systemd token 未被消费（Peek 不消费）→ 应仍可通过 /install/:token 消费成功
 	req2 := httptest.NewRequest(http.MethodGet, "/install/"+genResp.Data.InstallToken, nil)
 	rec2 := httptest.NewRecorder()
 	router.ServeHTTP(rec2, req2)
 	if rec2.Code != 200 {
 		t.Fatalf("original script fetch should still work: %d %s", rec2.Code, rec2.Body.String())
+	}
+	if rec2.Header().Get("Cache-Control") != "no-store" || rec2.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Fatal("script response must not disclose the installation URL")
 	}
 }
 
