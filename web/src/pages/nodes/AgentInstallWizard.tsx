@@ -119,9 +119,6 @@ export function AgentInstallWizard({
         const result = await deployFlow.submitNewNodes(review.names, installInput)
         if (!mountedRef.current) return
         setBatchRows(toBatchRows(result.rows))
-        if (result.status === 'partialFailed') {
-          Message.warning(t('deploy.partial'))
-        }
       }
       if (!mountedRef.current) return
       setStep(2)
@@ -145,7 +142,6 @@ export function AgentInstallWizard({
       if (row.status === 'ready' && row.installToken) {
         setSingleToken(row.installToken)
       } else {
-        Message.error(row.errorMessage || t('deploy.linkFailed'))
       }
     } catch (e) {
       if (mountedRef.current) Message.error(resolveErrorMessage(e, t('deploy.linkFailed')))
@@ -170,11 +166,6 @@ export function AgentInstallWizard({
       setBatchRows((rows) =>
         rows.map((item) => (item.nodeId === row.nodeId ? toBatchRows([next])[0] : item)),
       )
-      if (next.status === 'ready') {
-        Message.success(t('deploy.renewed', { name: row.nodeName }))
-      } else {
-        Message.error(next.errorMessage || t('deploy.linkFailed'))
-      }
     } catch (e) {
       if (mountedRef.current) Message.error(resolveErrorMessage(e, t('deploy.linkFailed')))
     } finally {
@@ -195,6 +186,11 @@ export function AgentInstallWizard({
   // fixedNode 路径下步骤只有 2 步（部署参数 + 安装命令），step 值从 1 开始，
   // Arco Steps.current 从 1 开始。
   const stepsCurrent = fixedNode ? step : step + 1
+  const steps = [
+    ...(!fixedNode ? [t('deploy.stepNames')] : []),
+    t('deploy.stepOptions'),
+    t('deploy.stepResult'),
+  ]
 
   return (
     <Modal
@@ -219,7 +215,7 @@ export function AgentInstallWizard({
                 </Button>
               ) : (
                 <Button type="primary" onClick={handleGenerate} loading={submitting}>
-                  {t('nodes.install')}
+                  {t('deploy.generate')}
                 </Button>
               )}
             </>
@@ -237,11 +233,19 @@ export function AgentInstallWizard({
       unmountOnExit
     >
       <div ref={start}>
-        <Steps current={stepsCurrent} size="small" style={{ marginBottom: 24 }}>
-          {!fixedNode && <Step title={t('deploy.stepNames')} />}
-          <Step title={t('deploy.stepOptions')} />
-          <Step title={t('deploy.stepResult')} />
-        </Steps>
+        <div className="bx-install-steps">
+          <Steps current={stepsCurrent} size="small">
+            {steps.map((title) => (
+              <Step key={title} title={title} />
+            ))}
+          </Steps>
+        </div>
+        <div className="bx-install-stage" aria-live="polite">
+          <span aria-current="step">
+            {stepsCurrent} / {steps.length} · {steps[stepsCurrent - 1]}
+          </span>
+          <progress aria-label={steps[stepsCurrent - 1]} value={stepsCurrent} max={steps.length} />
+        </div>
         {step === 1 && !fixedNode && (
           <div className="bx-install-selection">
             {mode === 'single'
@@ -321,7 +325,6 @@ export function AgentInstallWizard({
     setSingleNodeInfo(null)
     setSingleToken(null)
     setBatchRows(toBatchRows(rows))
-    Message.error(row.errorMessage || t('deploy.linkFailed'))
   }
 }
 

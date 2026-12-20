@@ -1855,8 +1855,6 @@
     "linkFailed": "生成安装命令失败",
     "invalidVersion": "请输入有效的 Agent 发布标签，例如 v2.6.0",
     "invalidDocker": "请输入有效的 Docker 镜像标签，例如 v2.6.0",
-    "partial": "部分安装命令生成失败，可在清单中重试。",
-    "renewed": "已为「{{name}}」重新生成安装命令",
     "installAt": "为「{{name}}」生成安装命令",
     "back": "上一步",
     "next": "下一步",
@@ -1896,6 +1894,7 @@
     "missingNetwork": "请至少填写 Agent 连接地址、代理 URL 或私有 CA 路径",
     "invalidUrl": "请使用完整的 HTTP(S) 地址，去除凭据、查询参数、片段和特殊字符。",
     "invalidProxy": "请使用无凭据和路径的 HTTP、HTTPS、SOCKS5 或 SOCKS5H 代理地址。",
-    "invalidCa": "请填写不含空格或相对目录的绝对路径，最多 512 个字符。"
+    "invalidCa": "请填写不含空格或相对目录的绝对路径，最多 512 个字符。",
+    "generate": "生成安装命令"
   }
 }

@@ -1855,8 +1855,6 @@
     "linkFailed": "Could not generate the install command.",
     "invalidVersion": "Enter a valid Agent release tag, such as v2.6.0.",
     "invalidDocker": "Enter a valid Docker image tag, such as v2.6.0.",
-    "partial": "Some links failed. Retry those nodes in the list.",
-    "renewed": "New command created for {{name}}.",
     "installAt": "Install on {{name}}",
     "back": "Back",
     "next": "Next",
@@ -1867,7 +1865,7 @@
     "batchCount": "Create a separate install command for each of {{count}} new nodes",
     "mode": "Install mode",
     "dockerHint": "Docker selects the image architecture. Only mounted paths are visible. Mount sources read-only and allow writes to a separate restore directory.",
-    "foreground": "Foreground",
+    "foreground": "Debug",
     "arch": "Architecture",
     "auto": "Detect with uname -m",
     "version": "Agent release",
@@ -1896,6 +1894,7 @@
     "missingNetwork": "Specify the Master URL, a proxy URL or a private CA file.",
     "invalidUrl": "Use a complete HTTP(S) URL without credentials, query, fragment or shell characters.",
     "invalidProxy": "Use an HTTP, HTTPS, SOCKS5 or SOCKS5H proxy without credentials or a path.",
-    "invalidCa": "Use an absolute file path without spaces or relative segments, up to 512 characters."
+    "invalidCa": "Use an absolute file path without spaces or relative segments, up to 512 characters.",
+    "generate": "Generate"
   }
 }

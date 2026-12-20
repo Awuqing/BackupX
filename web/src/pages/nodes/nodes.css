@@ -147,3 +147,29 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.bx-install-steps {
+  margin-bottom: 24px;
+}
+.bx-install-stage {
+  display: none;
+}
+@media (max-width: 480px) {
+  .bx-install-steps {
+    display: none;
+  }
+  .bx-install-stage {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 18px;
+    color: var(--bx-muted);
+    font-size: 13px;
+  }
+  .bx-install-stage progress {
+    width: 0;
+    flex: 1;
+    height: 6px;
+    accent-color: var(--color-primary-6);
+  }
+}

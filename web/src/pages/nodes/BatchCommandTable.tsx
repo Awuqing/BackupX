@@ -40,7 +40,9 @@ export function BatchCommandTable({ rows, onRetryNode, retrying }: Props) {
   return (
     <div className="bx-install-result">
       <div className="bx-install-row">
-        <span>{t('deploy.readyCount', { ready: ready.size, total: rows.length })}</span>
+        <span role="status">
+          {t('deploy.readyCount', { ready: ready.size, total: rows.length })}
+        </span>
         {needsAttention > 0 && needsAttention < rows.length && (
           <Checkbox checked={filter} onChange={setIssuesOnly}>
             {t('deploy.issuesOnly', { count: needsAttention })}
@@ -93,7 +95,9 @@ export function BatchCommandTable({ rows, onRetryNode, retrying }: Props) {
               </div>
             </div>
             {failed && row.errorMessage && (
-              <div className="bx-install-warning">{row.errorMessage}</div>
+              <div role="alert" className="bx-install-warning">
+                {row.errorMessage}
+              </div>
             )}
           </div>
         )
