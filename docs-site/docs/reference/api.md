@@ -92,12 +92,20 @@ Use an interactive JWT for account security. Once the password is accepted, `AUT
 | `GET` | `/api/storage-targets/google-drive/callback` | Operator | Legacy signed-in callback. Prefer `POST /complete` |
 | `GET` | `/api/storage-targets/:id` | Auth | Read a target |
 | `PUT` | `/api/storage-targets/:id` | Operator | Update a target |
+| `GET` | `/api/storage-targets/:id/delete-preview` | Operator | Check dependencies before removing a target |
 | `DELETE` | `/api/storage-targets/:id` | Operator | Delete a target |
 | `PUT` | `/api/storage-targets/:id/star` | Operator | Toggle favorite state |
 | `POST` | `/api/storage-targets/:id/test` | Operator | Test a saved target |
 | `POST` | `/api/storage-targets/:id/test-draft` | Operator | Test edits without saving the settings or test result |
-| `GET` | `/api/storage-targets/:id/usage` | Auth | Read recorded usage |
+| `GET` | `/api/storage-targets/:id/capacity` | Auth | Query physical capacity only |
+| `GET` | `/api/storage-targets/:id/usage` | Auth | Read recorded usage and capacity |
 | `GET` | `/api/storage-targets/:id/google-drive/profile` | Auth | Read the connected Google Drive profile |
+
+### Usage and removal
+
+Use `GET /api/storage-targets?includeUsage=true` for all local totals in a single request. Each target includes `recorded` with `recordCount` (all primary records), `additionalCount`, `replicaCount`, `primaryBytes`, `additionalBytes`, `replicaBytes` and `totalSize`. Each backup counts once per target. The single-target `/usage` response returns these fields at the top level. The optional `diskUsage` and `capacityError` fields come from the capacity probe. Disabled targets skip that probe.
+
+Before deletion, read `/:id/delete-preview`. Inspect `canDelete`, `taskCount`, `primaryCount`, `additionalCount`, `replicaCount` and `runningCount`. Check `detachedCount` separately for historical copies whose original backup records have been removed. Pass the URL-encoded `updatedAt` from the preview as `expectedUpdatedAt` on `DELETE /api/storage-targets/:id`. A configuration change or new dependency returns HTTP 409. Refresh the preview before retrying. Deletion only removes the local configuration.
 
 ### Storage credentials and authorization
 
@@ -188,6 +196,7 @@ The four `/records/page` endpoints return `data.items`, `counts`, `total`, `page
 - `page` starts at 1. `pageSize` defaults to 20 and accepts 1–100.
 - Filter by `taskId`, `status` (`running`, `success`, `failed`) and inclusive RFC 3339 start times `dateFrom` and `dateTo`. Counts ignore only the status filter.
 - Backups accept `locked`, `storageTargetId`, `backupKind` (`full`, `differential`, `repository`, `binlog`) and literal `q` up to 128 characters for filename, checksum or error text.
+- On `/api/backup/records/page`, `storageTargetId` selects the primary destination. `additionalTargetId` selects successful direct writes to another destination. For asynchronous copies, use `/api/replication/records/page?destTargetId=2`.
 - Use `partial=true` on the backup page to find successful jobs with both successful and failed direct writes. Omit `status` or use `success`. List, dashboard and detail responses expose `uploadedTargets` and `failedTargets` when nonzero. Older records may lack this information. Open the detail for the errors in `storageUploadResults`. Asynchronous replicas have their own history.
 - The other three lists accept `backupRecordId`. Restores also accept `nodeId` (0 for Master). Replications accept `destTargetId`.
 

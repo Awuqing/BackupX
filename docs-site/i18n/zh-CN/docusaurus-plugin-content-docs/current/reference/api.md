@@ -92,12 +92,20 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 | `GET` | `/api/storage-targets/google-drive/callback` | 运维 | 兼容旧版回调，建议改用 `POST /complete` |
 | `GET` | `/api/storage-targets/:id` | 已认证 | 读取目标 |
 | `PUT` | `/api/storage-targets/:id` | 运维 | 更新目标 |
+| `GET` | `/api/storage-targets/:id/delete-preview` | 运维 | 查看删除目标前的关联检查 |
 | `DELETE` | `/api/storage-targets/:id` | 运维 | 删除目标 |
 | `PUT` | `/api/storage-targets/:id/star` | 运维 | 切换收藏 |
 | `POST` | `/api/storage-targets/:id/test` | 运维 | 测试已保存目标 |
 | `POST` | `/api/storage-targets/:id/test-draft` | 运维 | 测试当前修改，不覆盖已有配置和测试状态 |
-| `GET` | `/api/storage-targets/:id/usage` | 已认证 | 读取已记录用量 |
+| `GET` | `/api/storage-targets/:id/capacity` | 已认证 | 单独查询物理容量 |
+| `GET` | `/api/storage-targets/:id/usage` | 已认证 | 读取已记录用量与物理容量 |
 | `GET` | `/api/storage-targets/:id/google-drive/profile` | 已认证 | 读取已连接 Google Drive 账号 |
+
+### 用量与删除检查
+
+一次请求 `GET /api/storage-targets?includeUsage=true` 可读取全部目标的本地统计。每个目标的 `recorded` 包含 `recordCount`（所有主存储记录数）、`additionalCount`、`replicaCount`、`primaryBytes`、`additionalBytes`、`replicaBytes` 和 `totalSize`。同一份备份在同一目标只计一次。单目标 `/usage` 直接返回这些字段。容量探测另提供可选的 `diskUsage` 和 `capacityError`。停用目标跳过探测。
+
+删除前先读取 `/:id/delete-preview`，检查 `canDelete`、`taskCount`、`primaryCount`、`additionalCount`、`replicaCount` 和 `runningCount`。另请核对 `detachedCount`，它统计原备份记录已清理的历史副本。将预览中的 `updatedAt` 原样做 URL 编码，作为 `DELETE /api/storage-targets/:id` 的查询参数 `expectedUpdatedAt`。配置改变或新增依赖会返回 HTTP 409，需重新预览。删除仅移除本地配置。
 
 ### 存储凭据与授权
 
@@ -188,6 +196,7 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 - `page` 从 1 开始。`pageSize` 默认 20，范围 1 至 100。
 - 支持 `taskId`、`status`（`running`、`success`、`failed`）和 RFC 3339 格式的开始时间范围 `dateFrom`、`dateTo`，含两端。各状态计数仅忽略状态筛选。
 - 备份还支持 `locked`、`storageTargetId`、`backupKind`（`full`、`differential`、`repository`、`binlog`），以及最多 128 字的 `q`，按字面匹配文件名、校验值或错误信息。
+- `/api/backup/records/page` 的 `storageTargetId` 筛选主存储，`additionalTargetId` 筛选成功写入的其他直写目标。异步副本请查询 `/api/replication/records/page?destTargetId=2`。
 - 备份分页可用 `partial=true` 查找直写目标有成功也有失败的记录。此时 `status` 留空或传 `success`。列表、仪表盘和详情会返回非零的 `uploadedTargets` 与 `failedTargets`。旧记录可能没有这些数据。各目标的失败原因见详情中的 `storageUploadResults`。异步副本仍单独统计。
 - 其他三类记录可按 `backupRecordId` 查询。恢复支持 `nodeId`，0 表示 Master。复制支持 `destTargetId`。
 
