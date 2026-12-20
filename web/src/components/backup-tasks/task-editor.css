@@ -71,3 +71,15 @@
     white-space: normal;
   }
 }
+
+.bx-task-policy-narrow {
+  display: none;
+}
+@media (max-width: 380px) {
+  .bx-task-policy-narrow {
+    display: inline;
+  }
+  .bx-task-policy-wide {
+    display: none;
+  }
+}

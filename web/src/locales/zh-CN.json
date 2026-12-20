@@ -1587,7 +1587,8 @@
     "multiTarget": "多目标直写",
     "selectedCount": "已选 {{count}} 项",
     "independent": "独立任务",
-    "everyFailure": "每次失败"
+    "everyFailure": "每次失败",
+    "policyShort": "策略"
   },
   "databasePicker": {
     "placeholder": "数据库名称（多个以逗号分隔）",

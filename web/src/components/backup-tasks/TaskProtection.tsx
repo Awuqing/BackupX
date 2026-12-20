@@ -101,7 +101,6 @@ export function TaskProtection({
         ) : null}
       </div>
       <div className="bx-task-pair">
-        {' '}
         <div>
           <Typography.Text>{t('backup.compression')}</Typography.Text>
           <Select

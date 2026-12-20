@@ -1587,7 +1587,8 @@
     "multiTarget": "Multiple destinations",
     "selectedCount": "{{count}} selected",
     "independent": "Independent",
-    "everyFailure": "Every failure"
+    "everyFailure": "Every failure",
+    "policyShort": "Policy"
   },
   "databasePicker": {
     "placeholder": "Database names, separated by commas",

@@ -935,7 +935,14 @@ export function BackupTaskFormDrawer({
         <Steps current={currentStep + 1} size="small">
           <Steps.Step title={t('taskForm.basics')} />
           <Steps.Step title={t('taskForm.source')} />
-          <Steps.Step title={t('taskForm.policy')} />
+          <Steps.Step
+            title={
+              <>
+                <span className="bx-task-policy-wide">{t('taskForm.policy')}</span>
+                <span className="bx-task-policy-narrow">{t('taskForm.policyShort')}</span>
+              </>
+            }
+          />
         </Steps>
       </div>
       {currentStep === 0 ? renderBasicStep() : null}
