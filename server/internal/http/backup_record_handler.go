@@ -83,6 +83,14 @@ func (h *BackupRecordHandler) Page(c *gin.Context) {
 		}
 		filter.StorageTargetID = &id
 	}
+	if raw := c.Query("additionalTargetId"); raw != "" {
+		id, ok := parseUintString(raw)
+		if !ok || id == 0 {
+			invalid("additionalTargetId 不合法")
+			return
+		}
+		filter.AdditionalTargetID = &id
+	}
 	if raw := c.Query("locked"); raw != "" {
 		locked, err := strconv.ParseBool(raw)
 		if err != nil {

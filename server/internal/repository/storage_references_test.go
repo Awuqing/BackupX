@@ -42,6 +42,21 @@ func TestStorageReferencesIncludeHistoricalWritesAndActiveOperations(t *testing.
 	insert(&model.ReplicationRecord{BackupRecordID: 5, SourceTargetID: 2, DestTargetID: 1, Status: "running"})
 	insert(&model.RestoreRecord{BackupRecordID: 3, SourceTargetID: 1, Status: "running"})
 	insert(&model.RestoreRecord{BackupRecordID: 3, SourceTargetID: 1, Status: "success"})
+	// 预览和页面跳转必须找到完全相同的记录，即使有重复的目标编号。
+	records := NewBackupRecordRepository(s.db)
+	filter := BackupRecordListOptions{AdditionalTargetID: &item.ID, SummaryOnly: true, Limit: 1}
+	matches, err := records.List(ctx, filter)
+	if err != nil || len(matches) != 1 || matches[0].ID != 2 {
+		t.Fatalf("additional writes: %d %v", len(matches), err)
+	}
+	counts, err := records.CountByStatus(ctx, filter)
+	if err != nil || counts["success"] != 1 {
+		t.Fatalf("status counts: %v %v", counts, err)
+	}
+	filter.StorageTargetID = &item.ID
+	if matches, err := records.List(ctx, filter); err != nil || len(matches) != 0 {
+		t.Fatal("primary included as additional copy")
+	}
 	want := StorageReferences{ID: 1, Name: item.Name, UpdatedAt: item.UpdatedAt, TaskCount: 3, PrimaryCount: 1, AdditionalCount: 1, ReplicaCount: 1, RunningCount: 2, DetachedCount: 1}
 	got, err := s.References(ctx, 1)
 	if err != nil || got == nil {

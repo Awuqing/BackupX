@@ -10,19 +10,20 @@ import (
 )
 
 type BackupRecordListOptions struct {
-	RecordID        *uint
-	TaskID          *uint
-	StorageTargetID *uint
-	Locked          *bool
-	PartialOnly     bool
-	BackupKind      string
-	Query           string
-	SummaryOnly     bool
-	Status          string
-	DateFrom        *time.Time
-	DateTo          *time.Time
-	Limit           int
-	Offset          int
+	RecordID           *uint
+	TaskID             *uint
+	StorageTargetID    *uint
+	AdditionalTargetID *uint
+	Locked             *bool
+	PartialOnly        bool
+	BackupKind         string
+	Query              string
+	SummaryOnly        bool
+	Status             string
+	DateFrom           *time.Time
+	DateTo             *time.Time
+	Limit              int
+	Offset             int
 }
 
 type BackupTimelinePoint struct {
@@ -99,6 +100,9 @@ func (r *GormBackupRecordRepository) filteredRecords(ctx context.Context, option
 	}
 	if options.StorageTargetID != nil {
 		query = query.Where("storage_target_id = ?", *options.StorageTargetID)
+	}
+	if options.AdditionalTargetID != nil {
+		query = query.Where(successfulAdditionalUpload, storageReferenceArgs(*options.AdditionalTargetID))
 	}
 	if options.Locked != nil {
 		query = query.Where("locked = ?", *options.Locked)
