@@ -33,11 +33,6 @@ type BackupTimelinePoint struct {
 	Failed  int64  `json:"failed"`
 }
 
-type BackupStorageUsageItem struct {
-	StorageTargetID uint  `json:"storageTargetId"`
-	TotalSize       int64 `json:"totalSize"`
-}
-
 type NodeRunTotals struct {
 	NodeID          uint
 	Total           int
@@ -76,6 +71,7 @@ type BackupRecordRepository interface {
 	SumFileSize(context.Context) (int64, error)
 	TimelineSince(context.Context, time.Time) ([]BackupTimelinePoint, error)
 	StorageUsage(context.Context) ([]BackupStorageUsageItem, error)
+	TargetStorageUsage(context.Context, uint, uint) (BackupStorageUsageItem, error)
 	TargetRecordUsage(context.Context, uint) (count int64, size int64, err error)
 	NodeRunsSince(context.Context, time.Time) ([]NodeRunTotals, error)
 	RunningNodeCounts(context.Context) (map[uint]int64, error)
@@ -490,12 +486,4 @@ func (r *GormBackupRecordRepository) TargetRecordUsage(ctx context.Context, id u
 		return 0, 0, err
 	}
 	return usage.Total, usage.Size, nil
-}
-
-func (r *GormBackupRecordRepository) StorageUsage(ctx context.Context) ([]BackupStorageUsageItem, error) {
-	var items []BackupStorageUsageItem
-	if err := r.db.WithContext(ctx).Model(&model.BackupRecord{}).Select("storage_target_id, COALESCE(SUM(file_size), 0) AS total_size").Group("storage_target_id").Order("storage_target_id asc").Scan(&items).Error; err != nil {
-		return nil, err
-	}
-	return items, nil
 }
