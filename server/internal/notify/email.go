@@ -28,8 +28,8 @@ type smtpSettings struct {
 	port       int
 	username   string
 	password   string
-	from       string
-	recipients []string
+	from       *mail.Address
+	recipients []*mail.Address
 }
 
 // 信封和信头使用同一组经解析的裸邮箱，配置中不接受额外地址、显示名和控制字符。
@@ -46,12 +46,12 @@ func parseSMTPSettings(config map[string]any) (smtpSettings, error) {
 	if strings.IndexFunc(from, unicode.IsControl) >= 0 || strings.IndexFunc(to, unicode.IsControl) >= 0 {
 		return smtpSettings{}, errors.New("control character in email address")
 	}
-	parse := func(value string) (string, error) {
+	parse := func(value string) (*mail.Address, error) {
 		addr, err := mail.ParseAddress(value)
-		if err != nil || addr.Address != value || len(value) > 254 {
-			return "", errors.New("expected a single email address")
+		if err != nil || addr.Address != value || sanitizeHeaderValue(value) != value || len(value) > 254 {
+			return nil, errors.New("expected a single email address")
 		}
-		return addr.Address, nil
+		return addr, nil
 	}
 	var err error
 	settings.from, err = parse(strings.TrimSpace(from))
@@ -142,11 +142,11 @@ func sendSMTP(ctx context.Context, conn net.Conn, settings smtpSettings, message
 			return fmt.Errorf("smtp auth: %w", err)
 		}
 	}
-	if err := client.Mail(settings.from); err != nil {
+	if err := client.Mail(settings.from.Address); err != nil {
 		return fmt.Errorf("smtp from: %w", err)
 	}
 	for _, to := range settings.recipients {
-		if err := client.Rcpt(to); err != nil {
+		if err := client.Rcpt(to.Address); err != nil {
 			return fmt.Errorf("smtp recipient: %w", err)
 		}
 	}
@@ -166,9 +166,14 @@ func sendSMTP(ctx context.Context, conn net.Conn, settings smtpSettings, message
 // 标题按 RFC 2047 编码，正文独立采用 MIME Base64，每行不超过 76 个字符。
 func (s smtpSettings) buildRawMessage(message Message) []byte {
 	subject := mime.BEncoding.Encode("UTF-8", sanitizeHeaderValue(message.Title))
+	// SMTP 信封使用裸地址。信头由 net/mail 独立序列化，禁止配置片段成为信头语法。
+	recipients := make([]string, 0, len(s.recipients))
+	for _, address := range s.recipients {
+		recipients = append(recipients, sanitizeHeaderValue(address.String()))
+	}
 	headers := []string{
-		"From: " + s.from,
-		"To: " + strings.Join(s.recipients, ",\r\n "),
+		"From: " + sanitizeHeaderValue(s.from.String()),
+		"To: " + strings.Join(recipients, ",\r\n "),
 		"Subject: " + strings.ReplaceAll(subject, "?= =?", "?=\r\n =?"),
 		"MIME-Version: 1.0",
 		"Content-Type: text/plain; charset=UTF-8",

@@ -40,6 +40,17 @@ func TestBuildRawMessageStripsHeaderInjection(t *testing.T) {
 	if len(headers) != 6 || headers.Get("Bcc") != "" {
 		t.Fatalf("unexpected headers: %v", headers)
 	}
+	for key, want := range map[string][]string{"From": {"from@example.org"}, "To": {"a@example.org", "b@example.org"}} {
+		list, err := headers.AddressList(key)
+		if err != nil || len(list) != len(want) {
+			t.Fatalf("invalid %s: %v, %v", key, list, err)
+		}
+		for i, address := range list {
+			if address.Address != want[i] || address.Name != "" {
+				t.Errorf("unexpected %s address: %v", key, address)
+			}
+		}
+	}
 	if body != msg.Body {
 		t.Fatalf("body mismatch: %q", body)
 	}
@@ -60,7 +71,7 @@ func TestBuildRawMessageStripsHeaderInjection(t *testing.T) {
 
 func TestSMTPRejectsMalformedAddresses(t *testing.T) {
 	for _, field := range []string{"from", "to"} {
-		for _, bad := range []string{"ops", "ops@example.org\r\n", "ops@example.org\nother@example.org", "Name <ops@example.org>", "ops\x00@example.org"} {
+		for _, bad := range []string{"ops", "ops@example.org\r\n", "ops@example.org\nother@example.org", "Name <ops@example.org>", "ops\x00@example.org", "ops\u2028@example.org"} {
 			config := smtpConfig(587)
 			config[field] = bad
 			if err := NewEmailNotifier().Validate(config); err == nil {

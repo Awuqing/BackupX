@@ -132,7 +132,7 @@ func TestSMTPDeliveryAndNegotiation(t *testing.T) {
 				t.Fatal(err)
 			}
 			headers, body := decodeSMTPMessage(t, data)
-			if body != "hello\n.line two" || headers.Get("To") != "a@example.org, b@example.org" || headers.Get("From") != "from@example.org" {
+			if body != "hello\n.line two" || headers.Get("To") != "<a@example.org>, <b@example.org>" || headers.Get("From") != "<from@example.org>" {
 				t.Fatalf("SMTP message: %v %q", headers, body)
 			}
 			if scenario == "wait-data" {
