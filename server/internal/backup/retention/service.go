@@ -45,6 +45,7 @@ type recordStore interface {
 	TryRemove(uint) func()
 	ListSuccessfulByTask(context.Context, uint) ([]model.BackupRecord, error)
 	CanRemove(context.Context, uint) (bool, error)
+	SharedArchiveTargets(context.Context) (map[uint]uint, error)
 	CountDependentDifferentials(context.Context, uint) (int64, error)
 	Delete(context.Context, uint) error
 }
@@ -87,8 +88,14 @@ func (s *Service) cleanup(ctx context.Context, task *model.BackupTask, resolvePr
 	if err != nil {
 		return nil, fmt.Errorf("list successful records: %w", err)
 	}
-	candidates, _ := policyCandidates(records, task, s.now())
+	candidates, preview, err := s.policyCandidates(ctx, records, task)
+	if err != nil {
+		return nil, fmt.Errorf("check shared archives: %w", err)
+	}
 	result := &CleanupResult{}
+	if preview.ProtectedShared > 0 {
+		result.Warnings = append(result.Warnings, fmt.Sprintf("已跳过 %d 条路径冲突的备份，请核对归档和副本", preview.ProtectedShared))
+	}
 	repositoryProviders := make(map[uint]storage.StorageProvider)
 	touchedProviders := make(map[uint]storage.StorageProvider)
 	cleanupRecord := func(record model.BackupRecord) {

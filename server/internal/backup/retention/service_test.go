@@ -12,11 +12,17 @@ import (
 )
 
 type fakeRecordRepository struct {
-	claimed    uint
-	busy       uint
-	records    []model.BackupRecord
-	deleted    []uint
-	deleteErrs map[uint]error
+	shared      map[uint]uint
+	conflictErr error
+	claimed     uint
+	busy        uint
+	records     []model.BackupRecord
+	deleted     []uint
+	deleteErrs  map[uint]error
+}
+
+func (r *fakeRecordRepository) SharedArchiveTargets(context.Context) (map[uint]uint, error) {
+	return r.shared, r.conflictErr
 }
 
 func (r *fakeRecordRepository) TryRemove(id uint) func() {
@@ -331,5 +337,35 @@ func TestCleanupLeavesAgentDiskAloneAfterMovingTaskToMaster(t *testing.T) {
 	result, err := NewService(repo).CleanupProviders(context.Background(), &model.BackupTask{ID: 1, MaxBackups: 1}, map[uint]storage.StorageProvider{11: provider})
 	if err != nil || len(result.Warnings) != 1 || len(provider.deleted) != 1 || provider.deleted[0] != "relay" || len(repo.deleted) != 1 || repo.deleted[0] != 1 {
 		t.Fatalf("unexpected cleanup: %+v, %v, %v", result, provider.deleted, err)
+	}
+}
+
+func TestSharedDifferentialProtectsItsBaseDuringPreviewAndCleanup(t *testing.T) {
+	now := time.Now().UTC()
+	old := now.Add(-10 * 24 * time.Hour)
+	store := &fakeRecordRepository{shared: map[uint]uint{2: 3}, records: []model.BackupRecord{
+		{ID: 4, TaskID: 1, StoragePath: "recent", CompletedAt: &now},
+		{ID: 3, TaskID: 1, StoragePath: "expired", CompletedAt: &old},
+		{ID: 2, TaskID: 1, StoragePath: "shared", CompletedAt: &old, BackupKind: model.BackupKindDifferential, BaseRecordID: 1},
+		{ID: 1, TaskID: 1, StoragePath: "base", CompletedAt: &old, BackupKind: model.BackupKindFull},
+	}}
+	service := NewService(store)
+	provider := &fakeProvider{}
+	task := &model.BackupTask{ID: 1, RetentionDays: 1}
+	store.conflictErr = fmt.Errorf("unavailable")
+	if _, err := service.Preview(t.Context(), task); err == nil {
+		t.Fatal("preview ignored unavailable ownership")
+	}
+	if _, err := service.Cleanup(t.Context(), task, provider); err == nil || len(provider.deleted) > 0 {
+		t.Fatalf("cleaned without ownership: %v", err)
+	}
+	store.conflictErr = nil
+	preview, err := service.Preview(t.Context(), task)
+	if err != nil || preview.Candidates != 1 || preview.ProtectedBases != 1 || preview.ProtectedShared != 1 || preview.OldestIDs[0] != 3 {
+		t.Fatalf("unexpected preview: %+v %v", preview, err)
+	}
+	result, err := service.Cleanup(t.Context(), task, provider)
+	if err != nil || result.DeletedRecords != 1 || len(result.Warnings) != 1 || len(provider.deleted) != 1 || provider.deleted[0] != "expired" {
+		t.Fatalf("cleanup: %+v deleted %v err %v", result, provider.deleted, err)
 	}
 }
