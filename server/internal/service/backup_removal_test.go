@@ -107,6 +107,10 @@ func TestDeletePreservesEveryCopyAndTaskWhenAnotherRecordUsesTheSameObject(t *te
 	}
 	tasks := NewBackupTaskService(s.tasks, s.targets, s.cipher)
 	tasks.SetExecutionService(s)
+	preview, err := tasks.PreviewRemoval(ctx, []uint{1})
+	if err != nil || len(preview) != 1 || preview[0].SharedCount != 1 || preview[0].RecordCount != 2 {
+		t.Fatalf("removal preview: %+v %v", preview, err)
+	}
 	if _, err := tasks.Delete(ctx, 1); err == nil || !strings.Contains(err.Error(), "还有其他记录") {
 		t.Fatalf("task: %v", err)
 	}

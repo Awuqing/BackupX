@@ -18,8 +18,8 @@ type TaskRemovalPreview struct {
 }
 
 func removalRevision(task *model.BackupTask, stats repository.TaskRemovalStats) string {
-	return fmt.Sprintf("%d.%d.%d.%d.%d.%d.%d", task.ID, task.UpdatedAt.UnixNano(), stats.RecordCount,
-		stats.LatestID, stats.LockedCount, stats.RunningCount, stats.TotalSize)
+	return fmt.Sprintf("%d.%d.%d.%d.%d.%d.%d.%d", task.ID, task.UpdatedAt.UnixNano(), stats.RecordCount,
+		stats.LatestID, stats.LockedCount, stats.RunningCount, stats.TotalSize, stats.SharedCount)
 }
 
 // PreviewRemoval 只读取数据库。已选下游排在上游之前，未选下游阻止删除它依赖的任务。

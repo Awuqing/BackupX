@@ -24,6 +24,7 @@ type TaskRemovalStats struct {
 	RecordCount  int   `json:"recordCount"`
 	LockedCount  int   `json:"lockedCount"`
 	RunningCount int   `json:"runningCount"`
+	SharedCount  int   `json:"sharedCount"`
 	TotalSize    int64 `json:"totalSize"`
 }
 
@@ -418,8 +419,9 @@ func (r *GormBackupTaskRepository) RemovalStats(ctx context.Context, ids []uint)
 		return out, nil
 	}
 	var rows []TaskRemovalStats
-	err := r.db.WithContext(ctx).Raw(`
+	err := r.db.WithContext(ctx).Raw(archiveConflicts+`
 		SELECT b.task_id, MAX(b.id) latest_id, COUNT(*) record_count,
+			SUM(b.id IN (SELECT record_id FROM collisions WHERE replica=0)) shared_count,
 			SUM(CASE WHEN b.locked THEN 1 ELSE 0 END) locked_count,
 			SUM(CASE WHEN b.status = 'running'
 				OR EXISTS (SELECT 1 FROM restore_records WHERE backup_record_id = b.id AND status = 'running')
