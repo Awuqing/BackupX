@@ -80,7 +80,7 @@ func TestLoginOTPDoesNotFallBackToAlerts(t *testing.T) {
 	if err := svc.SetLoginOTP(ctx, mail.ID, assignLoginOTP(mail, "mail.invalid:465", 0)); err != nil {
 		t.Fatal(err)
 	}
-	for _, addr := range []string{"a@example.org,b@example.org", "a@example.org\r\nBcc: b@example.org", ""} {
+	for _, addr := range []string{"a@example.org,b@example.org", "a@example.org\r\nBcc: b@example.org", "a@example.org\r\n", "a\u200b@example.org", ""} {
 		if err := svc.SendAuthEmailOTP(ctx, addr, "123456"); err == nil {
 			t.Fatal("accepted invalid OTP mailbox")
 		}

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/mail"
 	"net/url"
 	"strings"
 	"time"
@@ -92,9 +91,8 @@ func (s *NotificationService) loginDeliveryConfig(item *model.Notification) (map
 
 // SMTP 告警允许逗号分隔多个地址，登录验证码只允许发送给账号本人的单一地址。
 func validOTPEmail(value string) bool {
-	value = strings.TrimSpace(value)
-	addr, err := mail.ParseAddress(value)
-	return err == nil && addr.Address == value && !strings.ContainsAny(value, ",;\r\n")
+	_, err := notify.ParseMailbox(strings.TrimSpace(value))
+	return err == nil && !strings.ContainsAny(value, "\r\n")
 }
 
 func validOTPPhone(value string) bool {
