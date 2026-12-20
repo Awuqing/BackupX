@@ -679,6 +679,10 @@ func (s *BackupExecutionService) resolveDifferentialBase(ctx context.Context, ta
 	if full == nil || strings.TrimSpace(full.StoragePath) == "" || strings.TrimSpace(full.Manifest) == "" {
 		return 0, backup.Manifest{}, false
 	}
+	if full.SourceSnapshot == "" || checkRestoreSource(full, task, false) != nil {
+		logger.Infof("无法确认源路径与上次全量一致，本次重新建立全量基线")
+		return 0, backup.Manifest{}, false
+	}
 	intervalDays := task.DiffFullIntervalDays
 	if intervalDays <= 0 {
 		intervalDays = 7

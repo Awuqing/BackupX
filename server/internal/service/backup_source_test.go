@@ -153,3 +153,52 @@ func TestRestoreRequiresExplicitAlternateWhenPathMoved(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDifferentialStartsNewBaselineWhenRootChanges(t *testing.T) {
+	h := newRestoreTestHarness(t, false)
+	ctx := t.Context()
+	task, err := h.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.BackupMode = model.BackupModeDifferential
+	if err := h.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	run := func() *BackupRecordDetail {
+		t.Helper()
+		item, err := h.execution.RunTaskByIDSync(ctx, 1)
+		if err != nil || item.Status != "success" {
+			t.Fatalf("backup: %+v %v", item, err)
+		}
+		return item
+	}
+	first := run()
+	// 新旧目录同名，归档内的相对路径也完全相同。
+	task.SourcePath = filepath.Join(t.TempDir(), filepath.Base(h.sourceDir))
+	if err := os.MkdirAll(task.SourcePath, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(task.SourcePath, "index.html"), []byte("second"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	fresh := run()
+	diff := run()
+	if fresh.BackupKind != "full" || fresh.BaseRecordID != 0 || diff.BaseRecordID != fresh.ID {
+		t.Fatalf("invalid baselines: %+v %+v", fresh, diff)
+	}
+	record, err := h.records.FindByID(ctx, diff.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadBackupChain(ctx, h.records, record); err != nil {
+		t.Fatal(err)
+	}
+	record.BaseRecordID = first.ID
+	if _, err := loadBackupChain(ctx, h.records, record); err == nil {
+		t.Fatal("accepted a different source root")
+	}
+}

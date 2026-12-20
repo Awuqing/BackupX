@@ -573,6 +573,14 @@ func loadBackupChain(ctx context.Context, records repository.BackupRecordReposit
 	if base.Status != model.BackupRecordStatusSuccess || strings.TrimSpace(base.StoragePath) == "" || base.TaskID != record.TaskID || base.NodeID != record.NodeID || base.BackupKind != model.BackupKindFull {
 		return nil, fmt.Errorf("基线全量 #%d 不可用，无法恢复", record.BaseRecordID)
 	}
+	if record.BackupKind == model.BackupKindDifferential && (record.SourceSnapshot != "" || base.SourceSnapshot != "") {
+		from, baseErr := readBackupSource(base)
+		to, diffErr := readBackupSource(record)
+		if baseErr != nil || diffErr != nil || from == nil || to == nil || from.Type != model.BackupTaskTypeFile || to.Type != from.Type ||
+			len(from.SourcePaths) == 0 || !slices.Equal(from.SourcePaths, to.SourcePaths) {
+			return nil, fmt.Errorf("基线全量 #%d 与差异归档的源路径不一致，无法恢复", record.BaseRecordID)
+		}
+	}
 	if record.BackupKind == model.BackupKindBinlog {
 		var full, logs backup.MySQLCheckpoint
 		if json.Unmarshal([]byte(base.MySQLCheckpoint), &full) != nil || json.Unmarshal([]byte(record.MySQLCheckpoint), &logs) != nil || full.Validate() != nil || logs.Validate() != nil || !full.Full || logs.Full || full.ServerUUID != logs.ServerUUID || full.Source != logs.Source || full.StartFile != logs.StartFile || full.StartPosition != logs.StartPosition || !full.BaselineAt.Equal(logs.BaselineAt) {
