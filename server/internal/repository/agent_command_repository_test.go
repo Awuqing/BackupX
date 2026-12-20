@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -22,8 +23,14 @@ func newTestDB(t *testing.T) *gorm.DB {
 		t.Fatalf("get sql database: %v", err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := db.AutoMigrate(&model.AgentCommand{}); err != nil {
+	if err := db.AutoMigrate(&model.Node{}, &model.AgentCommand{}); err != nil {
 		t.Fatalf("migrate: %v", err)
+	}
+	if err := db.Create(&[]model.Node{
+		{ID: 1, Name: "one", Token: "a"}, {ID: 2, Name: "two", Token: "b"},
+		{ID: 5, Name: "five", Token: "c"}, {ID: 99, Name: "other", Token: "d"},
+	}).Error; err != nil {
+		t.Fatal(err)
 	}
 	return db
 }
@@ -381,5 +388,18 @@ func TestAgentCommandRepository_NodeQueueSummaries(t *testing.T) {
 	}
 	if nodeTwo := summaries[2]; nodeTwo.Pending != 1 || nodeTwo.Depth != 1 || nodeTwo.Timeouts != 0 || nodeTwo.LastError != "" {
 		t.Fatalf("unexpected node 2 summary: %#v", nodeTwo)
+	}
+}
+
+func TestAgentCommandRefusesRemovedNode(t *testing.T) {
+	db := newTestDB(t)
+	repo := NewAgentCommandRepository(db)
+	cmd := &model.AgentCommand{NodeID: 17, Type: model.AgentCommandTypeListDir, Status: model.AgentCommandStatusPending}
+	if err := repo.Create(t.Context(), cmd); !errors.Is(err, ErrNodeMissing) {
+		t.Fatalf("enqueued command for removed node: %v", err)
+	}
+	var count int64
+	if err := db.Model(&model.AgentCommand{}).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("command not rolled back: %d, %v", count, err)
 	}
 }

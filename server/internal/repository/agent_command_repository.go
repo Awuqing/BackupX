@@ -72,7 +72,13 @@ func NewAgentCommandRepository(db *gorm.DB) *GormAgentCommandRepository {
 }
 
 func (r *GormAgentCommandRepository) Create(ctx context.Context, cmd *model.AgentCommand) error {
-	return r.db.WithContext(ctx).Create(cmd).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(cmd).Error; err != nil {
+			return err
+		}
+		// 节点可能在请求读取配置之后被移除，不能留下永远无人领取的命令。
+		return ensureNodeExists(tx, cmd.NodeID)
+	})
 }
 
 func (r *GormAgentCommandRepository) FindByID(ctx context.Context, id uint) (*model.AgentCommand, error) {
