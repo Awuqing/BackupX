@@ -19,7 +19,11 @@ func TestSMTPCancellationInterruptsGreetingAndTLS(t *testing.T) {
 		conn, peer := net.Pipe()
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
-		go func() { done <- sendSMTP(ctx, conn, smtpConfig(port), Message{Title: "fixture"}) }()
+		settings, err := parseSMTPSettings(smtpConfig(port))
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() { done <- sendSMTP(ctx, conn, settings, Message{Title: "fixture"}) }()
 		if port == 465 {
 			if err := peer.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
 				t.Fatal(err)
@@ -78,7 +82,11 @@ func TestSMTPDeliveryAndNegotiation(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
 			done := make(chan error, 1)
-			go func() { done <- sendSMTP(ctx, conn, config, Message{Title: "fixture", Body: "hello\n.line two"}) }()
+			settings, err := parseSMTPSettings(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			go func() { done <- sendSMTP(ctx, conn, settings, Message{Title: "fixture", Body: "hello\n.line two"}) }()
 			reply := func(text string) {
 				t.Helper()
 				if err := server.PrintfLine("%s", text); err != nil {
@@ -120,8 +128,12 @@ func TestSMTPDeliveryAndNegotiation(t *testing.T) {
 			read("DATA")
 			reply("354 send")
 			data, err := server.ReadDotBytes()
-			if err != nil || !strings.Contains(string(data), "hello\n.line two") || !strings.Contains(string(data), "To: a@example.org, b@example.org") {
-				t.Fatalf("SMTP message: %q %v", data, err)
+			if err != nil {
+				t.Fatal(err)
+			}
+			headers, body := decodeSMTPMessage(t, data)
+			if body != "hello\n.line two" || headers.Get("To") != "a@example.org, b@example.org" || headers.Get("From") != "from@example.org" {
+				t.Fatalf("SMTP message: %v %q", headers, body)
 			}
 			if scenario == "wait-data" {
 				cancel()

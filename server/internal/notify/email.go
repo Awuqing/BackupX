@@ -1,15 +1,20 @@
 package notify
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"mime"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 type EmailNotifier struct{}
@@ -18,34 +23,75 @@ func NewEmailNotifier() *EmailNotifier             { return &EmailNotifier{} }
 func (n *EmailNotifier) Type() string              { return "email" }
 func (n *EmailNotifier) SensitiveFields() []string { return []string{"password"} }
 
-func (n *EmailNotifier) Validate(config map[string]any) error {
-	host := strings.TrimSpace(asString(config["host"]))
-	port := asInt(config["port"])
-	from := strings.TrimSpace(asString(config["from"]))
-	to := strings.TrimSpace(asString(config["to"]))
-	if host == "" || port <= 0 || port > 65535 || from == "" || len(splitCommaValues(to)) == 0 {
-		return fmt.Errorf("email host/port/from/to are required")
+type smtpSettings struct {
+	host       string
+	port       int
+	username   string
+	password   string
+	from       string
+	recipients []string
+}
+
+// 信封和信头使用同一组经解析的裸邮箱，配置中不接受额外地址、显示名和控制字符。
+func parseSMTPSettings(config map[string]any) (smtpSettings, error) {
+	settings := smtpSettings{
+		host: asString(config["host"]), port: asInt(config["port"]),
+		username: asString(config["username"]), password: asString(config["password"]),
 	}
-	return nil
+	if settings.host == "" || settings.port <= 0 || settings.port > 65535 {
+		return smtpSettings{}, errors.New("email host and valid port are required")
+	}
+	from, _ := config["from"].(string)
+	to, _ := config["to"].(string)
+	if strings.IndexFunc(from, unicode.IsControl) >= 0 || strings.IndexFunc(to, unicode.IsControl) >= 0 {
+		return smtpSettings{}, errors.New("control character in email address")
+	}
+	parse := func(value string) (string, error) {
+		addr, err := mail.ParseAddress(value)
+		if err != nil || addr.Address != value || len(value) > 254 {
+			return "", errors.New("expected a single email address")
+		}
+		return addr.Address, nil
+	}
+	var err error
+	settings.from, err = parse(strings.TrimSpace(from))
+	if err != nil {
+		return smtpSettings{}, fmt.Errorf("smtp sender: %w", err)
+	}
+	for _, value := range splitCommaValues(to) {
+		address, err := parse(value)
+		if err != nil {
+			return smtpSettings{}, fmt.Errorf("smtp recipient: %w", err)
+		}
+		settings.recipients = append(settings.recipients, address)
+	}
+	if len(settings.recipients) == 0 {
+		return smtpSettings{}, errors.New("email recipient is required")
+	}
+	return settings, nil
+}
+
+func (n *EmailNotifier) Validate(config map[string]any) error {
+	_, err := parseSMTPSettings(config)
+	return err
 }
 
 func (n *EmailNotifier) Send(ctx context.Context, config map[string]any, message Message) error {
-	if err := n.Validate(config); err != nil {
+	settings, err := parseSMTPSettings(config)
+	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	host := asString(config["host"])
-	port := asInt(config["port"])
-	address := net.JoinHostPort(host, strconv.Itoa(port))
+	address := net.JoinHostPort(settings.host, strconv.Itoa(settings.port))
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
 	if err != nil {
 		return fmt.Errorf("dial smtp: %w", err)
 	}
-	return sendSMTP(ctx, conn, config, message)
+	return sendSMTP(ctx, conn, settings, message)
 }
 
-func sendSMTP(ctx context.Context, conn net.Conn, config map[string]any, message Message) (err error) {
+func sendSMTP(ctx context.Context, conn net.Conn, settings smtpSettings, message Message) (err error) {
 	// DialContext 只控制建立连接。连接建立后仍需中断 TLS 握手、服务端问候和 DATA 等待。
 	closed := make(chan error, 1)
 	stop := context.AfterFunc(ctx, func() { closed <- conn.Close() })
@@ -65,10 +111,10 @@ func sendSMTP(ctx context.Context, conn net.Conn, config map[string]any, message
 		}
 	}()
 
-	host := asString(config["host"])
+	host := settings.host
 	tlsConfig := &tls.Config{ServerName: host}
 	transport := conn
-	implicitTLS := asInt(config["port"]) == 465
+	implicitTLS := settings.port == 465
 	if implicitTLS {
 		secure := tls.Client(conn, tlsConfig)
 		if err := secure.HandshakeContext(ctx); err != nil {
@@ -88,20 +134,18 @@ func sendSMTP(ctx context.Context, conn net.Conn, config map[string]any, message
 			return fmt.Errorf("smtp starttls: %w", err)
 		}
 	}
-	if username := asString(config["username"]); username != "" {
+	if username := settings.username; username != "" {
 		if ok, _ := client.Extension("AUTH"); !ok {
 			return errors.New("smtp server does not support AUTH")
 		}
-		if err := client.Auth(smtp.PlainAuth("", username, asString(config["password"]), host)); err != nil {
+		if err := client.Auth(smtp.PlainAuth("", username, settings.password, host)); err != nil {
 			return fmt.Errorf("smtp auth: %w", err)
 		}
 	}
-	from := asString(config["from"])
-	recipients := splitCommaValues(asString(config["to"]))
-	if err := client.Mail(from); err != nil {
+	if err := client.Mail(settings.from); err != nil {
 		return fmt.Errorf("smtp from: %w", err)
 	}
-	for _, to := range recipients {
+	for _, to := range settings.recipients {
 		if err := client.Rcpt(to); err != nil {
 			return fmt.Errorf("smtp recipient: %w", err)
 		}
@@ -110,7 +154,7 @@ func sendSMTP(ctx context.Context, conn net.Conn, config map[string]any, message
 	if err != nil {
 		return fmt.Errorf("smtp data: %w", err)
 	}
-	if _, err := writer.Write(buildRawMessage(from, recipients, message)); err != nil {
+	if _, err := writer.Write(settings.buildRawMessage(message)); err != nil {
 		return fmt.Errorf("smtp write: %w", err)
 	}
 	if err := writer.Close(); err != nil {
@@ -119,30 +163,35 @@ func sendSMTP(ctx context.Context, conn net.Conn, config map[string]any, message
 	return client.Quit()
 }
 
-// buildRawMessage 构造 RFC 5322 邮件原文。所有头部值都会剔除 CR/LF，
-// 防止 SMTP 头注入：备份任务名等用户可控内容会进入 Subject，若包含
-// 换行符可被用来注入额外头部（如 Bcc）或伪造正文。正文本身不做处理，
-// 允许包含换行。
-func buildRawMessage(from string, toList []string, message Message) []byte {
-	sanitizedTo := make([]string, 0, len(toList))
-	for _, addr := range toList {
-		if s := sanitizeHeaderValue(addr); s != "" {
-			sanitizedTo = append(sanitizedTo, s)
-		}
-	}
+// 标题按 RFC 2047 编码，正文独立采用 MIME Base64，每行不超过 76 个字符。
+func (s smtpSettings) buildRawMessage(message Message) []byte {
+	subject := mime.BEncoding.Encode("UTF-8", sanitizeHeaderValue(message.Title))
 	headers := []string{
-		"From: " + sanitizeHeaderValue(from),
-		"To: " + strings.Join(sanitizedTo, ", "),
-		"Subject: " + sanitizeHeaderValue(message.Title),
+		"From: " + s.from,
+		"To: " + strings.Join(s.recipients, ",\r\n "),
+		"Subject: " + strings.ReplaceAll(subject, "?= =?", "?=\r\n =?"),
 		"MIME-Version: 1.0",
 		"Content-Type: text/plain; charset=UTF-8",
-		"",
-		message.Body,
+		"Content-Transfer-Encoding: base64",
+		"", "",
 	}
-	return []byte(strings.Join(headers, "\r\n"))
+	var raw bytes.Buffer
+	raw.WriteString(strings.Join(headers, "\r\n"))
+	body := base64.StdEncoding.EncodeToString([]byte(message.Body))
+	for len(body) > 0 {
+		size := min(76, len(body))
+		raw.WriteString(body[:size])
+		raw.WriteString("\r\n")
+		body = body[size:]
+	}
+	return raw.Bytes()
 }
 
-// sanitizeHeaderValue 移除头部值中的 CR 与 LF，消除头注入向量。
 func sanitizeHeaderValue(value string) string {
-	return strings.NewReplacer("\r", "", "\n", "").Replace(strings.TrimSpace(value))
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return -1
+		}
+		return r
+	}, strings.TrimSpace(value))
 }
