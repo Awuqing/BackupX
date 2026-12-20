@@ -18,3 +18,13 @@
   font-size: 12px;
   line-height: 18px;
 }
+
+.bx-storage-option-hint summary {
+  cursor: pointer;
+  color: var(--color-primary-6);
+}
+.bx-storage-pending {
+  margin-inline-start: 8px;
+  color: #a14a05;
+  font-size: 12px;
+}

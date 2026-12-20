@@ -180,7 +180,9 @@ export function StorageTargetFormDrawer({
         return t('storageForm.invalidPort')
     }
     if (needsEntry.length)
-      return t('storageForm.reenter', { fields: needsEntry.map(fieldLabel).join(', ') })
+      return t('storageForm.reenter', {
+        fields: needsEntry.map(fieldLabel).join(t('storageForm.separator')),
+      })
     const fields = dynamicBackend?.options ?? staticFields
     for (const field of fields) {
       const key = field.key
@@ -368,36 +370,39 @@ export function StorageTargetFormDrawer({
               />
             </div>
 
-            <div className="bx-storage-input">
-              <span>{t('storageForm.type')}</span>
-              <Select
-                showSearch
-                aria-label={t('storageForm.type')}
-                disabled={!!initialValue}
-                value={draft.type || undefined}
-                placeholder={t('storageForm.search')}
-                filterOption={(input, option) => {
-                  const label = String(option?.props?.children ?? option?.props?.label ?? '')
-                  return label.toLowerCase().includes(input.toLowerCase())
-                }}
-                onChange={(value) => {
-                  const config: StorageTargetPayload['config'] =
-                    value === 'local_disk' ? { masterRelay: true } : {}
-                  invalidateTest()
-                  setDraft((c) => ({ ...c, type: value as string, config }))
-                }}
-              >
-                {Object.entries(groupedOptions).map(([group, options]) => (
-                  <Select.OptGroup key={group} label={group}>
-                    {options.map((opt) => (
-                      <Select.Option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </Select.Option>
-                    ))}
-                  </Select.OptGroup>
-                ))}
-              </Select>
-            </div>
+            {!initialValue && (
+              <div className="bx-storage-input">
+                <span>{t('storageForm.type')}</span>
+                <Select
+                  showSearch
+                  aria-label={t('storageForm.type')}
+                  value={draft.type || undefined}
+                  placeholder={t('storageForm.search')}
+                  filterOption={(input, option) => {
+                    const label = String(option?.props?.children ?? option?.props?.label ?? '')
+                    return [label, String(option?.props?.value ?? '')].some((text) =>
+                      text.toLowerCase().includes(input.toLowerCase().trim()),
+                    )
+                  }}
+                  onChange={(value) => {
+                    const config: StorageTargetPayload['config'] =
+                      value === 'local_disk' ? { masterRelay: true } : {}
+                    invalidateTest()
+                    setDraft((c) => ({ ...c, type: value as string, config }))
+                  }}
+                >
+                  {Object.entries(groupedOptions).map(([group, options]) => (
+                    <Select.OptGroup key={group} label={group}>
+                      {options.map((opt) => (
+                        <Select.Option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </Select.Option>
+                      ))}
+                    </Select.OptGroup>
+                  ))}
+                </Select>
+              </div>
+            )}
           </div>
         </section>
         <section aria-label={t('storageForm.settings')}>
@@ -406,12 +411,7 @@ export function StorageTargetFormDrawer({
             <span className="bx-muted">{getStorageTargetTypeLabel(draft.type, t)}</span>
           </div>
           {changed && needsEntry.length > 0 ? (
-            <Alert
-              type="warning"
-              content={t('storageForm.credentials', {
-                fields: needsEntry.map(fieldLabel).join(', '),
-              })}
-            />
+            <Alert type="warning" content={t('storageForm.credentials')} />
           ) : null}
           {isDynamicType ? (
             renderDynamicFields()

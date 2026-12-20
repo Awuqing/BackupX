@@ -1,4 +1,4 @@
-import { Checkbox, Input, Switch, Typography } from '@arco-design/web-react'
+import { Checkbox, Input, Switch } from '@arco-design/web-react'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
@@ -33,13 +33,14 @@ export function StorageOption({ field, initial, config, pending, dynamic, onChan
       : stored
         ? t('storageForm.stored')
         : field.placeholder
-  const helper = description || pending ? id + '-hint' : undefined
+  const helper = description ? id + '-hint' : undefined
   return (
     <div className="bx-storage-option" data-field={key}>
       <div className="bx-storage-option-head">
         <label htmlFor={id}>
           {label}
           {required ? ' *' : ''}
+          {pending && <span className="bx-storage-pending">{t('storageForm.pending')}</span>}
         </label>
         {type === 'switch' && (
           <Switch
@@ -67,19 +68,14 @@ export function StorageOption({ field, initial, config, pending, dynamic, onChan
       )}
       {helper && (
         <div id={helper} className="bx-storage-option-hint">
-          {pending && <div className="bx-form-error">{t('storageForm.changed')}</div>}
-          {description &&
-            (dynamic ? (
-              <Typography.Paragraph
-                type="secondary"
-                style={{ margin: 0, fontSize: 12 }}
-                ellipsis={{ rows: 2, expandable: true }}
-              >
-                {description}
-              </Typography.Paragraph>
-            ) : (
-              description
-            ))}
+          {dynamic && description && description.length > 118 ? (
+            <details>
+              <summary>{t('storageForm.help', { field: label })}</summary>
+              {description}
+            </details>
+          ) : (
+            description
+          )}
         </div>
       )}
       {!required && hasStoredValue(initial, key) && (

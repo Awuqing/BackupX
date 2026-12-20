@@ -1676,7 +1676,7 @@
     "note": "Optional description",
     "quotaLabel": "Backup quota (GiB)",
     "quota": "Backup quota",
-    "quotaHint": "Set 0 for unlimited. Writes over the quota are rejected.",
+    "quotaHint": "Use 0 for unlimited. Writes over the quota are rejected.",
     "enabled": "Enabled",
     "settings": "Connection",
     "reauthorize": "Reconnect Google Drive",
@@ -1686,13 +1686,16 @@
     "reenter": "Re-enter {{fields}}",
     "reserved": "Enter a new value for {{field}} instead of the mask.",
     "invalidPort": "Enter a whole number from 1 to 65535 for the FTP port.",
-    "changed": "Connection changed. Enter a new value.",
+    "changed": "Enter a new value",
     "stored": "Saved. Leave blank to keep it.",
-    "credentials": "The connection changed. Re-enter {{fields}} before testing or saving.",
+    "credentials": "The connection changed. Review the credentials marked for re-entry.",
     "clear": "Clear {{field}} on save",
     "clearPending": "Will be cleared on save",
     "basics": "General",
-    "limits": "Quota and notes"
+    "limits": "Quota and notes",
+    "pending": "Re-enter",
+    "separator": ", ",
+    "help": "About {{field}}"
   },
   "storageFields": {
     "basePath": "Base directory",

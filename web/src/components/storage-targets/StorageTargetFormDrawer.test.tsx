@@ -118,7 +118,7 @@ it('does not display masks as typed credentials or use old passwords for new hos
   fireEvent.click(screen.getByRole('button', { name: '保存' }))
   expect(props.onTest).not.toHaveBeenCalled()
   expect(props.onSubmit).not.toHaveBeenCalled()
-  expect(screen.getByText(/请重新填写用户名, 密码$/)).toBeInTheDocument()
+  expect(screen.getByText(/请重新填写用户名、密码$/)).toBeInTheDocument()
   fireEvent.change(username, { target: { value: 'new user' } })
   fireEvent.change(password, { target: { value: ' new password ' } })
   fireEvent.click(screen.getByRole('button', { name: '测试当前修改' }))

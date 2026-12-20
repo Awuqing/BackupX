@@ -2,6 +2,8 @@
   display: grid;
   gap: 18px;
   color: var(--color-text-1);
+  word-break: normal;
+  overflow-wrap: anywhere;
   line-height: 20px;
 }
 .bx-storage-form section {
@@ -82,4 +84,8 @@
   .bx-storage-form section + section {
     padding-top: 14px;
   }
+}
+
+.bx-storage-grid > .bx-storage-input:only-child {
+  grid-column: 1/-1;
 }
