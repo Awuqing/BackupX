@@ -451,7 +451,22 @@ func TestRotateTokenFlow(t *testing.T) {
 	}
 	_ = json.Unmarshal(rotRec.Body.Bytes(), &rotResp)
 	if len(rotResp.Data.NewToken) != 64 {
-		t.Fatalf("new token wrong length: %s", rotResp.Data.NewToken)
+		t.Fatal("new token wrong length")
+	}
+	for _, tc := range []struct {
+		query  string
+		status int
+	}{{"yes", http.StatusBadRequest}, {"true", http.StatusOK}} {
+		req := httptest.NewRequest(http.MethodPost, "/api/nodes/"+formatUint(nodeID)+"/rotate-token?revokePrevious="+tc.query, nil)
+		req.Header.Set("Authorization", "Bearer "+jwt)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != tc.status {
+			t.Fatalf("rotation status %d, want %d", rec.Code, tc.status)
+		}
+		if tc.status == http.StatusOK && (!strings.Contains(rec.Body.String(), `"previousRevoked":true`) || rec.Header().Get("Cache-Control") != "no-store") {
+			t.Fatal("immediate rotation did not confirm revocation privately")
+		}
 	}
 }
 

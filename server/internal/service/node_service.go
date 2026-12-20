@@ -540,8 +540,8 @@ func (s *NodeService) BatchCreate(ctx context.Context, names []string) ([]NodeCr
 }
 
 // RotateToken 轮换指定节点的 agent token。
-// 旧 token 复制到 prev_token，24h 内新旧 token 均可认证。
-func (s *NodeService) RotateToken(ctx context.Context, id uint) (string, error) {
+// 常规轮换保留 24 小时过渡期，紧急轮换时下一次认证只接受新令牌。
+func (s *NodeService) RotateToken(ctx context.Context, id uint, revokePrevious bool) (string, error) {
 	node, err := s.repo.FindByID(ctx, id)
 	if err != nil {
 		return "", err
@@ -556,7 +556,10 @@ func (s *NodeService) RotateToken(ctx context.Context, id uint) (string, error) 
 	if err != nil {
 		return "", fmt.Errorf("generate: %w", err)
 	}
-	expires := time.Now().UTC().Add(24 * time.Hour)
+	var expires time.Time
+	if !revokePrevious {
+		expires = time.Now().UTC().Add(24 * time.Hour)
+	}
 	ok, err := s.repo.RotateToken(ctx, id, node.Token, newTok, expires)
 	if err != nil {
 		return "", err

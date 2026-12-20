@@ -198,16 +198,21 @@ func (h *NodeHandler) RotateToken(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	tok, err := h.service.RotateToken(c.Request.Context(), uint(id))
+	revoke := c.DefaultQuery("revokePrevious", "false")
+	if revoke != "true" && revoke != "false" {
+		response.Error(c, apperror.BadRequest("INVALID_INPUT", "revokePrevious 必须为 true 或 false", nil))
+		return
+	}
+	tok, err := h.service.RotateToken(c.Request.Context(), uint(id), revoke == "true")
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
 	recordAudit(c, h.auditService, "node", "rotate_token", "node",
 		fmt.Sprintf("%d", id), "",
-		fmt.Sprintf("轮换节点 Token (ID: %d)", id))
+		fmt.Sprintf("轮换节点 Token (ID: %d, revokePrevious=%s)", id, revoke))
 	c.Header("Cache-Control", "no-store")
-	response.Success(c, gin.H{"newToken": tok})
+	response.Success(c, gin.H{"newToken": tok, "previousRevoked": revoke == "true"})
 }
 
 // CreateInstallToken 生成一次性安装令牌。

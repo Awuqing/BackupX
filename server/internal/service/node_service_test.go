@@ -112,7 +112,7 @@ func TestRotateToken(t *testing.T) {
 	db.First(&node, "name = ?", "rot")
 	oldTok := node.Token
 
-	newTok, err := svc.RotateToken(ctx, node.ID)
+	newTok, err := svc.RotateToken(ctx, node.ID, false)
 	if err != nil {
 		t.Fatalf("rotate: %v", err)
 	}
@@ -150,7 +150,7 @@ func TestRotateTokenRejectsLocal(t *testing.T) {
 		t.Fatalf("ensure local: %v", err)
 	}
 	local, _ := repo.FindLocal(ctx)
-	if _, err := svc.RotateToken(ctx, local.ID); err == nil {
+	if _, err := svc.RotateToken(ctx, local.ID, false); err == nil {
 		t.Fatalf("expected error rotating local node")
 	}
 }
@@ -158,7 +158,7 @@ func TestRotateTokenRejectsLocal(t *testing.T) {
 func TestRotateTokenNotFound(t *testing.T) {
 	db := openNodeServiceDB(t)
 	svc := NewNodeService(repository.NewNodeRepository(db), "test")
-	if _, err := svc.RotateToken(context.Background(), 9999); err == nil {
+	if _, err := svc.RotateToken(context.Background(), 9999, false); err == nil {
 		t.Fatalf("expected not found error")
 	}
 }
@@ -289,5 +289,32 @@ func TestNodeNameRulesForCreateBatchAndEdit(t *testing.T) {
 	}
 	if _, err := svc.BatchCreate(ctx, []string{"主节点"}); err == nil {
 		t.Fatal("untrimmed name was persisted")
+	}
+}
+
+func TestRotateTokenImmediateClearsBothEarlierCredentials(t *testing.T) {
+	ctx := context.Background()
+	nodes := repository.NewNodeRepository(openNodeServiceDB(t))
+	svc := NewNodeService(nodes, "test")
+	edge := &model.Node{Name: "edge", Token: "initial"}
+	if err := nodes.Create(ctx, edge); err != nil {
+		t.Fatal(err)
+	}
+	before, err := svc.RotateToken(ctx, edge.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := svc.RotateToken(ctx, edge.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, token := range []string{edge.Token, before} {
+		if node, err := nodes.FindByToken(ctx, token); err != nil || node != nil {
+			t.Fatalf("retired credential still accepted, err=%v", err)
+		}
+	}
+	current, err := nodes.FindByToken(ctx, next)
+	if err != nil || current == nil || current.ID != edge.ID || current.PrevToken != "" || current.PrevTokenExpires != nil {
+		t.Fatalf("failed replacing remote credential, err=%v", err)
 	}
 }

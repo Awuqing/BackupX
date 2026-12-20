@@ -127,9 +127,15 @@ func (r *GormNodeRepository) updateFields(ctx context.Context, item *model.Node,
 }
 
 func (r *GormNodeRepository) RotateToken(ctx context.Context, id uint, current, next string, expires time.Time) (bool, error) {
+	updates := map[string]any{"token": next, "prev_token": current, "prev_token_expires": expires}
+	if expires.IsZero() {
+		// 紧急轮换不保留旧令牌，也清除先前尚未结束的过渡期。
+		updates["prev_token"] = ""
+		updates["prev_token_expires"] = nil
+	}
 	result := r.db.WithContext(ctx).Model(&model.Node{}).
 		Where("id = ? AND is_local = ? AND token = ?", id, false, current).
-		Updates(map[string]any{"token": next, "prev_token": current, "prev_token_expires": expires})
+		Updates(updates)
 	return result.RowsAffected > 0, result.Error
 }
 
