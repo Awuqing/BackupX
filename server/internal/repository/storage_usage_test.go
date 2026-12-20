@@ -34,9 +34,9 @@ func TestStorageUsageCountsEachDestinationOnce(t *testing.T) {
 		add(&model.ReplicationRecord{BackupRecordID: op.source, DestTargetID: op.target, TaskID: 1, Status: op.status})
 	}
 	want := []BackupStorageUsageItem{
-		{StorageTargetID: 1, RecordCount: 3, ReplicaCount: 1, PrimaryBytes: 700, ReplicaBytes: 60, TotalSize: 760},
-		{StorageTargetID: 2, RecordCount: 2, AdditionalCount: 1, PrimaryBytes: 60, AdditionalBytes: 400, TotalSize: 460},
-		{StorageTargetID: 3, AdditionalCount: 1, ReplicaCount: 1, AdditionalBytes: 300, ReplicaBytes: 400, TotalSize: 700},
+		{StorageTargetID: 1, StorageAmounts: StorageAmounts{RecordCount: 3, ReplicaCount: 1, PrimaryBytes: 700, ReplicaBytes: 60, TotalSize: 760}},
+		{StorageTargetID: 2, StorageAmounts: StorageAmounts{RecordCount: 2, AdditionalCount: 1, PrimaryBytes: 60, AdditionalBytes: 400, TotalSize: 460}},
+		{StorageTargetID: 3, StorageAmounts: StorageAmounts{AdditionalCount: 1, ReplicaCount: 1, AdditionalBytes: 300, ReplicaBytes: 400, TotalSize: 700}},
 	}
 	rows, err := repo.StorageUsage(ctx)
 	if err != nil || len(rows) != len(want) {

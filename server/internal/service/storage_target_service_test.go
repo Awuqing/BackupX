@@ -399,3 +399,25 @@ func TestStorageCapacityReleasesConnectionsAndSkipsDisabledTargets(t *testing.T)
 		t.Fatal("disabled target contacted or lost historical usage")
 	}
 }
+
+func TestStorageTargetUsageIncludesOtherSuccessfulDirectWrites(t *testing.T) {
+	svc, db, records, _, _, _ := newAgentServicePoolTestHarness(t)
+	ctx := t.Context()
+	s := NewStorageTargetService(svc.storageRepo, nil, storageRclone.NewDefaultRegistry(), svc.cipher)
+	s.SetBackupRecordRepository(records)
+	backup := &model.BackupRecord{TaskID: 1, StorageTargetID: 2, Status: "success", FileSize: 450, StorageUploadResults: `[{"storageTargetId":1,"status":"success"}]`}
+	if err := records.Create(ctx, backup); err != nil {
+		t.Fatal(err)
+	}
+	replicated := &model.BackupRecord{TaskID: 1, StorageTargetID: 2, Status: "success", FileSize: 25}
+	if err := records.Create(ctx, replicated); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.ReplicationRecord{BackupRecordID: replicated.ID, DestTargetID: 1, SourceTargetID: 2, Status: "success", FileSize: 25}).Error; err != nil {
+		t.Fatal(err)
+	}
+	usage, err := s.GetUsage(ctx, 1)
+	if err != nil || usage.RecordCount != 1 || usage.PrimaryBytes != 0 || usage.AdditionalCount != 1 || usage.ReplicaCount != 1 || usage.AdditionalBytes != 450 || usage.ReplicaBytes != 25 || usage.TotalSize != 475 {
+		t.Fatalf("storage breakdown: %+v %v", usage, err)
+	}
+}

@@ -3,7 +3,11 @@ package repository
 import "context"
 
 type BackupStorageUsageItem struct {
-	StorageTargetID uint  `json:"storageTargetId"`
+	StorageTargetID uint `json:"storageTargetId"`
+	StorageAmounts
+}
+
+type StorageAmounts struct {
 	RecordCount     int64 `json:"recordCount"`
 	AdditionalCount int64 `json:"additionalCount"`
 	ReplicaCount    int64 `json:"replicaCount"`

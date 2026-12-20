@@ -596,10 +596,9 @@ func cloneMap(source map[string]any) map[string]any {
 }
 
 type StorageTargetUsage struct {
-	TargetID      uint                      `json:"targetId"`
-	TargetName    string                    `json:"targetName"`
-	RecordCount   int64                     `json:"recordCount"`
-	TotalSize     int64                     `json:"totalSize"`
+	TargetID   uint   `json:"targetId"`
+	TargetName string `json:"targetName"`
+	repository.StorageAmounts
 	DiskUsage     *storage.StorageUsageInfo `json:"diskUsage,omitempty"`
 	CapacityError string                    `json:"capacityError,omitempty"`
 }
@@ -614,11 +613,11 @@ func (s *StorageTargetService) GetUsage(ctx context.Context, id uint) (*StorageT
 	}
 	result := &StorageTargetUsage{TargetID: id, TargetName: target.Name}
 	if s.records != nil {
-		count, size, usageErr := s.records.TargetRecordUsage(ctx, id)
+		amounts, usageErr := s.records.TargetStorageUsage(ctx, id, 0)
 		if usageErr != nil {
 			return nil, apperror.Internal("STORAGE_TARGET_USAGE_FAILED", "无法统计存储目标的备份记录", usageErr)
 		}
-		result.RecordCount, result.TotalSize = count, size
+		result.StorageAmounts = amounts.StorageAmounts
 	}
 	if !target.Enabled {
 		return result, nil
