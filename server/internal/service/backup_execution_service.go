@@ -732,28 +732,19 @@ func (s *BackupExecutionService) executeRepositoryTask(ctx context.Context, task
 	}
 	var failures []string
 	for _, targetID := range targetIDs {
-		target, findErr := s.targets.FindByID(ctx, targetID)
+		unlock := s.acquireRepositoryLock(targetID)
+		target, provider, resolveErr := s.uploadDestination(ctx, targetID, task.NodeID)
 		targetName := fmt.Sprintf("target-%d", targetID)
-		if findErr == nil && target != nil {
+		if target != nil {
 			targetName = target.Name
 		}
-		if findErr != nil || target == nil {
-			message := "存储目标不存在"
-			if findErr != nil {
-				message = findErr.Error()
-			}
-			result.uploadResults = append(result.uploadResults, StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: message})
-			failures = append(failures, fmt.Sprintf("%s: %s", targetName, message))
-			continue
-		}
-		provider, resolveErr := s.resolveProviderForNode(ctx, targetID, task.NodeID)
 		if resolveErr != nil {
+			unlock()
 			result.uploadResults = append(result.uploadResults, StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: resolveErr.Error()})
 			failures = append(failures, fmt.Sprintf("%s: %v", targetName, resolveErr))
 			continue
 		}
 		logger.Infof("同步 CDC 仓库到存储目标：%s", targetName)
-		unlock := s.acquireRepositoryLock(targetID)
 		estimatedSize, estimateErr := store.EstimateUploadSize(ctx, provider, plan)
 		if estimateErr != nil {
 			unlock()
@@ -1103,13 +1094,11 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		wg.Add(1)
 		go func(index int, targetID uint) {
 			defer wg.Done()
-			target, findErr := s.targets.FindByID(ctx, targetID)
+			target, provider, resolveErr := s.uploadDestination(ctx, targetID, task.NodeID)
 			targetName := fmt.Sprintf("target-%d", targetID)
-			if findErr == nil && target != nil {
+			if target != nil {
 				targetName = target.Name
 			}
-			// 节点级带宽覆盖：若 task 绑定节点并配置了 BandwidthLimit，覆盖全局限速
-			provider, resolveErr := s.resolveProviderForNode(ctx, targetID, task.NodeID)
 			if resolveErr != nil {
 				uploadResults[index] = StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: resolveErr.Error()}
 				logger.Warnf("存储目标 %s 创建客户端失败：%v", targetName, resolveErr)
@@ -1335,19 +1324,28 @@ func waitForUploadRetry(ctx context.Context, delay time.Duration) error {
 }
 
 func (s *BackupExecutionService) resolveProvider(ctx context.Context, targetID uint) (storage.StorageProvider, error) {
-	return s.resolveProviderForNode(ctx, targetID, 0)
+	return resolveStorageProvider(s.transferContext(ctx, 0), s.targets, s.storageRegistry, s.cipher, targetID)
 }
 
-// resolveProviderForNode 根据节点的 BandwidthLimit 覆盖全局默认。
-// nodeID=0 或节点未配置时退化为全局默认。
-// 仅在 Master 本地执行生效；Agent 会收到自身 Node 配置，并在独立 runtime 中应用。
-func (s *BackupExecutionService) resolveProviderForNode(ctx context.Context, targetID uint, nodeID uint) (storage.StorageProvider, error) {
-	// 注入 rclone 传输配置（重试、节点级带宽覆盖全局）
-	ctx = rclone.ConfiguredContext(ctx, rclone.TransferConfig{
+// 配额、启用状态和客户端使用同一份配置，避免重复查询时命中不同版本。
+func (s *BackupExecutionService) uploadDestination(ctx context.Context, targetID, nodeID uint) (*model.StorageTarget, storage.StorageProvider, error) {
+	target, err := loadStorageTarget(ctx, s.targets, targetID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := checkWriteTarget(target); err != nil {
+		return target, nil, err
+	}
+	provider, err := storageProviderFromTarget(s.transferContext(ctx, nodeID), s.storageRegistry, s.cipher, target)
+	return target, provider, err
+}
+
+// Master 传输按节点配置覆盖全局带宽限制。Agent 在独立的运行环境中应用配置。
+func (s *BackupExecutionService) transferContext(ctx context.Context, nodeID uint) context.Context {
+	return rclone.ConfiguredContext(ctx, rclone.TransferConfig{
 		LowLevelRetries: s.retries,
 		BandwidthLimit:  s.effectiveBandwidth(ctx, nodeID),
 	})
-	return resolveStorageProvider(ctx, s.targets, s.storageRegistry, s.cipher, targetID)
 }
 
 func (s *BackupExecutionService) buildTaskSpec(task *model.BackupTask, startedAt time.Time) (backup.TaskSpec, error) {

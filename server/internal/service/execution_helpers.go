@@ -69,6 +69,14 @@ func verifyArtifactChecksum(path, expected string) error {
 
 // resolveStorageProvider 查询存储目标、解密其配置并创建 provider。
 func resolveStorageProvider(ctx context.Context, targets repository.StorageTargetRepository, registry *storage.Registry, cipher *codec.ConfigCipher, targetID uint) (storage.StorageProvider, error) {
+	target, err := loadStorageTarget(ctx, targets, targetID)
+	if err != nil {
+		return nil, err
+	}
+	return storageProviderFromTarget(ctx, registry, cipher, target)
+}
+
+func loadStorageTarget(ctx context.Context, targets repository.StorageTargetRepository, targetID uint) (*model.StorageTarget, error) {
 	target, err := targets.FindByID(ctx, targetID)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
@@ -76,6 +84,21 @@ func resolveStorageProvider(ctx context.Context, targets repository.StorageTarge
 	if target == nil {
 		return nil, apperror.BadRequest("BACKUP_STORAGE_TARGET_INVALID", "关联的存储目标不存在", nil)
 	}
+	return target, nil
+}
+
+// 停用目标禁止接收新备份，历史归档仍可按原路径读取和恢复。
+func checkWriteTarget(target *model.StorageTarget) error {
+	if target == nil {
+		return apperror.BadRequest("BACKUP_STORAGE_TARGET_INVALID", "关联的存储目标不存在", nil)
+	}
+	if !target.Enabled {
+		return apperror.BadRequest("BACKUP_STORAGE_TARGET_DISABLED", fmt.Sprintf("存储目标 %d 已停用", target.ID), nil)
+	}
+	return nil
+}
+
+func storageProviderFromTarget(ctx context.Context, registry *storage.Registry, cipher *codec.ConfigCipher, target *model.StorageTarget) (storage.StorageProvider, error) {
 	configMap := map[string]any{}
 	if err := cipher.DecryptJSON(target.ConfigCiphertext, &configMap); err != nil {
 		return nil, apperror.Internal("BACKUP_STORAGE_TARGET_DECRYPT_FAILED", "无法解密存储目标配置", err)
