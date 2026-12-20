@@ -1922,5 +1922,21 @@
     "invalidProxy": "Use an HTTP, HTTPS, SOCKS5 or SOCKS5H proxy without credentials or a path.",
     "invalidCa": "Use an absolute file path without spaces or relative segments, up to 512 characters.",
     "generate": "Generate"
+  },
+  "nodeRemoval": {
+    "title": "Review node removal",
+    "checking": "Checking tasks, backups and active operations…",
+    "failed": "Could not check this node. Refresh the node list or try again.",
+    "changed": "Removal could not be confirmed. Refresh the list or check again.",
+    "confirm": "Delete node",
+    "notice": "The current token will stop working. The agent will stay installed.",
+    "unused": "No tasks, backups or active operations depend on this node.",
+    "blocked": "This node is still in use. To block the old agent, rotate its token and revoke the previous one immediately.",
+    "history": "Moving a task does not move its backups. Keep the original node and its storage access for restores.",
+    "tasks": "Tasks assigned to this node",
+    "backups": "Successful backups",
+    "running": "Running backups",
+    "restores": "Running restores",
+    "commands": "Pending or dispatched commands"
   }
 }
