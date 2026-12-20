@@ -35,7 +35,7 @@ The screenshots use sample data. Select an image to view it at full size.
 </tr>
 <tr>
 <td><a href="screenshots/console/storage-targets.png"><img src="screenshots/console/storage-targets.png" alt="BackupX Storage targets"></a><br><sub><strong>Storage targets</strong> · Compare disk capacity and backup quotas, review connection tests and find incoming copies.</sub></td>
-<td><a href="screenshots/console/backup-records.png"><img src="screenshots/console/backup-records.png" alt="BackupX Backup records"></a><br><sub><strong>Backup records</strong> · Filter by date, destination or lock, then open a record for files, logs and recovery options.</sub></td>
+<td><a href="screenshots/console/backup-records.png"><img src="screenshots/console/backup-records.png" alt="BackupX Backup records"></a><br><sub><strong>Backup records</strong> · Filter by execution node, date, storage or lock. Open a record to browse files, logs and recovery options.</sub></td>
 </tr>
 </table>
 

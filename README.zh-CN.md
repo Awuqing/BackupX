@@ -35,7 +35,7 @@
 </tr>
 <tr>
 <td><a href="screenshots/console/storage-targets.png"><img src="screenshots/console/storage-targets.png" alt="BackupX 存储目标"></a><br><sub><strong>存储目标</strong> · 区分实际磁盘容量与备份配额，查看连接状态和副本记录。</sub></td>
-<td><a href="screenshots/console/backup-records.png"><img src="screenshots/console/backup-records.png" alt="BackupX 备份记录"></a><br><sub><strong>备份记录</strong> · 按时间、存储和保留锁筛选，打开记录查看文件、日志和恢复选项。</sub></td>
+<td><a href="screenshots/console/backup-records.png"><img src="screenshots/console/backup-records.png" alt="BackupX 备份记录"></a><br><sub><strong>备份记录</strong> · 按执行节点、时间、存储和保留锁筛选，打开记录查看文件、日志和恢复选项。</sub></td>
 </tr>
 </table>
 
