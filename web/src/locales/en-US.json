@@ -1581,7 +1581,9 @@
     "optionalReplicas": "Leave empty to skip replication",
     "triggerHint": "Each successful upstream backup can trigger this task. Its own schedule still applies.",
     "cdcReplicas": "CDC snapshots share data and indexes. Choose multiple primary destinations for complete repositories.",
-    "replicaHint": "Copy successful backups to other destinations. Include off-site storage and test restores regularly."
+    "replicaHint": "Copy successful backups to other destinations. Include off-site storage and test restores regularly.",
+    "windowLabel": "Allowed time windows",
+    "windowHint": "Server time. Leave blank for unrestricted runs. Scheduled backups are skipped and manual runs blocked outside these times. Separate multiple windows with a semicolon."
   },
   "databasePicker": {
     "placeholder": "Database names, separated by commas",

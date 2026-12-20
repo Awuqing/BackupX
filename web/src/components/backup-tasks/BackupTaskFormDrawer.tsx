@@ -1034,20 +1034,19 @@ export function BackupTaskFormDrawer({
         </div>
 
         <Divider style={{ margin: '8px 0' }} orientation="left">
-          <Typography.Text type="secondary">维护窗口（避开业务高峰）</Typography.Text>
+          <Typography.Text type="secondary">{t('backup.window')}</Typography.Text>
         </Divider>
         <div>
-          <Typography.Text>允许执行的时段</Typography.Text>
+          <Typography.Text>{t('taskForm.windowLabel')}</Typography.Text>
           <Input
             maxLength={500}
             value={draft.maintenanceWindows}
-            aria-label="允许执行的时段"
-            placeholder="例如：time=22:00-06:00  或  days=sat|sun,time=00:00-23:59"
+            aria-label={t('taskForm.windowLabel')}
+            placeholder="time=22:00-06:00"
             onChange={(v) => updateDraft({ maintenanceWindows: v })}
           />
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            留空 = 无限制。非窗口时间调度会自动跳过，手动执行会被拒绝。多段用{' '}
-            <Typography.Text code>;</Typography.Text> 分隔。
+            {t('taskForm.windowHint')}
           </Typography.Paragraph>
           {visible && <SchedulePreview expr={draft.cronExpr} windows={draft.maintenanceWindows} />}
         </div>
