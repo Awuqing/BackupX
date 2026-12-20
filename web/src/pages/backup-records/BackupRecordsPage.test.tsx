@@ -14,6 +14,7 @@ vi.mock('../../services/backup-records', () => ({
   setBackupRecordLock: vi.fn(),
 }))
 vi.mock('../../services/backup-tasks', () => ({ listBackupTasks: vi.fn() }))
+vi.mock('../../services/nodes', () => ({ listNodes: async () => [{ id: 7, name: 'edge-west' }] }))
 vi.mock('../../services/storage-targets', () => ({ listStorageTargets: async () => [] }))
 vi.mock('../../components/backup-records/BackupRecordLogDrawer', () => ({
   BackupRecordLogDrawer: ({ recordId, onCancel }: { recordId?: number; onCancel: () => void }) =>
@@ -225,6 +226,28 @@ it('asks for confirmation before unlocking a protected backup', async () => {
   fireEvent.click(await screen.findByRole('button', { name: '解锁' }))
   expect(await screen.findByText(/可能被自动清理/)).toBeInTheDocument()
   expect(setBackupRecordLock).not.toHaveBeenCalled()
+})
+
+it('opens the original node scope and clears it without losing the backup status', async () => {
+  render(
+    <MemoryRouter initialEntries={['/backup/records?nodeId=7&status=success&page=2']}>
+      <BackupRecordsPage />
+    </MemoryRouter>,
+  )
+  const scope = await screen.findByRole('button', { name: '移除筛选 执行节点 · edge-west' })
+  expect(vi.mocked(getBackupRecordPage).mock.lastCall?.[0]).toMatchObject({
+    nodeId: 7,
+    status: 'success',
+    page: 2,
+  })
+  fireEvent.click(scope)
+  await waitFor(() =>
+    expect(vi.mocked(getBackupRecordPage).mock.lastCall?.[0]).toMatchObject({
+      nodeId: undefined,
+      status: 'success',
+      page: 1,
+    }),
+  )
 })
 
 it('keeps the storage role visible and clears just the selected scope', async () => {

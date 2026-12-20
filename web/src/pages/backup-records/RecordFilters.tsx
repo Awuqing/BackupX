@@ -25,6 +25,7 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
   const { t } = useTranslation()
   const [tasks, setTasks] = useState<Option[]>([])
   const [targets, setTargets] = useState<Option[]>([])
+  const [nodes, setNodes] = useState<Option[]>([])
   const [optionsFailed, setOptionsFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const operation = 'kind' in query ? query : undefined
@@ -35,7 +36,9 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
   const term = String(operation?.backupRecordId ?? backup?.q ?? '')
   const [keyword, setKeyword] = useState(term)
   const [expanded, setExpanded] = useState(false)
-  const storageFilters = [
+  const nodeOptions = [{ value: 0, label: t('backup.local') + ' (#0)' }, ...nodes]
+  const scopes = [
+    { key: 'nodeId', id: query.nodeId, label: t('backup.node') },
     { key: 'storageTargetId', id: backup?.storageTargetId, label: t('records.primaryStorage') },
     {
       key: 'additionalTargetId',
@@ -52,7 +55,7 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
     backup?.additionalTargetId,
     backup?.backupKind,
     backup?.locked,
-    operation?.nodeId,
+    query.nodeId,
     operation?.destTargetId,
   ].filter((value) => value != null).length
   useEffect(() => setKeyword(term), [term])
@@ -60,17 +63,16 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
   useEffect(() => {
     const controller = new AbortController()
     const signal = controller.signal
-    const secondary =
-      kind === 'verify'
-        ? Promise.resolve([])
-        : kind === 'restore'
-          ? listNodes(signal)
-          : listStorageTargets(signal)
-    void Promise.allSettled([listBackupTasks(signal), secondary]).then(([taskList, targetList]) => {
+    void Promise.allSettled([
+      listBackupTasks(signal),
+      !kind || kind === 'replication' ? listStorageTargets(signal) : [],
+      !kind || kind === 'restore' ? listNodes(signal) : [],
+    ]).then(([taskList, targetList, nodeList]) => {
       if (signal.aborted) return
       if (taskList.status === 'fulfilled') setTasks(taskList.value.map(toOption))
       if (targetList.status === 'fulfilled') setTargets(targetList.value.map(toOption))
-      setOptionsFailed(taskList.status === 'rejected' || targetList.status === 'rejected')
+      if (nodeList.status === 'fulfilled') setNodes(nodeList.value.map(toOption))
+      setOptionsFailed([taskList, targetList, nodeList].some((list) => list.status === 'rejected'))
     })
     return () => controller.abort()
   }, [attempt, kind])
@@ -131,15 +133,15 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
           value={query.taskId}
           onChange={(taskId) => onChange({ taskId })}
         />
-        {operation?.kind === 'restore' && (
+        {(!kind || kind === 'restore') && (
           <Select
             allowClear
             showSearch
             aria-label={t('records.allNodes')}
             placeholder={t('records.allNodes')}
             style={{ width: 190 }}
-            options={[{ value: 0, label: t('backup.local') + ' (#0)' }, ...targets]}
-            value={operation.nodeId}
+            options={nodeOptions}
+            value={query.nodeId}
             onChange={(nodeId) => onChange({ nodeId })}
           />
         )}
@@ -221,10 +223,11 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
           </span>
         )}
       </div>
-      {storageFilters.length > 0 && (
+      {scopes.length > 0 && (
         <div className="bx-record-scope">
-          {storageFilters.map(({ key, id, label }) => {
-            const value = targets.find((item) => item.value === id)?.label ?? '#' + id
+          {scopes.map(({ key, id, label }) => {
+            const options = key === 'nodeId' ? nodeOptions : targets
+            const value = options.find((item) => item.value === id)?.label ?? '#' + id
             const description = label + ' · ' + value
             return (
               <button
