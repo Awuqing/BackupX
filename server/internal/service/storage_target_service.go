@@ -626,8 +626,7 @@ func (s *StorageTargetService) prepareConfig(ctx context.Context, existing *mode
 	if err := s.validateType(input.Type); err != nil {
 		return nil, false, err
 	}
-	configMap := cloneMap(input.Config)
-	changed := false
+	var previous map[string]any
 	if existing != nil {
 		if existing.Type != input.Type {
 			return nil, false, apperror.BadRequest("STORAGE_TARGET_TYPE_IMMUTABLE", "不支持直接修改存储目标类型", nil)
@@ -636,12 +635,16 @@ func (s *StorageTargetService) prepareConfig(ctx context.Context, existing *mode
 		if err != nil {
 			return nil, false, apperror.Internal("STORAGE_TARGET_DECRYPT_FAILED", "无法读取现有存储目标配置", err)
 		}
-		configMap = codec.MergeMaskedConfig(configMap, existingMap, s.storageSensitiveFields(input.Type, existingMap))
-		changed = !reflect.DeepEqual(configMap, existingMap)
-		if !changed {
-			// 仅更新元数据时无需连接服务，目标离线也能停用。
-			return configMap, false, nil
-		}
+		previous = existingMap
+	}
+	configMap, err := s.mergeStorageCredentials(input.Type, previous, input.Config)
+	if err != nil {
+		return nil, false, err
+	}
+	changed := !reflect.DeepEqual(configMap, previous)
+	if existing != nil && !changed {
+		// 仅更新元数据时无需连接服务，目标离线也能停用。
+		return configMap, false, nil
 	}
 	if _, err := s.registry.Create(ctx, storage.ParseProviderType(input.Type), configMap); err != nil {
 		return nil, false, apperror.BadRequest("STORAGE_TARGET_INVALID_CONFIG", sanitizeMessage(err.Error()), err)

@@ -1,11 +1,14 @@
 package service
 
 import (
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
 
+	"backupx/server/internal/apperror"
 	"backupx/server/internal/storage"
+	"backupx/server/internal/storage/codec"
 )
 
 // 老版通用 rclone 配置允许后端自定义键。缺少可靠的字段定义时只回显路由标识。
@@ -28,4 +31,96 @@ func (s *StorageTargetService) storageSensitiveFields(kind string, config map[st
 	}
 	sort.Strings(fields)
 	return fields
+}
+
+// 内置存储使用 JSON 结构体读取配置，字段名大小写不敏感。先按相同规则合并，
+// 避免掩码回填和实际使用的字段不一致。动态后端保留原始键名。
+func normalizeStorageKeys(kind string, raw map[string]any) (map[string]any, error) {
+	switch kind {
+	case storage.TypeLocalDisk, storage.TypeFTP, storage.TypeWebDAV, storage.TypeS3, storage.TypeGoogleDrive, storage.TypeAliyunOSS, storage.TypeTencentCOS, storage.TypeQiniuKodo:
+	default:
+		return cloneMap(raw), nil
+	}
+	keys := []string{"basePath", "masterRelay", "endpoint", "username", "password", "host", "port", "useTLS", "region", "bucket", "forcePathStyle", "accessKeyId", "secretAccessKey", "minioCapacity", "minioMetricsToken", "internalNetwork", "clientId", "clientSecret", "refreshToken", "folderId", "redirectUri", "redirectUrl"}
+	out := make(map[string]any, len(raw))
+	for name, value := range raw {
+		for _, key := range keys {
+			if strings.EqualFold(name, key) {
+				name = key
+				break
+			}
+		}
+		if _, ok := out[name]; ok {
+			return nil, apperror.BadRequest("STORAGE_TARGET_DUPLICATE_FIELD", "存储配置不能包含重复字段", nil)
+		}
+		out[name] = value
+	}
+	return out, nil
+}
+
+// 仅允许沿用同一连接的凭据。通用后端的连接选项由插件定义，默认将变化视为新连接。
+func storageConnectionChanged(kind string, current, next map[string]any) bool {
+	var fields []string
+	switch kind {
+	case storage.TypeLocalDisk:
+		return false
+	case storage.TypeFTP:
+		fields = []string{"host", "port", "username", "useTLS"}
+	case storage.TypeWebDAV:
+		fields = []string{"endpoint", "username"}
+	case storage.TypeS3, storage.TypeAliyunOSS, storage.TypeTencentCOS, storage.TypeQiniuKodo:
+		fields = []string{"endpoint", "bucket", "region", "accessKeyId", "forcePathStyle", "internalNetwork"}
+	case storage.TypeGoogleDrive:
+		fields = []string{"clientId"}
+	default:
+		for key := range next {
+			switch key {
+			case "root", "pass", "password", "key_file_pass":
+				continue
+			}
+			fields = append(fields, key)
+		}
+	}
+	for _, field := range fields {
+		if !reflect.DeepEqual(current[field], next[field]) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *StorageTargetService) mergeStorageCredentials(kind string, current, submitted map[string]any) (map[string]any, error) {
+	kind = storage.ParseProviderType(kind)
+	before, err := normalizeStorageKeys(kind, current)
+	if err != nil {
+		return nil, err
+	}
+	input, err := normalizeStorageKeys(kind, submitted)
+	if err != nil {
+		return nil, err
+	}
+	fields := s.storageSensitiveFields(kind, before)
+	next := codec.MergeMaskedConfig(input, before, fields)
+	changed := storageConnectionChanged(kind, before, next)
+	for _, key := range fields {
+		value, provided := input[key]
+		// 显式 null 清除可选凭据，空字符串或掩码表示不修改。
+		if provided && value == nil {
+			delete(next, key)
+			continue
+		}
+		text, ok := value.(string)
+		keep := !provided || ok && (text == "" || codec.IsMaskedString(text))
+		saved := before[key] != nil && before[key] != ""
+		if keep && saved && changed {
+			return nil, apperror.BadRequest("STORAGE_CREDENTIAL_REQUIRED", "存储连接已改变，请重新输入原有凭据或明确清除可选凭据", nil)
+		}
+		if keep && !saved {
+			if ok && codec.IsMaskedString(text) {
+				return nil, apperror.BadRequest("STORAGE_CREDENTIAL_REQUIRED", "没有可沿用的存储凭据，请重新填写", nil)
+			}
+			delete(next, key)
+		}
+	}
+	return next, nil
 }
