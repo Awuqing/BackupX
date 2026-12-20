@@ -289,9 +289,11 @@ func TestAgentServiceRelaysRemoteArtifactToMasterLocalDisk(t *testing.T) {
 	}
 	objectKey := backup.BuildRecordStorageKey("file", record.StartedAt, record.ID, "remote-source.tar")
 
+	clients := trackLocalProviders(svc.registry)
 	if err := svc.UploadArtifact(ctx, owner, 1, 1, objectKey, int64(len(payload)), checksum, bytes.NewReader(payload)); err != nil {
 		t.Fatalf("UploadArtifact returned error: %v", err)
 	}
+	clients.checkReleased(t, 1)
 	target, err := svc.storageRepo.FindByID(ctx, 1)
 	if err != nil || target == nil {
 		t.Fatalf("FindByID target: target=%#v err=%v", target, err)

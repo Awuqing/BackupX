@@ -476,6 +476,7 @@ func (s *AgentService) UploadArtifact(ctx context.Context, node *model.Node, rec
 	if err != nil {
 		return fmt.Errorf("create master relay provider: %w", err)
 	}
+	defer closeStorage(ctx, provider, s.logger)
 	limited := io.LimitReader(reader, size+1)
 	hashed := newHashingReader(limited)
 	metadata := map[string]string{
