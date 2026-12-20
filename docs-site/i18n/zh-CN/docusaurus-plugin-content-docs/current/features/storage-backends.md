@@ -45,6 +45,18 @@ WebDAV 和 FTP 直接填写原始密码。FTPS 在配置的 FTP 端口上使用�
 
 接口与鉴权见 [MinIO 指标参考](https://github.com/minio/minio/blob/master/docs/metrics/prometheus/list.md) 和 [监控鉴权说明](https://github.com/minio/minio/blob/master/docs/metrics/prometheus/README.md)。
 
+### 如何核对用量
+
+仪表盘的成功备份总量按备份计数，每份只计一次。存储页和 `backupx_storage_used_bytes` 指标按目标计量。例如同一份 2 GiB 归档直写到 A、B，再复制到 C，仪表盘增加 2 GiB，三个目标各增加 2 GiB。再次复制到 C 不会重复计量。在存储页可以核对主存储、其他直写和副本的明细。主存储记录链接还包含失败与运行中的任务记录。
+
+- 软配额按压缩、加密后的归档大小计算。CDC 按每份快照的文件逻辑大小计算，复用的数据块也计入。设为 0 表示不限。
+- 本地任务在上传前检查用量。用量读取失败时会记录警告，仍检查本次写入大小。Agent 直传使用领取任务时的剩余额度。Master 接收中转上传时检查配额，复制副本时在下载源对象后再检查一次。请同步升级 Master 和 Agent。
+- 配额检查不预留空间，并发写入可能超限。原备份记录清理后，历史副本仍可能占用远端空间。请单独核对存储端实际用量。
+
+### 移除目标前
+
+通过删除预览查找仍在使用目标的任务、主存储记录、其他直写记录、保留的副本和运行中的操作。有这些依赖时需保留配置。另请核对原备份已清理的复制历史。对仍需访问的远端副本，提前保存连接地址、凭据与恢复信息。删除存储配置会保留远端对象。
+
 ## Rclone 后端
 
 每一种 [rclone 后端](https://rclone.org/overview/) 都作为一等公民暴露 — SFTP、Azure Blob、Dropbox、OneDrive、Backblaze B2、Wasabi、pCloud、HDFS 等。
