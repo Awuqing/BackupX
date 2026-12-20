@@ -144,7 +144,7 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 
 向调度预览发送 `{"cronExpr":"0 2 * * *","maintenanceWindows":"time=01:00-03:00"}`。每项含 RFC 3339 格式的 `at` 和窗口外标记 `outsideWindow`。留空表示仅手动执行。任务摘要可包含 `nextBackupAt`、`nextBackupOutsideWindow`、`nextVerifyAt` 与 `verificationSupported`。
 
-保留试算接受与创建任务相同的非负参数。省略 `retentionDays` 和 `maxBackups` 时分别默认 30 天和 10 份，显式填 0 可关闭相应限制。只要 `keepDaily`、`keepWeekly`、`keepMonthly`、`keepYearly` 之一大于 0，就启用分层保留。响应包含 `total`、`candidates`、按字节计的 `candidateSize`、`locked`、`protectedBases` 和最多三个 `oldestIds`。试算只检查成功记录，不接触存储文件。
+保留试算接受与创建任务相同的非负参数。省略 `retentionDays` 和 `maxBackups` 时分别默认 30 天和 10 份，显式填 0 可关闭相应限制。只要 `keepDaily`、`keepWeekly`、`keepMonthly`、`keepYearly` 之一大于 0，就启用分层保留。响应包含 `total`、`candidates`、按字节计的 `candidateSize`、`locked`、`protectedBases`、`protectedShared`（原本应淘汰但因路径冲突保留的记录数）和最多三个 `oldestIds`。试算只检查成功记录，不接触存储文件。
 
 ### 迁移任务
 
@@ -158,7 +158,7 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 
 ### 删除任务
 
-将 `{"ids":[7,9]}` 提交到 `batch/delete-preview`，核对每项的 `recordCount`、`totalSize`、`runningCount`、`lockedCount` 和 `blockedBy`。保留各 ID 对应的 `revision` 原值。单项删除时传入 `?expectedRevision=…`，批量时在 `ids` 之外附上以 ID 为键的 `expectedRevisions`。遇到冲突请刷新并重新核对范围。批量操作逐项返回结果。清理范围详见[保留策略与删除](/docs/features/backup-types)。
+将 `{"ids":[7,9]}` 提交到 `batch/delete-preview`，核对每项的 `recordCount`、`totalSize`、`runningCount`、`lockedCount`、`sharedCount`（直写路径冲突的记录数）和 `blockedBy`。保留各 ID 对应的 `revision` 原值。单项删除时传入 `?expectedRevision=…`，批量时在 `ids` 之外附上以 ID 为键的 `expectedRevisions`。遇到冲突请刷新并重新核对范围。批量操作逐项返回结果。清理范围详见[保留策略与删除](/docs/features/backup-types)。
 
 ## 备份与恢复记录
 
@@ -167,6 +167,7 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 | `GET` | `/api/backup/records` | 已认证 | 列出并筛选备份记录 |
 | `POST` | `/api/backup/records/batch-delete` | 运维 | 批量删除记录 |
 | `GET` | `/api/backup/records/page` | 已认证 | 分页查询备份记录与各状态计数 |
+| `GET` | `/api/backup/records/conflicts` | 已认证 | 核对归档路径冲突 |
 | `GET` | `/api/backup/records/:id` | 已认证 | 读取备份记录 |
 | `GET` | `/api/backup/records/:id/logs/stream` | 已认证 | 通过 SSE 输出日志 |
 | `GET` | `/api/backup/records/:id/download` | 已认证 | 下载产物 |
@@ -190,6 +191,8 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 | `GET` | `/api/verify/records/:id/logs/stream` | 已认证 | 验证日志 SSE |
 
 ### 记录分页
+
+`GET /api/backup/records/conflicts` 先跨任务比对存储目标编号和记录中的路径，再按可选正整数 `taskId` 筛选。省略该参数时也会列出原备份记录已清理的副本。`page` 从 1 开始，`pageSize` 默认为 20，范围 1–100。返回 `items`、`page`、`pageSize` 和 `total`。每条引用包含 `recordId`、`targetId`、`replica`、一个冲突示例 `otherId` 和可追溯时的 `taskId`。`total` 统计引用数，同一路径可能有多行。处理步骤见[升级核对清单](../operations/upgrade-recovery)。
 
 四个 `/records/page` 接口均在响应的 `data` 中返回 `items`、`counts`、`total`、`page` 和 `pageSize`。原列表接口仍返回数组。按开始时间和 ID 倒序排列。请求超出末页时，以实际返回的页码为准。
 

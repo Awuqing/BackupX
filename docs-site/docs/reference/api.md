@@ -144,7 +144,7 @@ Use the initiating account or API key for both steps. Post only `state` and `cod
 
 Send `{"cronExpr":"0 2 * * *","maintenanceWindows":"time=01:00-03:00"}` to the schedule preview. Each item includes an RFC 3339 `at` and an `outsideWindow` flag. An empty expression means manual execution. A task summary may include `nextBackupAt`, `nextBackupOutsideWindow`, `nextVerifyAt` and `verificationSupported`.
 
-Retention preview accepts the same nonnegative limits as task creation. Omitted `retentionDays` and `maxBackups` default to 30 and 10. Explicit zero disables that limit. Any positive `keepDaily`, `keepWeekly`, `keepMonthly` or `keepYearly` selects tiered retention. The result includes `total`, `candidates`, `candidateSize` in bytes, `locked`, `protectedBases` and up to three `oldestIds`. The preview examines successful records without touching stored files.
+Retention preview accepts the same nonnegative limits as task creation. Omitted `retentionDays` and `maxBackups` default to 30 and 10. Explicit zero disables that limit. Any positive `keepDaily`, `keepWeekly`, `keepMonthly` or `keepYearly` selects tiered retention. The result includes `total`, `candidates`, `candidateSize` in bytes, `locked`, `protectedBases`, `protectedShared` (otherwise eligible records held because of a path conflict) and up to three `oldestIds`. The preview examines successful records without touching stored files.
 
 ### Task migration
 
@@ -158,7 +158,7 @@ Submit distinct positive task IDs in `ids`. For `batch/toggle`, include an expli
 
 ### Task deletion
 
-Send `{"ids":[7,9]}` to `batch/delete-preview` and inspect each task's `recordCount`, `totalSize`, `runningCount`, `lockedCount` and `blockedBy`. Keep the opaque `revision` for each ID. Supply it as `?expectedRevision=…` on single deletion or send `expectedRevisions` keyed by ID alongside `ids` for a batch. On conflict, refresh and review the selection. A batch reports results per task. See [retention and deletion](/docs/features/backup-types) for cleanup scope.
+Send `{"ids":[7,9]}` to `batch/delete-preview` and inspect each task's `recordCount`, `totalSize`, `runningCount`, `lockedCount`, `sharedCount` (records with a conflicting direct write) and `blockedBy`. Keep the opaque `revision` for each ID. Supply it as `?expectedRevision=…` on single deletion or send `expectedRevisions` keyed by ID alongside `ids` for a batch. On conflict, refresh and review the selection. A batch reports results per task. See [retention and deletion](/docs/features/backup-types) for cleanup scope.
 
 ## Backup and restore records
 
@@ -167,6 +167,7 @@ Send `{"ids":[7,9]}` to `batch/delete-preview` and inspect each task's `recordCo
 | `GET` | `/api/backup/records` | Auth | List and filter backup records |
 | `POST` | `/api/backup/records/batch-delete` | Operator | Delete records in bulk |
 | `GET` | `/api/backup/records/page` | Auth | Page through backup records with status counts |
+| `GET` | `/api/backup/records/conflicts` | Auth | Check for shared archive paths |
 | `GET` | `/api/backup/records/:id` | Auth | Read a backup record |
 | `GET` | `/api/backup/records/:id/logs/stream` | Auth | Stream logs with server-sent events |
 | `GET` | `/api/backup/records/:id/download` | Auth | Download an artifact |
@@ -190,6 +191,8 @@ Send `{"ids":[7,9]}` to `batch/delete-preview` and inspect each task's `recordCo
 | `GET` | `/api/verify/records/:id/logs/stream` | Auth | Stream verification logs |
 
 ### Paged records
+
+`GET /api/backup/records/conflicts` compares target IDs and stored paths across tasks, then optionally filters by a positive `taskId`. Omit it to include replicas whose original backup is gone. `page` starts at 1 and `pageSize` defaults to 20 (1–100). The result contains `items`, `page`, `pageSize` and `total`. Each reference lists `recordId`, `targetId`, `replica`, one example `otherId` and, when known, `taskId`. `total` counts references, so one shared path can yield multiple rows. See the [upgrade checklist](../operations/upgrade-recovery) for recovery steps.
 
 The four `/records/page` endpoints return `data.items`, `counts`, `total`, `page` and `pageSize` inside the normal envelope. The original list routes still return arrays. Records sort by start time, then ID, newest first. Use the returned page number if the requested page was past the end.
 
