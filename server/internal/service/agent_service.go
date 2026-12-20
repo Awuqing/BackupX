@@ -243,12 +243,13 @@ type AgentTaskSpec struct {
 
 // AgentStorageTargetConfig 存储目标配置（已解密）
 type AgentStorageTargetConfig struct {
-	ID           uint            `json:"id"`
-	Disabled     bool            `json:"disabled,omitempty"`
-	Type         string          `json:"type"`
-	Name         string          `json:"name"`
-	Config       json.RawMessage `json:"config"`
-	TransferMode string          `json:"transferMode"`
+	ID             uint            `json:"id"`
+	Disabled       bool            `json:"disabled,omitempty"`
+	RemainingBytes *int64          `json:"remainingBytes,omitempty"`
+	Type           string          `json:"type"`
+	Name           string          `json:"name"`
+	Config         json.RawMessage `json:"config"`
+	TransferMode   string          `json:"transferMode"`
 }
 
 // GetTaskSpec 返回 Agent 执行任务所需的完整规格。
@@ -306,6 +307,7 @@ func (s *AgentService) GetTaskSpec(ctx context.Context, node *model.Node, taskID
 	// 解密存储目标配置
 	targets := collectTargetIDs(task)
 	storageTargets := make([]AgentStorageTargetConfig, 0, len(targets))
+	var usage map[uint]int64
 	enabledTargets := 0
 	for _, tid := range targets {
 		target, err := loadStorageTarget(ctx, s.storageRepo, tid)
@@ -336,12 +338,25 @@ func (s *AgentService) GetTaskSpec(ctx context.Context, node *model.Node, taskID
 				transferMode = storage.TransferModeMasterRelay
 			}
 		}
+		// 直传按拉取任务时的可用额度校验。中转上传在 Master 接收文件时查询。
+		var remaining *int64
+		if transferMode == storage.TransferModeDirect && target.QuotaBytes > 0 {
+			if usage == nil {
+				usage, err = storageUsageSnapshot(ctx, s.recordRepo)
+				if err != nil {
+					return nil, apperror.Internal("BACKUP_STORAGE_USAGE_FAILED", "无法读取存储目标用量", err)
+				}
+			}
+			available := max(target.QuotaBytes-usage[target.ID], 0)
+			remaining = &available
+		}
 		storageTargets = append(storageTargets, AgentStorageTargetConfig{
-			ID:           target.ID,
-			Type:         target.Type,
-			Name:         target.Name,
-			Config:       json.RawMessage(configRaw),
-			TransferMode: transferMode,
+			ID:             target.ID,
+			RemainingBytes: remaining,
+			Type:           target.Type,
+			Name:           target.Name,
+			Config:         json.RawMessage(configRaw),
+			TransferMode:   transferMode,
 		})
 	}
 	if enabledTargets == 0 {

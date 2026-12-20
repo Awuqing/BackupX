@@ -291,3 +291,44 @@ func TestAgentRelayQuotaChecksOnlyItsDestinationBeforeReading(t *testing.T) {
 		t.Fatalf("relay usage: %v read %d bytes, %d full snapshots", err, 7-input.Len(), counting.usageCalls)
 	}
 }
+
+func TestAgentDirectStorageQuotasShareSingleSnapshot(t *testing.T) {
+	s, _, records, _, owner, _ := newAgentServicePoolTestHarness(t)
+	ctx := t.Context()
+	setStorageQuota(t, s.storageRepo, 1, 100)
+	task, err := s.taskRepo.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.StorageTargets = []model.StorageTarget{{ID: 1}}
+	for _, limit := range []int64{100, 30, 0} {
+		config, err := s.cipher.EncryptJSON(map[string]any{"basePath": t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		target := &model.StorageTarget{Name: t.TempDir(), Type: "local_disk", Enabled: true, ConfigCiphertext: config, QuotaBytes: limit}
+		if err := s.storageRepo.Create(ctx, target); err != nil {
+			t.Fatal(err)
+		}
+		task.StorageTargets = append(task.StorageTargets, *target)
+	}
+	if err := s.taskRepo.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	if err := records.Create(ctx, &model.BackupRecord{TaskID: 1, StorageTargetID: 2, Status: "success", FileSize: 60,
+		StorageUploadResults: `[{"storageTargetId":2,"status":"success"},{"storageTargetId":3,"status":"success"}]`}); err != nil {
+		t.Fatal(err)
+	}
+	counting := &storageUsageCountingRecordRepo{BackupRecordRepository: records}
+	s.recordRepo = counting
+	spec, err := s.GetTaskSpec(ctx, owner, 1, 1)
+	if err != nil || len(spec.StorageTargets) != 4 || counting.usageCalls != 1 {
+		t.Fatalf("spec: %v, %d queries", err, counting.usageCalls)
+	}
+	for _, target := range spec.StorageTargets {
+		expected, limited := map[uint]int64{2: 40, 3: 0}[target.ID]
+		if limited != (target.RemainingBytes != nil) || limited && *target.RemainingBytes != expected {
+			t.Fatalf("unexpected allowance on target %d", target.ID)
+		}
+	}
+}
