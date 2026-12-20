@@ -23,6 +23,7 @@ import { databaseNameError } from './database-name'
 import { hasDatabasePassword, sameDatabaseLogin } from './database-login'
 import '../common/edit-drawer.css'
 import './task-editor.css'
+import { MaintenanceWindows } from './MaintenanceWindows'
 import { RetentionFields } from './RetentionFields'
 import { SchedulePreview } from './SchedulePreview'
 import type {
@@ -1037,17 +1038,10 @@ export function BackupTaskFormDrawer({
           <Typography.Text type="secondary">{t('backup.window')}</Typography.Text>
         </Divider>
         <div>
-          <Typography.Text>{t('taskForm.windowLabel')}</Typography.Text>
-          <Input
-            maxLength={500}
+          <MaintenanceWindows
             value={draft.maintenanceWindows}
-            aria-label={t('taskForm.windowLabel')}
-            placeholder="time=22:00-06:00"
-            onChange={(v) => updateDraft({ maintenanceWindows: v })}
+            onChange={(maintenanceWindows) => updateDraft({ maintenanceWindows })}
           />
-          <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            {t('taskForm.windowHint')}
-          </Typography.Paragraph>
           {visible && <SchedulePreview expr={draft.cronExpr} windows={draft.maintenanceWindows} />}
         </div>
 

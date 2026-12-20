@@ -300,3 +300,22 @@ it('requires an explicit correction before saving an old multi-prefix HANA task'
   expect(value.extraConfig?.backupChannels).toBe(3)
   expect(props.onSubmit).not.toHaveBeenCalled()
 })
+
+it('keeps chosen maintenance hours when reviewing the source before saving', async () => {
+  const props = setup()
+  render(<BackupTaskFormDrawer {...props} />)
+  await fill()
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  click('选择时段')
+  click('周末')
+  click('应用时段')
+  click('上一步')
+  click('下一步')
+  const raw = 'days=sat|sun,time=22:00-06:00'
+  expect(screen.getByLabelText('允许执行的时段')).toHaveValue(raw)
+  click('保存任务')
+  expect(props.onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({ maintenanceWindows: raw }),
+    undefined,
+  )
+})
