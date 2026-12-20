@@ -261,7 +261,13 @@ export function BackupRecordLogDrawer({
               type="warning"
               content={t('records.writeWarning', partial)}
               action={
-                <Button size="small" onClick={() => uploadsHeading.current?.focus()}>
+                <Button
+                  size="small"
+                  onClick={() => {
+                    uploadsHeading.current?.focus()
+                    uploadsHeading.current?.scrollIntoView?.({ block: 'start' })
+                  }}
+                >
                   {t('records.showUploads')}
                 </Button>
               }

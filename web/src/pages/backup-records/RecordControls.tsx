@@ -64,6 +64,7 @@ export function RecordStatusTabs({
   return (
     <FilterTabs
       label={t('records.status')}
+      wrap={partial !== undefined}
       value={partial ? 'partial' : (status ?? '')}
       onChange={(status) =>
         change(
