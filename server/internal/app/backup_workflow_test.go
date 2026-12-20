@@ -262,3 +262,42 @@ func TestReplicatedRestoreRequiresEveryArchiveOnOneTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestPartialWriteWorkflowKeepsTheUsableCopy(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source")
+	if err := os.Mkdir(source, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "invoice.txt"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	client := newWorkflowClient(t, dir, "/auth/setup")
+	disk := func(name string, quota int) uint {
+		return client.create("/storage-targets", map[string]any{"name": name, "type": "local_disk", "enabled": true, "quotaBytes": quota, "config": map[string]string{"basePath": filepath.Join(dir, name)}})
+	}
+	full, available := disk("limited", 1), disk("available", 0)
+	task := client.create("/backup/tasks", map[string]any{
+		"name": "files", "type": "file", "enabled": true, "sourcePaths": []string{source},
+		"storageTargetId": full, "storageTargetIds": []uint{full, available}, "compression": "gzip", "maxBackups": 1,
+	})
+	for range 2 {
+		client.run("backup", fmt.Sprintf("/backup/tasks/%d/run", task), struct{}{})
+	}
+	var page service.BackupRecordPage
+	client.call("/backup/records/page?partial=true&pageSize=1&page=2", nil, &page)
+	if page.Total != 2 || page.Counts["success"] != 2 || len(page.Items) != 1 || page.Page != 2 {
+		t.Fatalf("partial history not retained: %+v", page)
+	}
+	row := page.Items[0]
+	if row.UploadedTargets != 1 || row.FailedTargets != 1 || row.StorageTargetID != available {
+		t.Fatalf("unexpected write counts or selected copy: %+v", row)
+	}
+	path := fmt.Sprintf("/backup/records/%d", row.ID)
+	var detail service.BackupRecordDetail
+	client.call(path, nil, &detail)
+	if len(detail.StorageUploadResults) != 2 || detail.StorageUploadResults[0].StorageTargetID != full || detail.StorageUploadResults[0].Status != "failed" || detail.StorageUploadResults[0].Error == "" {
+		t.Fatal("failed target missing from detail")
+	}
+	client.run("verify", path+"/verify", map[string]string{"mode": "deep"})
+}
