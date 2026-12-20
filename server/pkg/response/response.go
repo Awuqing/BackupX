@@ -40,6 +40,12 @@ func Error(c *gin.Context, err error) {
 	c.JSON(http.StatusInternalServerError, Envelope{Code: "INTERNAL_ERROR", Message: "服务器内部错误"})
 }
 
+// StreamError 响应已开始时只记录故障，避免在二进制内容后拼接 JSON。
+func StreamError(c *gin.Context, code string, err error) {
+	c.Error(err)
+	logError(c, c.Writer.Status(), code, err)
+}
+
 func logError(c *gin.Context, status int, code string, err error) {
 	value, exists := c.Get(loggerContextKey)
 	if !exists {

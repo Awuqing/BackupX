@@ -298,10 +298,7 @@ func (h *AgentHandler) DownloadRestoreArtifact(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	c.DataFromReader(stdhttp.StatusOK, artifact.Size, "application/octet-stream", artifact.Reader, nil)
-	if err := artifact.Reader.Close(); err != nil {
-		_ = c.Error(err)
-	}
+	streamArtifact(c, artifact.Reader, artifact.Size, "")
 }
 
 // Self 返回当前 Agent token 所属节点的状态，供安装脚本末尾探活。

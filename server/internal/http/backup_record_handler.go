@@ -2,7 +2,6 @@ package http
 
 import (
 	"fmt"
-	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -161,10 +160,7 @@ func (h *BackupRecordHandler) Download(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	defer result.Reader.Close()
-	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", result.FileName))
-	c.Header("Content-Type", "application/octet-stream")
-	_, _ = io.Copy(c.Writer, result.Reader)
+	streamArtifact(c, result.Reader, result.Size, result.FileName)
 }
 
 // Restore 启动一次异步恢复并返回 restoreRecordId；实际执行路由由 RestoreService
