@@ -176,6 +176,7 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 - `page` 从 1 开始。`pageSize` 默认 20，范围 1 至 100。
 - 支持 `taskId`、`status`（`running`、`success`、`failed`）和 RFC 3339 格式的开始时间范围 `dateFrom`、`dateTo`，含两端。各状态计数仅忽略状态筛选。
 - 备份还支持 `locked`、`storageTargetId`、`backupKind`（`full`、`differential`、`repository`、`binlog`），以及最多 128 字的 `q`，按字面匹配文件名、校验值或错误信息。
+- 备份分页可用 `partial=true` 查找直写目标有成功也有失败的记录。此时 `status` 留空或传 `success`。列表、仪表盘和详情会返回非零的 `uploadedTargets` 与 `failedTargets`。旧记录可能没有这些数据。各目标的失败原因见详情中的 `storageUploadResults`。异步副本仍单独统计。
 - 其他三类记录可按 `backupRecordId` 查询。恢复支持 `nodeId`，0 表示 Master。复制支持 `destTargetId`。
 
 ### 恢复相关操作

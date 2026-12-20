@@ -176,6 +176,7 @@ The four `/records/page` endpoints return `data.items`, `counts`, `total`, `page
 - `page` starts at 1. `pageSize` defaults to 20 and accepts 1–100.
 - Filter by `taskId`, `status` (`running`, `success`, `failed`) and inclusive RFC 3339 start times `dateFrom` and `dateTo`. Counts ignore only the status filter.
 - Backups accept `locked`, `storageTargetId`, `backupKind` (`full`, `differential`, `repository`, `binlog`) and literal `q` up to 128 characters for filename, checksum or error text.
+- Use `partial=true` on the backup page to find successful jobs with both successful and failed direct writes. Omit `status` or use `success`. List, dashboard and detail responses expose `uploadedTargets` and `failedTargets` when nonzero. Older records may lack this information. Open the detail for the errors in `storageUploadResults`. Asynchronous replicas have their own history.
 - The other three lists accept `backupRecordId`. Restores also accept `nodeId` (0 for Master). Replications accept `destTargetId`.
 
 ### Recovery operations
