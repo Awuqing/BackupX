@@ -1,16 +1,21 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import '../../i18n'
 import { useAuthStore } from '../../stores/auth'
 import { startVerifyByRecord } from '../../services/verification-records'
 import { deleteBackupRecord } from '../../services/backup-records'
+import { DownloadError, saveBackupArchive } from '../../services/backup-download'
 import { startRestoreFromBackup } from '../../services/restore-records'
 import { startReplication } from '../../services/replication-records'
 import { listStorageTargets } from '../../services/storage-targets'
 import { BackupRecordLogDrawer } from './BackupRecordLogDrawer'
 
 const source = vi.hoisted(() => ({ local: false, locked: true }))
+vi.mock('../../services/backup-download', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/backup-download')>()),
+  saveBackupArchive: vi.fn(),
+}))
 vi.mock('../../services/backup-records', () => ({
   deleteBackupRecord: vi.fn(async () => ({ deleted: true })),
   getBackupRecordContents: async () => ({
@@ -235,4 +240,41 @@ it('shows the exact object before deletion and does nothing when canceled', asyn
   fireEvent.click(button)
   fireEvent.click(await screen.findByRole('button', { name: '确认删除' }))
   expect(deleteBackupRecord).toHaveBeenCalledExactlyOnceWith(4)
+})
+
+it('cancels, retries and ignores stale progress after a record is closed', async () => {
+  const save = vi.mocked(saveBackupArchive)
+  save.mockImplementation(async (_, signal, report) => {
+    report({ loaded: 1, total: 4 })
+    await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))
+    report({ loaded: 4, total: 4 })
+    return 'cancelled'
+  })
+  openDrawer()
+  const download = await screen.findByRole('button', { name: '下载' })
+  fireEvent.click(download)
+  expect(await screen.findByText(/1 B \/ 4 B \(25%\)/)).toBeVisible()
+  expect(download).toBeDisabled()
+  const first = save.mock.calls[0]
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: '取消下载' })))
+  expect(first[1].aborted).toBe(true)
+  expect(download).toBeEnabled()
+  fireEvent.click(download)
+  const second = save.mock.calls[1]
+  act(() => first[2]({ loaded: 3, total: 4 }))
+  expect(screen.queryByText(/75%/)).not.toBeInTheDocument()
+  cleanup()
+  expect(second[1].aborted).toBe(true)
+})
+
+it('only switches to buffering when the user chooses it after a picker failure', async () => {
+  const save = vi.mocked(saveBackupArchive)
+  save.mockRejectedValueOnce(new DownloadError('picker')).mockResolvedValueOnce('browser')
+  openDrawer()
+  fireEvent.click(await screen.findByRole('button', { name: '下载' }))
+  const fallback = await screen.findByRole('button', { name: '兼容下载' })
+  expect(save).toHaveBeenCalledTimes(1)
+  await act(async () => fireEvent.click(fallback))
+  expect(save.mock.calls[1][3]).toBe(true)
+  expect(screen.queryByRole('button', { name: '兼容下载' })).not.toBeInTheDocument()
 })
