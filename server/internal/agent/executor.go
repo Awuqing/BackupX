@@ -203,6 +203,9 @@ func (e *Executor) uploadToTarget(ctx context.Context, recordID uint, target Sto
 	if target.Disabled {
 		return fmt.Errorf("存储目标 %d 已停用", target.ID)
 	}
+	if target.RemainingBytes != nil && fileSize > *target.RemainingBytes {
+		return fmt.Errorf("超出存储目标配额（剩余 %d，新增 %d）", *target.RemainingBytes, fileSize)
+	}
 	f, err := os.Open(filePath)
 	if err != nil {
 		return fmt.Errorf("open artifact: %w", err)

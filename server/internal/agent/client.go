@@ -176,12 +176,13 @@ type TaskSpec struct {
 
 // StorageTargetConfig 与 service.AgentStorageTargetConfig 对齐
 type StorageTargetConfig struct {
-	ID           uint            `json:"id"`
-	Disabled     bool            `json:"disabled,omitempty"`
-	Type         string          `json:"type"`
-	Name         string          `json:"name"`
-	Config       json.RawMessage `json:"config"`
-	TransferMode string          `json:"transferMode"`
+	ID             uint            `json:"id"`
+	Disabled       bool            `json:"disabled,omitempty"`
+	RemainingBytes *int64          `json:"remainingBytes,omitempty"`
+	Type           string          `json:"type"`
+	Name           string          `json:"name"`
+	Config         json.RawMessage `json:"config"`
+	TransferMode   string          `json:"transferMode"`
 }
 
 // GetTaskSpec 拉取任务规格

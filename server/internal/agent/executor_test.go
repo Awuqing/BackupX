@@ -77,6 +77,7 @@ func TestParseStringListFieldKeepsLegacyLineFormat(t *testing.T) {
 }
 
 func TestExecuteRunTaskRecordsPerTargetUploadResults(t *testing.T) {
+	exhausted := int64(0)
 	sourceDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(sourceDir, "index.html"), []byte("hello"), 0o644); err != nil {
 		t.Fatalf("WriteFile returned error: %v", err)
@@ -95,6 +96,7 @@ func TestExecuteRunTaskRecordsPerTargetUploadResults(t *testing.T) {
 				StorageTargets: []StorageTargetConfig{
 					{ID: 11, Name: "broken", Type: "agent_test_storage", Config: json.RawMessage(`{"name":"broken"}`)},
 					{ID: 12, Name: "ok", Type: "agent_test_storage", Config: json.RawMessage(`{"name":"ok"}`)},
+					{ID: 13, Name: "full", Type: "agent_test_storage", RemainingBytes: &exhausted},
 				},
 			})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/agent/records/99":
@@ -130,8 +132,11 @@ func TestExecuteRunTaskRecordsPerTargetUploadResults(t *testing.T) {
 	if finalUpdate.StorageTargetID != 12 {
 		t.Fatalf("expected first successful target 12, got %d", finalUpdate.StorageTargetID)
 	}
-	if len(finalUpdate.StorageUploadResults) != 2 {
-		t.Fatalf("expected two upload results, got %#v", finalUpdate.StorageUploadResults)
+	if len(finalUpdate.StorageUploadResults) != 3 {
+		t.Fatalf("expected three upload results, got %#v", finalUpdate.StorageUploadResults)
+	}
+	if result := finalUpdate.StorageUploadResults[2]; result.Status != "failed" || !strings.Contains(result.Error, "配额") {
+		t.Fatalf("quota result: %+v", result)
 	}
 	if finalUpdate.StorageUploadResults[0].Status != "failed" || finalUpdate.StorageUploadResults[1].Status != "success" {
 		t.Fatalf("unexpected upload results: %#v", finalUpdate.StorageUploadResults)
@@ -513,5 +518,25 @@ func TestDisabledTargetCannotOpenArtifactOrRelay(t *testing.T) {
 	err := exec.uploadToTarget(context.Background(), 1, target, "", "", 0, "", 1)
 	if err == nil || !strings.Contains(err.Error(), "已停用") {
 		t.Fatalf("unexpected upload error: %v", err)
+	}
+}
+
+func TestAgentStorageQuotaRejectsBeforeOpeningAndAcceptsExactFit(t *testing.T) {
+	remaining := int64(5)
+	provider := &agentTestStorageProvider{}
+	e := &Executor{storageRegistry: storage.NewRegistry(&agentTestStorageFactory{
+		providers: map[string]*agentTestStorageProvider{"direct": provider},
+	})}
+	target := StorageTargetConfig{ID: 2, Type: "agent_test_storage", Config: json.RawMessage(`{"name":"direct"}`), RemainingBytes: &remaining}
+	ctx := t.Context()
+	if err := e.uploadToTarget(ctx, 1, target, "", "archive", 6, "", 1); err == nil || !strings.Contains(err.Error(), "配额") {
+		t.Fatalf("unexpected quota error: %v", err)
+	}
+	file := filepath.Join(t.TempDir(), "artifact")
+	if err := os.WriteFile(file, []byte("hello"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.uploadToTarget(ctx, 1, target, file, "archive", 5, "", 1); err != nil || string(provider.objects["archive"]) != "hello" {
+		t.Fatalf("exact fit: %v", err)
 	}
 }
