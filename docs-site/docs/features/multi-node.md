@@ -69,14 +69,24 @@ Configure the Agent with the final API URL, not an HTTP-to-HTTPS redirect. The A
 
 Open **Node Management → Add Node**:
 
-1. Enter one node name, or up to 50 names in batch mode.
-2. Select systemd, Docker, or foreground mode; architecture; Agent release; command TTL; and download source.
-3. Select **Direct** or **Proxy or bastion**. For the restricted path, set an Agent-specific Master URL, proxy URL, or private CA path.
+1. Enter a name of up to 128 characters, or up to 50 unique names, one per line. Review the count and correct duplicates before continuing.
+2. Choose systemd, Docker, or foreground (Debug). Set the link lifetime and a published Agent release or image tag. For binary installs, select the architecture and download source. A local `git describe` build string usually has no corresponding release.
+3. Select **Direct** or **Proxy or tunnel**. For the restricted path, set an Agent-specific Master URL, proxy URL, or private CA path.
 4. Copy the generated command to the target host and run it with root privileges.
 
 Systemd is recommended for host-file backup and restore because the Agent needs access to arbitrary local paths. A Docker Agent sees only explicitly mounted paths; recreate it with read-only backup-source mounts and separately scoped writable restore destinations before assigning file tasks.
 
-The URL-based command downloads a one-time installer and verifies its marker before execution. The wizard binds the selected Agent URL, explicit proxy, and private CA to that download command as well as to the installed Agent configuration. If the install endpoint is still unreachable, use the separately displayed embedded command. The embedded command contains the long-lived node Token and must be handled as a secret.
+The URL-based command downloads a one-time installer and verifies its marker before execution. The wizard binds the selected Agent URL, explicit proxy, and private CA to that download command as well as to the installed Agent configuration. If the endpoint is unreachable, explicitly request an embedded fallback in the single-node wizard. It contains the long-lived Agent token, so the one-time link expiry does not protect this command. Keep the command, browser downloads and shell history private.
+
+In a batch, retry a failed or expired link in its row. The node ID stays the same. You can copy each command separately. The exported bundle contains all unexpired links, including those outside the current filter. Store it only on the management host. The file never installs an Agent by itself. It requires exactly one node ID and writes one script to standard output.
+
+For example, rename the downloaded bundle to `bundle.sh`. For node ID 7, extract the script in a private directory.
+
+```bash
+(umask 077 && sh bundle.sh 7 > agent-7.sh)
+```
+
+Transfer only `agent-7.sh` to the corresponding host, inspect it, then run `sudo sh agent-7.sh` there. A link can only be consumed once. If it has expired or was already consumed, generate a new one.
 
 The installer:
 
@@ -196,7 +206,9 @@ sudo journalctl -u backupx-agent -n 100 --no-pager
 sudo /opt/backupx-agent/backupx agent --config /etc/backupx-agent/config.yaml
 ```
 
-Rotate a node Token from its action menu. Update `/etc/backupx-agent/agent.token` on the node and restart the service during the 24-hour overlap window.
+Rotate the token from the node menu. Save the new token before closing the dialog, update `/etc/backupx-agent/agent.token` (mode `0600`) and restart the Agent. By default the previous token works for 24 hours. Both modes invalidate earlier installation links immediately.
+
+Choose **Revoke previous tokens now** if the previous credentials must stop working immediately. Check that Master confirms the revocation. Earlier tokens will fail on the next authentication, which may interrupt running jobs. Requests already authenticated can still finish.
 
 Monitor these Prometheus metrics:
 
