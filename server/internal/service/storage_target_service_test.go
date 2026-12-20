@@ -383,3 +383,19 @@ func TestDraftTestOnlyOpensOneConnectionAndClosesIt(t *testing.T) {
 		t.Fatal("client initialization failure not recorded safely")
 	}
 }
+
+func TestStorageCapacityReleasesConnectionsAndSkipsDisabledTargets(t *testing.T) {
+	svc, _, records, _, _, _ := newAgentServicePoolTestHarness(t)
+	ctx := t.Context()
+	f := &countedProbeFactory{}
+	s := NewStorageTargetService(svc.storageRepo, nil, storage.NewRegistry(f), svc.cipher)
+	s.SetBackupRecordRepository(records)
+	if _, err := s.GetUsage(ctx, 1); err != nil || f.opened != 1 || f.closed != 1 {
+		t.Fatal("capacity client was not released")
+	}
+	setWriteTargetEnabled(t, svc.storageRepo, 1, false)
+	usage, err := s.GetUsage(ctx, 1)
+	if err != nil || usage.RecordCount != 1 || usage.DiskUsage != nil || f.opened != 1 {
+		t.Fatal("disabled target contacted or lost historical usage")
+	}
+}

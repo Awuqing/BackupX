@@ -333,15 +333,10 @@ func (s *StorageTargetService) runCapacityCheckOnce(ctx context.Context, dispatc
 		if err := s.cipher.DecryptJSON(target.ConfigCiphertext, &configMap); err != nil {
 			continue
 		}
-		provider, err := s.registry.Create(ctx, storage.ParseProviderType(target.Type), configMap)
-		if err != nil {
-			continue
+		info, err := s.storageCapacity(ctx, target.Type, configMap)
+		if ctx.Err() != nil {
+			return
 		}
-		about, ok := provider.(storage.StorageAbout)
-		if !ok {
-			continue // 该后端不支持容量查询（如 S3 / FTP 等），跳过
-		}
-		info, err := about.About(ctx)
 		if err != nil || info == nil || info.Total == nil || info.Used == nil || *info.Total == 0 {
 			continue
 		}
@@ -811,22 +806,16 @@ func (s *StorageTargetService) GetUsage(ctx context.Context, id uint) (*StorageT
 		}
 		result.RecordCount, result.TotalSize = count, size
 	}
+	if !target.Enabled {
+		return result, nil
+	}
 	// 尝试查询远端真实存储空间（部分后端如 local/Google Drive/WebDAV 支持）
 	configMap := map[string]any{}
 	if decryptErr := s.cipher.DecryptJSON(target.ConfigCiphertext, &configMap); decryptErr != nil {
 		result.CapacityError = "无法读取存储配置，请检查目标配置。"
 		return result, nil
 	}
-	provider, createErr := s.registry.Create(ctx, storage.ParseProviderType(target.Type), configMap)
-	if createErr != nil {
-		result.CapacityError = "无法连接存储服务，请检查目标配置和网络连接。"
-		return result, nil
-	}
-	abouter, ok := provider.(storage.StorageAbout)
-	if !ok {
-		return result, nil
-	}
-	diskUsage, aboutErr := abouter.About(ctx)
+	diskUsage, aboutErr := s.storageCapacity(ctx, target.Type, configMap)
 	switch {
 	case aboutErr == nil:
 		result.DiskUsage = diskUsage
@@ -838,4 +827,19 @@ func (s *StorageTargetService) GetUsage(ctx context.Context, id uint) (*StorageT
 		result.CapacityError = "存储容量查询失败，请检查访问权限和网络连接。"
 	}
 	return result, nil
+}
+
+func (s *StorageTargetService) storageCapacity(ctx context.Context, kind string, config map[string]any) (*storage.StorageUsageInfo, error) {
+	probe, cancel := context.WithTimeout(ctx, 9*time.Second)
+	defer cancel()
+	provider, err := s.registry.Create(probe, storage.ParseProviderType(kind), config)
+	if err != nil {
+		return nil, err
+	}
+	about, ok := provider.(storage.StorageAbout)
+	if !ok {
+		return nil, errors.Join(storage.ErrCapacityUnsupported, storage.CloseProvider(ctx, provider))
+	}
+	info, err := about.About(probe)
+	return info, errors.Join(err, storage.CloseProvider(ctx, provider))
 }
