@@ -711,11 +711,7 @@ func (s *BackupExecutionService) executeRepositoryTask(ctx context.Context, task
 	if err != nil {
 		return nil, fmt.Errorf("encode repository manifest: %w", err)
 	}
-	storageUsage, usageErr := s.storageUsageSnapshot(ctx)
-	if usageErr != nil {
-		logger.Warnf("读取存储目标用量失败，跳过本次软配额校验：%v", usageErr)
-		storageUsage = map[uint]int64{}
-	}
+	storageUsage := s.quotaUsage(ctx, destinations, logger)
 
 	snapshotKey := store.SnapshotKey(task.ID, recordID, startedAt)
 	result := &repositoryTaskResult{
@@ -1079,11 +1075,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 	fileName = filepath.Base(finalPath)
 	storagePath = backup.BuildRecordStorageKey(task.Type, startedAt, recordID, fileName)
 
-	storageUsage, err := s.storageUsageSnapshot(ctx)
-	if err != nil {
-		logger.Warnf("读取存储目标用量失败，跳过本次软配额校验：%v", err)
-		storageUsage = map[uint]int64{}
-	}
+	storageUsage := s.quotaUsage(ctx, destinations, logger)
 
 	// 并行上传到所有目标
 	uploadResults = make([]StorageUploadResultItem, len(destinations))
@@ -1295,18 +1287,6 @@ func (s *BackupExecutionService) saveBackupResult(ctx context.Context, record *m
 			return err
 		}
 	}
-}
-
-func (s *BackupExecutionService) storageUsageSnapshot(ctx context.Context) (map[uint]int64, error) {
-	items, err := s.records.StorageUsage(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("storage usage snapshot: %w", err)
-	}
-	usage := make(map[uint]int64, len(items))
-	for _, item := range items {
-		usage[item.StorageTargetID] = item.TotalSize
-	}
-	return usage, nil
 }
 
 func (s *BackupExecutionService) waitForUploadRetry(ctx context.Context, target *model.StorageTarget, delay time.Duration) error {

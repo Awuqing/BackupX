@@ -5,13 +5,41 @@ import (
 	"fmt"
 	"strings"
 
+	"backupx/server/internal/backup"
 	"backupx/server/internal/model"
+	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
 )
 
 type backupDestination struct {
 	target *model.StorageTarget
 	err    error
+}
+
+func storageUsageSnapshot(ctx context.Context, records repository.BackupRecordRepository) (map[uint]int64, error) {
+	items, err := records.StorageUsage(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("storage usage snapshot: %w", err)
+	}
+	usage := make(map[uint]int64, len(items))
+	for _, item := range items {
+		usage[item.StorageTargetID] = item.TotalSize
+	}
+	return usage, nil
+}
+
+func (s *BackupExecutionService) quotaUsage(ctx context.Context, destinations []backupDestination, logger backup.LogSink) map[uint]int64 {
+	for _, dest := range destinations {
+		if dest.err != nil || dest.target.QuotaBytes <= 0 {
+			continue
+		}
+		usage, err := storageUsageSnapshot(ctx, s.records)
+		if err != nil {
+			logger.Warnf("读取存储目标用量失败，仅校验本次写入大小：%v", err)
+		}
+		return usage
+	}
+	return nil
 }
 
 // 从任务发起时的配置构建写入计划。目标失效时保留其失败原因，其他目标可继续。

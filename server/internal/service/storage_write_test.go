@@ -27,6 +27,29 @@ func setWriteTargetEnabled(t *testing.T, repo repository.StorageTargetRepository
 	}
 }
 
+func TestStorageUsageSkippedWithoutActiveQuotas(t *testing.T) {
+	for _, mode := range []string{"full", model.BackupModeRepository} {
+		t.Run(mode, func(t *testing.T) {
+			s, paths := newDualTargetTask(t)
+			records := &storageUsageCountingRecordRepo{BackupRecordRepository: s.records}
+			s.records = records
+			ctx := t.Context()
+			task, err := s.tasks.FindByID(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task.BackupMode = mode
+			if err := s.tasks.Update(ctx, task); err != nil {
+				t.Fatal(err)
+			}
+			result, err := s.RunTaskByIDSync(ctx, 1)
+			if err != nil || result.Status != "success" || len(result.StorageUploadResults) != len(paths) || records.usageCalls != 0 {
+				t.Fatalf("unlimited backup: %+v, %v, queries %d", result, err, records.usageCalls)
+			}
+		})
+	}
+}
+
 func TestDisabledStorageSkipsNewUploadsButKeepsExistingBackups(t *testing.T) {
 	for _, mode := range []string{"full", model.BackupModeRepository} {
 		t.Run(mode, func(t *testing.T) {
