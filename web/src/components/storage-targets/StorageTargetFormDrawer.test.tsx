@@ -1,11 +1,15 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import '../../i18n'
+import { listRcloneBackends } from '../../services/rclone'
 import { StorageTargetFormDrawer } from './StorageTargetFormDrawer'
 import type { StorageTargetDetail, StorageTester } from '../../types/storage-targets'
 
-vi.mock('../../services/rclone', () => ({ listRcloneBackends: async () => [] }))
-afterEach(cleanup)
+vi.mock('../../services/rclone', () => ({ listRcloneBackends: vi.fn(async () => []) }))
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
 
 function open(initialValue: StorageTargetDetail | null = null) {
   const props = {
@@ -173,4 +177,27 @@ it('only sends an explicit null after opting to remove an optional credential', 
   fireEvent.click(action)
   expect(token).toBeEnabled()
   expect(screen.getByRole('button', { name: '测试已保存配置' })).toBeEnabled()
+})
+
+it('loads dynamic metadata on demand and can retry without losing the current draft', async () => {
+  const dynamic = vi.mocked(listRcloneBackends)
+  dynamic
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce([
+      {
+        name: 'sftp',
+        description: 'SSH',
+        options: [
+          { key: 'host', label: 'Host name', required: true, isPassword: false, sensitive: true },
+        ],
+      },
+    ])
+  open({ ...savedWebDAV(), type: 'sftp', config: { host: '********' }, maskedFields: ['host'] })
+  const retry = await screen.findByRole('button', { name: '重试' })
+  const name = screen.getByLabelText('名称')
+  fireEvent.change(name, { target: { value: 'Changed draft' } })
+  fireEvent.click(retry)
+  expect(await screen.findByLabelText('host')).toHaveAttribute('type', 'password')
+  expect(screen.getByLabelText('名称')).toHaveValue('Changed draft')
+  expect(dynamic).toHaveBeenCalledTimes(2)
 })

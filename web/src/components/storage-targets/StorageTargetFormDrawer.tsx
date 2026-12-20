@@ -77,17 +77,27 @@ export function StorageTargetFormDrawer({
   const [rcloneBackends, setRcloneBackends] = useState<RcloneBackendInfo[]>([])
   const [backendsLoaded, setBackendsLoaded] = useState(false)
 
-  // 加载 rclone 后端列表
+  const [backendError, setBackendError] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const needsBackends = visible && (!initialValue || !isBuiltinType(initialValue.type))
+
   useEffect(() => {
-    if (visible && !backendsLoaded) {
-      listRcloneBackends()
-        .then((data) => {
+    if (!needsBackends || backendsLoaded) return
+    const controller = new AbortController()
+    const { signal } = controller
+    setBackendError(false)
+    void listRcloneBackends(signal)
+      .then((data) => {
+        if (!signal.aborted) {
           setRcloneBackends(data)
           setBackendsLoaded(true)
-        })
-        .catch(() => setBackendsLoaded(true))
-    }
-  }, [visible, backendsLoaded])
+        }
+      })
+      .catch(() => {
+        if (!signal.aborted) setBackendError(true)
+      })
+    return () => controller.abort()
+  }, [needsBackends, backendsLoaded, attempt])
 
   useEffect(() => () => testRequest.current?.abort(), [initialValue, visible])
   useEffect(() => {
@@ -271,6 +281,15 @@ export function StorageTargetFormDrawer({
 
   // 渲染动态字段（rclone 后端）— 必填优先，可选折叠
   function renderDynamicFields() {
+    if (!dynamicBackend) {
+      if (!backendsLoaded)
+        return backendError ? null : (
+          <span className="bx-muted" role="status">
+            {t('common.loading')}
+          </span>
+        )
+      return <Alert type="warning" content={t('storageForm.noOptions')} />
+    }
     const requiredOptions = dynamicBackend?.options.filter((opt) => opt.required) ?? []
     const optionalOptions = dynamicBackend?.options.filter((opt) => !opt.required) ?? []
 
@@ -346,6 +365,17 @@ export function StorageTargetFormDrawer({
       unmountOnExit
     >
       <div className="bx-storage-form">
+        {needsBackends && backendError && (
+          <Alert
+            type="warning"
+            content={t('storageForm.backendError')}
+            action={
+              <Button size="small" onClick={() => setAttempt((c) => c + 1)}>
+                {t('common.retry')}
+              </Button>
+            }
+          />
+        )}
         <section aria-label={t('storageForm.basics')}>
           <div className="bx-storage-section-head">
             <span>{t('storageForm.basics')}</span>

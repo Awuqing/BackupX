@@ -1695,7 +1695,9 @@
     "limits": "Quota and notes",
     "pending": "Re-enter",
     "separator": ", ",
-    "help": "About {{field}}"
+    "help": "About {{field}}",
+    "backendError": "Could not load rclone options. Built-in storage types are still available.",
+    "noOptions": "Options for this backend are unavailable. You can still edit its name and quota."
   },
   "storageFields": {
     "basePath": "Base directory",
