@@ -95,3 +95,53 @@ func TestGoogleDriveAuthorizationUsesAuthenticatedIdentity(t *testing.T) {
 		t.Fatal("reflected callback error")
 	}
 }
+
+func TestStorageDeletionPreviewsAndRechecksReferences(t *testing.T) {
+	router, auth := newTestHTTPRouter(t)
+	admin, err := auth.Setup(t.Context(), service.SetupInput{Username: "admin", Password: "password-123", DisplayName: "Admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const endpoint = "/storage-targets/1"
+	const preview = endpoint + "/delete-preview"
+	doAccountRequest(t, router, "", "GET", preview, "", 401)
+	doAccountRequest(t, router, admin.Token, "GET", preview, "", 404)
+	dir := t.TempDir()
+	body := fmt.Sprintf(`{"type":"local_disk","name":"test","config":{"basePath":%q}}`, dir)
+	doAccountRequest(t, router, admin.Token, "POST", "/storage-targets", body, 200)
+	inspect := func(allowed bool) string {
+		t.Helper()
+		res := doAccountRequest(t, router, admin.Token, "GET", preview, "", 200)
+		var result struct {
+			Data struct {
+				CanDelete bool
+				TaskCount int
+				UpdatedAt string
+			}
+		}
+		if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil || result.Data.CanDelete != allowed || (result.Data.TaskCount == 0) != allowed || result.Data.UpdatedAt == "" {
+			t.Fatalf("unexpected preview: %+v %v", result, err)
+		}
+		if res.Header().Get("Cache-Control") != "no-store" || strings.Contains(res.Body.String(), dir) {
+			t.Fatal("preview cached or exposed config")
+		}
+		return url.QueryEscape(result.Data.UpdatedAt)
+	}
+	before := inspect(true)
+	for _, revision := range []string{"", "invalid", before + "&expectedUpdatedAt=" + before} {
+		doAccountRequest(t, router, admin.Token, "DELETE", endpoint+"?expectedUpdatedAt="+revision, "", 400)
+	}
+	doAccountRequest(t, router, admin.Token, "PUT", endpoint, strings.Replace(body, `"test"`, `"edited","enabled":true`, 1), 200)
+	doAccountRequest(t, router, admin.Token, "DELETE", endpoint+"?expectedUpdatedAt="+before, "", 409)
+	reviewed := inspect(true)
+	doAccountRequest(t, router, admin.Token, "POST", "/backup/tasks", `{"type":"file","name":"files","sourcePath":"/srv","storageTargetId":1}`, 200)
+	inspect(false)
+	doAccountRequest(t, router, admin.Token, "DELETE", endpoint+"?expectedUpdatedAt="+reviewed, "", 409)
+	doAccountRequest(t, router, admin.Token, "DELETE", endpoint, "", 409)
+	doAccountRequest(t, router, admin.Token, "DELETE", "/backup/tasks/1", "", 200)
+	doAccountRequest(t, router, admin.Token, "DELETE", endpoint+"?expectedUpdatedAt="+inspect(true), "", 200)
+	doAccountRequest(t, router, admin.Token, "GET", preview, "", 404)
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatal("removing the configuration affected the directory")
+	}
+}

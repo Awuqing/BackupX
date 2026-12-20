@@ -143,6 +143,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		// 参数路由
 		storageTargets.GET("/:id", storageTargetHandler.Get)
 		storageTargets.PUT("/:id", RequireNotViewer(), storageTargetHandler.Update)
+		storageTargets.GET("/:id/delete-preview", RequireNotViewer(), storageTargetHandler.PreviewRemoval)
 		storageTargets.DELETE("/:id", RequireNotViewer(), storageTargetHandler.Delete)
 		storageTargets.PUT("/:id/star", RequireNotViewer(), storageTargetHandler.ToggleStar)
 		storageTargets.POST("/:id/test", RequireNotViewer(), storageTargetHandler.TestSavedConnection)

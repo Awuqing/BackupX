@@ -2,6 +2,7 @@ package http
 
 import (
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -93,12 +94,40 @@ func (h *StorageTargetHandler) Update(c *gin.Context) {
 	response.Success(c, item)
 }
 
+func (h *StorageTargetHandler) PreviewRemoval(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	id, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+	stats, err := h.service.RemovalPreview(c.Request.Context(), id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, stats)
+}
+
 func (h *StorageTargetHandler) Delete(c *gin.Context) {
 	id, ok := parseUintParam(c, "id")
 	if !ok {
 		return
 	}
-	if err := h.service.Delete(c.Request.Context(), id); err != nil {
+	var expected *time.Time
+	query, err := url.ParseQuery(c.Request.URL.RawQuery)
+	if err != nil || len(query["expectedUpdatedAt"]) > 1 {
+		response.Error(c, apperror.BadRequest("STORAGE_TARGET_REVISION_INVALID", "存储目标版本参数无效", nil))
+		return
+	}
+	if query.Has("expectedUpdatedAt") {
+		revision, parseErr := time.Parse(time.RFC3339Nano, query.Get("expectedUpdatedAt"))
+		if parseErr != nil {
+			response.Error(c, apperror.BadRequest("STORAGE_TARGET_REVISION_INVALID", "存储目标版本参数无效", nil))
+			return
+		}
+		expected = &revision
+	}
+	if err := h.service.DeleteIfUnchanged(c.Request.Context(), id, expected); err != nil {
 		response.Error(c, err)
 		return
 	}
