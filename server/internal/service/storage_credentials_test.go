@@ -66,27 +66,27 @@ func TestStorageCredentialsBoundToConnection(t *testing.T) {
 		{"rclone", map[string]any{"backend": "old", "custom_token": "p"}, map[string]any{"backend": "new"}},
 	} {
 		var problem *apperror.AppError
-		if _, err := s.mergeStorageCredentials(tc.kind, tc.stored, tc.change); !errors.As(err, &problem) || problem.Code != "STORAGE_CREDENTIAL_REQUIRED" {
+		if _, err := s.mergeStorageCredentials(tc.kind, tc.stored, tc.change, ""); !errors.As(err, &problem) || problem.Code != "STORAGE_CREDENTIAL_REQUIRED" {
 			t.Fatalf("%s reused stored credentials: %v", tc.kind, err)
 		}
 	}
 	base := map[string]any{"endpoint": "old", "username": "alice", "password": "saved"}
-	next, err := s.mergeStorageCredentials("webdav", base, map[string]any{"basePath": "folder", "password": mask})
+	next, err := s.mergeStorageCredentials("webdav", base, map[string]any{"basePath": "folder", "password": mask}, "")
 	if err != nil || next["password"] != "saved" {
 		t.Fatalf("same connection: %v", err)
 	}
-	next, err = s.mergeStorageCredentials("webdav", base, map[string]any{"endpoint": "new", "username": "bob", "password": "new password"})
+	next, err = s.mergeStorageCredentials("webdav", base, map[string]any{"endpoint": "new", "username": "bob", "password": "new password"}, "")
 	if err != nil || next["password"] != "new password" || base["password"] != "saved" {
 		t.Fatalf("replacement: %v", err)
 	}
-	next, err = s.mergeStorageCredentials("s3", map[string]any{"endpoint": "old", "minioMetricsToken": "saved"}, map[string]any{"endpoint": "new", "minioMetricsToken": nil})
+	next, err = s.mergeStorageCredentials("s3", map[string]any{"endpoint": "old", "minioMetricsToken": "saved"}, map[string]any{"endpoint": "new", "minioMetricsToken": nil}, "")
 	if _, present := next["minioMetricsToken"]; present || err != nil {
 		t.Fatalf("clear optional: %v", err)
 	}
-	if _, err := s.mergeStorageCredentials("ftp", nil, map[string]any{"password": mask}); err == nil {
+	if _, err := s.mergeStorageCredentials("ftp", nil, map[string]any{"password": mask}, ""); err == nil {
 		t.Fatal("accepted a placeholder as a new password")
 	}
-	if _, err := s.mergeStorageCredentials("webdav", base, map[string]any{"endpoint": "a", "Endpoint": "b"}); err == nil {
+	if _, err := s.mergeStorageCredentials("webdav", base, map[string]any{"endpoint": "a", "Endpoint": "b"}, ""); err == nil {
 		t.Fatal("accepted ambiguous endpoint")
 	}
 }
@@ -186,17 +186,17 @@ func TestFTPPortComparisonMatchesDecodedConfiguration(t *testing.T) {
 	s := &StorageTargetService{registry: storageRclone.NewDefaultRegistry()}
 	stored := map[string]any{"port": float64(2121), "password": "saved"}
 	for _, value := range []any{"2121", " 2121 ", 2121, float64(2121)} {
-		next, err := s.mergeStorageCredentials("ftp", stored, map[string]any{"port": value, "password": "********"})
+		next, err := s.mergeStorageCredentials("ftp", stored, map[string]any{"port": value, "password": "********"}, "")
 		if err != nil || next["port"] != float64(2121) || next["password"] != "saved" {
 			t.Fatalf("same FTP port treated as new: %v", err)
 		}
 	}
 	for _, value := range []any{"0", "-1", "abc", "21.2", 65536, 21.2, true, nil} {
-		if _, err := s.mergeStorageCredentials("ftp", nil, map[string]any{"port": value}); err == nil {
+		if _, err := s.mergeStorageCredentials("ftp", nil, map[string]any{"port": value}, ""); err == nil {
 			t.Fatalf("accepted port: %v", value)
 		}
 	}
-	if _, err := s.mergeStorageCredentials("ftp", stored, map[string]any{"port": ""}); err == nil {
+	if _, err := s.mergeStorageCredentials("ftp", stored, map[string]any{"port": ""}, ""); err == nil {
 		t.Fatal("silently reused credential after returning to default port")
 	}
 }

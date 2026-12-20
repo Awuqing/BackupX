@@ -10,6 +10,7 @@ import (
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/storage"
 	"backupx/server/internal/storage/codec"
+	"backupx/server/internal/storage/rclone"
 )
 
 // 老版通用 rclone 配置允许后端自定义键。缺少可靠的字段定义时只回显路由标识。
@@ -115,7 +116,7 @@ func storageConnectionChanged(kind string, current, next map[string]any) bool {
 	return false
 }
 
-func (s *StorageTargetService) mergeStorageCredentials(kind string, current, submitted map[string]any) (map[string]any, error) {
+func (s *StorageTargetService) mergeStorageCredentials(kind string, current, submitted map[string]any, format string) (map[string]any, error) {
 	kind = storage.ParseProviderType(kind)
 	before, err := normalizeStorageKeys(kind, current)
 	if err != nil {
@@ -124,6 +125,15 @@ func (s *StorageTargetService) mergeStorageCredentials(kind string, current, sub
 	input, err := normalizeStorageKeys(kind, submitted)
 	if err != nil {
 		return nil, err
+	}
+	switch format {
+	case "", "rclone": // 兼容直接传入 rclone 格式的客户端。
+	case "plain":
+		if err := rclone.PreparePasswords(kind, input, before); err != nil {
+			return nil, apperror.BadRequest("STORAGE_PASSWORD_INVALID", "无法处理存储密码，请重新输入", err)
+		}
+	default:
+		return nil, apperror.BadRequest("STORAGE_PASSWORD_FORMAT", "不支持的存储密码格式", nil)
 	}
 	fields := s.storageSensitiveFields(kind, before)
 	next := codec.MergeMaskedConfig(input, before, fields)

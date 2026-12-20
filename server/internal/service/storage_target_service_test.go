@@ -225,3 +225,60 @@ func (c *minioCapacityWarningCapture) DispatchEvent(_ context.Context, _, title,
 	c.title, c.fields = title, fields
 	return nil
 }
+
+func TestWebDAVPlainPasswordReachesOnlyTheTestServerAndIsPreserved(t *testing.T) {
+	ctx := t.Context()
+	const password = " test, with:spaces' and symbols = "
+	var hits atomic.Int32
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		if !ok || user != "alice" || pass != password {
+			t.Error("incorrect WebDAV credentials")
+			w.WriteHeader(401)
+			return
+		}
+		switch r.Method {
+		case "MKCOL":
+			w.WriteHeader(201)
+		case "PROPFIND":
+			hits.Add(1)
+			w.Header().Set("Content-Type", "application/xml")
+			w.WriteHeader(207)
+			if _, err := w.Write([]byte(`<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"/>`)); err != nil {
+				t.Error(err)
+			}
+		default:
+			t.Errorf("unexpected method %s", r.Method)
+			w.WriteHeader(405)
+		}
+	}))
+	defer local.Close()
+	svc, _, _, _, _, _ := newAgentServicePoolTestHarness(t)
+	s := NewStorageTargetService(svc.storageRepo, nil, storageRclone.NewDefaultRegistry(), svc.cipher)
+	p := StorageTargetUpsertInput{Name: "webdav", Type: "webdav", Enabled: true, PasswordFormat: "plain", Config: map[string]any{"endpoint": local.URL, "username": "alice", "Password": password}}
+	target, err := s.Create(ctx, p)
+	if err != nil {
+		t.Fatalf("create WebDAV: %v", err)
+	}
+	if target.Config["password"] != "********" || target.Config["username"] != "********" || p.Config["Password"] != password {
+		t.Fatal("unexpected password response or input mutation")
+	}
+	id := target.ID
+	if err := s.TestConnection(ctx, StorageTargetTestInput{TargetID: &id}); err != nil {
+		t.Fatalf("test WebDAV: %v", err)
+	}
+	p.Config = target.Config
+	p.Config["basePath"] = "draft"
+	if err := s.TestConnection(ctx, StorageTargetTestInput{TargetID: &id, Payload: p}); err != nil {
+		t.Fatalf("draft test: %v", err)
+	}
+	if _, err := s.Update(ctx, id, p); err != nil {
+		t.Fatalf("update WebDAV: %v", err)
+	}
+	if err := s.TestConnection(ctx, StorageTargetTestInput{TargetID: &id}); err != nil {
+		t.Fatalf("saved test: %v", err)
+	}
+	if hits.Load() < 3 {
+		t.Fatal("missing authenticated WebDAV list requests")
+	}
+}

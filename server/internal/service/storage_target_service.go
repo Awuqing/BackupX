@@ -23,6 +23,7 @@ import (
 )
 
 type StorageTargetUpsertInput struct {
+	PasswordFormat    string         `json:"passwordFormat,omitempty" binding:"omitempty,oneof=plain rclone"`
 	ExpectedUpdatedAt *time.Time     `json:"expectedUpdatedAt,omitempty"`
 	Name              string         `json:"name" binding:"required,min=1,max=128"`
 	Type              string         `json:"type" binding:"required,min=1"`
@@ -649,7 +650,7 @@ func (s *StorageTargetService) prepareConfig(ctx context.Context, existing *mode
 		}
 		previous = existingMap
 	}
-	configMap, err := s.mergeStorageCredentials(input.Type, previous, input.Config)
+	configMap, err := s.mergeStorageCredentials(input.Type, previous, input.Config, input.PasswordFormat)
 	if err != nil {
 		return nil, false, err
 	}
