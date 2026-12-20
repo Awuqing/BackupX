@@ -103,6 +103,8 @@ BackupX 使用 [SQLite 在线备份接口](https://www.sqlite.org/backup.html)�
 
 确认前请核对受影响的任务和备份。下游依赖、保留锁和正在进行的操作可能阻止删除。配置或历史变化后请重新预览。Agent 清理指令可能仍在队列中。若存储操作中途失败，请先核对剩余记录和文件，再决定是否重试。已清理的文件无法回滚。
 
+保留试算或删除任务时若提示归档路径冲突，请在「备份记录」中打开「核对归档路径」，确认相关备份和副本后再恢复轮转。处理方法见[升级与恢复](../operations/upgrade-recovery)。
+
 ## SQL Server (VDI)
 
 [SQL Server VDI](./sql-server) 需要在数据库主机安装原生组件，支持 Linux 和 Windows 的 COPY_ONLY 完整备份。

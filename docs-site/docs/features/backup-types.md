@@ -103,6 +103,8 @@ Disable a task to keep its history. Deleting a task removes its schedule, backup
 
 Review the affected tasks and backups before confirming. Downstream dependencies, retention locks and active operations can block deletion. Refresh the preview if the configuration or history changes. Agent cleanup can be queued. If a storage operation fails partway, check the remaining records and storage before retrying. Previously removed files cannot be rolled back.
 
+If the retention preview or task deletion reports shared paths, open **Check paths** in Backup Records. Review the affected backups and replicas before resuming rotation. See [upgrade and recovery](../operations/upgrade-recovery).
+
 ## SQL Server (VDI)
 
 [SQL Server VDI](./sql-server) requires a native worker on the database host; supports Linux and Windows COPY_ONLY full backups.

@@ -45,6 +45,16 @@ Older access logs may include the full path of a one-time link, including reques
 
 An upgrade leaves historical source metadata empty. Before restoring an older backup, confirm the original type, database or source paths, execution node and destination. Retain your original configuration and keys. The first differential file run without a matching recorded source creates a new full baseline. Allow time and space for that backup. A change to any source path also starts a new baseline.
 
+### Check for shared archive paths
+
+In v2.6.0 two runs of a task in the same second could write to the same path. New archives use a record-specific directory. Upgrading leaves historical objects in place.
+
+1. Run [`backupx archive-conflicts --check`](../reference/cli#backupx-archive-conflicts) on a protected database snapshot before switching. After upgrading, choose **Check paths** in Backup Records. Use the unfiltered check to include replicas of deleted records.
+2. Keep affected records, objects and dependent full backups. Inspect object versions and independent replicas. Compare SHA-256 values with each record and test recovery to an isolated directory. The upgrade cannot reconstruct overwritten bytes.
+3. Create and verify a new full backup before resuming rotation. Record deletion, task deletion and rotation protect conflicting direct writes.
+
+The check compares target IDs and recorded paths. Confirm the actual host for node-local disks. Two targets can also point to the same underlying storage. An empty list cannot establish that the files are intact.
+
 ### Review database jobs
 
 - List MongoDB and SAP HANA tasks and templates. Split multi-database entries into one per database before resuming schedules. Older MongoDB archives may contain additional databases. Previous SAP HANA runs may have covered only the first name. Keep the old archives until each new task has a verified backup.
