@@ -215,7 +215,7 @@ func (r *GormBackupRecordRepository) Create(ctx context.Context, item *model.Bac
 		if count == 0 {
 			return ErrBackupTaskChanged
 		}
-		return nil
+		return ensureNodeExists(tx, item.NodeID)
 	})
 }
 

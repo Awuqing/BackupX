@@ -349,6 +349,11 @@ func TestBackupRecordCreationChecksReviewedTaskRevision(t *testing.T) {
 			TaskID: task.ID, TaskUpdatedAt: &task.UpdatedAt, StorageTargetID: 1, Status: "running", StartedAt: time.Now().UTC(),
 		}
 	}
+	gone := newRecord()
+	gone.NodeID = 10
+	if err := repo.Create(ctx, gone); !errors.Is(err, ErrNodeMissing) {
+		t.Fatalf("accepted missing execution node: %v", err)
+	}
 	if err := repo.Create(ctx, newRecord()); err != nil {
 		t.Fatal(err)
 	}

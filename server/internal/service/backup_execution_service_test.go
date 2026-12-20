@@ -126,7 +126,7 @@ func (p *testStorageProvider) List(context.Context, string) ([]storage.ObjectInf
 	return nil, nil
 }
 
-func newExecutionTestServices(t *testing.T) (*BackupExecutionService, *BackupRecordService, repository.BackupTaskRepository, repository.StorageTargetRepository, repository.BackupRecordRepository, string, string) {
+func newExecutionTestServices(t *testing.T, nodes ...*model.Node) (*BackupExecutionService, *BackupRecordService, repository.BackupTaskRepository, repository.StorageTargetRepository, repository.BackupRecordRepository, string, string) {
 	t.Helper()
 	baseDir := t.TempDir()
 	storageDir := filepath.Join(baseDir, "storage")
@@ -138,6 +138,9 @@ func newExecutionTestServices(t *testing.T) (*BackupExecutionService, *BackupRec
 		t.Fatalf("WriteFile returned error: %v", err)
 	}
 	db := newServiceTestDatabase(t)
+	if err := repository.NewNodeRepository(db).BatchCreate(t.Context(), nodes); err != nil {
+		t.Fatal(err)
+	}
 	cipher := codec.NewConfigCipher("execution-secret")
 	tasks := repository.NewBackupTaskRepository(db)
 	targets := repository.NewStorageTargetRepository(db)
@@ -473,13 +476,12 @@ func (r *backupRecordUpdateObserver) FinalizeRunning(ctx context.Context, record
 }
 
 func TestBackupExecutionServiceNodePoolSelectionDoesNotPersistTaskNodeID(t *testing.T) {
-	executionService, _, tasks, _, records, _, _ := newExecutionTestServices(t)
-	ctx := context.Background()
-
 	nodeRepo := &nodeRepoStub{nodes: []model.Node{
 		{ID: 10, Name: "edge-a", Token: "edge-a-token", Status: model.NodeStatusOnline, Labels: "prod,db"},
 		{ID: 11, Name: "edge-b", Token: "edge-b-token", Status: model.NodeStatusOnline, Labels: "prod,db"},
 	}}
+	executionService, _, tasks, _, records, _, _ := newExecutionTestServices(t, &nodeRepo.nodes[0], &nodeRepo.nodes[1])
+	ctx := t.Context()
 	dispatcher := &fakeDispatcher{}
 	executionService.SetClusterDependencies(nodeRepo, dispatcher)
 

@@ -468,6 +468,9 @@ func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async b
 		PlannedTargetIDs: encodeUintCSV(tids), NodeID: resolvedNodeID, Status: model.BackupRecordStatusRunning, StartedAt: startedAt,
 	}
 	if err := s.records.Create(ctx, record); err != nil {
+		if errors.Is(err, repository.ErrNodeMissing) {
+			return nil, apperror.Conflict("BACKUP_NODE_CHANGED", "所选节点已被移除，请刷新后重新执行", nil)
+		}
 		if errors.Is(err, repository.ErrBackupTaskChanged) {
 			return nil, apperror.Conflict("BACKUP_TASK_CHANGED", "任务配置已变更，请刷新后重新执行", nil)
 		}
