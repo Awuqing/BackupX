@@ -1583,7 +1583,11 @@
     "cdcReplicas": "CDC snapshots share data and indexes. Choose multiple primary destinations for complete repositories.",
     "replicaHint": "Copy successful backups to other destinations. Include off-site storage and test restores regularly.",
     "windowLabel": "Allowed time windows",
-    "windowHint": "Server time. Leave blank for unrestricted runs. Scheduled backups are skipped and manual runs blocked outside these times. Separate multiple windows with a semicolon."
+    "windowHint": "Server time. Leave blank for unrestricted runs. Scheduled backups are skipped and manual runs blocked outside these times. Separate multiple windows with a semicolon.",
+    "multiTarget": "Multiple destinations",
+    "selectedCount": "{{count}} selected",
+    "independent": "Independent",
+    "everyFailure": "Every failure"
   },
   "databasePicker": {
     "placeholder": "Database names, separated by commas",

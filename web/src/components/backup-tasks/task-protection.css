@@ -68,3 +68,22 @@
 .bx-policy-heading {
   grid-template-columns: auto minmax(0, 1fr);
 }
+
+.bx-policy-options,
+.bx-policy-verify {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.bx-policy-verify {
+  border-top: 1px solid var(--bx-line);
+  padding: 12px 0;
+  gap: 12px;
+}
+.bx-policy-verify .bx-policy-headline {
+  margin-bottom: 0;
+}
+.bx-policy-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}

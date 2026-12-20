@@ -1583,7 +1583,11 @@
     "cdcReplicas": "CDC 快照依赖共享数据和索引。请在存储目标中多选，为每个目标创建完整仓库。",
     "replicaHint": "备份成功后自动复制到其他目标。建议至少选一个异地存储，并定期演练恢复。",
     "windowLabel": "允许执行的时段",
-    "windowHint": "按服务器时间判断，留空表示不限。窗口外跳过定时任务，拒绝手动执行。多个时段用英文分号分隔。"
+    "windowHint": "按服务器时间判断，留空表示不限。窗口外跳过定时任务，拒绝手动执行。多个时段用英文分号分隔。",
+    "multiTarget": "多目标直写",
+    "selectedCount": "已选 {{count}} 项",
+    "independent": "独立任务",
+    "everyFailure": "每次失败"
   },
   "databasePicker": {
     "placeholder": "数据库名称（多个以逗号分隔）",
