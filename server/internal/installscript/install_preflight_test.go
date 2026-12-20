@@ -1,0 +1,90 @@
+package installscript
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"backupx/server/internal/model"
+)
+
+// 仅在隔离目录中执行模板。PATH 为空目录，除显式提供的命令外不接触宿主机服务与容器。
+func runInstallerFailure(t *testing.T, ctx Context, fixtures string) string {
+	t.Helper()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("POSIX sh unavailable")
+	}
+	grep, err := exec.LookPath("grep")
+	if err != nil {
+		t.Skip("grep unavailable")
+	}
+	script, err := RenderScript(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	cfg := filepath.Join(root, "etc", "backupx-agent")
+	if err := os.MkdirAll(cfg, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"agent.token", "config.yaml", "ca.pem"} {
+		if err := os.WriteFile(filepath.Join(cfg, file), []byte("original"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script = strings.NewReplacer("/etc/", root+"/etc/", "/opt/", root+"/opt/", "/var/lib/", root+"/var/lib/").Replace(script)
+	prefix := `
+id() { echo 0; }
+grep() { "$GREP" "$@"; }
+install() { echo 'unexpected installation' >&2; exit 80; }
+curl() { echo 'unexpected network request' >&2; exit 81; }
+systemctl() { echo 'unexpected service operation' >&2; exit 82; }
+`
+	cmd := exec.Command(sh, "-s")
+	cmd.Dir = root
+	cmd.Env = []string{"PATH=" + root, "GREP=" + grep, "TMPDIR=" + root}
+	cmd.Stdin = strings.NewReader(prefix + "\n" + fixtures + "\n" + script)
+	output, err := cmd.CombinedOutput()
+	var failure *exec.ExitError
+	if !errors.As(err, &failure) || failure.ExitCode() == 0 || strings.Contains(string(output), "unexpected") || strings.Contains(string(output), ctx.AgentToken) {
+		t.Fatalf("installer did not stop safely: %v", err)
+	}
+	for _, file := range []string{"agent.token", "config.yaml", "ca.pem"} {
+		if contents, err := os.ReadFile(filepath.Join(cfg, file)); err != nil || string(contents) != "original" {
+			t.Fatalf("installer changed %s: %v", file, err)
+		}
+	}
+	return string(output)
+}
+
+func TestDockerInstallProtectsExistingContainersAndConfig(t *testing.T) {
+	ctx := testCtx
+	ctx.Mode, ctx.Arch = model.InstallModeDocker, model.InstallArchAmd64
+	for _, tc := range []struct{ name, list, want string }{
+		{"collision", `printf '%s\n' other backupx-agent`, "已保留原容器"},
+		{"daemon unavailable", "return 1", "无法检查已有容器"},
+		{"pull failed", "echo backupx-agent-other", "fixture pull failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			output := runInstallerFailure(t, ctx, `
+docker() {
+    case "$1" in
+        ps) [ "$2 $3 $4" = '-a --format {{.Names}}' ] || exit 84; `+tc.list+` ;;
+        pull) echo 'fixture pull failed' >&2; return 1 ;;
+        *) echo 'unexpected docker mutation' >&2; exit 83 ;;
+    esac
+}`)
+			if !strings.Contains(output, tc.want) {
+				t.Fatalf("missing result for %s", tc.name)
+			}
+		})
+	}
+	script, err := RenderScript(ctx)
+	if err != nil || strings.Contains(script, "docker rm") {
+		t.Fatalf("installer must not remove existing containers: %v", err)
+	}
+}

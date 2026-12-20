@@ -75,6 +75,18 @@ if [ "$ARCH" = "auto" ]; then
     esac
 fi
 
+{{if eq .Mode "docker"}}# 同名容器可能来自 Compose 或已有自定义挂载，不能自动替换。
+existing_names=$(docker ps -a --format '{{"{{.Names}}"}}') || {
+    echo "无法检查已有容器，已停止安装" >&2
+    exit 1
+}
+if printf '%s\n' "$existing_names" | grep -Fxq 'backupx-agent'; then
+    echo "容器 backupx-agent 已存在，已保留原容器和配置。请通过原部署方式更新。" >&2
+    exit 1
+fi
+echo "[1/2] 拉取镜像 awuqing/backupx:${AGENT_VERSION}"
+docker pull "awuqing/backupx:${AGENT_VERSION}"
+{{end}}
 # 3. 安全写入 Agent 配置。systemd unit 与容器元数据中不保存节点 Token。
 install -d -m 0700 "$CONFIG_DIR" /var/lib/backupx-agent /var/lib/backupx-agent/tmp
 printf '%s\n' "$AGENT_TOKEN" > "$TOKEN_FILE"
@@ -183,10 +195,7 @@ exec "${INSTALL_PREFIX}/backupx" agent --config "$CONFIG_FILE"
 
 {{if eq .Mode "docker"}}
 # Docker 模式：配置文件只读挂载，避免 Token 出现在 docker inspect 环境变量中。
-echo "[1/2] 拉取镜像 awuqing/backupx:${AGENT_VERSION}"
-docker pull "awuqing/backupx:${AGENT_VERSION}"
 echo "[2/2] 启动容器 backupx-agent"
-docker rm -f backupx-agent >/dev/null 2>&1 || true
 docker run -d --name backupx-agent --restart=unless-stopped --user 0:0 \
     --security-opt no-new-privileges:true \
     -v /etc/backupx-agent:/etc/backupx-agent:ro \
