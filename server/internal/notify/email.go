@@ -46,20 +46,13 @@ func parseSMTPSettings(config map[string]any) (smtpSettings, error) {
 	if strings.IndexFunc(from, unicode.IsControl) >= 0 || strings.IndexFunc(to, unicode.IsControl) >= 0 {
 		return smtpSettings{}, errors.New("control character in email address")
 	}
-	parse := func(value string) (*mail.Address, error) {
-		addr, err := mail.ParseAddress(value)
-		if err != nil || addr.Address != value || sanitizeHeaderValue(value) != value || len(value) > 254 {
-			return nil, errors.New("expected a single email address")
-		}
-		return addr, nil
-	}
 	var err error
-	settings.from, err = parse(strings.TrimSpace(from))
+	settings.from, err = ParseMailbox(strings.TrimSpace(from))
 	if err != nil {
 		return smtpSettings{}, fmt.Errorf("smtp sender: %w", err)
 	}
 	for _, value := range splitCommaValues(to) {
-		address, err := parse(value)
+		address, err := ParseMailbox(value)
 		if err != nil {
 			return smtpSettings{}, fmt.Errorf("smtp recipient: %w", err)
 		}
