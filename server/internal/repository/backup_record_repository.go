@@ -141,7 +141,7 @@ func (r *GormBackupRecordRepository) List(ctx context.Context, options BackupRec
 	// Omit("Manifest")：列表不需要可能很大的清单 JSON，避免每行拖出该 TEXT 列。
 	query := r.filteredRecords(ctx, options).Order("started_at desc, id desc")
 	if options.SummaryOnly {
-		query = query.Omit("Manifest", "LogContent", "MySQLCheckpoint").Preload("Task", selectRecordName).Preload("StorageTarget", selectRecordName)
+		query = query.Omit("Manifest", "LogContent", "MySQLCheckpoint", "SourceSnapshot", "PlannedTargetIDs").Preload("Task", selectRecordName).Preload("StorageTarget", selectRecordName)
 	} else {
 		query = query.Omit("Manifest").Preload("Task").Preload("StorageTarget").Preload("Task.StorageTarget")
 	}

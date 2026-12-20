@@ -18,12 +18,16 @@ const (
 )
 
 type BackupRecord struct {
-	MySQLCheckpoint string        `gorm:"column:mysql_checkpoint;type:text" json:"-"`
-	ID              uint          `gorm:"primaryKey" json:"id"`
-	TaskID          uint          `gorm:"column:task_id;index;not null" json:"taskId"`
-	Task            BackupTask    `json:"task,omitempty"`
-	StorageTargetID uint          `gorm:"column:storage_target_id;index;not null" json:"storageTargetId"`
-	StorageTarget   StorageTarget `json:"storageTarget,omitempty"`
+	// 仅在发起备份时写入。升级前的记录保持为空，不从现有任务推断历史来源。
+	SourceSnapshot   string        `gorm:"column:source_snapshot;type:text;<-:create" json:"-"`
+	TaskUpdatedAt    *time.Time    `gorm:"column:task_updated_at;<-:create" json:"-"`
+	PlannedTargetIDs string        `gorm:"column:planned_target_ids;type:text;<-:create" json:"-"`
+	MySQLCheckpoint  string        `gorm:"column:mysql_checkpoint;type:text" json:"-"`
+	ID               uint          `gorm:"primaryKey" json:"id"`
+	TaskID           uint          `gorm:"column:task_id;index;not null" json:"taskId"`
+	Task             BackupTask    `json:"task,omitempty"`
+	StorageTargetID  uint          `gorm:"column:storage_target_id;index;not null" json:"storageTargetId"`
+	StorageTarget    StorageTarget `json:"storageTarget,omitempty"`
 	// NodeID 执行该次备份的节点（0 = 本机 Master）。StorageTransferMode 进一步
 	// 区分远程 Agent 直写与 Master 中转，避免在错误节点访问 local_disk。
 	NodeID      uint   `gorm:"column:node_id;index;default:0" json:"nodeId"`

@@ -311,3 +311,27 @@ func TestPartialBackupFilterCountsMixedDirectWritesBeforePaging(t *testing.T) {
 		t.Fatalf("combined filters: %v %v", counts, err)
 	}
 }
+
+func TestBackupRecordPreservesOriginalSourceDuringFinalization(t *testing.T) {
+	repo := newBackupRecordTestRepository(t)
+	ctx := t.Context()
+	original := `{"type":"mongodb","dbName":"sales"}`
+	started := time.Now().UTC()
+	record := &model.BackupRecord{TaskID: 1, StorageTargetID: 1, Status: "running", SourceSnapshot: original, PlannedTargetIDs: "1,2", StartedAt: started}
+	if err := repo.Create(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	end := started.Add(time.Second)
+	record.Status = "success"
+	record.CompletedAt = &end
+	record.SourceSnapshot = `{"type":"sqlite"}`
+	record.PlannedTargetIDs = "3"
+	record.TaskUpdatedAt = &end
+	if ok, err := repo.FinalizeRunning(ctx, record); err != nil || !ok {
+		t.Fatalf("finalize: %v %v", ok, err)
+	}
+	got, err := repo.FindByID(ctx, record.ID)
+	if err != nil || got == nil || got.SourceSnapshot != original || got.PlannedTargetIDs != "1,2" || got.TaskUpdatedAt != nil || got.Status != "success" {
+		t.Fatalf("creation metadata was replaced: %+v %v", got, err)
+	}
+}
