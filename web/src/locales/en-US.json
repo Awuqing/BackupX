@@ -358,7 +358,7 @@
     "filters": "Filters",
     "sourceId": "Source backup ID",
     "allNodes": "All execution nodes",
-    "destinations": "All destinations",
+    "destinations": "Destinations",
     "invalidSource": "Enter a valid source backup ID",
     "detailTitle": "Backup #{{id}}",
     "contents": "Browse files",
@@ -402,7 +402,12 @@
     "downloading": "Downloading",
     "downloadPicker": "Cannot write to this location. Choose another file or use browser download, which buffers the full archive in memory.",
     "downloadCompatibility": "Browser download",
-    "downloadMismatch": "Size mismatch. The save was stopped. Check the source archive before retrying."
+    "downloadMismatch": "Size mismatch. The save was stopped. Check the source archive before retrying.",
+    "keywordHint": "File, hash, error",
+    "nodeHint": "All nodes",
+    "primaryHint": "Primary",
+    "additionalHint": "Extra writes",
+    "lockHint": "Lock status"
   },
   "storage": {
     "title": "Storage",

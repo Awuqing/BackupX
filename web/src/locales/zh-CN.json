@@ -402,7 +402,12 @@
     "downloading": "正在下载",
     "downloadPicker": "无法写入所选位置。可以重选文件，或使用需要在内存中接收完整归档的兼容下载。",
     "downloadCompatibility": "兼容下载",
-    "downloadMismatch": "下载长度与归档不符，已停止保存。请核对源文件后重试。"
+    "downloadMismatch": "下载长度与归档不符，已停止保存。请核对源文件后重试。",
+    "keywordHint": "文件、校验和、错误",
+    "nodeHint": "执行节点",
+    "primaryHint": "主存储",
+    "additionalHint": "其他直写",
+    "lockHint": "保留锁"
   },
   "storage": {
     "title": "存储管理",

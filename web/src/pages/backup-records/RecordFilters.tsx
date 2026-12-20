@@ -32,7 +32,7 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
   const backup = 'kind' in query ? undefined : query
   const kind = operation?.kind
   const field = operation ? 'backupRecordId' : 'q'
-  const placeholder = t(operation ? 'records.sourceId' : 'records.keyword')
+  const searchLabel = t(operation ? 'records.sourceId' : 'records.keyword')
   const term = String(operation?.backupRecordId ?? backup?.q ?? '')
   const [keyword, setKeyword] = useState(term)
   const [expanded, setExpanded] = useState(false)
@@ -104,8 +104,9 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
           >
             <Input
               value={keyword}
-              placeholder={placeholder}
-              aria-label={placeholder}
+              placeholder={operation ? searchLabel : t('records.keywordHint')}
+              aria-label={searchLabel}
+              title={searchLabel}
               inputMode={operation ? 'numeric' : undefined}
               maxLength={operation ? 11 : 128}
               allowClear
@@ -139,7 +140,7 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
               allowClear
               showSearch
               aria-label={t('records.allNodes')}
-              placeholder={t('records.allNodes')}
+              placeholder={t('records.nodeHint')}
               style={{ width: backup ? '100%' : 'min(190px, 100%)' }}
               options={nodeOptions}
               value={query.nodeId}
@@ -166,7 +167,7 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
                 allowClear
                 showSearch
                 aria-label={t('records.primaryStorage')}
-                placeholder={t('records.primaryStorage')}
+                placeholder={t('records.primaryHint')}
                 style={{ width: '100%' }}
                 options={targets.filter((target) => target.value !== backup.additionalTargetId)}
                 value={backup.storageTargetId}
@@ -176,7 +177,7 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
                 allowClear
                 showSearch
                 aria-label={t('records.additionalStorage')}
-                placeholder={t('records.additionalStorage')}
+                placeholder={t('records.additionalHint')}
                 style={{ width: '100%' }}
                 options={targets.filter((target) => target.value !== backup.storageTargetId)}
                 value={backup.additionalTargetId}
@@ -196,7 +197,7 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
               <Select
                 allowClear
                 aria-label={t('records.retention')}
-                placeholder={t('records.retention')}
+                placeholder={t('records.lockHint')}
                 style={{ width: '100%' }}
                 options={[
                   { value: 'true', label: t('records.locked') },

@@ -163,9 +163,9 @@ export function RecordDates({
 
   return (
     <>
-      {' '}
       <input
         type="date"
+        title={t('records.from')}
         aria-label={t('records.from')}
         value={from}
         max={to || undefined}
@@ -173,6 +173,7 @@ export function RecordDates({
       />
       <input
         type="date"
+        title={t('records.to')}
         aria-label={t('records.to')}
         value={to}
         min={from || undefined}
