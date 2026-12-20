@@ -139,7 +139,7 @@ func (s *ReplicationService) TriggerAutoReplication(ctx context.Context, task *m
 	if task == nil || record == nil {
 		return
 	}
-	destIDs := parseUintCSV(task.ReplicationTargetIDs)
+	destIDs := model.ParseTaskIDs(task.ReplicationTargetIDs)
 	if len(destIDs) == 0 {
 		return
 	}
@@ -443,31 +443,4 @@ func (s *ReplicationService) toSummary(rep *model.ReplicationRecord, sourceName,
 		Checksum: rep.Checksum, ErrorMessage: rep.ErrorMessage, DurationSeconds: rep.DurationSeconds,
 		TriggeredBy: rep.TriggeredBy, StartedAt: rep.StartedAt, CompletedAt: rep.CompletedAt,
 	}
-}
-
-// parseUintCSV 解析逗号分隔的 uint 列表，跳过非法项。
-func parseUintCSV(value string) []uint {
-	if strings.TrimSpace(value) == "" {
-		return nil
-	}
-	parts := strings.Split(value, ",")
-	out := make([]uint, 0, len(parts))
-	seen := map[uint]bool{}
-	for _, p := range parts {
-		trimmed := strings.TrimSpace(p)
-		if trimmed == "" {
-			continue
-		}
-		parsed, err := strconv.ParseUint(trimmed, 10, 32)
-		if err != nil {
-			continue
-		}
-		id := uint(parsed)
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		out = append(out, id)
-	}
-	return out
 }

@@ -33,7 +33,7 @@ func (s *BackupTaskService) PreviewRemoval(ctx context.Context, ids []uint) ([]T
 	for i := range tasks {
 		task := &tasks[i]
 		byID[task.ID] = task
-		for _, upstream := range parseUintCSV(task.DependsOnTaskIDs) {
+		for _, upstream := range model.ParseTaskIDs(task.DependsOnTaskIDs) {
 			dependents[upstream] = append(dependents[upstream], task.ID)
 		}
 	}

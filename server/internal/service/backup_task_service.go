@@ -284,7 +284,7 @@ func (s *BackupTaskService) hasCyclicDependency(ctx context.Context, taskID uint
 		if err != nil || upstream == nil {
 			return false
 		}
-		for _, up := range parseUintCSV(upstream.DependsOnTaskIDs) {
+		for _, up := range model.ParseTaskIDs(upstream.DependsOnTaskIDs) {
 			if dfs(up, depth+1) {
 				return true
 			}
@@ -311,7 +311,7 @@ func (s *BackupTaskService) TriggerDependents(ctx context.Context, upstreamID ui
 		if !item.Enabled {
 			continue
 		}
-		for _, dep := range parseUintCSV(item.DependsOnTaskIDs) {
+		for _, dep := range model.ParseTaskIDs(item.DependsOnTaskIDs) {
 			if dep == upstreamID {
 				triggers = append(triggers, item.ID)
 				break
@@ -470,7 +470,7 @@ func (s *BackupTaskService) setEnabled(ctx context.Context, id uint, enabled boo
 		if err := validateTaskSchedule(item.CronExpr, item.VerifyEnabled, item.VerifyCronExpr, item.MaintenanceWindows); err != nil {
 			return nil, err
 		}
-		if err := s.validateStorageSelection(ctx, collectTargetIDs(item), parseUintCSV(item.ReplicationTargetIDs)); err != nil {
+		if err := s.validateStorageSelection(ctx, collectTargetIDs(item), model.ParseTaskIDs(item.ReplicationTargetIDs)); err != nil {
 			return nil, err
 		}
 	}
@@ -910,9 +910,9 @@ func toBackupTaskSummary(item *model.BackupTask, next TaskTriggers) BackupTaskSu
 		KeepYearly:              item.KeepYearly,
 		BackupMode:              item.BackupMode,
 		DiffFullIntervalDays:    item.DiffFullIntervalDays,
-		ReplicationTargetIDs:    parseUintCSV(item.ReplicationTargetIDs),
+		ReplicationTargetIDs:    model.ParseTaskIDs(item.ReplicationTargetIDs),
 		MaintenanceWindows:      item.MaintenanceWindows,
-		DependsOnTaskIDs:        parseUintCSV(item.DependsOnTaskIDs),
+		DependsOnTaskIDs:        model.ParseTaskIDs(item.DependsOnTaskIDs),
 		UpdatedAt:               item.UpdatedAt,
 	}
 	if item.Enabled && item.CronExpr != "" && !next.Backup.IsZero() {

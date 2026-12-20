@@ -44,7 +44,7 @@ func (s *BackupTaskService) DeleteIfUnchanged(ctx context.Context, id uint, expe
 		return nil, apperror.Internal("BACKUP_TASK_LOOKUP_FAILED", "无法检查关联任务", err)
 	}
 	for _, task := range tasks {
-		for _, upstream := range parseUintCSV(task.DependsOnTaskIDs) {
+		for _, upstream := range model.ParseTaskIDs(task.DependsOnTaskIDs) {
 			if upstream == id && task.ID != id {
 				return nil, apperror.Conflict("BACKUP_TASK_HAS_DEPENDENTS", fmt.Sprintf("任务「%s」仍依赖当前任务，请先解除关联", task.Name), nil)
 			}

@@ -165,7 +165,7 @@ func (s *TaskExportService) toExported(item *model.BackupTask, targetNames, node
 	if err != nil {
 		return ExportedTask{}, err
 	}
-	uploads, replicas, upstream := collectTargetIDs(item), parseUintCSV(item.ReplicationTargetIDs), parseUintCSV(item.DependsOnTaskIDs)
+	uploads, replicas, upstream := collectTargetIDs(item), model.ParseTaskIDs(item.ReplicationTargetIDs), model.ParseTaskIDs(item.DependsOnTaskIDs)
 	storageNames := namesFromIDs(uploads, targetNames)
 	replicationNames := namesFromIDs(replicas, targetNames)
 	dependsOnNames := namesFromIDs(upstream, taskNames)
