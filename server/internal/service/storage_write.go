@@ -98,6 +98,17 @@ func checkStorageQuota(target *model.StorageTarget, used, size int64) error {
 	return nil
 }
 
+func checkTargetQuota(ctx context.Context, records repository.BackupRecordRepository, target *model.StorageTarget, replacingReplica uint, size int64) error {
+	if target.QuotaBytes <= 0 {
+		return nil
+	}
+	usage, err := records.TargetStorageUsage(ctx, target.ID, replacingReplica)
+	if err != nil {
+		return apperror.Internal("BACKUP_STORAGE_USAGE_FAILED", "无法读取存储目标用量", err)
+	}
+	return checkStorageQuota(target, usage.TotalSize, size)
+}
+
 func (s *BackupExecutionService) uploadProvider(ctx context.Context, destination backupDestination, nodeID uint, used, size int64) (storage.StorageProvider, error) {
 	if destination.err != nil {
 		return nil, destination.err

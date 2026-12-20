@@ -270,3 +270,24 @@ func TestStorageQuotaIncludesPreviousAdditionalWrites(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentRelayQuotaChecksOnlyItsDestinationBeforeReading(t *testing.T) {
+	s, _, records, _, owner, _ := newAgentServicePoolTestHarness(t)
+	ctx := t.Context()
+	setStorageQuota(t, s.storageRepo, 1, 10)
+	if err := records.Create(ctx, &model.BackupRecord{TaskID: 1, StorageTargetID: 1, Status: "success", FileSize: 4}); err != nil {
+		t.Fatal(err)
+	}
+	counting := &storageUsageCountingRecordRepo{BackupRecordRepository: records}
+	s.recordRepo = counting
+	record, err := records.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := backup.BuildRecordStorageKey("file", record.StartedAt, record.ID, "artifact.tar")
+	input := strings.NewReader("archive")
+	err = s.UploadArtifact(ctx, owner, 1, 1, key, input.Size(), strings.Repeat("0", 64), input)
+	if err == nil || !strings.Contains(err.Error(), "配额") || input.Len() != 7 || counting.usageCalls != 0 {
+		t.Fatalf("relay usage: %v read %d bytes, %d full snapshots", err, 7-input.Len(), counting.usageCalls)
+	}
+}

@@ -448,21 +448,8 @@ func (s *AgentService) UploadArtifact(ctx context.Context, node *model.Node, rec
 	if size < 0 || size == math.MaxInt64 || checksumErr != nil || len(checksumBytes) != sha256.Size {
 		return apperror.BadRequest("AGENT_ARTIFACT_INVALID", "中转上传需要有效的大小和 SHA-256", checksumErr)
 	}
-	if target.QuotaBytes > 0 {
-		usage, usageErr := s.recordRepo.StorageUsage(ctx)
-		if usageErr != nil {
-			return fmt.Errorf("read storage usage: %w", usageErr)
-		}
-		currentUsed := int64(0)
-		for _, item := range usage {
-			if item.StorageTargetID == targetID {
-				currentUsed = item.TotalSize
-				break
-			}
-		}
-		if currentUsed >= target.QuotaBytes || size > target.QuotaBytes-currentUsed {
-			return apperror.BadRequest("BACKUP_STORAGE_QUOTA_EXCEEDED", fmt.Sprintf("超出存储目标配额（当前 %d，新增 %d，配额 %d）", currentUsed, size, target.QuotaBytes), nil)
-		}
+	if err := checkTargetQuota(ctx, s.recordRepo, target, 0, size); err != nil {
+		return err
 	}
 	provider, err := s.registry.Create(ctx, target.Type, configMap)
 	if err != nil {
