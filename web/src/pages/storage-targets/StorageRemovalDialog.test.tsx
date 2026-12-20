@@ -84,6 +84,8 @@ it('requires a new review after a conflict and only applies the reviewed revisio
   fireEvent.click(screen.getByRole('button', { name: '重新预览' }))
   const button = await screen.findByRole('button', { name: '删除配置' })
   expect(button).toBeDisabled()
+  expect(screen.getByText('没有任务或备份依赖此配置。')).toBeVisible()
+  expect(screen.queryByText('0')).toBeNull()
   fireEvent.click(screen.getByText(/已核对历史副本/))
   expect(button).toBeEnabled()
   await act(async () => {

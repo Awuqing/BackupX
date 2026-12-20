@@ -1797,6 +1797,7 @@
     "restore": "Active restores",
     "history": "View copies whose backup records were removed ({{count}})",
     "reviewed": "I reviewed the copies and kept the details needed to access them.",
-    "confirm": "Remove settings"
+    "confirm": "Remove settings",
+    "unused": "No tasks or backups depend on this connection."
   }
 }

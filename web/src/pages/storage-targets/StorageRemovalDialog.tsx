@@ -131,26 +131,30 @@ export function StorageRemovalDialog({ id, onClose, onDeleted }: Props) {
               type={ready ? 'warning' : 'info'}
               content={t(ready ? 'storageRemoval.notice' : 'storageRemoval.blocked')}
             />
-            <dl>
-              {checks.map((item) => (
-                <div key={item.to}>
-                  <dt>
-                    {item.count > 0 ? (
-                      <Link className="bx-link" to={item.to}>
-                        {item.label}
-                      </Link>
-                    ) : (
-                      item.label
-                    )}
-                  </dt>
-                  <dd>{item.count}</dd>
+            {ready ? (
+              <span className="bx-muted">{t('storageRemoval.unused')}</span>
+            ) : (
+              <dl>
+                {checks.map((item) => (
+                  <div key={item.to}>
+                    <dt>
+                      {item.count > 0 ? (
+                        <Link className="bx-link" to={item.to}>
+                          {item.label}
+                        </Link>
+                      ) : (
+                        item.label
+                      )}
+                    </dt>
+                    <dd>{item.count}</dd>
+                  </div>
+                ))}
+                <div>
+                  <dt>{t('storageRemoval.running')}</dt>
+                  <dd>{preview.runningCount}</dd>
                 </div>
-              ))}
-              <div>
-                <dt>{t('storageRemoval.running')}</dt>
-                <dd>{preview.runningCount}</dd>
-              </div>
-            </dl>
+              </dl>
+            )}
             {preview.runningCount > 0 && (
               <div className="bx-storage-remove-running">
                 <Link className="bx-link" to="/replication/records?status=running">
