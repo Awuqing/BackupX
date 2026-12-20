@@ -10,6 +10,16 @@ BackupX supports the following built-in backup types. Type determines which runn
 
 When a task is routed to a remote Agent, the source tools and paths are resolved on that Agent host. Multi-target uploads are still tracked per storage target; if at least one target succeeds, the backup record is marked successful and the per-target result table shows partial failures.
 
+## Schedule and maintenance windows
+
+In **Backup tasks → New task → Basics**, choose a schedule or enter a Cron expression. Check the next five trigger times and their server UTC offsets. **Maintenance window → Choose times** accepts multiple ranges. Select days and enter start and end times, then choose **Apply**. Cancel leaves the original expression intact. An unrecognized expression is only replaced with your explicit confirmation.
+
+- An empty window allows runs at any time. A run may start inside any configured range, including its start and excluding its end. The server skips scheduled runs and refuses manual starts outside these windows. Verification has a separate schedule.
+- The server checks the actual weekday of the trigger. For example, `days=sat,time=22:00-06:00` allows Saturday from midnight to 06:00 and from 22:00 to midnight. To allow Saturday night through Sunday morning, use `days=sat,time=22:00-00:00;days=sun,time=00:00-06:00`.
+- Each successful upstream task can trigger a dependent task. A separate Cron schedule will still run. Select manual scheduling when only upstream events or explicit manual starts should launch the task.
+
+Review **Storage & policy** before saving. Switching to CDC with existing replicas requires a choice. Direct writes create a full repository on each destination. Unlinking keeps existing replicas.
+
 ## File / Directory
 
 File tasks offer three backup modes:
