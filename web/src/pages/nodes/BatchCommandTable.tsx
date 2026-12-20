@@ -14,7 +14,7 @@ interface Props {
 
 export function BatchCommandTable({ rows, onRetryNode, retrying }: Props) {
   const { t } = useTranslation()
-  const now = useInstallClock()
+  const now = useInstallClock(rows)
   const [issuesOnly, setIssuesOnly] = useState(false)
   const ready = new Set(getExportableBatchRows(rows, now))
   const needsAttention = rows.length - ready.size

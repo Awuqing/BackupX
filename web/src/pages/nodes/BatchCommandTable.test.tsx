@@ -1,4 +1,4 @@
-import { cleanup, render, fireEvent, screen, within } from '@testing-library/react'
+import { act, cleanup, render, fireEvent, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import '../../i18n'
 import { BatchCommandTable } from './BatchCommandTable'
@@ -38,4 +38,37 @@ it('keeps commands private while filtering issues and retries only the selected 
   expect(retry).toHaveBeenCalledOnce()
   rerender(<BatchCommandTable rows={[row]} onRetryNode={retry} />)
   expect(screen.getByText('#1 · east')).toBeInTheDocument()
+})
+
+it('uses the issue time of a replacement and hides the command at the exact expiry', () => {
+  vi.useFakeTimers()
+  try {
+    const row: BatchCommandRow = {
+      nodeId: 1,
+      nodeName: 'east',
+      status: 'ready',
+      expiresAt: new Date(Date.now() + 250).toISOString(),
+      command: 'temporary-fixture',
+    }
+    const { rerender } = render(<BatchCommandTable rows={[row]} />)
+    fireEvent.click(screen.getByText('显示'))
+    expect(screen.getByRole('textbox')).toBeInTheDocument()
+    act(() => {
+      vi.advanceTimersByTime(250)
+    })
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByText('复制')).toBeNull()
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    rerender(
+      <BatchCommandTable
+        rows={[{ ...row, expiresAt: new Date(Date.now() + 900000).toISOString() }]}
+      />,
+    )
+    expect(screen.getByText('15:00')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
 })

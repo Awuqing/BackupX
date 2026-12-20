@@ -36,7 +36,7 @@ export function Step3CommandPreview({
   onRegenerate,
 }: Props) {
   const { t } = useTranslation()
-  const remaining = secondsLeft(token.expiresAt, useInstallClock())
+  const remaining = secondsLeft(token.expiresAt, useInstallClock(token.expiresAt))
   const [preview, setPreview] = useState<string>('')
   const [loadingPreview, setLoadingPreview] = useState(false)
 
