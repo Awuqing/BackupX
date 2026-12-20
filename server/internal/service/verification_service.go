@@ -231,6 +231,16 @@ func (s *VerificationService) Start(ctx context.Context, backupRecordID uint, mo
 	if task == nil {
 		return nil, apperror.New(404, "BACKUP_TASK_NOT_FOUND", "关联的备份任务不存在", nil)
 	}
+	source, err := readBackupSource(record)
+	if err != nil {
+		return nil, err
+	}
+	if kind := recordedType(record, source); kind != "" {
+		// 隔离验证读取归档本身，任务改过类型后仍应使用备份当时的验证器。
+		original := *task
+		original.Type = kind
+		task = &original
+	}
 	// 集群场景保护：跨节点 local_disk 备份 Master 取不到 → 拒绝并提示
 	if err := s.validateClusterAccessible(ctx, record); err != nil {
 		return nil, err

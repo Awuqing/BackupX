@@ -367,3 +367,32 @@ func TestDeepSQLiteVerificationChecksReadOnlyCopy(t *testing.T) {
 		t.Fatalf("isolated check: %+v %v", got, err)
 	}
 }
+
+func TestVerificationUsesOriginalArchiveAfterTaskEdit(t *testing.T) {
+	h := newVerifyTestHarness(t)
+	ctx := t.Context()
+	h.verify.async = func(job func(context.Context)) bool { job(ctx); return true }
+	record, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil || record.Status != "success" {
+		t.Fatalf("backup: %v", err)
+	}
+	task, err := h.verify.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.Type = "mongodb"
+	task.DBName = "sales"
+	if err := h.verify.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"quick", "deep"} {
+		got, err := h.verify.Start(ctx, record.ID, mode, "tester")
+		if err != nil || got.Status != "success" {
+			t.Fatalf("verification %s: %+v %v", mode, got, err)
+		}
+	}
+	current, err := h.verify.tasks.FindByID(ctx, 1)
+	if err != nil || current.Type != "mongodb" {
+		t.Fatalf("modified live task: %v", err)
+	}
+}
