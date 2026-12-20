@@ -39,16 +39,19 @@ const archiveConflicts = archiveLocations + `, shared AS (
 
 // ArchiveConflict 只返回定位记录的编号。一个位置有多条引用时，OtherID 为其中一条。
 type ArchiveConflict struct {
-	RecordID uint
-	TargetID uint
-	OtherID  uint
-	Replica  bool
+	RecordID uint `json:"recordId"`
+	TargetID uint `json:"targetId"`
+	OtherID  uint `json:"otherId"`
+	Replica  bool `json:"replica"`
+	TaskID   uint `json:"taskId,omitempty"`
 }
 
 func (r *GormBackupRecordRepository) ArchiveConflicts(ctx context.Context) ([]ArchiveConflict, error) {
 	var rows []ArchiveConflict
 	err := r.db.WithContext(ctx).Raw(archiveConflicts + `
-  SELECT record_id, target_id, replica, other_id FROM collisions ORDER BY record_id, target_id, replica, other_id`).Scan(&rows).Error
+  SELECT c.record_id, c.target_id, c.replica, c.other_id, b.task_id
+  FROM collisions c LEFT JOIN backup_records b ON b.id = c.record_id
+  ORDER BY c.record_id, c.target_id, c.replica, c.other_id`).Scan(&rows).Error
 	return rows, err
 }
 

@@ -25,9 +25,9 @@ func TestInspectArchiveConflictsBeforeUpgrade(t *testing.T) {
 		}
 	})
 	for _, stmt := range []string{
-		"CREATE TABLE backup_records(id INTEGER PRIMARY KEY,storage_target_id INTEGER,storage_path TEXT,status TEXT,storage_upload_results TEXT)",
+		"CREATE TABLE backup_records(id INTEGER PRIMARY KEY,task_id INTEGER,storage_target_id INTEGER,storage_path TEXT,status TEXT,storage_upload_results TEXT)",
 		"CREATE TABLE replication_records(backup_record_id INTEGER,dest_target_id INTEGER,storage_path TEXT,status TEXT)",
-		"INSERT INTO backup_records VALUES(19,7,'private-archive','success',NULL)",
+		"INSERT INTO backup_records VALUES(19,1,7,'private-archive','success',NULL)",
 	} {
 		if err := db.Exec(stmt).Error; err != nil {
 			t.Fatal(err)

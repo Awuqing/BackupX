@@ -183,6 +183,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		backupRecords.Use(requireAuth)
 		backupRecords.GET("", backupRecordHandler.List)
 		backupRecords.GET("/page", backupRecordHandler.Page)
+		backupRecords.GET("/conflicts", backupRecordHandler.ArchiveConflicts)
 		backupRecords.GET("/:id", backupRecordHandler.Get)
 		backupRecords.GET("/:id/logs/stream", backupRecordHandler.StreamLogs)
 		backupRecords.GET("/:id/download", backupRecordHandler.Download)

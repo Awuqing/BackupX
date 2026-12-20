@@ -119,6 +119,23 @@ func (h *BackupRecordHandler) Page(c *gin.Context) {
 	response.Success(c, result)
 }
 
+func (h *BackupRecordHandler) ArchiveConflicts(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	taskID, ok := parseUintString(c.DefaultQuery("taskId", "0"))
+	page, pageErr := strconv.Atoi(c.DefaultQuery("page", "1"))
+	size, sizeErr := strconv.Atoi(c.DefaultQuery("pageSize", "20"))
+	if !ok || (taskID == 0 && c.Query("taskId") != "") || pageErr != nil || sizeErr != nil {
+		response.Error(c, apperror.BadRequest("BACKUP_RECORD_FILTER_INVALID", "任务编号、页码或每页条数无效", nil))
+		return
+	}
+	result, err := h.service.ArchiveConflicts(c.Request.Context(), taskID, page, size)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
 func (h *BackupRecordHandler) Get(c *gin.Context) {
 	id, ok := parseUintParam(c, "id")
 	if !ok {

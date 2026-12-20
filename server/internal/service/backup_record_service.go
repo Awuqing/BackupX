@@ -92,6 +92,39 @@ func (s *BackupRecordService) Page(ctx context.Context, input BackupRecordListIn
 	})
 }
 
+type ArchiveConflictPage struct {
+	Items    []repository.ArchiveConflict `json:"items"`
+	Total    int                          `json:"total"`
+	Page     int                          `json:"page"`
+	PageSize int                          `json:"pageSize"`
+}
+
+// 按需检查整个数据库，避免普通列表和运行中记录的轮询反复扫描历史。
+// 先跨任务确定共享对象，再按原任务收窄结果。无原始记录的副本可在全局范围查看。
+func (s *BackupRecordService) ArchiveConflicts(ctx context.Context, taskID uint, page, size int) (*ArchiveConflictPage, error) {
+	if page < 1 || size < 1 || size > 100 {
+		return nil, apperror.BadRequest("BACKUP_RECORD_FILTER_INVALID", "页码必须为正整数，每页 1 至 100 条", nil)
+	}
+	conflicts, err := s.records.ArchiveConflicts(ctx)
+	if err != nil {
+		return nil, apperror.Internal("BACKUP_OBJECT_CHECK_FAILED", "无法核对归档路径", err)
+	}
+	if taskID > 0 {
+		filtered := conflicts[:0]
+		for _, item := range conflicts {
+			if item.TaskID == taskID {
+				filtered = append(filtered, item)
+			}
+		}
+		conflicts = filtered
+	}
+	total := len(conflicts)
+	page = min(page, max(1, (total+size-1)/size))
+	offset := (page - 1) * size
+	items := append([]repository.ArchiveConflict{}, conflicts[offset:min(total, offset+size)]...)
+	return &ArchiveConflictPage{Items: items, Total: total, Page: page, PageSize: size}, nil
+}
+
 func (s *BackupRecordService) Get(ctx context.Context, id uint) (*BackupRecordDetail, error) {
 	item, err := s.records.FindByID(ctx, id)
 	if err != nil {

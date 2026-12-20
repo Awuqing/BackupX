@@ -422,6 +422,19 @@ func TestBackupRecordPageValidationAndLegacyResponse(t *testing.T) {
 	if rec := request("/page", false); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous request: %d", rec.Code)
 	}
+	if rec := request("/conflicts", false); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous conflicts: %d", rec.Code)
+	}
+	for _, query := range []string{"taskId=0", "taskId=-1", "page=0", "page=x", "pageSize=101", "pageSize=0"} {
+		if rec := request("/conflicts?"+query, true); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", query, rec.Code)
+		}
+	}
+	conflicts := request("/conflicts?taskId=7&page=123", true)
+	var audit struct{ Data service.ArchiveConflictPage }
+	if err := json.Unmarshal(conflicts.Body.Bytes(), &audit); err != nil || conflicts.Code != http.StatusOK || audit.Data.Page != 1 || audit.Data.Items == nil || audit.Data.Total != 0 || conflicts.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("unexpected conflicts %v %s", err, conflicts.Body.String())
+	}
 	for _, query := range []string{"page=0", "page=x", "pageSize=101", "pageSize=-1", "taskId=0", "nodeId=-1", "nodeId=x", "nodeId=4294967296", "storageTargetId=x", "additionalTargetId=0", "additionalTargetId=bad", "status=bogus", "locked=maybe", "partial=maybe", "partial=true&status=running", "partial=true&status=failed", "backupKind=unknown", "dateFrom=2026-12-20T00:00:00Z&dateTo=2026-12-19T00:00:00Z"} {
 		if rec := request("/page?"+query, true); rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s: %d %s", query, rec.Code, rec.Body.String())

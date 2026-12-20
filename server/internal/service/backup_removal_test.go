@@ -102,6 +102,15 @@ func TestDeletePreservesEveryCopyAndTaskWhenAnotherRecordUsesTheSameObject(t *te
 	if err := s.records.Create(ctx, other); err != nil {
 		t.Fatal(err)
 	}
+	svc := NewBackupRecordService(s.records, s, nil)
+	page, err := svc.ArchiveConflicts(ctx, 1, 3, 1)
+	if err != nil || page.Total != 1 || page.Page != 1 || page.Items[0].OtherID != other.ID || page.Items[0].RecordID != first.ID {
+		t.Fatalf("task scope: %+v, %v", page, err)
+	}
+	all, err := svc.ArchiveConflicts(ctx, 0, 2, 1)
+	if err != nil || all.Total != 2 || len(all.Items) != 1 || all.Items[0].RecordID != other.ID {
+		t.Fatalf("all scopes: %+v, %v", all, err)
+	}
 	if err := s.DeleteRecord(ctx, first.ID); err == nil || !strings.Contains(err.Error(), "还有其他记录") {
 		t.Fatalf("single: %v", err)
 	}

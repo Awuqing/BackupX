@@ -65,6 +65,7 @@ type BackupRecordRepository interface {
 	ReserveBase(context.Context, uint, uint, string) (bool, error)
 	CountDependentDifferentials(context.Context, uint) (int64, error)
 	CanRemove(context.Context, uint) (bool, error)
+	ArchiveConflicts(context.Context) ([]ArchiveConflict, error)
 	SharedArchiveTargets(context.Context) (map[uint]uint, error)
 	ReplicationDestinationTaken(context.Context, uint, uint, string) (bool, error)
 	Count(context.Context) (int64, error)
