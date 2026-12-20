@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/service"
@@ -17,15 +18,17 @@ type StorageTargetHandler struct {
 }
 
 type storageTargetGoogleDriveAuthRequest struct {
-	TargetID     *uint          `json:"targetId"`
-	Name         string         `json:"name"`
-	Type         string         `json:"type"`
-	Description  string         `json:"description"`
-	Enabled      bool           `json:"enabled"`
-	Config       map[string]any `json:"config"`
-	ClientID     string         `json:"clientId"`
-	ClientSecret string         `json:"clientSecret"`
-	FolderID     string         `json:"folderId"`
+	ExpectedUpdatedAt *time.Time     `json:"expectedUpdatedAt"`
+	QuotaBytes        *int64         `json:"quotaBytes" binding:"omitempty,gte=0"`
+	TargetID          *uint          `json:"targetId"`
+	Name              string         `json:"name" binding:"max=128"`
+	Type              string         `json:"type"`
+	Description       *string        `json:"description" binding:"omitempty,max=255"`
+	Enabled           *bool          `json:"enabled"`
+	Config            map[string]any `json:"config"`
+	ClientID          string         `json:"clientId"`
+	ClientSecret      string         `json:"clientSecret"`
+	FolderID          *string        `json:"folderId"`
 }
 
 func NewStorageTargetHandler(service *service.StorageTargetService, auditService *service.AuditService) *StorageTargetHandler {
@@ -144,15 +147,25 @@ func (h *StorageTargetHandler) StartGoogleDriveOAuth(c *gin.Context) {
 		response.Error(c, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_INVALID", "Google Drive 授权参数不合法", err))
 		return
 	}
+	if folder, ok := request.Config["folderId"]; ok {
+		value, valid := folder.(string)
+		if !valid {
+			response.Error(c, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_INVALID", "Google Drive 文件夹 ID 不合法", nil))
+			return
+		}
+		request.FolderID = &value
+	}
 	input := service.GoogleDriveAuthStartInput{
-		Subject:      c.GetString(contextAuthSubjectKey),
-		TargetID:     request.TargetID,
-		Name:         strings.TrimSpace(request.Name),
-		Description:  strings.TrimSpace(request.Description),
-		Enabled:      request.Enabled,
-		ClientID:     firstNonEmpty(asString(request.Config["clientId"]), request.ClientID),
-		ClientSecret: firstNonEmpty(asString(request.Config["clientSecret"]), request.ClientSecret),
-		FolderID:     firstNonEmpty(asString(request.Config["folderId"]), request.FolderID),
+		ExpectedUpdatedAt: request.ExpectedUpdatedAt,
+		QuotaBytes:        request.QuotaBytes,
+		Subject:           c.GetString(contextAuthSubjectKey),
+		TargetID:          request.TargetID,
+		Name:              strings.TrimSpace(request.Name),
+		Description:       request.Description,
+		Enabled:           request.Enabled,
+		ClientID:          firstNonEmpty(asString(request.Config["clientId"]), request.ClientID),
+		ClientSecret:      firstNonEmpty(asString(request.Config["clientSecret"]), request.ClientSecret),
+		FolderID:          request.FolderID,
 	}
 	result, err := h.service.StartGoogleDriveOAuth(c.Request.Context(), input, requestOrigin(c))
 	if err != nil {

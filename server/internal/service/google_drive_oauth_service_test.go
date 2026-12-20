@@ -2,12 +2,14 @@ package service
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 
+	"backupx/server/internal/apperror"
 	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
 	"backupx/server/internal/storage/codec"
@@ -88,5 +90,73 @@ func TestGoogleDriveOAuthServiceStartAndComplete(t *testing.T) {
 	config, err := service.decryptTargetConfig(target)
 	if err != nil || config["refreshToken"] != "private-refresh" {
 		t.Fatal("missing stored token")
+	}
+}
+
+func TestGoogleDriveRenewalKeepsQuotaAndRejectsStaleUpdates(t *testing.T) {
+	s := newOfflineDriveService(t)
+	const origin = "https://backup.invalid"
+	request := newDriveRequest()
+	name, folder, quota, enabled := "weekly", "folder", int64(1024), false
+	request.Description, request.FolderID, request.QuotaBytes, request.Enabled = &name, &folder, &quota, &enabled
+	start := func() GoogleDriveAuthCompleteInput {
+		t.Helper()
+		auth, err := s.StartGoogleDriveOAuth(t.Context(), request, origin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return GoogleDriveAuthCompleteInput{State: auth.State, Subject: request.Subject, Code: "fixture"}
+	}
+	ctx := driveTokenContext(t, func(*http.Request) {})
+	save := func(input GoogleDriveAuthCompleteInput) *StorageTargetDetail {
+		t.Helper()
+		result, err := s.CompleteGoogleDriveOAuth(ctx, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	check := func(result *StorageTargetDetail) {
+		t.Helper()
+		if result.QuotaBytes != quota || result.Enabled != enabled || result.Description != name || result.Config["folderId"] != folder {
+			t.Fatal("unexpected Drive storage settings")
+		}
+	}
+	initial := save(start())
+	check(initial)
+	request = GoogleDriveAuthStartInput{TargetID: &initial.ID, Subject: request.Subject}
+	renewed := save(start())
+	check(renewed)
+	old := start()
+	request.ExpectedUpdatedAt = &renewed.UpdatedAt
+	name, folder, quota, enabled = "", "", 0, true
+	request.Description, request.FolderID, request.QuotaBytes, request.Enabled = &name, &folder, &quota, &enabled
+	check(save(start()))
+	beforeExchange := driveTokenContext(t, func(*http.Request) { t.Fatal("exchanged a stale authorization") })
+	var appErr *apperror.AppError
+	if _, err := s.CompleteGoogleDriveOAuth(beforeExchange, old); !errors.As(err, &appErr) || appErr.Status != 409 {
+		t.Fatal("allowed stale callback")
+	}
+	if _, err := s.StartGoogleDriveOAuth(ctx, request, origin); !errors.As(err, &appErr) || appErr.Status != 409 {
+		t.Fatal("accepted stale start")
+	}
+	request.ExpectedUpdatedAt = nil
+	pending := start()
+	conflict := driveTokenContext(t, func(*http.Request) {
+		item, err := s.targets.FindByID(ctx, initial.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		item.Name = "changed"
+		if err := s.targets.Update(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if _, err := s.CompleteGoogleDriveOAuth(conflict, pending); !errors.As(err, &appErr) || appErr.Status != 409 {
+		t.Fatal("overwrote a concurrent edit")
+	}
+	current, err := s.Get(ctx, initial.ID)
+	if err != nil || current.Name != "changed" {
+		t.Fatal("lost concurrent changes")
 	}
 }

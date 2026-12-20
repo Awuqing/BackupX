@@ -19,14 +19,16 @@ import (
 )
 
 type GoogleDriveAuthStartInput struct {
-	Subject      string `json:"-"`
-	TargetID     *uint  `json:"targetId"`
-	Name         string `json:"name" binding:"required,min=1,max=128"`
-	Description  string `json:"description" binding:"max=255"`
-	Enabled      bool   `json:"enabled"`
-	ClientID     string `json:"clientId" binding:"required"`
-	ClientSecret string `json:"clientSecret" binding:"required"`
-	FolderID     string `json:"folderId"`
+	Subject           string
+	TargetID          *uint
+	ExpectedUpdatedAt *time.Time
+	Name              string
+	Description       *string
+	Enabled           *bool
+	QuotaBytes        *int64
+	ClientID          string
+	ClientSecret      string
+	FolderID          *string
 }
 
 type GoogleDriveAuthCompleteInput struct {
@@ -42,15 +44,17 @@ type GoogleDriveAuthStartResult struct {
 }
 
 type googleDriveOAuthDraft struct {
-	Subject      string `json:"subject"`
-	TargetID     *uint  `json:"targetId"`
-	Name         string `json:"name"`
-	Description  string `json:"description"`
-	Enabled      bool   `json:"enabled"`
-	ClientID     string `json:"clientId"`
-	ClientSecret string `json:"clientSecret"`
-	FolderID     string `json:"folderId"`
-	RedirectURI  string `json:"redirectUri"`
+	ExpectedUpdatedAt *time.Time `json:"expectedUpdatedAt,omitempty"`
+	QuotaBytes        int64      `json:"quotaBytes"`
+	Subject           string     `json:"subject"`
+	TargetID          *uint      `json:"targetId"`
+	Name              string     `json:"name"`
+	Description       string     `json:"description"`
+	Enabled           bool       `json:"enabled"`
+	ClientID          string     `json:"clientId"`
+	ClientSecret      string     `json:"clientSecret"`
+	FolderID          string     `json:"folderId"`
+	RedirectURI       string     `json:"redirectUri"`
 }
 
 func (s *StorageTargetService) StartGoogleDriveOAuth(ctx context.Context, input GoogleDriveAuthStartInput, origin string) (*GoogleDriveAuthStartResult, error) {
@@ -112,6 +116,16 @@ func (s *StorageTargetService) CompleteGoogleDriveOAuth(ctx context.Context, inp
 	if !claimed {
 		return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_STATE_INVALID", "Google Drive 授权状态无效或已过期", nil)
 	}
+	// 授权页面可能停留数分钟。交换令牌前检查一次，最终更新仍由数据库比较版本。
+	if draft.TargetID != nil {
+		current, err := s.targets.FindByID(ctx, *draft.TargetID)
+		if err != nil {
+			return nil, apperror.Internal("STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
+		}
+		if current == nil || draft.ExpectedUpdatedAt == nil || !current.UpdatedAt.Equal(*draft.ExpectedUpdatedAt) {
+			return nil, storageTargetChanged()
+		}
+	}
 	oauthCfg := &oauth2.Config{ClientID: draft.ClientID, ClientSecret: draft.ClientSecret, RedirectURL: draft.RedirectURI, Endpoint: googleoauth.Endpoint, Scopes: []string{"https://www.googleapis.com/auth/drive"}}
 	token, err := oauthCfg.Exchange(ctx, strings.TrimSpace(input.Code))
 	if err != nil {
@@ -127,7 +141,10 @@ func (s *StorageTargetService) CompleteGoogleDriveOAuth(ctx context.Context, inp
 		"folderId":     draft.FolderID,
 		"redirectUri":  draft.RedirectURI,
 	}
-	payload := StorageTargetUpsertInput{Name: draft.Name, Type: storage.TypeGoogleDrive, Description: draft.Description, Enabled: draft.Enabled, Config: configMap}
+	payload := StorageTargetUpsertInput{
+		Name: draft.Name, Type: storage.TypeGoogleDrive, Description: draft.Description, Enabled: draft.Enabled, Config: configMap,
+		ExpectedUpdatedAt: draft.ExpectedUpdatedAt, QuotaBytes: draft.QuotaBytes,
+	}
 	var detail *StorageTargetDetail
 	if session.TargetID != nil {
 		detail, err = s.Update(ctx, *session.TargetID, payload)
@@ -174,12 +191,19 @@ func (s *StorageTargetService) buildGoogleDriveDraft(ctx context.Context, input 
 	draft := &googleDriveOAuthDraft{
 		TargetID:     input.TargetID,
 		Name:         strings.TrimSpace(input.Name),
-		Description:  strings.TrimSpace(input.Description),
-		Enabled:      input.Enabled,
+		Enabled:      input.Enabled == nil || *input.Enabled,
 		ClientID:     strings.TrimSpace(input.ClientID),
 		ClientSecret: strings.TrimSpace(input.ClientSecret),
-		FolderID:     strings.TrimSpace(input.FolderID),
 		RedirectURI:  strings.TrimRight(origin, "/") + "/storage-targets/google-drive/callback",
+	}
+	if input.Description != nil {
+		draft.Description = strings.TrimSpace(*input.Description)
+	}
+	if input.FolderID != nil {
+		draft.FolderID = strings.TrimSpace(*input.FolderID)
+	}
+	if input.QuotaBytes != nil {
+		draft.QuotaBytes = *input.QuotaBytes
 	}
 	if input.TargetID == nil {
 		if draft.Name == "" || draft.ClientID == "" || draft.ClientSecret == "" || codec.IsMaskedString(draft.ClientID) || codec.IsMaskedString(draft.ClientSecret) {
@@ -194,6 +218,16 @@ func (s *StorageTargetService) buildGoogleDriveDraft(ctx context.Context, input 
 	if existing == nil {
 		return nil, apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", fmt.Errorf("storage target %d not found", *input.TargetID))
 	}
+	if input.ExpectedUpdatedAt != nil && !existing.UpdatedAt.Equal(*input.ExpectedUpdatedAt) {
+		return nil, storageTargetChanged()
+	}
+	draft.ExpectedUpdatedAt = &existing.UpdatedAt
+	if input.QuotaBytes == nil {
+		draft.QuotaBytes = existing.QuotaBytes
+	}
+	if input.Enabled == nil {
+		draft.Enabled = existing.Enabled
+	}
 	if existing.Type != storage.TypeGoogleDrive {
 		return nil, apperror.BadRequest("STORAGE_GOOGLE_DRIVE_TYPE_MISMATCH", "目标不是 Google Drive 存储类型", nil)
 	}
@@ -205,7 +239,7 @@ func (s *StorageTargetService) buildGoogleDriveDraft(ctx context.Context, input 
 	if draft.Name == "" {
 		draft.Name = existing.Name
 	}
-	if draft.Description == "" {
+	if input.Description == nil {
 		draft.Description = existing.Description
 	}
 	if draft.ClientID == "" || codec.IsMaskedString(draft.ClientID) {
@@ -217,7 +251,7 @@ func (s *StorageTargetService) buildGoogleDriveDraft(ctx context.Context, input 
 		}
 		draft.ClientSecret = cfg.ClientSecret
 	}
-	if draft.FolderID == "" {
+	if input.FolderID == nil {
 		draft.FolderID = cfg.FolderID
 	}
 	if draft.Name == "" || draft.ClientID == "" || draft.ClientSecret == "" {
