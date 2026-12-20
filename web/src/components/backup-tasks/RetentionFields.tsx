@@ -118,6 +118,16 @@ function Projection({ id, policy }: { id: number; policy: RetentionPolicy }) {
               {t('backupPolicy.protected', { locked: data.locked, bases: data.protectedBases })}
             </span>
           )}
+          {!!data.protectedShared && (
+            <a
+              className="bx-link"
+              target="_blank"
+              rel="noopener noreferrer"
+              href={'/backup/records?taskId=' + id + '&conflicts=1'}
+            >
+              {t('backupPolicy.shared', { count: data.protectedShared })}
+            </a>
+          )}
           {data.oldestIds.length > 0 && (
             <div className="bx-actions">
               <span>{t('backupPolicy.oldest')}</span>

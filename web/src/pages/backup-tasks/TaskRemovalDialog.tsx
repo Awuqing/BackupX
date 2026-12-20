@@ -52,7 +52,7 @@ export function TaskRemovalDialog({ ids, onClose, onChanged }: Props) {
   const recordCount = items.reduce((sum, item) => sum + item.recordCount, 0)
   const totalSize = items.reduce((sum, item) => sum + item.totalSize, 0)
   const blocked = items.some(
-    (item) => item.lockedCount || item.runningCount || item.blockedBy?.length,
+    (item) => item.lockedCount || item.runningCount || item.sharedCount || item.blockedBy?.length,
   )
   const ready = !!items.length && !blocked && !loading && !error && !failures.size
   const allowed = ready && (!recordCount || confirmed)
@@ -177,6 +177,14 @@ export function TaskRemovalDialog({ ids, onClose, onChanged }: Props) {
                       </Link>
                     )}
                   </div>
+                  {!!item.sharedCount && (
+                    <Link
+                      className="bx-link"
+                      to={'/backup/records?taskId=' + item.id + '&conflicts=1'}
+                    >
+                      {t('taskRemoval.shared', { count: item.sharedCount })}
+                    </Link>
+                  )}
                   {!!item.blockedBy?.length && (
                     <span className="bx-task-error">
                       {t('taskRemoval.blockedBy', { names: item.blockedBy.join(', ') })}

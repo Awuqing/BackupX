@@ -97,3 +97,15 @@ it('cancels the read-only check on close and never calls delete during preview',
   expect(signal.aborted).toBe(true)
   expect(deleteBackupTask).not.toHaveBeenCalled()
 })
+
+it('blocks deletion and opens the affected task scope when an archive path is shared', async () => {
+  vi.mocked(previewTaskRemoval).mockResolvedValue([{ ...site, sharedCount: 2 }])
+  open()
+  expect(await screen.findByRole('link', { name: '查看路径冲突的 2 条备份' })).toHaveAttribute(
+    'href',
+    '/backup/records?taskId=7&conflicts=1',
+  )
+  expect(screen.queryByRole('button', { name: '删除任务' })).toBeNull()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(deleteBackupTask).not.toHaveBeenCalled()
+})

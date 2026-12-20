@@ -25,6 +25,7 @@ it('only sends policy fields, links to examples, and drops stale estimates when 
     candidateSize: 2048,
     locked: 1,
     protectedBases: 1,
+    protectedShared: 1,
     oldestIds: [6, 8],
   })
   const draft = { ...policy, dbPassword: 'excluded', sourcePath: '/private/data' }
@@ -37,6 +38,10 @@ it('only sends policy fields, links to examples, and drops stale estimates when 
   )
   expect(previewRetention).toHaveBeenCalledExactlyOnceWith(3, policy, expect.any(AbortSignal))
   expect(screen.getByText(/额外保护 1 份/)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: /1 份因路径冲突已保留/ })).toHaveAttribute(
+    'href',
+    '/backup/records?taskId=3&conflicts=1',
+  )
   rerender(<RetentionFields value={{ ...draft, keepDaily: 4 }} taskId={3} onChange={vi.fn()} />)
   expect(screen.getByLabelText('保留天数')).toBeDisabled()
   expect(screen.queryByText('#6')).toBeNull()

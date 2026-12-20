@@ -1168,7 +1168,8 @@
     "refresh": "Refresh preview",
     "failed": "Cleanup is incomplete. Review task status before retrying.",
     "done": "Deleted {{count}} tasks",
-    "remaining": "{{count}} tasks were not deleted. Refresh to review just these tasks."
+    "remaining": "{{count}} tasks were not deleted. Refresh to review just these tasks.",
+    "shared": "Review backups with shared paths ({{count}})"
   },
   "backupPolicy": {
     "retentionDays": "Retention days",
@@ -1188,7 +1189,8 @@
     "count": "Eligible for cleanup · {{candidates}} of {{total}} successful backups ({{size}}).",
     "protected": "Locked · {{locked}}. Additional full backups kept for dependent archives · {{bases}}.",
     "oldest": "Oldest candidates",
-    "note": "Previewing or saving does not delete files. Rotation rechecks active operations and storage locations."
+    "note": "Previewing or saving does not delete files. Rotation rechecks active operations and storage locations.",
+    "shared": "Kept due to shared paths ({{count}}). View details"
   },
   "transfer": {
     "open": "Import JSON",

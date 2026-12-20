@@ -1168,7 +1168,8 @@
     "refresh": "重新预览",
     "failed": "清理未完成，请重新核对任务状态。",
     "done": "已删除 {{count}} 个任务",
-    "remaining": "{{count}} 个任务未删除，重新预览将只检查这些任务。"
+    "remaining": "{{count}} 个任务未删除，重新预览将只检查这些任务。",
+    "shared": "查看路径冲突的 {{count}} 条备份"
   },
   "backupPolicy": {
     "retentionDays": "保留天数",
@@ -1188,7 +1189,8 @@
     "count": "{{total}} 份成功备份中，{{candidates}} 份可清理（{{size}}）。",
     "protected": "已锁定 {{locked}} 份，额外保护 {{bases}} 份全量基线。",
     "oldest": "最早的候选记录",
-    "note": "试算和保存都不会删除文件。实际轮转会重新检查使用状态和存储位置。"
+    "note": "试算和保存都不会删除文件。实际轮转会重新检查使用状态和存储位置。",
+    "shared": "另有 {{count}} 份因路径冲突已保留，查看详情"
   },
   "transfer": {
     "open": "导入 JSON",
