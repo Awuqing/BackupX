@@ -153,3 +153,31 @@ func TestGoogleDriveDraftRequiresMatchingClientSecret(t *testing.T) {
 		t.Fatalf("updated client: %v", err)
 	}
 }
+
+func TestStorageRevisionCheckedBeforeMergingOrTesting(t *testing.T) {
+	ctx := t.Context()
+	svc, _, _, _, _, _ := newAgentServicePoolTestHarness(t)
+	s := NewStorageTargetService(svc.storageRepo, nil, storageRclone.NewDefaultRegistry(), svc.cipher)
+	before, err := s.Get(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := StorageTargetUpsertInput{Name: "current", Type: before.Type, Enabled: true, Config: before.Config, ExpectedUpdatedAt: &before.UpdatedAt}
+	if _, err := s.Update(ctx, before.ID, p); err != nil {
+		t.Fatal(err)
+	}
+	p.Name = "stale"
+	p.Config = map[string]any{"basePath": 123}
+	_, updateErr := s.Update(ctx, before.ID, p)
+	testErr := s.TestConnection(ctx, StorageTargetTestInput{TargetID: &before.ID, Payload: p})
+	for _, err := range []error{updateErr, testErr} {
+		var problem *apperror.AppError
+		if !errors.As(err, &problem) || problem.Status != 409 || problem.Code != "STORAGE_TARGET_CHANGED" {
+			t.Fatalf("stale revision accepted or reached provider: %v", err)
+		}
+	}
+	after, err := s.Get(ctx, 1)
+	if err != nil || after.Name != "current" || after.LastTestedAt != nil {
+		t.Fatalf("stale operation changed target: %v", err)
+	}
+}

@@ -23,11 +23,12 @@ import (
 )
 
 type StorageTargetUpsertInput struct {
-	Name        string         `json:"name" binding:"required,min=1,max=128"`
-	Type        string         `json:"type" binding:"required,min=1"`
-	Description string         `json:"description" binding:"max=255"`
-	Enabled     bool           `json:"enabled"`
-	Config      map[string]any `json:"config" binding:"required"`
+	ExpectedUpdatedAt *time.Time     `json:"expectedUpdatedAt,omitempty"`
+	Name              string         `json:"name" binding:"required,min=1,max=128"`
+	Type              string         `json:"type" binding:"required,min=1"`
+	Description       string         `json:"description" binding:"max=255"`
+	Enabled           bool           `json:"enabled"`
+	Config            map[string]any `json:"config" binding:"required"`
 	// QuotaBytes 软限额（字节），0 = 不限制。
 	QuotaBytes int64 `json:"quotaBytes"`
 }
@@ -192,10 +193,18 @@ func (s *StorageTargetService) Update(ctx context.Context, id uint, input Storag
 	}
 	item.ID = existing.ID
 	item.CreatedAt = existing.CreatedAt
-	if err := s.targets.Update(ctx, item); err != nil {
+	saved, err := s.targets.UpdateIfCurrent(ctx, item, existing)
+	if err != nil {
 		return nil, apperror.Internal("STORAGE_TARGET_UPDATE_FAILED", "无法更新存储目标", err)
 	}
+	if !saved {
+		return nil, storageTargetChanged()
+	}
 	return s.Get(ctx, item.ID)
+}
+
+func storageTargetChanged() error {
+	return apperror.Conflict("STORAGE_TARGET_CHANGED", "存储目标已更新，请重新打开并核对最新配置", nil)
 }
 
 func (s *StorageTargetService) Delete(ctx context.Context, id uint) error {
@@ -628,6 +637,9 @@ func (s *StorageTargetService) prepareConfig(ctx context.Context, existing *mode
 	}
 	var previous map[string]any
 	if existing != nil {
+		if input.ExpectedUpdatedAt != nil && !existing.UpdatedAt.Equal(*input.ExpectedUpdatedAt) {
+			return nil, false, storageTargetChanged()
+		}
 		if existing.Type != input.Type {
 			return nil, false, apperror.BadRequest("STORAGE_TARGET_TYPE_IMMUTABLE", "不支持直接修改存储目标类型", nil)
 		}
