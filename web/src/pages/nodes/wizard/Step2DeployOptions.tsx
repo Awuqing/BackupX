@@ -1,4 +1,3 @@
-import React from 'react'
 import { useTranslation } from 'react-i18next'
 import { Checkbox, Form, Radio, Select, Input, Typography } from '@arco-design/web-react'
 import type { InstallMode, InstallArch, InstallSource } from '../../../types/nodes'
@@ -35,101 +34,102 @@ export function Step2DeployOptions({
   const versionKnown = isReleaseVersion(masterVersion)
   const versionLoading = masterVersion === null
 
+  const docker = value.mode === 'docker'
+  const tagLabel = t(docker ? 'deploy.image' : 'deploy.version')
+  const tag = value.agentVersion.trim()
+  const error = tag && !isAgentTag(tag, value.mode)
   return (
     <Form layout="vertical" size="default">
       <Form.Item
-        label="安装模式"
-        extra={
-          value.mode === 'docker' ? (
-            <Text type="warning">
-              Docker Agent 只能访问显式挂载的目录；备份源使用只读
-              volume，恢复目录需单独授权写入，或改用 systemd。
-            </Text>
-          ) : undefined
-        }
+        label={t('deploy.mode')}
+        extra={docker ? <Text type="warning">{t('deploy.dockerHint')}</Text> : undefined}
       >
         <Radio.Group
           type="button"
           value={value.mode}
           onChange={(v) => update({ mode: v as InstallMode })}
           options={[
-            { label: 'systemd（推荐）', value: 'systemd' },
+            { label: 'systemd', value: 'systemd' },
             { label: 'Docker', value: 'docker' },
-            { label: '前台运行（调试）', value: 'foreground' },
+            { label: t('deploy.foreground'), value: 'foreground' },
           ]}
         />
       </Form.Item>
-
-      <Form.Item label="架构">
-        <Select
-          value={value.arch}
-          onChange={(v) => update({ arch: v as InstallArch })}
-          options={[
-            { label: '自动检测（uname -m）', value: 'auto' },
-            { label: 'amd64 (x86_64)', value: 'amd64' },
-            { label: 'arm64 (aarch64)', value: 'arm64' },
-          ]}
-        />
-      </Form.Item>
-
-      <Form.Item
-        label="Agent 版本"
-        extra={
-          !versionKnown && !versionLoading ? (
-            <Text type="warning" style={{ fontSize: 12 }}>
-              {masterVersion
-                ? `当前 Master 版本 ${masterVersion} 不是可下载的 Release，请手动输入 Agent Release 标签`
-                : '未能自动获取 Master 版本，请手动输入 Agent Release 标签（形如 v1.7.0）'}
-            </Text>
-          ) : undefined
-        }
-      >
-        {versionKnown ? (
-          <Select
-            value={value.agentVersion}
-            onChange={(v) => update({ agentVersion: v })}
-            options={[
-              { label: `${masterVersion}（跟随 Master，推荐）`, value: masterVersion as string },
-            ]}
-          />
-        ) : (
+      <div className="bx-install-options">
+        <Form.Item
+          label={tagLabel}
+          extra={
+            error ? (
+              <Text type="error">
+                {t(docker ? 'deploy.invalidDocker' : 'deploy.invalidVersion')}
+              </Text>
+            ) : (
+              !versionLoading && (
+                <Text type={versionKnown ? 'secondary' : 'warning'}>
+                  {versionKnown
+                    ? t('deploy.follow', { version: masterVersion })
+                    : masterVersion
+                      ? t('deploy.sourceVersion', { version: masterVersion })
+                      : t('deploy.noVersion')}
+                </Text>
+              )
+            )
+          }
+        >
           <Input
-            placeholder={versionLoading ? '加载中...' : 'v1.7.0'}
+            aria-label={tagLabel}
+            aria-invalid={!!error}
+            placeholder={versionLoading ? t('common.loading') : 'v2.6.0'}
             value={value.agentVersion}
             onChange={(v) => update({ agentVersion: v })}
             disabled={versionLoading}
           />
+        </Form.Item>
+        <Form.Item label={t('deploy.ttl')}>
+          <Select
+            value={value.ttlSeconds}
+            onChange={(v) => update({ ttlSeconds: v as number })}
+            options={[
+              { label: t('deploy.minutes', { count: 5 }), value: 300 },
+              { label: t('deploy.minutes', { count: 15 }), value: 900 },
+              { label: t('deploy.hour'), value: 3600 },
+              { label: t('deploy.day'), value: 86400 },
+            ]}
+          />
+        </Form.Item>
+        {!docker && (
+          <>
+            <Form.Item label={t('deploy.arch')}>
+              <Select
+                value={value.arch}
+                onChange={(v) => update({ arch: v as InstallArch })}
+                options={[
+                  { label: t('deploy.auto'), value: 'auto' },
+                  { label: 'amd64 (x86_64)', value: 'amd64' },
+                  { label: 'arm64 (aarch64)', value: 'arm64' },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item
+              label={t('deploy.source')}
+              extra={
+                value.downloadSrc === 'ghproxy' && (
+                  <Text type="warning">{t('deploy.mirrorHint')}</Text>
+                )
+              }
+            >
+              <Select
+                value={value.downloadSrc}
+                onChange={(v) => update({ downloadSrc: v as InstallSource })}
+                options={[
+                  { label: t('deploy.github'), value: 'github' },
+                  { label: t('deploy.mirror'), value: 'ghproxy' },
+                ]}
+              />
+            </Form.Item>
+          </>
         )}
-      </Form.Item>
-
-      <Form.Item label="安装命令有效期">
-        <Select
-          value={value.ttlSeconds}
-          onChange={(v) => update({ ttlSeconds: v as number })}
-          options={[
-            { label: '5 分钟', value: 300 },
-            { label: '15 分钟（推荐）', value: 900 },
-            { label: '1 小时', value: 3600 },
-            { label: '24 小时', value: 86400 },
-          ]}
-        />
-      </Form.Item>
-
-      <Form.Item
-        label="二进制下载源"
-        extra={<Text type="secondary">国内服务器可选 GitHub 镜像加速</Text>}
-      >
-        <Radio.Group
-          type="button"
-          value={value.downloadSrc}
-          onChange={(v) => update({ downloadSrc: v as InstallSource })}
-          options={[
-            { label: 'GitHub 直连', value: 'github' },
-            { label: 'GitHub 镜像（ghfast.top）', value: 'ghproxy' },
-          ]}
-        />
-      </Form.Item>
-
+      </div>
       <AgentConnectionOptions value={value} onChange={(connection) => update(connection)} />
       {onEmbeddedChange && (
         <Form.Item

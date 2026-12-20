@@ -95,3 +95,29 @@ it('does not create nodes until a source build has a valid release tag', async (
   fireEvent.click(screen.getByText('生成安装命令'))
   expect(batchCreateNodes).not.toHaveBeenCalled()
 })
+
+it('keeps Docker preview and issuance independent of hidden binary options', async () => {
+  vi.mocked(createInstallToken).mockResolvedValueOnce(link)
+  render(<AgentInstallWizard {...props} fixedNode={{ id: 11, name: 'dev' }} />)
+  expect(screen.getByText('二进制下载源')).toBeInTheDocument()
+  fireEvent.click(screen.getByText('Docker'))
+  expect(screen.queryByText('二进制下载源')).toBeNull()
+  expect(screen.queryByText('架构')).toBeNull()
+  const input = screen.getByLabelText('镜像标签')
+  fireEvent.change(input, { target: { value: '' } })
+  expect(input).toHaveValue('')
+  fireEvent.change(input, { target: { value: ' v2.6.0-rc.2 ' } })
+  fireEvent.click(screen.getByRole('button', { name: '生成安装命令' }))
+  await waitFor(() =>
+    expect(createInstallToken).toHaveBeenCalledWith(
+      11,
+      expect.objectContaining({
+        mode: 'docker',
+        arch: 'auto',
+        downloadSrc: 'github',
+        agentVersion: 'v2.6.0-rc.2',
+        includeEmbedded: false,
+      }),
+    ),
+  )
+})

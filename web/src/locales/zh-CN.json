@@ -1864,6 +1864,24 @@
     "stepNames": "节点信息",
     "stepOptions": "部署参数",
     "stepResult": "安装命令",
-    "batchCount": "将为 {{count}} 个新节点生成独立安装命令"
+    "batchCount": "将为 {{count}} 个新节点生成独立安装命令",
+    "mode": "安装模式",
+    "dockerHint": "Docker 自动匹配镜像架构。仅已挂载的目录可见，备份源建议只读，恢复目录需单独开放写入。",
+    "foreground": "前台运行",
+    "arch": "架构",
+    "auto": "自动检测（uname -m）",
+    "version": "Agent 版本",
+    "image": "镜像标签",
+    "follow": "建议与 Master {{version}} 保持一致",
+    "sourceVersion": "Master 为源码构建 {{version}}，请填写已发布的标签。",
+    "noVersion": "无法获取 Master 版本，请填写已发布的标签。",
+    "ttl": "一次性链接有效期",
+    "minutes": "{{count}} 分钟",
+    "hour": "1 小时",
+    "day": "24 小时",
+    "source": "二进制下载源",
+    "github": "GitHub 直连",
+    "mirror": "GitHub 镜像（ghfast.top）",
+    "mirrorHint": "仅在信任该第三方镜像时使用。"
   }
 }

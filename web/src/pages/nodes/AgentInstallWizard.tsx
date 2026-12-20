@@ -58,10 +58,10 @@ export function AgentInstallWizard({
 
   // 当父组件异步拿到 masterVersion 后，同步到 deploy.agentVersion（仅初始为空时）
   useEffect(() => {
-    if (isReleaseVersion(masterVersion) && !deploy.agentVersion) {
-      setDeploy((prev) => ({ ...prev, agentVersion: masterVersion as string }))
+    if (masterVersion && isReleaseVersion(masterVersion)) {
+      setDeploy((prev) => (prev.agentVersion ? prev : { ...prev, agentVersion: masterVersion }))
     }
-  }, [masterVersion, deploy.agentVersion])
+  }, [masterVersion])
 
   // unmount 保护：用户关 Modal / 切页时，已发出的请求完成后不再更新 state
   const mountedRef = useRef(true)
@@ -184,9 +184,9 @@ export function AgentInstallWizard({
 
   const previewParams = {
     mode: deploy.mode,
-    arch: deploy.arch,
+    arch: deploy.mode === 'docker' ? 'auto' : deploy.arch,
     agentVersion: deploy.agentVersion.trim(),
-    downloadSrc: deploy.downloadSrc,
+    downloadSrc: deploy.mode === 'docker' ? 'github' : deploy.downloadSrc,
     agentMasterUrl: deploy.connectionMode === 'restricted' ? deploy.agentMasterUrl.trim() : '',
     proxyUrl: deploy.connectionMode === 'restricted' ? deploy.proxyUrl.trim() : '',
     caCertFile: deploy.connectionMode === 'restricted' ? deploy.caCertFile.trim() : '',
@@ -328,9 +328,9 @@ export function AgentInstallWizard({
 function toInstallTokenInput(deploy: DeployOptions): InstallTokenInput {
   return {
     mode: deploy.mode,
-    arch: deploy.arch,
+    arch: deploy.mode === 'docker' ? 'auto' : deploy.arch,
     agentVersion: deploy.agentVersion.trim(),
-    downloadSrc: deploy.downloadSrc,
+    downloadSrc: deploy.mode === 'docker' ? 'github' : deploy.downloadSrc,
     ttlSeconds: deploy.ttlSeconds,
     agentMasterUrl:
       deploy.connectionMode === 'restricted' ? deploy.agentMasterUrl.trim() : undefined,

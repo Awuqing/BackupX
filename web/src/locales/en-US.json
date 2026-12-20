@@ -1864,6 +1864,24 @@
     "stepNames": "Nodes",
     "stepOptions": "Options",
     "stepResult": "Commands",
-    "batchCount": "Create a separate install command for each of {{count}} new nodes"
+    "batchCount": "Create a separate install command for each of {{count}} new nodes",
+    "mode": "Install mode",
+    "dockerHint": "Docker selects the image architecture. Only mounted paths are visible. Mount sources read-only and allow writes to a separate restore directory.",
+    "foreground": "Foreground",
+    "arch": "Architecture",
+    "auto": "Detect with uname -m",
+    "version": "Agent release",
+    "image": "Image tag",
+    "follow": "Recommended to match Master {{version}}",
+    "sourceVersion": "Master build {{version}} needs a published tag. Enter it here.",
+    "noVersion": "Master version unavailable. Enter a published tag.",
+    "ttl": "Link lifetime",
+    "minutes": "{{count}} minutes",
+    "hour": "1 hour",
+    "day": "24 hours",
+    "source": "Binary source",
+    "github": "GitHub direct",
+    "mirror": "Mirror via ghfast.top",
+    "mirrorHint": "Use this third-party mirror only if you trust it."
   }
 }

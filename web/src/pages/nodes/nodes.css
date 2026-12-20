@@ -136,3 +136,14 @@
   margin: -6px 0 16px;
   border-radius: 3px;
 }
+
+.bx-install-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 20px;
+}
+@media (max-width: 560px) {
+  .bx-install-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
