@@ -432,6 +432,7 @@ func ListBackends() []BackendInfo {
 				Label:      opt.Help,
 				Required:   opt.Required,
 				IsPassword: opt.IsPassword,
+				Sensitive:  opt.IsPassword || opt.Sensitive,
 			})
 		}
 		backends = append(backends, info)
@@ -452,6 +453,7 @@ type BackendOption struct {
 	Label      string `json:"label"`
 	Required   bool   `json:"required"`
 	IsPassword bool   `json:"isPassword"`
+	Sensitive  bool   `json:"sensitive,omitempty"`
 }
 
 // ---------------------------------------------------------------------------
@@ -471,7 +473,7 @@ func NewBackendFactory(backendType string) GenericBackendFactory {
 	for _, ri := range fs.Registry {
 		if ri.Name == backendType {
 			for _, opt := range ri.Options {
-				if opt.IsPassword {
+				if opt.IsPassword || opt.Sensitive {
 					sensitive = append(sensitive, opt.Name)
 				}
 			}
