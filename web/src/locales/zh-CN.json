@@ -457,7 +457,8 @@
     "additionalSize": "其他直写 {{size}}",
     "replicaSize": "副本 {{size}}",
     "quotaAmount": "备份配额 {{size}} / {{quota}}",
-    "otherWrites": "其他直写 ({{count}})"
+    "otherWrites": "其他直写 ({{count}})",
+    "starredName": "{{name}}，已收藏"
   },
   "notification": {
     "title": "通知配置",
