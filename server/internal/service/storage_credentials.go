@@ -109,6 +109,20 @@ func storageConnectionChanged(kind string, current, next map[string]any) bool {
 		}
 	}
 	for _, field := range fields {
+		if kind == storage.TypeFTP && field == "port" {
+			oldPort, _ := current[field].(float64)
+			newPort, _ := next[field].(float64)
+			if oldPort == 0 {
+				oldPort = 21
+			}
+			if newPort == 0 {
+				newPort = 21
+			}
+			if oldPort != newPort {
+				return true
+			}
+			continue
+		}
 		if !reflect.DeepEqual(current[field], next[field]) {
 			return true
 		}

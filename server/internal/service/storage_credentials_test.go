@@ -184,6 +184,9 @@ func TestStorageRevisionCheckedBeforeMergingOrTesting(t *testing.T) {
 
 func TestFTPPortComparisonMatchesDecodedConfiguration(t *testing.T) {
 	s := &StorageTargetService{registry: storageRclone.NewDefaultRegistry()}
+	if _, err := s.mergeStorageCredentials("ftp", map[string]any{"password": "old"}, map[string]any{"port": "21", "password": "********"}, "plain"); err != nil {
+		t.Fatal("default FTP port changed the connection")
+	}
 	stored := map[string]any{"port": float64(2121), "password": "saved"}
 	for _, value := range []any{"2121", " 2121 ", 2121, float64(2121)} {
 		next, err := s.mergeStorageCredentials("ftp", stored, map[string]any{"port": value, "password": "********"}, "")
