@@ -1780,5 +1780,23 @@
     "continue": "Continue to Google",
     "preparing": "Preparing a single-use link…",
     "required": "New targets and changed client IDs need authorization. Review the settings before opening Google."
+  },
+  "storageRemoval": {
+    "title": "Review storage removal",
+    "checking": "Checking tasks, backups and copies…",
+    "failed": "Could not check storage references. Try again.",
+    "changed": "Removal could not be confirmed. Refresh storage or review again.",
+    "tasks": "Linked tasks",
+    "primary": "Primary backup records",
+    "additional": "Additional direct writes",
+    "copies": "Replicas with a backup record",
+    "running": "Active copies and restores",
+    "notice": "This removes the connection and saved credentials. Remote objects and local files remain.",
+    "blocked": "This target is still in use. Disable it to stop new writes while keeping access to existing backups.",
+    "replication": "Active replications",
+    "restore": "Active restores",
+    "history": "View copies whose backup records were removed ({{count}})",
+    "reviewed": "I reviewed the copies and kept the details needed to access them.",
+    "confirm": "Remove settings"
   }
 }

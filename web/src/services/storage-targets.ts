@@ -60,7 +60,7 @@ export async function previewStorageRemoval(id: number, signal?: AbortSignal) {
   return unwrap(response.data)
 }
 
-export async function deleteStorageTarget(id: number, expectedUpdatedAt?: string) {
+export async function deleteStorageTarget(id: number, expectedUpdatedAt: string) {
   const response = await http.delete<ApiEnvelope<{ deleted: boolean }>>(`/storage-targets/${id}`, {
     params: { expectedUpdatedAt },
   })

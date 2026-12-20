@@ -6,7 +6,6 @@ import {
   Input,
   Menu,
   Message,
-  Modal,
   Select,
   Table,
   Tag,
@@ -29,7 +28,6 @@ import { getStorageTargetTypeLabel } from '../../components/storage-targets/fiel
 import { StorageTargetFormDrawer } from '../../components/storage-targets/StorageTargetFormDrawer'
 import {
   createStorageTarget,
-  deleteStorageTarget,
   getStorageTarget,
   testSavedStorageTarget,
   testStorageTarget,
@@ -46,6 +44,7 @@ import type {
 import { resolveErrorMessage } from '../../utils/error'
 import { formatDateTime } from '../../utils/format'
 import { canWrite } from '../../utils/permissions'
+import { StorageRemovalDialog } from './StorageRemovalDialog'
 import { StorageCapacity } from './StorageCapacity'
 import { matchesTarget, scopeTargets, targetViews } from './storage-filters'
 import { useTargetInventory } from './useTargetInventory'
@@ -58,6 +57,7 @@ export function StorageTargetsPage() {
   const [params, setParams] = useSearchParams()
   const [submitting, setSubmitting] = useState(false)
   const [busy, setBusy] = useState<number | null>(null)
+  const [removal, setRemoval] = useState<number>()
   const [drawerVisible, setDrawerVisible] = useState(false)
   const [editingTarget, setEditingTarget] = useState<StorageTargetDetail | null>(null)
   const scope = scopeTargets(targets, params)
@@ -105,20 +105,11 @@ export function StorageTargetsPage() {
       setSubmitting(false)
     }
   }
-  function confirmDelete(target: StorageTargetSummary) {
-    Modal.confirm({
-      title: t('storage.confirm', { name: target.name }),
-      okText: t('common.delete'),
-      cancelText: t('common.cancel'),
-      okButtonProps: { status: 'danger' },
-      onOk: () =>
-        actOnTarget(target.id, async () => {
-          await deleteStorageTarget(target.id)
-          Message.success(t('storage.deleted'))
-          if (params.has('storageTargetId')) filter('storageTargetId')
-          await refresh()
-        }),
-    })
+  function onStorageDeleted() {
+    setRemoval(undefined)
+    Message.success(t('storage.deleted'))
+    if (params.get('storageTargetId') === String(removal)) filter('storageTargetId')
+    void refresh()
   }
   async function handleDraftTest(value: StorageTargetPayload, options: StorageTestOptions) {
     try {
@@ -277,7 +268,7 @@ export function StorageTargetsPage() {
                 trigger="click"
                 position="br"
                 droplist={
-                  <Menu onClickMenuItem={() => confirmDelete(item)}>
+                  <Menu onClickMenuItem={() => setRemoval(item.id)}>
                     <Menu.Item key="delete">
                       <Typography.Text type="error">{t('common.delete')}</Typography.Text>
                     </Menu.Item>
@@ -401,6 +392,14 @@ export function StorageTargetsPage() {
           />
         )}
       </section>
+      {writable && removal != null && (
+        <StorageRemovalDialog
+          key={removal}
+          id={removal}
+          onClose={() => setRemoval(undefined)}
+          onDeleted={onStorageDeleted}
+        />
+      )}
       {writable && (
         <StorageTargetFormDrawer
           visible={drawerVisible}
