@@ -3,6 +3,7 @@ import type {
   GoogleDriveAuthStartResult,
   GoogleDriveCallbackResult,
   StorageConnectionTestResult,
+  StorageTestOptions,
   StorageTargetDetail,
   StorageTargetPayload,
   StorageTargetSummary,
@@ -48,20 +49,24 @@ export async function deleteStorageTarget(id: number) {
   return unwrap(response.data)
 }
 
-export async function testStorageTarget(payload: StorageTargetPayload) {
+export async function testStorageTarget(
+  payload: StorageTargetPayload,
+  { targetId, saved, signal }: StorageTestOptions,
+) {
+  if (targetId && saved) return testSavedStorageTarget(targetId, signal)
   const response = await http.post<ApiEnvelope<StorageConnectionTestResult>>(
-    '/storage-targets/test',
+    targetId ? `/storage-targets/${targetId}/test-draft` : '/storage-targets/test',
     payload,
-    { timeout: 30000 },
+    { timeout: 30000, signal },
   )
   return unwrap(response.data)
 }
 
-export async function testSavedStorageTarget(id: number) {
+export async function testSavedStorageTarget(id: number, signal?: AbortSignal) {
   const response = await http.post<ApiEnvelope<StorageConnectionTestResult>>(
     `/storage-targets/${id}/test`,
     undefined,
-    { timeout: 30000 },
+    { timeout: 30000, signal },
   )
   return unwrap(response.data)
 }

@@ -11,7 +11,7 @@ import {
   Switch,
   Typography,
 } from '@arco-design/web-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { resolveErrorMessage } from '../../utils/error'
 import '../common/edit-drawer.css'
 import {
@@ -22,6 +22,7 @@ import {
 } from './field-config'
 import type {
   StorageConnectionTestResult,
+  StorageTester,
   StorageTargetDetail,
   StorageTargetPayload,
   StorageTargetType,
@@ -35,11 +36,10 @@ import {
 interface StorageTargetFormDrawerProps {
   visible: boolean
   loading: boolean
-  testing: boolean
   initialValue: StorageTargetDetail | null
   onCancel: () => void
   onSubmit: (value: StorageTargetPayload, targetId?: number) => Promise<void>
-  onTest: (value: StorageTargetPayload, targetId?: number) => Promise<StorageConnectionTestResult>
+  onTest?: StorageTester
   onGoogleDriveAuth: (value: StorageTargetPayload, targetId?: number) => Promise<void>
 }
 
@@ -57,7 +57,6 @@ function createEmptyDraft(type: StorageTargetType = 'local_disk'): StorageTarget
 export function StorageTargetFormDrawer({
   visible,
   loading,
-  testing,
   initialValue,
   onCancel,
   onSubmit,
@@ -66,6 +65,8 @@ export function StorageTargetFormDrawer({
 }: StorageTargetFormDrawerProps) {
   const [draft, setDraft] = useState<StorageTargetPayload>(createEmptyDraft())
   const [error, setError] = useState('')
+  const testRequest = useRef<AbortController>()
+  const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<StorageConnectionTestResult | null>(null)
   const [rcloneBackends, setRcloneBackends] = useState<RcloneBackendInfo[]>([])
   const [backendsLoaded, setBackendsLoaded] = useState(false)
@@ -82,9 +83,10 @@ export function StorageTargetFormDrawer({
     }
   }, [visible, backendsLoaded])
 
+  useEffect(() => () => testRequest.current?.abort(), [initialValue, visible])
   useEffect(() => {
-    if (!visible) return
-    if (!initialValue) {
+    setTesting(false)
+    if (!visible || !initialValue) {
       setDraft(createEmptyDraft())
       setError('')
       setTestResult(null)
@@ -126,8 +128,19 @@ export function StorageTargetFormDrawer({
     return rcloneBackends.find((b) => b.name === draft.type) || null
   }, [isDynamicType, draft.type, rcloneBackends])
 
-  function updateConfig(key: string, value: string | boolean) {
+  const saved =
+    !!initialValue &&
+    draft.type === initialValue.type &&
+    Object.keys(draft.config).length === Object.keys(initialValue.config).length &&
+    Object.entries(draft.config).every(([key, value]) => initialValue.config[key] === value)
+  function invalidateTest() {
+    testRequest.current?.abort()
+    setTesting(false)
     setTestResult(null)
+    setError('')
+  }
+  function updateConfig(key: string, value: string | boolean) {
+    invalidateTest()
     setDraft((c) => ({ ...c, config: { ...c.config, [key]: value } }))
   }
 
@@ -160,16 +173,24 @@ export function StorageTargetFormDrawer({
     }
   }
   async function handleTest() {
-    const e = initialValue ? '' : validate(draft)
+    if (!onTest || testing || loading) return
+    const e = saved ? '' : validate(draft)
     if (e) {
       setError(e)
       return
     }
-    setError('')
+    invalidateTest()
+    const controller = new AbortController()
+    testRequest.current = controller
+    const { signal } = controller
+    setTesting(true)
     try {
-      setTestResult(await onTest(draft, initialValue?.id))
+      const result = await onTest(draft, { targetId: initialValue?.id, saved, signal })
+      if (!signal.aborted) setTestResult(result)
     } catch (reason) {
-      setError(resolveErrorMessage(reason))
+      if (!signal.aborted) setError(resolveErrorMessage(reason))
+    } finally {
+      if (!signal.aborted) setTesting(false)
     }
   }
   async function handleGoogleDriveAuth() {
@@ -336,9 +357,11 @@ export function StorageTargetFormDrawer({
             <Button onClick={onCancel} disabled={loading}>
               取消
             </Button>
-            <Button loading={testing} disabled={loading} onClick={handleTest}>
-              {initialValue ? '测试已保存配置' : '测试连接'}
-            </Button>
+            {onTest && (
+              <Button loading={testing} disabled={loading} onClick={handleTest}>
+                {saved ? '测试已保存配置' : initialValue ? '测试当前修改' : '测试连接'}
+              </Button>
+            )}
             <Button type="primary" loading={loading} disabled={testing} onClick={handleSubmit}>
               保存
             </Button>
@@ -358,7 +381,7 @@ export function StorageTargetFormDrawer({
           type="info"
           content={
             initialValue
-              ? '测试使用已保存的连接配置。修改连接参数后，请先保存再测试。'
+              ? '修改连接参数后可先测试草稿。测试可能创建目标目录，不会保存草稿或覆盖上次测试结果。'
               : '先测试连接，确认服务端能访问目标位置。保存后即可在备份任务中选择此目标。'
           }
         />
@@ -387,8 +410,8 @@ export function StorageTargetFormDrawer({
             onChange={(value) => {
               const config: StorageTargetPayload['config'] =
                 value === 'local_disk' ? { masterRelay: true } : {}
+              invalidateTest()
               setDraft((c) => ({ ...c, type: value as string, config }))
-              setTestResult(null)
             }}
           >
             {Object.entries(groupedOptions).map(([group, options]) => (

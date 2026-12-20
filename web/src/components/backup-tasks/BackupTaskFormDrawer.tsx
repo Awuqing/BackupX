@@ -31,8 +31,8 @@ import type {
   StorageTargetDetail,
   StorageTargetPayload,
   StorageTargetSummary,
+  StorageTester,
 } from '../../types/storage-targets'
-import type { StorageConnectionTestResult } from '../../types/storage-targets'
 import type { BackupTaskDetail, BackupTaskPayload, BackupTaskType } from '../../types/backup-tasks'
 import type { NodeSummary } from '../../types/nodes'
 import { DatabasePicker } from '../common/DatabasePicker'
@@ -66,10 +66,7 @@ interface BackupTaskFormDrawerProps {
   onCancel: () => void
   onSubmit: (value: BackupTaskPayload, taskId?: number) => Promise<void>
   onCreateStorageTarget?: (value: StorageTargetPayload) => Promise<StorageTargetDetail>
-  onTestStorageTarget?: (
-    value: StorageTargetPayload,
-    targetId?: number,
-  ) => Promise<StorageConnectionTestResult>
+  onTestStorageTarget?: StorageTester
   onGoogleDriveAuth?: (value: StorageTargetPayload, targetId?: number) => Promise<void>
   onStorageTargetCreated?: () => Promise<void>
 }
@@ -142,7 +139,6 @@ export function BackupTaskFormDrawer({
   const [error, setError] = useState('')
   const [quickCreateVisible, setQuickCreateVisible] = useState(false)
   const [quickCreateLoading, setQuickCreateLoading] = useState(false)
-  const [quickCreateTesting, setQuickCreateTesting] = useState(false)
   const draftId = useRef<number>()
   const stepHeader = useRef<HTMLDivElement>(null)
   const { t } = useTranslation()
@@ -875,19 +871,6 @@ export function BackupTaskFormDrawer({
     }
   }
 
-  async function handleQuickCreateTest(
-    value: StorageTargetPayload,
-    targetId?: number,
-  ): Promise<StorageConnectionTestResult> {
-    if (!onTestStorageTarget) return { success: false, message: t('taskForm.testUnavailable') }
-    setQuickCreateTesting(true)
-    try {
-      return await onTestStorageTarget(value, targetId)
-    } finally {
-      setQuickCreateTesting(false)
-    }
-  }
-
   return (
     <Drawer
       className="bx-edit-drawer bx-task-editor"
@@ -968,11 +951,10 @@ export function BackupTaskFormDrawer({
         <StorageTargetFormDrawer
           visible={quickCreateVisible}
           loading={quickCreateLoading}
-          testing={quickCreateTesting}
           initialValue={null}
           onCancel={() => setQuickCreateVisible(false)}
           onSubmit={handleQuickCreateSubmit}
-          onTest={handleQuickCreateTest}
+          onTest={onTestStorageTarget}
           onGoogleDriveAuth={onGoogleDriveAuth ?? (async () => {})}
         />
       )}

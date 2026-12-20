@@ -35,6 +35,17 @@ export interface StorageTargetPayload {
   quotaBytes?: number
 }
 
+export interface StorageTestOptions {
+  targetId?: number
+  saved: boolean
+  signal: AbortSignal
+}
+
+export type StorageTester = (
+  value: StorageTargetPayload,
+  options: StorageTestOptions,
+) => Promise<StorageConnectionTestResult>
+
 export interface StorageConnectionTestResult {
   success: boolean
   message: string

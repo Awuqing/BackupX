@@ -344,12 +344,6 @@ export function BackupTasksPage() {
     return result
   }
 
-  async function handleTestStorageTarget(value: StorageTargetPayload) {
-    const result = await testStorageTarget(value)
-    Message.success(result.message)
-    return result
-  }
-
   async function handleGoogleDriveAuth(value: StorageTargetPayload, targetId?: number) {
     const result = await startGoogleDriveAuth(value, targetId)
     window.open(result.authUrl, '_blank')
@@ -790,7 +784,7 @@ export function BackupTasksPage() {
         }}
         onSubmit={handleSubmit}
         onCreateStorageTarget={handleCreateStorageTarget}
-        onTestStorageTarget={handleTestStorageTarget}
+        onTestStorageTarget={testStorageTarget}
         onGoogleDriveAuth={handleGoogleDriveAuth}
         onStorageTargetCreated={reloadStorageTargets}
       />

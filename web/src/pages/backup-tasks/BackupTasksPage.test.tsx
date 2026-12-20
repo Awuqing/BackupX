@@ -73,6 +73,7 @@ vi.mock('../../services/backup-tasks', () => ({
 }))
 vi.mock('../../services/nodes', () => ({ listNodes: async () => [] }))
 vi.mock('../../services/storage-targets', () => ({
+  testStorageTarget: vi.fn(),
   listStorageTargets: vi.fn(async () => [{ id: 1, name: 'Archive', enabled: true }]),
 }))
 vi.mock('../../components/backup-tasks/BackupTaskFormDrawer', () => ({

@@ -39,7 +39,7 @@ import {
 } from '../../services/storage-targets'
 import { useAuthStore } from '../../stores/auth'
 import type {
-  StorageConnectionTestResult,
+  StorageTestOptions,
   StorageTargetDetail,
   StorageTargetPayload,
   StorageTargetSummary,
@@ -58,7 +58,6 @@ export function StorageTargetsPage() {
   const { targets, loading, error, usage, refresh, retry, updateFavorite } = useTargetInventory()
   const [params, setParams] = useSearchParams()
   const [submitting, setSubmitting] = useState(false)
-  const [testing, setTesting] = useState(false)
   const [busy, setBusy] = useState<number | null>(null)
   const [drawerVisible, setDrawerVisible] = useState(false)
   const [editingTarget, setEditingTarget] = useState<StorageTargetDetail | null>(null)
@@ -123,18 +122,11 @@ export function StorageTargetsPage() {
         }),
     })
   }
-  async function handleDraftTest(
-    value: StorageTargetPayload,
-    targetId?: number,
-  ): Promise<StorageConnectionTestResult> {
-    setTesting(true)
+  async function handleDraftTest(value: StorageTargetPayload, options: StorageTestOptions) {
     try {
-      return targetId ? await testSavedStorageTarget(targetId) : await testStorageTarget(value)
-    } catch (reason) {
-      return { success: false, message: resolveErrorMessage(reason) }
+      return await testStorageTarget(value, options)
     } finally {
-      setTesting(false)
-      if (targetId) void refresh()
+      if (options.saved && !options.signal.aborted) void refresh()
     }
   }
   function handleSavedTest(id: number) {
@@ -419,7 +411,6 @@ export function StorageTargetsPage() {
         <StorageTargetFormDrawer
           visible={drawerVisible}
           loading={submitting}
-          testing={testing}
           initialValue={editingTarget}
           onCancel={closeDrawer}
           onSubmit={handleSubmit}
