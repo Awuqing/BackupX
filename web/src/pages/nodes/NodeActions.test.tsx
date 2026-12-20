@@ -53,7 +53,7 @@ it('asks for confirmation before rotating a token', async () => {
       onRotate={confirm}
       onEdit={vi.fn()}
       onInstall={vi.fn()}
-      onDeleted={vi.fn()}
+      onDelete={vi.fn()}
     />,
   )
   fireEvent.click(screen.getByRole('button', { name: 'East 更多操作' }))
@@ -69,7 +69,7 @@ it('only exposes editing on the local master', async () => {
       onEdit={vi.fn()}
       onInstall={vi.fn()}
       onRotate={vi.fn()}
-      onDeleted={vi.fn()}
+      onDelete={vi.fn()}
     />,
   )
   fireEvent.click(screen.getByRole('button', { name: 'East 更多操作' }))

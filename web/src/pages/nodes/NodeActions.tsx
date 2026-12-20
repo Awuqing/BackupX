@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { nodeNameError } from './node-names'
 import { useTranslation } from 'react-i18next'
 import { IconMore } from '../../components/icons'
-import { updateNode, deleteNode } from '../../services/nodes'
+import { updateNode } from '../../services/nodes'
 import type { NodeSummary } from '../../types/nodes'
 import { resolveErrorMessage } from '../../utils/error'
 
@@ -12,30 +12,12 @@ interface ActionProps {
   onEdit: () => void
   onInstall: () => void
   onRotate: () => void
-  onDeleted: () => void
+  onDelete: () => void
 }
 
-export function NodeActions({ node, onEdit, onInstall, onRotate, onDeleted }: ActionProps) {
+export function NodeActions({ node, onEdit, onInstall, onRotate, onDelete }: ActionProps) {
   const { t } = useTranslation()
   const name = node.name
-  function confirmDelete() {
-    Modal.confirm({
-      title: t('nodes.deleteTitle', { name }),
-      content: t('nodes.deleteHint'),
-      okText: t('common.delete'),
-      okButtonProps: { status: 'danger' },
-      cancelText: t('common.cancel'),
-      onOk: async () => {
-        try {
-          await deleteNode(node.id)
-          Message.success(t('nodes.deleted'))
-          onDeleted()
-        } catch (cause) {
-          Message.error(resolveErrorMessage(cause, t('nodes.deleteFailed')))
-        }
-      },
-    })
-  }
   return (
     <Dropdown
       trigger="click"
@@ -55,11 +37,7 @@ export function NodeActions({ node, onEdit, onInstall, onRotate, onDeleted }: Ac
             </Menu.Item>
           )}
           {!node.isLocal && (
-            <Menu.Item
-              key="delete"
-              style={{ color: 'var(--color-danger-6)' }}
-              onClick={confirmDelete}
-            >
+            <Menu.Item key="delete" style={{ color: 'var(--color-danger-6)' }} onClick={onDelete}>
               {t('common.delete')}
             </Menu.Item>
           )}

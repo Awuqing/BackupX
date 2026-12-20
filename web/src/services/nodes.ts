@@ -42,7 +42,7 @@ export async function previewNodeRemoval(id: number, signal?: AbortSignal) {
   return unwrapApiEnvelope(response.data)
 }
 
-export async function deleteNode(id: number, expectedName?: string) {
+export async function deleteNode(id: number, expectedName: string) {
   const response = await http.delete<ApiEnvelope<null>>(`/nodes/${id}`, {
     params: { expectedName },
   })

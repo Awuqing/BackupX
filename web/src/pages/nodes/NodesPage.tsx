@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Alert, Button, Empty, Input, Select, Table, Tag, Tooltip } from '@arco-design/web-react'
+import {
+  Alert,
+  Button,
+  Empty,
+  Input,
+  Message,
+  Select,
+  Table,
+  Tag,
+  Tooltip,
+} from '@arco-design/web-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 import { IconPlus, IconRefresh, IconSearch } from '../../components/icons'
@@ -14,6 +24,7 @@ import { resolveErrorMessage } from '../../utils/error'
 import { formatDateTime } from '../../utils/format'
 import type { UserInfo } from '../../services/auth'
 import i18n from '../../i18n'
+import { NodeRemovalDialog } from './NodeRemovalDialog'
 import { RotateNodeTokenDialog } from './RotateNodeTokenDialog'
 import { AgentInstallWizard } from './AgentInstallWizard'
 import { EditNodeModal, NodeActions } from './NodeActions'
@@ -71,6 +82,7 @@ export default function NodesPage() {
   const [error, setError] = useState('')
   const active = useRef<AbortController>()
   const manageable = canManageNodes(useAuthStore((state) => state.user))
+  const [removal, setRemoval] = useState<number>()
   const [rotateNode, setRotateNode] = useState<NodeSummary>()
   const [editNode, setEditNode] = useState<NodeSummary>()
   const [wizardVisible, setWizardVisible] = useState(false)
@@ -258,10 +270,7 @@ export default function NodesPage() {
               onEdit={() => setEditNode(node)}
               onInstall={() => openWizard(node)}
               onRotate={() => setRotateNode(node)}
-              onDeleted={() => {
-                if (direct) filter('nodeId')
-                void fetchNodes()
-              }}
+              onDelete={() => setRemoval(node.id)}
             />
           )}
         </div>
@@ -355,6 +364,19 @@ export default function NodesPage() {
               onCancel={() => setEditNode(undefined)}
               onSaved={() => {
                 setEditNode(undefined)
+                void fetchNodes()
+              }}
+            />
+          )}
+          {removal != null && (
+            <NodeRemovalDialog
+              key={removal}
+              id={removal}
+              onClose={() => setRemoval(undefined)}
+              onDeleted={() => {
+                setRemoval(undefined)
+                Message.success(t('nodes.deleted'))
+                if (direct === String(removal)) filter('nodeId')
                 void fetchNodes()
               }}
             />

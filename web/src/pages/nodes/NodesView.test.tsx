@@ -4,11 +4,13 @@ import { afterEach, beforeEach, vi, expect, it } from 'vitest'
 import '../../i18n'
 import NodesPage from './NodesPage'
 import { useAuthStore } from '../../stores/auth'
-import { listNodes } from '../../services/nodes'
+import { listNodes, previewNodeRemoval, deleteNode } from '../../services/nodes'
 import type { NodeSummary } from '../../types/nodes'
 
 vi.mock('../../services/nodes', () => ({
   listNodes: vi.fn(),
+  previewNodeRemoval: vi.fn(),
+  deleteNode: vi.fn(),
   batchCreateNodes: vi.fn(),
   createInstallToken: vi.fn(),
 }))
@@ -90,6 +92,32 @@ it('recovers from an API failure, displays unavailable queues and shows admin co
   fireEvent.click(screen.getByRole('button', { name: /离线 1/ }))
   expect(screen.queryByText('Master A')).toBeNull()
   expect(screen.getByRole('button', { name: 'Edge 02 更多操作' })).toBeInTheDocument()
+})
+
+it('checks references before removal and returns from a removed node link to the list', async () => {
+  vi.mocked(previewNodeRemoval).mockResolvedValue({
+    id: 2,
+    name: 'Edge 02',
+    isLocal: false,
+    canDelete: true,
+    taskCount: 0,
+    backupCount: 0,
+    runningCount: 0,
+    restoreCount: 0,
+    commandCount: 0,
+  })
+  vi.mocked(deleteNode).mockResolvedValue(null)
+  view('admin', '?nodeId=2')
+  fireEvent.click(await screen.findByRole('button', { name: 'Edge 02 更多操作' }))
+  fireEvent.click(await screen.findByText('删除'))
+  const submit = await screen.findByRole('button', { name: '删除节点' })
+  expect(previewNodeRemoval).toHaveBeenCalledWith(2, expect.any(AbortSignal))
+  expect(deleteNode).not.toHaveBeenCalled()
+  vi.mocked(listNodes).mockResolvedValue([master])
+  fireEvent.click(submit)
+  expect(await screen.findByText('Master A')).toBeInTheDocument()
+  expect(deleteNode).toHaveBeenCalledWith(2, 'Edge 02')
+  expect(listNodes).toHaveBeenCalledTimes(2)
 })
 
 it('opens deployment options for an existing node without carrying them into new node creation', async () => {
