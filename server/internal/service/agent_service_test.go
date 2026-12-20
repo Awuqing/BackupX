@@ -1203,3 +1203,32 @@ func TestAgentRecordStreamsCommittedLinesAndCompletion(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentSpecRejectsQueuedTaskRevisionBeforeDecrypting(t *testing.T) {
+	s, db, records, _, node, _ := newAgentServicePoolTestHarness(t)
+	ctx := t.Context()
+	task, err := s.taskRepo.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := &model.BackupRecord{TaskID: task.ID, TaskUpdatedAt: &task.UpdatedAt, StorageTargetID: 1, StartedAt: time.Now().UTC(), Status: "running", NodeID: node.ID}
+	if err := records.Create(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.taskRepo.UpdateRunStatus(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	for _, ids := range [][]uint{nil, {record.ID}} {
+		if _, err := s.GetTaskSpec(ctx, node, task.ID, ids...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Model(&model.BackupTask{}).Where("id = ?", 1).Updates(map[string]any{"db_password_ciphertext": "invalid", "updated_at": task.UpdatedAt.Add(time.Minute)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, ids := range [][]uint{nil, {record.ID}} {
+		if spec, err := s.GetTaskSpec(ctx, node, task.ID, ids...); err == nil || spec != nil || !strings.Contains(err.Error(), "排队后已变更") {
+			t.Fatalf("changed task delivered or decrypted: %v", err)
+		}
+	}
+}

@@ -266,6 +266,7 @@ func (s *AgentService) GetTaskSpec(ctx context.Context, node *model.Node, taskID
 	}
 	var record *model.BackupRecord
 	var recordStartedAt *time.Time
+	var reviewed *time.Time
 	if len(recordIDs) == 1 && recordIDs[0] != 0 {
 		record, err = s.recordRepo.FindByID(ctx, recordIDs[0])
 		if err != nil {
@@ -275,6 +276,7 @@ func (s *AgentService) GetTaskSpec(ctx context.Context, node *model.Node, taskID
 			return nil, apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "备份记录不属于当前节点的运行任务", nil)
 		}
 		recordStartedAt = &record.StartedAt
+		reviewed = record.TaskUpdatedAt
 	} else {
 		// 旧版 Agent 不传记录号，也必须存在分配给它的运行中记录。
 		active, lookupErr := s.recordRepo.FindRunningByTaskAndNode(ctx, task.ID, node.ID)
@@ -284,6 +286,10 @@ func (s *AgentService) GetTaskSpec(ctx context.Context, node *model.Node, taskID
 		if active == nil {
 			return nil, apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "当前节点没有该任务的运行记录", nil)
 		}
+		reviewed = active.TaskUpdatedAt
+	}
+	if reviewed != nil && !task.UpdatedAt.Equal(*reviewed) {
+		return nil, apperror.Conflict("BACKUP_TASK_CHANGED", "任务在排队后已变更，请核对配置后重新运行", nil)
 	}
 	if err := validateDatabaseScope(task.Type, task.DBName); err != nil {
 		return nil, err
