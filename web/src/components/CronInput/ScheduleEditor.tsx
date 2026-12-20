@@ -8,7 +8,8 @@ import {
   minuteSteps,
   type SimpleSchedule,
 } from './simple-schedule'
-import { describeCron, weekdayKeys } from './schedule-labels'
+import { describeCron } from './schedule-labels'
+import { WeekdayPicker } from './WeekdayPicker'
 import './schedule-editor.css'
 
 const modes = ['daily', 'weekly', 'monthly', 'interval'] as const
@@ -75,28 +76,7 @@ export function ScheduleEditor({ expr, parsed, onCancel, onApply }: Props) {
           ))}
         </div>
         {mode === 'weekly' && (
-          <div className="bx-schedule-days" role="group" aria-label={t('cron.days')}>
-            {[1, 2, 3, 4, 5, 6, 0].map((value) => {
-              const chosen = weekdays.includes(value)
-              return (
-                <Button
-                  key={value}
-                  aria-pressed={chosen}
-                  type={chosen ? 'primary' : 'secondary'}
-                  onClick={() => {
-                    if (chosen && weekdays.length === 1) return
-                    update({
-                      weekdays: chosen
-                        ? weekdays.filter((item) => item !== value)
-                        : [...weekdays, value].sort(),
-                    })
-                  }}
-                >
-                  {t(weekdayKeys[value])}
-                </Button>
-              )
-            })}
-          </div>
+          <WeekdayPicker days={weekdays} onChange={(weekdays) => update({ weekdays })} />
         )}
         {mode === 'monthly' && (
           <div className="bx-schedule-field">

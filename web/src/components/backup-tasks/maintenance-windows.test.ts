@@ -1,11 +1,11 @@
 import { expect, it } from 'vitest'
-import { formatWindows, parseWindows, week, windowError } from './maintenance-windows'
+import { formatWindows, parseWindows, windowError } from './maintenance-windows'
 
 it('preserves selected calendar days across midnight, and all segments in order', () => {
   const windows = parseWindows(' time= 22:0 - 6:05 , days= Sunday |6|SUN ; ; time=1:2-2:3 ;')
   expect(windows).toEqual([
     { days: [6, 0], start: '22:00', end: '06:05' },
-    { days: week, start: '01:02', end: '02:03' },
+    { days: [1, 2, 3, 4, 5, 6, 0], start: '01:02', end: '02:03' },
   ])
   const formatted = formatWindows(windows ?? [])
   expect(formatted).toBe('days=sat|sun,time=22:00-06:05;time=01:02-02:03')

@@ -1,3 +1,5 @@
+import { mondayFirst as week } from '../CronInput/schedule-labels'
+
 export interface MaintenanceWindow {
   days: number[]
   start: string
@@ -5,7 +7,6 @@ export interface MaintenanceWindow {
 }
 
 export const maxWindowLength = 500
-export const week = [1, 2, 3, 4, 5, 6, 0]
 const names = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
 
 function dayNumber(token: string) {

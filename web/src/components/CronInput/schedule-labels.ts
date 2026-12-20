@@ -1,6 +1,8 @@
 import type { TFunction } from 'i18next'
 import type { SimpleSchedule } from './simple-schedule'
 
+export const mondayFirst = [1, 2, 3, 4, 5, 6, 0]
+
 export const weekdayKeys = [
   'cron.sun',
   'cron.mon',
