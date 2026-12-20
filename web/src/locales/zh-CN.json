@@ -392,7 +392,9 @@
     "showUploads": "查看目标",
     "partialFilter": "部分写入",
     "primaryStorage": "主存储目标",
-    "additionalStorage": "其他直写目标"
+    "additionalStorage": "其他直写目标",
+    "replicaStorage": "复制目标",
+    "removeScope": "移除筛选 {{description}}"
   },
   "storage": {
     "title": "存储管理",

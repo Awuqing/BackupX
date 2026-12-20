@@ -226,3 +226,25 @@ it('asks for confirmation before unlocking a protected backup', async () => {
   expect(await screen.findByText(/可能被自动清理/)).toBeInTheDocument()
   expect(setBackupRecordLock).not.toHaveBeenCalled()
 })
+
+it('keeps the storage role visible and clears just the selected scope', async () => {
+  render(
+    <MemoryRouter
+      initialEntries={['/backup/records?storageTargetId=2&additionalTargetId=3&locked=true&page=2']}
+    >
+      <BackupRecordsPage />
+    </MemoryRouter>,
+  )
+  const extra = await screen.findByRole('button', { name: '移除筛选 其他直写目标 · #3' })
+  expect(screen.getByRole('button', { name: '移除筛选 主存储目标 · #2' })).toBeVisible()
+  fireEvent.click(extra)
+  await waitFor(() =>
+    expect(vi.mocked(getBackupRecordPage).mock.lastCall?.[0]).toMatchObject({
+      storageTargetId: 2,
+      additionalTargetId: undefined,
+      locked: true,
+      page: 1,
+    }),
+  )
+  expect(screen.queryByRole('button', { name: /移除筛选 其他直写/ })).not.toBeInTheDocument()
+})

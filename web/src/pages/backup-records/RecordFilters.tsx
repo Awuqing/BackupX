@@ -35,6 +35,15 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
   const term = String(operation?.backupRecordId ?? backup?.q ?? '')
   const [keyword, setKeyword] = useState(term)
   const [expanded, setExpanded] = useState(false)
+  const storageFilters = [
+    { key: 'storageTargetId', id: backup?.storageTargetId, label: t('records.primaryStorage') },
+    {
+      key: 'additionalTargetId',
+      id: backup?.additionalTargetId,
+      label: t('records.additionalStorage'),
+    },
+    { key: 'destTargetId', id: operation?.destTargetId, label: t('records.replicaStorage') },
+  ].filter((item) => item.id != null)
   const activeFilters = [
     query.taskId,
     query.dateFrom,
@@ -212,6 +221,26 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
           </span>
         )}
       </div>
+      {storageFilters.length > 0 && (
+        <div className="bx-record-scope">
+          {storageFilters.map(({ key, id, label }) => {
+            const value = targets.find((item) => item.value === id)?.label ?? '#' + id
+            const description = label + ' · ' + value
+            return (
+              <button
+                key={key}
+                type="button"
+                title={description}
+                aria-label={t('records.removeScope', { description })}
+                onClick={() => onChange({ [key]: undefined })}
+              >
+                <span>{description}</span>
+                <span aria-hidden>×</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }

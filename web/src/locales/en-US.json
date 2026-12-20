@@ -392,7 +392,9 @@
     "showUploads": "View targets",
     "partialFilter": "Partial writes",
     "primaryStorage": "Primary storage",
-    "additionalStorage": "Additional write target"
+    "additionalStorage": "Additional write target",
+    "replicaStorage": "Replication target",
+    "removeScope": "Remove filter {{description}}"
   },
   "storage": {
     "title": "Storage",

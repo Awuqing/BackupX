@@ -87,3 +87,39 @@
   gap: 6px;
   justify-items: center;
 }
+
+.bx-record-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 16px 12px;
+}
+.bx-record-scope button {
+  display: inline-flex;
+  align-items: center;
+  text-align: left;
+  gap: 10px;
+  border: 1px solid var(--bx-line);
+  border-radius: 3px;
+  background: var(--color-fill-1);
+  color: var(--bx-navy);
+  padding: 4px 9px;
+  font: inherit;
+  font-size: 13px;
+  max-width: 100%;
+  min-height: 30px;
+  cursor: pointer;
+}
+.bx-record-scope button:hover {
+  border-color: var(--color-primary-6);
+  color: var(--color-primary-6);
+}
+.bx-record-scope button span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.bx-record-scope button span:last-child {
+  font-size: 16px;
+  line-height: 1;
+}
