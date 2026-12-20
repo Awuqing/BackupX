@@ -31,15 +31,22 @@ export async function getStorageTarget(id: number) {
   return unwrap(response.data)
 }
 
+function formPayload(payload: StorageTargetPayload) {
+  return { ...payload, passwordFormat: 'plain' }
+}
+
 export async function createStorageTarget(payload: StorageTargetPayload) {
-  const response = await http.post<ApiEnvelope<StorageTargetDetail>>('/storage-targets', payload)
+  const response = await http.post<ApiEnvelope<StorageTargetDetail>>(
+    '/storage-targets',
+    formPayload(payload),
+  )
   return unwrap(response.data)
 }
 
 export async function updateStorageTarget(id: number, payload: StorageTargetPayload) {
   const response = await http.put<ApiEnvelope<StorageTargetDetail>>(
     `/storage-targets/${id}`,
-    payload,
+    formPayload(payload),
   )
   return unwrap(response.data)
 }
@@ -56,7 +63,7 @@ export async function testStorageTarget(
   if (targetId && saved) return testSavedStorageTarget(targetId, signal)
   const response = await http.post<ApiEnvelope<StorageConnectionTestResult>>(
     targetId ? `/storage-targets/${targetId}/test-draft` : '/storage-targets/test',
-    payload,
+    formPayload(payload),
     { timeout: 30000, signal },
   )
   return unwrap(response.data)

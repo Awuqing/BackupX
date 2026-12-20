@@ -1,0 +1,44 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import { createStorageTarget, testStorageTarget, updateStorageTarget } from './storage-targets'
+
+const api = vi.hoisted(() => ({ post: vi.fn(), put: vi.fn() }))
+vi.mock('./http', () => ({ http: api }))
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  api.post.mockResolvedValue({ data: { data: { success: true } } })
+  api.put.mockResolvedValue({ data: { data: { id: 5 } } })
+})
+
+it('marks typed passwords only on form requests and keeps the selected test scope', async () => {
+  const value = {
+    type: 'webdav',
+    name: 'Archive',
+    enabled: true,
+    description: '',
+    config: { password: ' test pass ' },
+    expectedUpdatedAt: '2026-12-18T00:00:00.012345678Z',
+  }
+  const expected = { ...value, passwordFormat: 'plain' }
+  const signal = new AbortController().signal
+  await createStorageTarget(value)
+  expect(api.post).toHaveBeenLastCalledWith('/storage-targets', expected)
+  await updateStorageTarget(5, value)
+  expect(api.put).toHaveBeenCalledWith('/storage-targets/5', expected)
+  await testStorageTarget(value, { saved: false, signal })
+  expect(api.post).toHaveBeenLastCalledWith('/storage-targets/test', expected, {
+    timeout: 30000,
+    signal,
+  })
+  await testStorageTarget(value, { targetId: 5, saved: false, signal })
+  expect(api.post).toHaveBeenLastCalledWith('/storage-targets/5/test-draft', expected, {
+    timeout: 30000,
+    signal,
+  })
+  await testStorageTarget(value, { targetId: 5, saved: true, signal })
+  expect(api.post).toHaveBeenLastCalledWith('/storage-targets/5/test', undefined, {
+    timeout: 30000,
+    signal,
+  })
+  expect(value).not.toHaveProperty('passwordFormat')
+})
