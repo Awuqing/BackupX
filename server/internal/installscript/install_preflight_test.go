@@ -95,10 +95,14 @@ func TestBinaryInstallChecksBeforeConfigChanges(t *testing.T) {
 	for _, tc := range []struct{ name, fixture, result string }{
 		{"download", `curl() { echo 'download interrupted' >&2; return 1; }`, "download interrupted"},
 		{"missing checksum", `curl() { case "$*" in *.sha256*) return 1;; esac; }`, "无法下载 SHA-256 校验文件"},
-		{"digest", `curl() { return 0; }
+		{"different archive", `curl() { printf '%064d  other.tar.gz\n' 0 > "$RELEASE_DIR/$ARCHIVE.sha256"; }`, "校验文件与当前安装包不匹配"},
+		{"bad digest", `curl() { printf '%064dz  %s\n' 0 "$ARCHIVE" > "$RELEASE_DIR/$ARCHIVE.sha256"; }`, "校验文件与当前安装包不匹配"},
+		{"digest", `curl() { printf '%064d  %s\n' 0 "$ARCHIVE" > "$RELEASE_DIR/$ARCHIVE.sha256"; }
 sha256sum() { echo 'checksum mismatch' >&2; return 1; }`, "checksum mismatch"},
-		{"archive", `curl() { return 0; }
-sha256sum() { return 0; }
+		{"archive", `curl() { printf '%064d  %s\n%064d  other\n' 0 "$ARCHIVE" 0 > "$RELEASE_DIR/$ARCHIVE.sha256"; }
+sha256sum() {
+    [ "$1 $2" = '-c -' ] && read -r hash name && [ "$name" = "$ARCHIVE" ] && ! read -r other
+}
 tar() { echo 'corrupt archive' >&2; return 1; }`, "corrupt archive"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
