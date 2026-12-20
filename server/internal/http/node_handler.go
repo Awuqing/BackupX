@@ -106,7 +106,7 @@ func (h *NodeHandler) Delete(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	if err := h.service.Delete(c.Request.Context(), uint(id)); err != nil {
+	if err := h.service.Delete(c.Request.Context(), uint(id), c.Query("expectedName")); err != nil {
 		response.Error(c, err)
 		return
 	}

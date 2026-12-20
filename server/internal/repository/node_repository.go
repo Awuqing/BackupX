@@ -20,7 +20,8 @@ type NodeRepository interface {
 	UpdateSettings(context.Context, *model.Node) error
 	UpdateHeartbeat(context.Context, *model.Node) error
 	RotateToken(context.Context, uint, string, string, time.Time) (bool, error)
-	Delete(context.Context, uint) error
+	References(context.Context, uint) (*NodeReferences, error)
+	DeleteIfUnused(context.Context, uint, string) (bool, error)
 	MarkStaleOffline(ctx context.Context, threshold time.Time) (int64, error)
 }
 
@@ -137,10 +138,6 @@ func (r *GormNodeRepository) RotateToken(ctx context.Context, id uint, current, 
 		Where("id = ? AND is_local = ? AND token = ?", id, false, current).
 		Updates(updates)
 	return result.RowsAffected > 0, result.Error
-}
-
-func (r *GormNodeRepository) Delete(ctx context.Context, id uint) error {
-	return r.db.WithContext(ctx).Delete(&model.Node{}, id).Error
 }
 
 // MarkStaleOffline 把最近心跳早于 threshold 的在线远程节点标记为离线。

@@ -73,7 +73,6 @@ type NodeUpdateInput struct {
 // NodeService manages the cluster nodes.
 type NodeService struct {
 	repo       repository.NodeRepository
-	taskRepo   repository.BackupTaskRepository
 	agentRPC   NodeAgentRPC
 	cmdRepo    repository.AgentCommandRepository
 	version    string
@@ -93,11 +92,6 @@ func NewNodeService(repo repository.NodeRepository, version string) *NodeService
 
 func (s *NodeService) SetBackgroundRunner(runner BackgroundRunner) {
 	s.background = runner
-}
-
-// SetTaskRepository 注入任务仓储以支持删除前引用检查。可选注入，便于测试。
-func (s *NodeService) SetTaskRepository(taskRepo repository.BackupTaskRepository) {
-	s.taskRepo = taskRepo
 }
 
 // SetAgentRPC 注入 Agent RPC 能力，启用远程目录浏览。
@@ -256,32 +250,42 @@ func (s *NodeService) Create(ctx context.Context, input NodeCreateInput) (string
 	return token, nil
 }
 
-func (s *NodeService) Delete(ctx context.Context, id uint) error {
-	node, err := s.repo.FindByID(ctx, id)
+func (s *NodeService) References(ctx context.Context, id uint) (*repository.NodeReferences, error) {
+	refs, err := s.repo.References(ctx, id)
+	if err != nil {
+		return nil, apperror.Internal("NODE_REFERENCES_FAILED", "无法核对节点关联", err)
+	}
+	if refs == nil {
+		return nil, apperror.New(http.StatusNotFound, "NODE_NOT_FOUND", "节点不存在", nil)
+	}
+	return refs, nil
+}
+
+func (s *NodeService) Delete(ctx context.Context, id uint, expectedName string) error {
+	refs, err := s.References(ctx, id)
 	if err != nil {
 		return err
 	}
-	if node == nil {
-		return apperror.New(http.StatusNotFound, "NODE_NOT_FOUND", "节点不存在", nil)
-	}
-	if node.IsLocal {
+	switch {
+	case refs.IsLocal:
 		return apperror.BadRequest("NODE_DELETE_LOCAL", "无法删除本机节点", nil)
+	case expectedName != "" && refs.Name != expectedName:
+		return apperror.Conflict("NODE_CHANGED", "节点名称已变更，请刷新后核对", nil)
+	case refs.TaskCount > 0:
+		return apperror.BadRequest("NODE_HAS_TASKS", fmt.Sprintf("节点仍绑定 %d 个备份任务，请先迁移任务", refs.TaskCount), nil)
+	case refs.RunningCount+refs.RestoreCount+refs.CommandCount > 0:
+		return apperror.Conflict("NODE_BUSY", "节点仍有排队或执行中的操作，请稍后再试", nil)
+	case refs.BackupCount > 0:
+		return apperror.Conflict("NODE_HAS_BACKUPS", fmt.Sprintf("仍有 %d 份历史备份需要此节点恢复，请保留节点", refs.BackupCount), nil)
 	}
-	// 删除前检查是否有关联备份任务，避免孤立任务
-	if s.taskRepo != nil {
-		count, err := s.taskRepo.CountByNodeID(ctx, id)
-		if err != nil {
-			return err
-		}
-		if count > 0 {
-			return apperror.BadRequest(
-				"NODE_HAS_TASKS",
-				fmt.Sprintf("无法删除：该节点上还有 %d 个备份任务，请先删除或迁移", count),
-				nil,
-			)
-		}
+	deleted, err := s.repo.DeleteIfUnused(ctx, id, refs.Name)
+	if err != nil {
+		return apperror.Internal("NODE_DELETE_FAILED", "删除节点失败", err)
 	}
-	return s.repo.Delete(ctx, id)
+	if !deleted {
+		return apperror.Conflict("NODE_CHANGED", "节点或关联已变更，请刷新后核对", nil)
+	}
+	return nil
 }
 
 // ListDirectory lists the contents of a directory on the local node.

@@ -60,7 +60,6 @@ type BackupTaskRepository interface {
 	Count(context.Context) (int64, error)
 	CountEnabled(context.Context) (int64, error)
 	CountByStorageTargetID(context.Context, uint) (int64, error)
-	CountByNodeID(context.Context, uint) (int64, error)
 	FixedNodeTaskCounts(context.Context) (map[uint]int64, error)
 	ListByNodeID(context.Context, uint) ([]model.BackupTask, error)
 	DistinctTags(context.Context) ([]string, error)
@@ -288,15 +287,6 @@ func (r *GormBackupTaskRepository) FixedNodeTaskCounts(ctx context.Context) (map
 		counts[row.NodeID] = row.Total
 	}
 	return counts, nil
-}
-
-// CountByNodeID 统计绑定到指定节点的任务数。用于删除节点前的引用检查。
-func (r *GormBackupTaskRepository) CountByNodeID(ctx context.Context, nodeID uint) (int64, error) {
-	var count int64
-	if err := r.db.WithContext(ctx).Model(&model.BackupTask{}).Where("node_id = ?", nodeID).Count(&count).Error; err != nil {
-		return 0, err
-	}
-	return count, nil
 }
 
 // ListByNodeID 列出绑定到指定节点的任务。用于 Agent 拉取本节点待执行任务。

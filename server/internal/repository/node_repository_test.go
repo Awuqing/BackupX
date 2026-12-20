@@ -82,7 +82,11 @@ func TestFindByTokenRejectsExpiredPrevToken(t *testing.T) {
 
 func TestNodeSettingsHeartbeatAndRotationAreIndependent(t *testing.T) {
 	ctx := context.Background()
-	repo := NewNodeRepository(openTestNodeDB(t))
+	db := openTestNodeDB(t)
+	if err := db.AutoMigrate(&model.BackupTask{}, &model.BackupRecord{}, &model.RestoreRecord{}, &model.AgentCommand{}); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewNodeRepository(db)
 	node := &model.Node{Name: "edge", Token: "before", Labels: "a", MaxConcurrent: 3, BandwidthLimit: "1M"}
 	if err := repo.Create(ctx, node); err != nil {
 		t.Fatal(err)
@@ -110,8 +114,8 @@ func TestNodeSettingsHeartbeatAndRotationAreIndependent(t *testing.T) {
 	if current.Token != "after" || current.PrevToken != "before" || current.Name != "renamed" || current.Labels != "" || current.MaxConcurrent != 0 || current.BandwidthLimit != "" || current.Hostname != "edge-01" || current.Status != "online" || current.AgentVer != "v2.6" {
 		t.Fatal("node writes clobbered another change")
 	}
-	if err := repo.Delete(ctx, node.ID); err != nil {
-		t.Fatal(err)
+	if deleted, err := repo.DeleteIfUnused(ctx, node.ID, current.Name); err != nil || !deleted {
+		t.Fatalf("delete unused node: %t, %v", deleted, err)
 	}
 	if err := repo.UpdateHeartbeat(ctx, &heartbeat); err == nil {
 		t.Fatal("stale heartbeat recreated deleted node")
