@@ -35,6 +35,10 @@ Before an upgrade, host migration, or security-key change:
 - Optionally export task definitions for human review. Task export excludes database passwords and storage credentials, so it is not a replacement for the database snapshot.
 - Define the rollback decision and maintenance-window deadline before starting.
 
+### Backup history
+
+An upgrade leaves historical source metadata empty. Before restoring an older backup, confirm the original type, database or source paths, execution node and destination. Retain your original configuration and keys. The first differential file run without a matching recorded source creates a new full baseline. Allow time and space for that backup. A change to any source path also starts a new baseline.
+
 ### Review database jobs
 
 - List MongoDB and SAP HANA tasks and templates. Split multi-database entries into one per database before resuming schedules. Older MongoDB archives may contain additional databases. Previous SAP HANA runs may have covered only the first name. Keep the old archives until each new task has a verified backup.
