@@ -145,7 +145,7 @@ func (s *StorageTargetService) Get(ctx context.Context, id uint) (*StorageTarget
 	if err != nil {
 		return nil, apperror.Internal("STORAGE_TARGET_DECRYPT_FAILED", "无法解密存储目标配置", err)
 	}
-	sensitiveFields := s.registry.SensitiveFields(storage.ParseProviderType(item.Type))
+	sensitiveFields := s.storageSensitiveFields(item.Type, configMap)
 	return &StorageTargetDetail{StorageTargetSummary: toStorageTargetSummary(item), Config: codec.MaskConfig(configMap, sensitiveFields), MaskedFields: sensitiveFields}, nil
 }
 
@@ -636,7 +636,7 @@ func (s *StorageTargetService) prepareConfig(ctx context.Context, existing *mode
 		if err != nil {
 			return nil, false, apperror.Internal("STORAGE_TARGET_DECRYPT_FAILED", "无法读取现有存储目标配置", err)
 		}
-		configMap = codec.MergeMaskedConfig(configMap, existingMap, s.registry.SensitiveFields(storage.ParseProviderType(input.Type)))
+		configMap = codec.MergeMaskedConfig(configMap, existingMap, s.storageSensitiveFields(input.Type, existingMap))
 		changed = !reflect.DeepEqual(configMap, existingMap)
 		if !changed {
 			// 仅更新元数据时无需连接服务，目标离线也能停用。
