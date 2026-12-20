@@ -1232,3 +1232,27 @@ func TestAgentSpecRejectsQueuedTaskRevisionBeforeDecrypting(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentCannotAuthenticateAsMaster(t *testing.T) {
+	ctx := context.Background()
+	nodes := repository.NewNodeRepository(openInstallTokenTestDB(t))
+	local := &model.Node{Name: "master", Token: "master-only", IsLocal: true, Hostname: "local"}
+	remote := &model.Node{Name: "worker", Token: "worker-only"}
+	if err := nodes.BatchCreate(ctx, []*model.Node{local, remote}); err != nil {
+		t.Fatal(err)
+	}
+	agent := &AgentService{nodeRepo: nodes}
+	if claimed, err := agent.AuthenticatedNode(ctx, local.Token); err == nil || claimed != nil {
+		t.Fatal("accepted local token for a remote Agent")
+	}
+	svc := NewNodeService(nodes, "test")
+	if err := svc.Heartbeat(ctx, local.Token, "remote", "", "", "", ""); err == nil {
+		t.Fatal("accepted a remote heartbeat for Master")
+	}
+	if current, err := nodes.FindLocal(ctx); err != nil || current == nil || current.Hostname != "local" {
+		t.Fatalf("local node changed: %v", err)
+	}
+	if claimed, err := agent.AuthenticatedNode(ctx, remote.Token); err != nil || claimed == nil || claimed.ID != remote.ID {
+		t.Fatalf("remote token refused: %v", err)
+	}
+}

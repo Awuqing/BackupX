@@ -108,7 +108,7 @@ func (s *AgentService) AuthenticatedNode(ctx context.Context, token string) (*mo
 	if err != nil {
 		return nil, err
 	}
-	if node == nil {
+	if node == nil || node.IsLocal {
 		return nil, apperror.Unauthorized("NODE_INVALID_TOKEN", "无效的节点认证令牌", nil)
 	}
 	return node, nil

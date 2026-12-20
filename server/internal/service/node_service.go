@@ -352,7 +352,7 @@ func (s *NodeService) Heartbeat(ctx context.Context, token string, hostname stri
 	if err != nil {
 		return err
 	}
-	if node == nil {
+	if node == nil || node.IsLocal {
 		return apperror.Unauthorized("NODE_INVALID_TOKEN", "无效的节点认证令牌", nil)
 	}
 	node.Status = model.NodeStatusOnline
