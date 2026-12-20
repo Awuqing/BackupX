@@ -145,6 +145,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		storageTargets.DELETE("/:id", RequireNotViewer(), storageTargetHandler.Delete)
 		storageTargets.PUT("/:id/star", RequireNotViewer(), storageTargetHandler.ToggleStar)
 		storageTargets.POST("/:id/test", RequireNotViewer(), storageTargetHandler.TestSavedConnection)
+		storageTargets.POST("/:id/test-draft", RequireNotViewer(), storageTargetHandler.TestConnection)
 		storageTargets.GET("/:id/usage", storageTargetHandler.GetUsage)
 		storageTargets.GET("/:id/google-drive/profile", storageTargetHandler.GoogleDriveProfile)
 

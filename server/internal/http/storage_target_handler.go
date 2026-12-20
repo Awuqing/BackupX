@@ -105,12 +105,20 @@ func (h *StorageTargetHandler) Delete(c *gin.Context) {
 }
 
 func (h *StorageTargetHandler) TestConnection(c *gin.Context) {
+	var targetID *uint
+	if c.Param("id") != "" {
+		id, ok := parseUintParam(c, "id")
+		if !ok {
+			return
+		}
+		targetID = &id
+	}
 	var payload service.StorageTargetUpsertInput
-	if err := c.ShouldBindJSON(&payload); err != nil {
+	if err := c.ShouldBindJSON(&payload); err != nil || strings.TrimSpace(payload.Type) == "" || strings.TrimSpace(payload.Name) == "" {
 		response.Error(c, apperror.BadRequest("STORAGE_TARGET_TEST_INVALID", "测试连接参数不合法", err))
 		return
 	}
-	if err := h.service.TestConnection(c.Request.Context(), service.StorageTargetTestInput{Payload: payload}); err != nil {
+	if err := h.service.TestConnection(c.Request.Context(), service.StorageTargetTestInput{TargetID: targetID, Payload: payload}); err != nil {
 		response.Error(c, err)
 		return
 	}
