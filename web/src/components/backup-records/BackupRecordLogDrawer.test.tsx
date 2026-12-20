@@ -34,6 +34,8 @@ vi.mock('../../services/backup-records', () => ({
     storageTargetId: 1,
     storageTargetName: 'Source',
     storagePath: 'example/orders.tar',
+    uploadedTargets: 2,
+    failedTargets: 1,
     storageUploadResults: [
       { storageTargetId: 1, storageTargetName: 'Source', status: 'success' },
       { storageTargetId: 2, status: 'success', storagePath: 'archive/orders.tar' },
@@ -125,6 +127,13 @@ it('lets a viewer follow the source backup across operations without write actio
   useAuthStore.setState({ user: { id: 2, role: 'viewer', username: 'view', displayName: 'View' } })
   openDrawer()
   await screen.findByText('CRM')
+  expect(screen.getByText('部分写入 2/3')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '查看目标' }))
+  expect(screen.getByRole('heading', { name: '存储目标上传结果' })).toHaveFocus()
+  expect(screen.getByRole('link', { name: '#4' })).toHaveAttribute(
+    'href',
+    '/storage-targets?storageTargetId=4',
+  )
   expect(screen.getAllByRole('link').map((item) => item.getAttribute('href'))).toEqual(
     expect.arrayContaining([
       '/restore/records?backupRecordId=4',

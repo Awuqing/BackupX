@@ -21,7 +21,7 @@ import type { BackupTaskDetail } from '../../types/backup-tasks'
 import { resolveErrorMessage } from '../../utils/error'
 import { formatBytes } from '../../utils/format'
 import { RestoreConfirmModal } from '../restore-records/RestoreConfirmModal'
-import { RecordStatus } from './RecordStatus'
+import { partialWrite, RecordStatus } from './RecordStatus'
 import { RecordDrawer, RecordTimingFields } from './RecordDrawer'
 import { RecordLogViewer } from './RecordLogViewer'
 import { useRecordDetail } from './useRecordDetail'
@@ -70,6 +70,8 @@ export function BackupRecordLogDrawer({
   const [copyVisible, setCopyVisible] = useState(false)
 
   const success = record?.status === 'success'
+  const partial = record && partialWrite(record)
+  const uploadsHeading = useRef<HTMLHeadingElement>(null)
   const removalObjects = record?.storageUploadResults?.length
     ? record.storageUploadResults.filter((item) => item.status === 'success')
     : record?.storagePath
@@ -254,6 +256,17 @@ export function BackupRecordLogDrawer({
               )}
             </div>
           </div>
+          {partial && (
+            <Alert
+              type="warning"
+              content={t('records.writeWarning', partial)}
+              action={
+                <Button size="small" onClick={() => uploadsHeading.current?.focus()}>
+                  {t('records.showUploads')}
+                </Button>
+              }
+            />
+          )}
           {remoteDisk && success && <Alert type="info" content={t('records.remoteOnly')} />}
           {writable && !canVerify && success && !remoteDisk && (
             <Alert type="info" content={t('records.verifyUnsupported')} />
@@ -387,7 +400,9 @@ export function BackupRecordLogDrawer({
             (record.storageUploadResults.length > 1 ||
               record.storageUploadResults.some((r) => r.status === 'failed')) && (
               <>
-                <h3>{t('records.uploads')}</h3>
+                <h3 tabIndex={-1} ref={uploadsHeading}>
+                  {t('records.uploads')}
+                </h3>
                 <div className="bx-stack">
                   {record.storageUploadResults.map((r) => (
                     <div className="bx-actions" key={r.storageTargetId}>
