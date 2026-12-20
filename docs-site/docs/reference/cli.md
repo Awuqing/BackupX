@@ -1,7 +1,7 @@
 ---
 sidebar_position: 2
 title: CLI Reference
-description: backupx subcommands — server, agent, backint, otp-channels, reset-password.
+description: backupx subcommands — server, agent, backint, archive-conflicts, otp-channels, reset-password.
 ---
 
 # CLI Reference
@@ -62,6 +62,16 @@ backupx backint -f <function> -i <input> -o <output> -p <params>
 | `-u / -c / -l / -v` | Accepted and ignored for SAP compatibility |
 
 The `-p` file must define `STORAGE_TYPE` and either `STORAGE_CONFIG_JSON` or `STORAGE_CONFIG`. Optional keys include `PARALLEL_FACTOR`, `COMPRESS`, `LOG_FILE`, `CATALOG_DB`, and `KEY_PREFIX`.
+
+## `backupx archive-conflicts`
+
+Use the new binary with a config pointing to a protected snapshot of the v2.6.0 or current database. The command opens the existing database read-only and performs no migrations.
+
+```bash
+backupx archive-conflicts --config /etc/backupx/config.yaml --check
+```
+
+A report lists target and backup IDs and distinguishes direct writes from replicas. The command never downloads an object or prints its path. With `--check`, conflicts and inspection errors both produce a nonzero exit status. Without it, a successful inspection exits zero even if it finds conflicts. Follow the [upgrade checklist](../operations/upgrade-recovery) before removing any object.
 
 ## `backupx otp-channels`
 

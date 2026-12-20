@@ -1,7 +1,7 @@
 ---
 sidebar_position: 2
 title: CLI 参考
-description: backupx 子命令 — server / agent / backint / otp-channels / reset-password。
+description: backupx 子命令 — server / agent / backint / archive-conflicts / otp-channels / reset-password。
 ---
 
 # CLI 参考
@@ -62,6 +62,16 @@ backupx backint -f <function> -i <input> -o <output> -p <params>
 | `-u / -c / -l / -v` | 接收但忽略（兼容 SAP 约定） |
 
 `-p` 参数文件必须定义 `STORAGE_TYPE`，并提供 `STORAGE_CONFIG_JSON` 或 `STORAGE_CONFIG`。可选项包括 `PARALLEL_FACTOR`、`COMPRESS`、`LOG_FILE`、`CATALOG_DB` 和 `KEY_PREFIX`。
+
+## `backupx archive-conflicts`
+
+使用新版程序，将配置中的数据库路径指向受保护的 v2.6.0 或当前版本快照。命令以只读方式打开已有数据库，不执行迁移。
+
+```bash
+backupx archive-conflicts --config /etc/backupx/config.yaml --check
+```
+
+报告列出存储目标和备份编号，并区分直写和副本。命令不下载文件，也不输出对象路径。指定 `--check` 后，发现冲突或检查出错都会返回非零退出码。省略该参数时，检查顺利结束就返回零，即使有冲突。删除对象前请按[升级核对清单](../operations/upgrade-recovery)逐项确认。
 
 ## `backupx otp-channels`
 
