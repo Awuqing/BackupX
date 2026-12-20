@@ -1882,6 +1882,20 @@
     "source": "Binary source",
     "github": "GitHub direct",
     "mirror": "Mirror via ghfast.top",
-    "mirrorHint": "Use this third-party mirror only if you trust it."
+    "mirrorHint": "Use this third-party mirror only if you trust it.",
+    "network": "Agent connection",
+    "networkHelp": "The Agent connects to Master. No inbound port is required on the node.",
+    "direct": "Direct",
+    "restricted": "Proxy or tunnel",
+    "url": "Master URL from this node",
+    "urlHelp": "For an SSH tunnel, use its local URL. Leave blank to use the public Master URL.",
+    "proxy": "Proxy URL",
+    "proxyHelp": "Supports HTTP, HTTPS, SOCKS5 and SOCKS5H. Use SOCKS5H for SSH dynamic forwarding.",
+    "ca": "Private CA file",
+    "caHelp": "Use an absolute path to a PEM file on the target node. The installer copies it into the protected configuration directory.",
+    "missingNetwork": "Specify the Master URL, a proxy URL or a private CA file.",
+    "invalidUrl": "Use a complete HTTP(S) URL without credentials, query, fragment or shell characters.",
+    "invalidProxy": "Use an HTTP, HTTPS, SOCKS5 or SOCKS5H proxy without credentials or a path.",
+    "invalidCa": "Use an absolute file path without spaces or relative segments, up to 512 characters."
   }
 }

@@ -1882,6 +1882,20 @@
     "source": "二进制下载源",
     "github": "GitHub 直连",
     "mirror": "GitHub 镜像（ghfast.top）",
-    "mirrorHint": "仅在信任该第三方镜像时使用。"
+    "mirrorHint": "仅在信任该第三方镜像时使用。",
+    "network": "Agent 网络路径",
+    "networkHelp": "仅需 Agent 主动连接 Master，节点无需开放入站端口。",
+    "direct": "直连",
+    "restricted": "代理或堡垒机",
+    "url": "Agent 连接地址",
+    "urlHelp": "可填写 SSH 本地转发地址。留空时使用 Master 对外地址。",
+    "proxy": "显式代理 URL",
+    "proxyHelp": "支持 HTTP、HTTPS、SOCKS5 和 SOCKS5H。SSH 动态转发可使用 SOCKS5H。",
+    "ca": "私有 CA 证书路径",
+    "caHelp": "填写目标节点上的 PEM 文件绝对路径，安装器会复制到受保护的配置目录。",
+    "missingNetwork": "请至少填写 Agent 连接地址、代理 URL 或私有 CA 路径",
+    "invalidUrl": "请使用完整的 HTTP(S) 地址，去除凭据、查询参数、片段和特殊字符。",
+    "invalidProxy": "请使用无凭据和路径的 HTTP、HTTPS、SOCKS5 或 SOCKS5H 代理地址。",
+    "invalidCa": "请填写不含空格或相对目录的绝对路径，最多 512 个字符。"
   }
 }
