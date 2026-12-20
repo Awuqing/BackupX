@@ -40,6 +40,7 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
     query.dateFrom,
     query.dateTo,
     backup?.storageTargetId,
+    backup?.additionalTargetId,
     backup?.backupKind,
     backup?.locked,
     operation?.nodeId,
@@ -147,16 +148,25 @@ export function RecordFilters({ query, onChange, onReset }: Props) {
         )}
         {backup && (
           <>
-            {' '}
             <Select
               allowClear
               showSearch
-              aria-label={t('records.allTargets')}
-              placeholder={t('records.allTargets')}
+              aria-label={t('records.primaryStorage')}
+              placeholder={t('records.primaryStorage')}
               style={{ width: 168 }}
-              options={targets}
+              options={targets.filter((target) => target.value !== backup.additionalTargetId)}
               value={backup.storageTargetId}
               onChange={(storageTargetId) => onChange({ storageTargetId })}
+            />
+            <Select
+              allowClear
+              showSearch
+              aria-label={t('records.additionalStorage')}
+              placeholder={t('records.additionalStorage')}
+              style={{ width: 184 }}
+              options={targets.filter((target) => target.value !== backup.storageTargetId)}
+              value={backup.additionalTargetId}
+              onChange={(additionalTargetId) => onChange({ additionalTargetId })}
             />
             <Select
               allowClear

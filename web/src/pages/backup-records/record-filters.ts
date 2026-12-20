@@ -30,6 +30,7 @@ export function recordPageQuery(params: URLSearchParams): BackupRecordPageQuery 
   return {
     taskId: positiveId(params.get('taskId')),
     storageTargetId: positiveId(params.get('storageTargetId')),
+    additionalTargetId: positiveId(params.get('additionalTargetId')),
     status,
     partial:
       params.get('partial') === 'true' && (!status || status === 'success') ? true : undefined,

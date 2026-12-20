@@ -390,7 +390,9 @@
     "partialWrite": "Partial {{written}}/{{total}}",
     "writeWarning": "{{written}} writes succeeded and {{failed}} failed. Check the errors and available copies.",
     "showUploads": "View targets",
-    "partialFilter": "Partial writes"
+    "partialFilter": "Partial writes",
+    "primaryStorage": "Primary storage",
+    "additionalStorage": "Additional write target"
   },
   "storage": {
     "title": "Storage",

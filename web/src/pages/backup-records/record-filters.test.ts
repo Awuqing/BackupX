@@ -29,7 +29,7 @@ describe('record page filters', () => {
   it('includes the complete UTC day without rounding away sub-millisecond runs', () => {
     const filter = recordPageQuery(
       new URLSearchParams(
-        'from=2026-12-19&to=2026-12-19&locked=false&backupKind=differential&storageTargetId=5',
+        'from=2026-12-19&to=2026-12-19&locked=false&backupKind=differential&storageTargetId=5&additionalTargetId=9',
       ),
     )
     expect(filter).toMatchObject({
@@ -38,6 +38,7 @@ describe('record page filters', () => {
       locked: false,
       backupKind: 'differential',
       storageTargetId: 5,
+      additionalTargetId: 9,
     })
   })
   it('preserves paging on opening a log and resets it on filter changes', () => {
