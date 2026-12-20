@@ -1,3 +1,21 @@
+import type { GoogleDriveAuthStartResult } from '../../types/storage-targets'
+
+export function validDriveLink(link: GoogleDriveAuthStartResult) {
+  try {
+    const url = new URL(link.authUrl)
+    return Boolean(
+      url.origin === 'https://accounts.google.com' &&
+      !url.username &&
+      !url.password &&
+      url.searchParams.get('state') &&
+      link.flowId &&
+      Number.isFinite(Date.parse(link.expiresAt)),
+    )
+  } catch {
+    return false
+  }
+}
+
 // 每个授权链接对应独立频道。消息只包含已保存的目标编号，接收方再从 API 核对。
 function openChannel(flowId: string) {
   if (!flowId || typeof BroadcastChannel === 'undefined') return null

@@ -1759,6 +1759,20 @@
     "wrongAccount": "Use the account that started this request to authorize the target.",
     "view": "View storage target",
     "back": "Back to storage",
-    "login": "Sign in"
+    "login": "Sign in",
+    "step": "Confirm and connect Google Drive",
+    "confirm": "Approving access on Google saves “{{name}}” with the settings you just entered.",
+    "open": "Open Google in a new tab",
+    "validUntil": "The link expires at {{time}} local time. Closing this panel leaves it active.",
+    "expired": "This link is no longer valid.",
+    "sync": "This page updates after authorization. Refresh storage if you do not see the change.",
+    "manual": "This browser cannot sync tabs. Refresh storage once you are done.",
+    "verify": "The saved target could not be confirmed. Refresh the list and check it manually.",
+    "revokeError": "Could not revoke this link. Retry or wait until it expires before editing.",
+    "used": "The link expired or is being processed. Refresh to check the result first.",
+    "reloadError": "Storage could not be refreshed. Try again.",
+    "edit": "Back to edit",
+    "revoke": "Revoke link and edit",
+    "refresh": "Close and refresh storage"
   }
 }
