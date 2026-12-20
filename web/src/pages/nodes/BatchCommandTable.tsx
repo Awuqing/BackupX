@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import { secondsLeft, useInstallClock, formatRemaining } from './command-lifetime'
 import { Table, Button, Space, Message, Typography, Tag } from '@arco-design/web-react'
 import { IconCopy, IconDownload, IconRefresh } from '../../components/icons'
 
@@ -19,20 +19,7 @@ interface Props {
 }
 
 export function BatchCommandTable({ rows, onRetryNode }: Props) {
-  const [remaining, setRemaining] = useState<Record<number, number>>({})
-
-  useEffect(() => {
-    const tick = () => {
-      const next: Record<number, number> = {}
-      rows.forEach((r) => {
-        next[r.nodeId] = secondsLeft(r.expiresAt)
-      })
-      setRemaining(next)
-    }
-    tick()
-    const id = setInterval(tick, 1000)
-    return () => clearInterval(id)
-  }, [rows])
+  const now = useInstallClock()
 
   const copy = async (s: string) => {
     await navigator.clipboard.writeText(s)
@@ -75,7 +62,7 @@ export function BatchCommandTable({ rows, onRetryNode }: Props) {
             title: '安装命令',
             dataIndex: 'command',
             render: (cmd: unknown, row: BatchCommandRow) => {
-              const left = remaining[row.nodeId] ?? 0
+              const left = secondsLeft(row.expiresAt, now)
               if (row.status === 'failed') {
                 return (
                   <Text type="error" style={{ fontSize: 12 }}>
@@ -101,7 +88,7 @@ export function BatchCommandTable({ rows, onRetryNode }: Props) {
             dataIndex: 'expiresAt',
             width: 90,
             render: (_v: unknown, row: BatchCommandRow) => {
-              const left = remaining[row.nodeId] ?? 0
+              const left = secondsLeft(row.expiresAt, now)
               if (row.status === 'failed') {
                 return (
                   <Text type="secondary" style={{ fontSize: 12 }}>
@@ -111,9 +98,7 @@ export function BatchCommandTable({ rows, onRetryNode }: Props) {
               }
               return (
                 <Text type={left === 0 ? 'secondary' : 'primary'} style={{ fontSize: 12 }}>
-                  {left === 0
-                    ? '已过期'
-                    : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}
+                  {left === 0 ? '已过期' : formatRemaining(left)}
                 </Text>
               )
             },
@@ -128,7 +113,7 @@ export function BatchCommandTable({ rows, onRetryNode }: Props) {
                     size="small"
                     icon={<IconCopy />}
                     onClick={() => copy(row.command)}
-                    disabled={(remaining[row.nodeId] ?? 0) === 0}
+                    disabled={secondsLeft(row.expiresAt, now) === 0}
                   >
                     复制
                   </Button>
@@ -158,14 +143,6 @@ export function BatchCommandTable({ rows, onRetryNode }: Props) {
       </div>
     </div>
   )
-}
-
-function secondsLeft(expiresAt: string) {
-  if (!expiresAt) {
-    return 0
-  }
-  const exp = new Date(expiresAt).getTime()
-  return Math.max(0, Math.floor((exp - Date.now()) / 1000))
 }
 
 export function getExportableBatchRows(rows: BatchCommandRow[]) {

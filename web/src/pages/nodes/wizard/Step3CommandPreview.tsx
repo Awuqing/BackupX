@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { formatRemaining, secondsLeft, useInstallClock } from '../command-lifetime'
 import { Typography, Button, Space, Collapse, Spin, Message, Tag } from '@arco-design/web-react'
 import { IconRefresh } from '../../../components/icons'
 import { fetchScriptPreview } from '../../../services/nodes'
@@ -35,17 +36,9 @@ export function Step3CommandPreview({
   previewParams,
   onRegenerate,
 }: Props) {
-  const [remaining, setRemaining] = useState(0)
+  const remaining = secondsLeft(token.expiresAt, useInstallClock())
   const [preview, setPreview] = useState<string>('')
   const [loadingPreview, setLoadingPreview] = useState(false)
-
-  useEffect(() => {
-    const expires = new Date(token.expiresAt).getTime()
-    const tick = () => setRemaining(Math.max(0, Math.floor((expires - Date.now()) / 1000)))
-    tick()
-    const id = setInterval(tick, 1000)
-    return () => clearInterval(id)
-  }, [token.expiresAt])
 
   const expired = remaining === 0
   const fetchOptions = { proxyUrl: previewParams.proxyUrl, caCertFile: previewParams.caCertFile }
@@ -78,9 +71,7 @@ export function Step3CommandPreview({
         <Text>节点：</Text>
         <Tag>{nodeName}</Tag>
         <Tag color={expired ? 'gray' : 'green'}>
-          {expired
-            ? '已过期'
-            : `有效期 ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`}
+          {expired ? '已过期' : `有效期 ${formatRemaining(remaining)}`}
         </Tag>
       </Space>
 
