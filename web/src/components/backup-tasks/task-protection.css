@@ -51,3 +51,20 @@
     gap: 6px;
   }
 }
+
+.bx-policy-headline {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  gap: 6px 12px;
+  color: var(--bx-navy);
+}
+.bx-task-policy {
+  border-top: 1px solid var(--bx-line);
+  padding-top: 14px;
+}
+.bx-policy-heading {
+  grid-template-columns: auto minmax(0, 1fr);
+}

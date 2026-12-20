@@ -2,7 +2,6 @@ import {
   Alert,
   Button,
   Divider,
-  Input,
   InputNumber,
   Select,
   Space,
@@ -59,9 +58,19 @@ export function TaskProtection({
   }, [storageTargets])
 
   return (
-    <Space direction="vertical" size={18} className="bx-task-fields">
+    <Space direction="vertical" size={14} className="bx-task-fields">
       <div>
-        <Typography.Text>{t('backup.storageTarget')}</Typography.Text>
+        <div className="bx-policy-headline">
+          <span>{t('backup.storageTarget')}</span>
+          <Space align="center" size={8}>
+            <Typography.Text>{t('taskForm.encrypt')}</Typography.Text>
+            <Switch
+              aria-label={t('taskForm.encrypt')}
+              checked={draft.encrypt}
+              onChange={(checked) => updateDraft({ encrypt: checked })}
+            />
+          </Space>
+        </div>
         <div className="bx-task-targets">
           <Select
             aria-label={t('backup.storageTarget')}
@@ -91,41 +100,49 @@ export function TaskProtection({
           </Typography.Paragraph>
         ) : null}
       </div>
-      <div>
-        <Typography.Text>{t('backup.compression')}</Typography.Text>
-        <Select
-          aria-label={t('backup.compression')}
-          value={draft.compression}
-          options={backupCompressionOptions(t)}
-          onChange={(value) =>
-            updateDraft({ compression: value as BackupTaskPayload['compression'] })
-          }
-        />
-      </div>
-      {isFileBackupTask(draft.type) && (
+      <div className="bx-task-pair">
+        {' '}
         <div>
-          <Typography.Text>{t('backup.mode')}</Typography.Text>
+          <Typography.Text>{t('backup.compression')}</Typography.Text>
           <Select
-            aria-label={t('backup.mode')}
-            value={draft.backupMode}
-            options={[
-              { label: t('taskForm.full'), value: 'full' },
-              { label: t('taskForm.diff'), value: 'differential', disabled: usesAgent },
-              { label: t('taskForm.cdc'), value: 'repository', disabled: usesAgent },
-            ]}
+            aria-label={t('backup.compression')}
+            value={draft.compression}
+            options={backupCompressionOptions(t)}
             onChange={(value) =>
-              updateDraft(
-                value === 'repository'
-                  ? {
-                      backupMode: value as BackupMode,
-                      replicationTargetIds: [],
-                    }
-                  : { backupMode: value as BackupMode },
-              )
+              updateDraft({ compression: value as BackupTaskPayload['compression'] })
             }
           />
+        </div>
+        {isFileBackupTask(draft.type) && (
+          <div>
+            <Typography.Text>{t('backup.mode')}</Typography.Text>
+            <Select
+              aria-label={t('backup.mode')}
+              value={draft.backupMode}
+              options={[
+                { label: t('taskForm.full'), value: 'full' },
+                { label: t('taskForm.diff'), value: 'differential', disabled: usesAgent },
+                { label: t('taskForm.cdc'), value: 'repository', disabled: usesAgent },
+              ]}
+              onChange={(value) =>
+                updateDraft(
+                  value === 'repository'
+                    ? {
+                        backupMode: value as BackupMode,
+                        replicationTargetIds: [],
+                      }
+                    : { backupMode: value as BackupMode },
+                )
+              }
+            />
+          </div>
+        )}
+      </div>
+      {isFileBackupTask(draft.type) && (
+        <>
+          {' '}
           {draft.backupMode === 'differential' && (
-            <div style={{ marginTop: 8 }}>
+            <div>
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                 {t('taskForm.diffHint')}
               </Typography.Text>
@@ -142,31 +159,13 @@ export function TaskProtection({
             </div>
           )}
           {draft.backupMode === 'repository' && (
-            <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 8 }}>
+            <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 0 }}>
               {t('taskForm.cdcHint')}
             </Typography.Paragraph>
           )}
-        </div>
+        </>
       )}
       <RetentionFields taskId={taskId} value={draft} onChange={updateDraft} />
-      <div>
-        <Typography.Text>{t('taskForm.tags')}</Typography.Text>
-        <Input
-          aria-label={t('taskForm.tags')}
-          maxLength={500}
-          value={draft.tags}
-          placeholder={t('taskForm.tagExample')}
-          onChange={(value) => updateDraft({ tags: value })}
-        />
-      </div>
-      <Space align="center" size="medium">
-        <Typography.Text>{t('taskForm.encrypt')}</Typography.Text>
-        <Switch
-          aria-label={t('taskForm.encrypt')}
-          checked={draft.encrypt}
-          onChange={(checked) => updateDraft({ encrypt: checked })}
-        />
-      </Space>
 
       <Divider style={{ margin: '8px 0' }} orientation="left">
         <Typography.Text type="secondary">{t('taskForm.alerts')}</Typography.Text>

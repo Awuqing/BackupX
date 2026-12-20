@@ -470,6 +470,16 @@ export function BackupTaskFormDrawer({
           </PolicySection>
           {visible && <SchedulePreview expr={draft.cronExpr} windows={draft.maintenanceWindows} />}
         </div>
+        <div>
+          <Typography.Text>{t('taskForm.tags')}</Typography.Text>
+          <Input
+            aria-label={t('taskForm.tags')}
+            maxLength={500}
+            value={draft.tags}
+            placeholder={t('taskForm.tagExample')}
+            onChange={(value) => updateDraft({ tags: value })}
+          />
+        </div>
         <Space align="center" size="medium">
           <Typography.Text>
             {template ? t('template.enableOnApply') : t('taskForm.enable')}
