@@ -55,12 +55,12 @@ export interface StorageConnectionTestResult {
 
 export interface GoogleDriveAuthStartResult {
   authUrl: string
+  flowId: string
+  expiresAt: string
 }
 
-export interface GoogleDriveCallbackResult {
-  success: boolean
-  message: string
-  target?: StorageTargetDetail
+export interface GoogleDriveCallbackResult extends StorageTargetDetail {
+  flowId: string
 }
 
 export interface StorageTargetFieldConfig {

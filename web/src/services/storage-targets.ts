@@ -89,10 +89,11 @@ export async function startGoogleDriveAuth(payload: StorageTargetPayload, target
   return unwrap(response.data)
 }
 
-export async function completeGoogleDriveAuth(queryString: string) {
-  const suffix = queryString.startsWith('?') ? queryString : `?${queryString}`
-  const response = await http.get<ApiEnvelope<GoogleDriveCallbackResult>>(
-    `/storage-targets/google-drive/callback${suffix}`,
+export async function completeGoogleDriveAuth(state: string, code: string) {
+  const response = await http.post<ApiEnvelope<GoogleDriveCallbackResult>>(
+    '/storage-targets/google-drive/complete',
+    { state, code },
+    { timeout: 30000 },
   )
   return unwrap(response.data)
 }

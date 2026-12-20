@@ -1745,5 +1745,20 @@
     "oracle": "Oracle Object Storage",
     "qingstor": "QingCloud QingStor",
     "sia": "Sia"
+  },
+  "drive": {
+    "pending": "Finishing authorization",
+    "success": "Google Drive connected",
+    "incomplete": "Authorization incomplete",
+    "complete": "“{{name}}” is saved. You can close this tab and return to the previous one.",
+    "missing": "The callback is missing information. Start again from Storage targets.",
+    "failed": "The link expired or the save failed. Check Storage targets before trying again.",
+    "signIn": "Sign in with the account that started the request, then authorize again.",
+    "cancelled": "Google did not complete authorization. Your existing configuration is unchanged.",
+    "conflict": "The name is taken or this target changed. Review the latest settings and try again.",
+    "wrongAccount": "Use the account that started this request to authorize the target.",
+    "view": "View storage target",
+    "back": "Back to storage",
+    "login": "Sign in"
   }
 }

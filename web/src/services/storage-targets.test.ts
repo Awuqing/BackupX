@@ -1,5 +1,10 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { createStorageTarget, testStorageTarget, updateStorageTarget } from './storage-targets'
+import {
+  completeGoogleDriveAuth,
+  createStorageTarget,
+  testStorageTarget,
+  updateStorageTarget,
+} from './storage-targets'
 
 const api = vi.hoisted(() => ({ post: vi.fn(), put: vi.fn() }))
 vi.mock('./http', () => ({ http: api }))
@@ -41,4 +46,13 @@ it('marks typed passwords only on form requests and keeps the selected test scop
     signal,
   })
   expect(value).not.toHaveProperty('passwordFormat')
+})
+
+it('keeps authorization codes and state out of request URLs', async () => {
+  await completeGoogleDriveAuth('one-use-state', 'single-use-code')
+  expect(api.post).toHaveBeenCalledWith(
+    '/storage-targets/google-drive/complete',
+    { state: 'one-use-state', code: 'single-use-code' },
+    { timeout: 30000 },
+  )
 })

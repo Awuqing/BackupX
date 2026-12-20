@@ -1745,5 +1745,20 @@
     "oracle": "Oracle 对象存储",
     "qingstor": "青云 QingStor",
     "sia": "Sia 去中心化存储"
+  },
+  "drive": {
+    "pending": "正在完成授权",
+    "success": "Google Drive 已连接",
+    "incomplete": "授权未完成",
+    "complete": "已保存「{{name}}」。可以关闭此页，回到原来的标签页继续操作。",
+    "missing": "回调参数不完整。请回到存储目标重新发起授权。",
+    "failed": "授权已过期或无法保存。请先检查存储列表，再决定是否重新授权。",
+    "signIn": "请使用发起授权的账号登录，然后重新授权。",
+    "cancelled": "Google 未完成授权。原有存储配置保持不变。",
+    "conflict": "名称已被使用或目标已被修改。请核对最新配置后重新授权。",
+    "wrongAccount": "当前账号无法完成此请求，请使用发起授权的账号。",
+    "view": "查看存储目标",
+    "back": "返回存储列表",
+    "login": "前往登录"
   }
 }
