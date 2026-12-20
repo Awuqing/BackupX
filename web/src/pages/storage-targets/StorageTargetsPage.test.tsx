@@ -4,10 +4,16 @@ import '../../i18n'
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { StorageTargetsPage } from './StorageTargetsPage'
-import { getStorageTargetUsage, listStorageTargets } from '../../services/storage-targets'
+import {
+  getStorageTargetCapacity,
+  getStorageTargetUsage,
+  listStorageTargets,
+} from '../../services/storage-targets'
+import type { StorageTargetSummary } from '../../types/storage-targets'
 
 vi.mock('../../services/storage-targets', () => ({
   listStorageTargets: vi.fn(),
+  getStorageTargetCapacity: vi.fn(),
   getStorageTargetUsage: vi.fn(),
   createStorageTarget: vi.fn(),
   deleteStorageTarget: vi.fn(),
@@ -27,7 +33,7 @@ afterEach(() => {
   useAuthStore.setState({ user: null })
 })
 
-function mockTarget(quotaBytes = 0) {
+function mockTarget(quotaBytes = 0, options: Partial<StorageTargetSummary> = {}) {
   vi.mocked(listStorageTargets).mockResolvedValue([
     {
       id: 1,
@@ -39,6 +45,7 @@ function mockTarget(quotaBytes = 0) {
       updatedAt: '2026-10-06',
       lastTestStatus: 'success',
       quotaBytes,
+      ...options,
     },
   ])
 }
@@ -105,7 +112,7 @@ describe('storage usage', () => {
         <StorageTargetsPage />
       </MemoryRouter>,
     )
-    expect(await screen.findByText('备份记录大小：0 B')).toBeInTheDocument()
+    expect(await screen.findByText('已记录用量 0 B')).toBeInTheDocument()
     expect(screen.getByText(/未获取到存储总容量/)).toBeInTheDocument()
     expect(screen.queryByText(/使用率.*%/)).not.toBeInTheDocument()
   })
@@ -143,7 +150,33 @@ describe('storage usage', () => {
       </MemoryRouter>,
     )
     expect(await screen.findByText('MinIO 集群物理容量使用率 25%')).toBeInTheDocument()
+    expect(screen.getByText('备份配额 512 B / 1 KB')).toBeInTheDocument()
     expect(screen.queryByText(/备份配额使用率/)).not.toBeInTheDocument()
+  })
+  it('keeps the local breakdown when disabled without contacting the backend', async () => {
+    mockTarget(0, {
+      enabled: false,
+      recorded: {
+        recordCount: 1,
+        primaryBytes: 100,
+        additionalCount: 2,
+        additionalBytes: 80,
+        replicaCount: 1,
+        replicaBytes: 20,
+        totalSize: 200,
+      },
+    })
+    vi.clearAllMocks()
+    render(
+      <MemoryRouter>
+        <StorageTargetsPage />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('已记录用量 200 B')).toBeInTheDocument()
+    expect(screen.getByText('主存储 100 B · 其他直写 80 B · 副本 20 B')).toBeVisible()
+    expect(screen.getByText('已停用，未查询物理容量')).toBeVisible()
+    expect(getStorageTargetCapacity).not.toHaveBeenCalled()
+    expect(getStorageTargetUsage).not.toHaveBeenCalled()
   })
   it('shows a failed capacity query without reporting zero capacity', async () => {
     mockTarget()

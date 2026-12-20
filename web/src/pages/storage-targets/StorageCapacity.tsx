@@ -13,7 +13,7 @@ interface Props {
 
 export function StorageCapacity({ usage, enabled, quota, retry }: Props) {
   const { t } = useTranslation()
-  if (!enabled) return <span className="bx-muted">{t('storage.skipUsage')}</span>
+  if (!enabled && !usage) return <span className="bx-muted">{t('storage.skipUsage')}</span>
   if (usage === undefined) return <span className="bx-muted">{t('storage.usageLoading')}</span>
   const { physical, rate, used, total, diskWarning, quotaWarning, unavailable } = capacity(
     usage,
@@ -27,6 +27,19 @@ export function StorageCapacity({ usage, enabled, quota, retry }: Props) {
   const percent = rate == null ? null : Math.round(rate * 100)
   const color =
     rate != null && rate >= 0.85 ? '#cc443b' : rate != null && rate >= 0.7 ? '#c46f10' : '#306be5'
+  const breakdown =
+    usage && (usage.additionalCount || usage.replicaCount)
+      ? [
+          usage.recordCount > 0 &&
+            t('storage.primarySize', { size: formatBytes(usage.primaryBytes) }),
+          !!usage.additionalCount &&
+            t('storage.additionalSize', { size: formatBytes(usage.additionalBytes) }),
+          !!usage.replicaCount &&
+            t('storage.replicaSize', { size: formatBytes(usage.replicaBytes) }),
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : ''
   return (
     <div className="bx-stack bx-capacity">
       {percent != null && (
@@ -57,13 +70,20 @@ export function StorageCapacity({ usage, enabled, quota, retry }: Props) {
           {!physical && <span className="bx-muted">{t('storage.quotaNote')}</span>}
         </>
       )}
-      {usage && rate == null && (
-        <>
-          <span>{t('storage.recorded', { size: formatBytes(usage.totalSize) })}</span>
-          {!unavailable && !usage?.capacityPending && (
-            <span className="bx-muted">{t('storage.noTotal')}</span>
-          )}
-        </>
+      {usage && (rate == null || physical) && (
+        <span>
+          {physical && quota && quota > 0
+            ? t('storage.quotaAmount', {
+                size: formatBytes(usage.totalSize),
+                quota: formatBytes(quota),
+              })
+            : t('storage.recorded', { size: formatBytes(usage.totalSize) })}
+        </span>
+      )}
+      {breakdown && <span className="bx-muted">{breakdown}</span>}
+      {!enabled && <span className="bx-muted">{t('storage.skipUsage')}</span>}
+      {enabled && usage && rate == null && !unavailable && !usage.capacityPending && (
+        <span className="bx-muted">{t('storage.noTotal')}</span>
       )}
       {usage?.capacityPending && (
         <span className="bx-muted" role="status">
