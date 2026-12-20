@@ -286,11 +286,6 @@ func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.
 		errMessage = appErrorMessage(err)
 		return
 	}
-	sourceProvider, err := s.resolveProvider(ctx, rep.SourceTargetID)
-	if err != nil {
-		errMessage = err.Error()
-		return
-	}
 	if err := os.MkdirAll(s.tempDir, 0o755); err != nil {
 		errMessage = err.Error()
 		return
@@ -306,7 +301,12 @@ func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.
 		}
 	}()
 
-	reader, err := sourceProvider.Download(ctx, rep.StoragePath)
+	sourceProvider, err := s.resolveProvider(ctx, rep.SourceTargetID)
+	if err != nil {
+		errMessage = err.Error()
+		return
+	}
+	reader, err := storage.OpenDownload(ctx, sourceProvider, rep.StoragePath)
 	if err != nil {
 		errMessage = fmt.Sprintf("下载源对象失败: %v", err)
 		return
@@ -341,6 +341,7 @@ func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.
 		errMessage = err.Error()
 		return
 	}
+	defer closeStorage(ctx, destProvider, s.logger)
 	transmitted := newHashingReader(file)
 	meta := map[string]string{
 		"replicationId": strconv.FormatUint(uint64(rep.ID), 10),

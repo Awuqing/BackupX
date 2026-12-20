@@ -117,6 +117,7 @@ func TestReplicationService_MirrorsToDestTarget(t *testing.T) {
 		t.Fatalf("dest store should be empty before replication")
 	}
 
+	clients := trackLocalProviders(h.repl.storageRegistry)
 	done := make(chan struct{})
 	h.repl.async = func(job func(context.Context)) bool {
 		go func() { job(context.Background()); close(done) }()
@@ -132,6 +133,7 @@ func TestReplicationService_MirrorsToDestTarget(t *testing.T) {
 		t.Fatal("replication did not complete in time")
 	}
 
+	clients.checkReleased(t, 2)
 	final, err := h.repl.Get(ctx, summary.ID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
@@ -314,10 +316,12 @@ func TestReplicationRejectsCorruptSourceBeforeUpload(t *testing.T) {
 			if err := os.WriteFile(path, original, 0o600); err != nil {
 				t.Fatal(err)
 			}
+			clients := trackLocalProviders(h.repl.storageRegistry)
 			rep, err := h.repl.Start(ctx, source.ID, 2, "tester")
 			if err != nil {
 				t.Fatal(err)
 			}
+			clients.checkReleased(t, 1)
 			final, err := h.repl.Get(ctx, rep.ID)
 			if err != nil || final.Status != model.ReplicationStatusFailed || !strings.Contains(final.ErrorMessage, tc.reason) {
 				t.Fatalf("corrupt source: %+v %v", final, err)
