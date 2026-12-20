@@ -70,6 +70,11 @@ func spaFileServer(webRoot string, apiNotFound gin.HandlerFunc) gin.HandlerFunc 
 
 		// 防目录穿越：以 webRoot 为根清理路径，确保最终目标仍位于 webRoot 内。
 		clean := filepath.Clean("/" + strings.TrimPrefix(reqPath, "/"))
+		if filepath.ToSlash(clean) == "/storage-targets/google-drive/callback" {
+			// 在首页脚本运行并清理授权码之前，加载同源资源也不应转发查询参数。
+			c.Header("Cache-Control", "no-store")
+			c.Header("Referrer-Policy", "no-referrer")
+		}
 		target := filepath.Join(webRoot, clean)
 		if rel, err := filepath.Rel(webRoot, target); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			apiNotFound(c)

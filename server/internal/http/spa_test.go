@@ -96,6 +96,14 @@ func TestSpaFileServer(t *testing.T) {
 
 	engine := gin.New()
 	engine.NoRoute(spaFileServer(webRoot, apiNotFound))
+	t.Run("authorization URL does not leak to static asset requests", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/storage-targets/google-drive/callback?code=fixture", nil)
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		if rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Referrer-Policy") != "no-referrer" {
+			t.Fatal("unsafe callback response")
+		}
+	})
 
 	cases := []struct {
 		name       string
