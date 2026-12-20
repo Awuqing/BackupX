@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"backupx/server/internal/apperror"
@@ -53,9 +54,34 @@ func normalizeStorageKeys(kind string, raw map[string]any) (map[string]any, erro
 		if _, ok := out[name]; ok {
 			return nil, apperror.BadRequest("STORAGE_TARGET_DUPLICATE_FIELD", "存储配置不能包含重复字段", nil)
 		}
+		if kind == storage.TypeFTP && name == "port" {
+			// 旧表单使用字符串，JSON 解码产生 float64。统一后再比较连接身份。
+			if raw, ok := value.(string); ok {
+				raw = strings.TrimSpace(raw)
+				if raw == "" {
+					raw = "21"
+				}
+				port, err := strconv.ParseUint(raw, 10, 16)
+				if err != nil || port == 0 {
+					return nil, invalidFTPPort()
+				}
+				value = float64(port)
+			}
+			if n, ok := value.(int); ok {
+				value = float64(n)
+			}
+			port, ok := value.(float64)
+			if !ok || port < 0 || port > 65535 || float64(int(port)) != port {
+				return nil, invalidFTPPort()
+			}
+		}
 		out[name] = value
 	}
 	return out, nil
+}
+
+func invalidFTPPort() error {
+	return apperror.BadRequest("STORAGE_FTP_PORT_INVALID", "FTP 端口必须为 1 至 65535 的整数", nil)
 }
 
 // 仅允许沿用同一连接的凭据。通用后端的连接选项由插件定义，默认将变化视为新连接。

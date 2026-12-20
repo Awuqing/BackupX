@@ -181,3 +181,22 @@ func TestStorageRevisionCheckedBeforeMergingOrTesting(t *testing.T) {
 		t.Fatalf("stale operation changed target: %v", err)
 	}
 }
+
+func TestFTPPortComparisonMatchesDecodedConfiguration(t *testing.T) {
+	s := &StorageTargetService{registry: storageRclone.NewDefaultRegistry()}
+	stored := map[string]any{"port": float64(2121), "password": "saved"}
+	for _, value := range []any{"2121", " 2121 ", 2121, float64(2121)} {
+		next, err := s.mergeStorageCredentials("ftp", stored, map[string]any{"port": value, "password": "********"})
+		if err != nil || next["port"] != float64(2121) || next["password"] != "saved" {
+			t.Fatalf("same FTP port treated as new: %v", err)
+		}
+	}
+	for _, value := range []any{"0", "-1", "abc", "21.2", 65536, 21.2, true, nil} {
+		if _, err := s.mergeStorageCredentials("ftp", nil, map[string]any{"port": value}); err == nil {
+			t.Fatalf("accepted port: %v", value)
+		}
+	}
+	if _, err := s.mergeStorageCredentials("ftp", stored, map[string]any{"port": ""}); err == nil {
+		t.Fatal("silently reused credential after returning to default port")
+	}
+}
