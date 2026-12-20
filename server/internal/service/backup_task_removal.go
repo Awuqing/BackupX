@@ -151,6 +151,9 @@ func (s *BackupExecutionService) prepareTaskRemoval(ctx context.Context, taskID 
 		}
 	}
 
+	if err := s.checkArchiveRemoval(ctx, records); err != nil {
+		return nil, nil, err
+	}
 	plans := make([]*recordRemoval, 0, len(records))
 	for i := range records {
 		record := &records[i]

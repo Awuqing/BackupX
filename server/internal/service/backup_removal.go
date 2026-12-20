@@ -23,6 +23,23 @@ type recordRemoval struct {
 	objects    []removalObject
 }
 
+// 整个删除批次共用一次归属检查。在第一次访问存储或发送远程命令前拒绝冲突。
+func (s *BackupExecutionService) checkArchiveRemoval(ctx context.Context, records []model.BackupRecord) error {
+	if len(records) == 0 {
+		return nil
+	}
+	shared, err := s.records.SharedArchiveTargets(ctx)
+	if err != nil {
+		return apperror.Internal("BACKUP_OBJECT_CHECK_FAILED", "无法核对归档路径，已停止删除", err)
+	}
+	for _, record := range records {
+		if target := shared[record.ID]; target != 0 {
+			return apperror.Conflict("BACKUP_OBJECT_SHARED", fmt.Sprintf("备份 #%d 在存储目标 #%d 的路径还有其他记录或副本使用，已停止删除", record.ID, target), nil)
+		}
+	}
+	return nil
+}
+
 // prepareRecordRemoval 在删除第一份数据前确认所有存储位置。Agent 直写磁盘只分派到原节点。
 func (s *BackupExecutionService) prepareRecordRemoval(ctx context.Context, record *model.BackupRecord, providers map[uint]storage.StorageProvider) (*recordRemoval, error) {
 	objects, err := record.StoredObjects()

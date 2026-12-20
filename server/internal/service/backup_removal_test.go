@@ -2,7 +2,10 @@ package service
 
 import (
 	"context"
+	"strings"
 	"testing"
+
+	"backupx/server/internal/model"
 )
 
 func TestTaskRemovalExcludesStartEditAndNewDependents(t *testing.T) {
@@ -73,4 +76,44 @@ func TestDeleteRecordPreparesAllCopiesBeforeRemovingAny(t *testing.T) {
 		t.Fatal("deleted a partially accessible record")
 	}
 	assertBackupCopies(t, paths, backup, true)
+}
+
+func TestDeletePreservesEveryCopyAndTaskWhenAnotherRecordUsesTheSameObject(t *testing.T) {
+	ctx := t.Context()
+	s, paths := newDualTargetTask(t)
+	task, err := s.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.MaxBackups = 5
+	if err := s.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.RunTaskByIDSync(ctx, 1)
+	if err != nil || first.Status != "success" {
+		t.Fatalf("first: %+v %v", first, err)
+	}
+	another, err := s.RunTaskByIDSync(ctx, 1)
+	if err != nil || another.Status != "success" {
+		t.Fatalf("second: %+v %v", another, err)
+	}
+	// 另一任务的锁定记录与第一条备份共用辅助目标，第二份备份本身可删除。
+	other := &model.BackupRecord{TaskID: 42, StorageTargetID: 2, StoragePath: first.StoragePath, Locked: true, Status: "success"}
+	if err := s.records.Create(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteRecord(ctx, first.ID); err == nil || !strings.Contains(err.Error(), "还有其他记录") {
+		t.Fatalf("single: %v", err)
+	}
+	tasks := NewBackupTaskService(s.tasks, s.targets, s.cipher)
+	tasks.SetExecutionService(s)
+	if _, err := tasks.Delete(ctx, 1); err == nil || !strings.Contains(err.Error(), "还有其他记录") {
+		t.Fatalf("task: %v", err)
+	}
+	for _, item := range []*BackupRecordDetail{first, another} {
+		assertBackupCopies(t, paths, item, true)
+		if old, err := s.records.FindByID(ctx, item.ID); err != nil || old == nil {
+			t.Fatalf("missing #%d: %v", item.ID, err)
+		}
+	}
 }

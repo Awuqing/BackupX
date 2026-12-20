@@ -384,6 +384,9 @@ func (s *BackupExecutionService) DeleteRecord(ctx context.Context, recordID uint
 	}
 	providers := make(map[uint]storage.StorageProvider)
 	defer s.closeProviders(ctx, providers)
+	if err := s.checkArchiveRemoval(ctx, []model.BackupRecord{*record}); err != nil {
+		return err
+	}
 	plan, err := s.prepareRecordRemoval(ctx, record, providers)
 	if err != nil {
 		return err
