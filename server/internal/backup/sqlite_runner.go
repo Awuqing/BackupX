@@ -2,8 +2,10 @@ package backup
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,22 +51,23 @@ func (r *SQLiteRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter)
 	return &RunResult{ArtifactPath: artifactPath, FileName: filepath.Base(artifactPath), TempDir: tempDir}, nil
 }
 
-func (r *SQLiteRunner) Restore(ctx context.Context, task TaskSpec, artifactPath string, writer LogWriter) error {
+func (r *SQLiteRunner) Restore(ctx context.Context, task TaskSpec, artifactPath string, writer LogWriter) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if strings.TrimSpace(task.Database.Path) == "" {
 		return fmt.Errorf("sqlite database path is required")
 	}
-	dbPath, err := filepath.Abs(strings.TrimSpace(task.Database.Path))
+	original, err := filepath.Abs(strings.TrimSpace(task.Database.Path))
 	if err != nil {
 		return err
 	}
+	dest := original
 	if task.RestoreTargetPath != "" {
-		if err := ValidateNewSQLitePath(dbPath, task.RestoreTargetPath); err != nil {
+		dest = task.RestoreTargetPath
+		if err := ValidateNewSQLitePath(original, dest); err != nil {
 			return err
 		}
-		dbPath = task.RestoreTargetPath
 	}
 	source, err := os.Stat(artifactPath)
 	if err != nil {
@@ -73,35 +76,42 @@ func (r *SQLiteRunner) Restore(ctx context.Context, task TaskSpec, artifactPath 
 	if !source.Mode().IsRegular() {
 		return fmt.Errorf("expected a SQLite database file")
 	}
-	target, err := os.Stat(dbPath)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("stat SQLite destination: %w", err)
-	}
-	if target != nil && (!target.Mode().IsRegular() || os.SameFile(source, target)) {
-		return fmt.Errorf("invalid SQLite restore destination")
-	}
-	if target != nil && task.RestoreTargetPath != "" {
-		return fmt.Errorf("SQLite restore destination already exists")
-	}
 	if _, err := VerifySQLiteIntegrity(ctx, artifactPath); err != nil {
 		return fmt.Errorf("validate SQLite before restore: %w", err)
 	}
-	if target != nil {
-		// 由 SQLite 对原库加锁并管理 WAL，禁止直接截断文件或删除关联日志。
-		if err := sqliteSnapshot(ctx, artifactPath, dbPath); err != nil {
+	root, err := openRestoreRoot(filepath.Dir(dest), true)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	name := filepath.Base(dest)
+	target, err := root.Lstat(name)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		if err := restoreNewSQLite(ctx, artifactPath, source, root, name); err != nil {
 			return err
 		}
-	} else if err := restoreNewSQLite(ctx, artifactPath, dbPath); err != nil {
-		return err
+	case err != nil:
+		return fmt.Errorf("stat SQLite destination: %w", err)
+	case task.RestoreTargetPath != "":
+		return fmt.Errorf("SQLite restore destination already exists")
+	case !target.Mode().IsRegular() || os.SameFile(source, target):
+		return fmt.Errorf("invalid SQLite restore destination")
+	default:
+		// 仅原库允许原位写入，由 SQLite 加锁并管理 WAL。
+		if err := sqliteSnapshot(ctx, artifactPath, original); err != nil {
+			return err
+		}
 	}
 	writer.WriteLine("SQLite 数据库已恢复")
 	return nil
 }
 
-// ValidateNewSQLitePath 校验本机并排恢复的独立文件路径。最终发布仍通过 Link 防止竞争覆盖。
-func ValidateNewSQLitePath(original, destination string) error {
-	if !filepath.IsAbs(destination) || filepath.Clean(destination) != destination || strings.ContainsRune(destination, 0) {
-		return fmt.Errorf("expected an absolute SQLite filename")
+// ValidateNewSQLitePath 在入队前检查目标，不创建目录。实际发布再次检查并以硬链接防止覆盖。
+func ValidateNewSQLitePath(original, destination string) (err error) {
+	name := filepath.Base(destination)
+	if filepath.Clean(destination) != destination || !filepath.IsLocal(name) || name == "." || ValidateRestoreDirectory(destination) != nil {
+		return errors.New("expected an absolute SQLite filename")
 	}
 	origin, err := filepath.Abs(strings.TrimSpace(original))
 	if err != nil {
@@ -109,60 +119,79 @@ func ValidateNewSQLitePath(original, destination string) error {
 	}
 	for _, suffix := range []string{"", "-shm", "-wal", "-journal"} {
 		if destination == origin+suffix {
-			return fmt.Errorf("SQLite destination conflicts with the original database")
-		}
-		// 不占用其他数据库的日志文件名，包含通过不同目录别名指回原库的情况。
-		if suffix != "" && strings.HasSuffix(strings.ToLower(destination), suffix) {
-			base := destination[:len(destination)-len(suffix)]
-			if info, err := os.Stat(base); err == nil {
-				if info.Mode().IsRegular() {
-					return fmt.Errorf("SQLite destination is reserved for an existing database")
-				}
-			} else if !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
+			return errors.New("SQLite destination conflicts with the original database")
 		}
 	}
-	return checkVacantSQLitePath(destination)
+	root, err := openRestoreRoot(filepath.Dir(destination), false)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	return checkVacantSQLitePath(root, name)
 }
 
-// 提交恢复请求前检查一次，发布前再次检查，避免新库沿用残留的日志或共享内存。
-func checkVacantSQLitePath(destination string) error {
+func checkVacantSQLitePath(root *os.Root, name string) error {
 	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
-		if _, err := os.Lstat(destination + suffix); err == nil {
+		if _, err := root.Lstat(name + suffix); err == nil {
 			if suffix == "" {
-				return fmt.Errorf("SQLite restore destination already exists")
+				return errors.New("SQLite restore destination already exists")
 			}
 			return fmt.Errorf("SQLite destination has an existing %s file", suffix)
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
+		// 不占用其他数据库的日志文件名，包括通过不同目录别名指回原库的情况。
+		if suffix != "" && len(name) > len(suffix) && strings.HasSuffix(strings.ToLower(name), suffix) {
+			base := name[:len(name)-len(suffix)]
+			if _, err := root.Lstat(base); err == nil {
+				return errors.New("SQLite destination is reserved for an existing database")
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
 	}
 	return nil
 }
 
-// 新库先在同一目录写完并关闭，再以不覆盖已有文件的方式发布。
-func restoreNewSQLite(ctx context.Context, source, destination string) (err error) {
-	dir := filepath.Dir(destination)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+// 已验证的独立快照无需再让 SQLite 按用户提供的路径打开新库。
+// 复制、同步、关闭后再发布，目标和临时文件始终由同一个目录句柄管理。
+func restoreNewSQLite(ctx context.Context, source string, info os.FileInfo, root *os.Root, name string) (err error) {
+	if err := checkVacantSQLitePath(root, name); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".backupx-sqlite-*")
+	input, err := os.Open(source)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, os.Remove(tmp.Name())) }()
-	if err := tmp.Close(); err != nil {
+	defer func() { err = errors.Join(err, input.Close()) }()
+	current, err := input.Stat()
+	if err != nil {
 		return err
 	}
-	if err := sqliteSnapshot(ctx, source, tmp.Name()); err != nil {
+	if !os.SameFile(info, current) || info.Size() != current.Size() || !info.ModTime().Equal(current.ModTime()) {
+		return errors.New("SQLite artifact changed after validation")
+	}
+	tempName := ".backupx-sqlite-" + rand.Text()
+	tmp, err := root.OpenFile(tempName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
 		return err
 	}
-	if err := checkVacantSQLitePath(destination); err != nil {
+	defer func() { err = errors.Join(err, root.Remove(tempName)) }()
+	n, copyErr := io.Copy(tmp, archiveReader{ctx, input})
+	if copyErr == nil && n != info.Size() {
+		copyErr = errors.New("SQLite artifact size changed during restore")
+	}
+	if copyErr == nil {
+		copyErr = tmp.Sync()
+	}
+	if err := errors.Join(copyErr, tmp.Close(), ctx.Err()); err != nil {
 		return err
 	}
-	if err := ctx.Err(); err != nil {
+	if err := checkVacantSQLitePath(root, name); err != nil {
 		return err
 	}
-	return os.Link(tmp.Name(), destination)
+	return root.Link(tempName, name)
 }

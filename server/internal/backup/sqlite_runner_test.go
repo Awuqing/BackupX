@@ -238,3 +238,42 @@ func TestSQLiteRunnerMultiStepAndCleanup(t *testing.T) {
 		t.Fatalf("last row size=%d: %v", size, err)
 	}
 }
+
+func TestSQLiteParallelRestoreUsesExclusiveDestination(t *testing.T) {
+	dir := t.TempDir()
+	original := filepath.Join(dir, "original.db")
+	destination := filepath.Join(dir, "copies", "数据 #1.db")
+	db := sqliteFixture(t, original)
+	execSQLite(t, db, "CREATE TABLE entries(value TEXT); INSERT INTO entries(rowid,value) VALUES (42,'snapshot')")
+	task := TaskSpec{Name: "parallel", TempDir: dir, Database: DatabaseSpec{Path: original}, RestoreTargetPath: destination}
+	runner := NewSQLiteRunner()
+	artifact, err := runner.Run(t.Context(), task, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	execSQLite(t, db, "UPDATE entries SET value='live'")
+	for _, invalid := range []string{dir, "relative.db", dir + "/copies/../new.db", original, original + "-wal"} {
+		if err := ValidateNewSQLitePath(original, invalid); err == nil {
+			t.Fatalf("accepted invalid SQLite path %q", invalid)
+		}
+	}
+	if err := ValidateNewSQLitePath(original, destination); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Dir(destination)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("preflight modified filesystem: %v", err)
+	}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { results <- runner.Restore(t.Context(), task, artifact.ArtifactPath, NopLogWriter{}) }()
+	}
+	first, second := <-results, <-results
+	if (first == nil) == (second == nil) {
+		t.Fatalf("expected exactly one restore, got %v and %v", first, second)
+	}
+	expectSQLiteRow(t, destination, "snapshot")
+	expectSQLiteRow(t, original, "live")
+	if files, err := filepath.Glob(filepath.Join(filepath.Dir(destination), ".backupx-sqlite-*")); err != nil || len(files) > 0 {
+		t.Fatalf("temporary copies: %v, %v", files, err)
+	}
+}
