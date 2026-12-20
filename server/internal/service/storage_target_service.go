@@ -247,24 +247,19 @@ func (s *StorageTargetService) ToggleStar(ctx context.Context, id uint) (*Storag
 }
 
 func (s *StorageTargetService) TestConnection(ctx context.Context, input StorageTargetTestInput) error {
-	item, err := s.buildStorageTargetForTest(ctx, input)
+	item, configMap, err := s.storageTestConfig(ctx, input)
 	if err != nil {
 		return err
 	}
-	configMap, err := s.decryptTargetConfig(item)
-	if err != nil {
-		return apperror.Internal("STORAGE_TARGET_DECRYPT_FAILED", "无法解密存储目标配置", err)
-	}
-	provider, err := s.registry.Create(ctx, storage.ParseProviderType(item.Type), configMap)
-	if err != nil {
-		return apperror.BadRequest("STORAGE_TARGET_INVALID_CONFIG", sanitizeMessage(err.Error()), err)
-	}
 	now := time.Now().UTC()
-	testErr := storage.RedactError(provider.TestConnection(ctx))
+	testErr := s.probeStorage(ctx, item.Type, configMap)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	item.LastTestedAt = &now
 	if testErr != nil {
 		item.LastTestStatus = "failed"
-		item.LastTestMessage = testErr.Error()
+		item.LastTestMessage = storage.TestMessage("failed", testErr.Error())
 	} else {
 		item.LastTestStatus = "success"
 		item.LastTestMessage = "连接成功"
@@ -406,15 +401,11 @@ func (s *StorageTargetService) runHealthCheckOnce(ctx context.Context, dispatche
 		if err := s.cipher.DecryptJSON(target.ConfigCiphertext, &configMap); err != nil {
 			continue
 		}
-		provider, err := s.registry.Create(ctx, storage.ParseProviderType(target.Type), configMap)
 		now := time.Now().UTC()
-		if err != nil {
-			if s.applyHealthResult(ctx, &target, now, false, err.Error()) {
-				s.notifyUnhealthyTransition(ctx, dispatcher, mu, notified, &target, target.LastTestMessage)
-			}
-			continue
+		testErr := s.probeStorage(ctx, target.Type, configMap)
+		if ctx.Err() != nil {
+			return
 		}
-		testErr := storage.RedactError(provider.TestConnection(ctx))
 		if testErr != nil {
 			if s.applyHealthResult(ctx, &target, now, false, testErr.Error()) {
 				s.notifyUnhealthyTransition(ctx, dispatcher, mu, notified, &target, target.LastTestMessage)
@@ -573,26 +564,45 @@ func (s *StorageTargetService) GoogleDriveProfile(ctx context.Context, id uint) 
 	return map[string]any{"email": userInfo.Email, "name": userInfo.Name, "picture": userInfo.Picture}, nil
 }
 
-func (s *StorageTargetService) buildStorageTargetForTest(ctx context.Context, input StorageTargetTestInput) (*model.StorageTarget, error) {
-	if input.TargetID == nil {
-		return s.buildStorageTarget(ctx, nil, input.Payload)
+func (s *StorageTargetService) storageTestConfig(ctx context.Context, input StorageTargetTestInput) (*model.StorageTarget, map[string]any, error) {
+	var existing *model.StorageTarget
+	if input.TargetID != nil {
+		var err error
+		existing, err = s.targets.FindByID(ctx, *input.TargetID)
+		if err != nil {
+			return nil, nil, apperror.Internal("STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
+		}
+		if existing == nil {
+			return nil, nil, apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", nil)
+		}
+		if input.Payload.Type == "" && input.Payload.Name == "" && input.Payload.Config == nil {
+			config, err := s.decryptTargetConfig(existing)
+			if err != nil {
+				return nil, nil, apperror.Internal("STORAGE_TARGET_DECRYPT_FAILED", "无法解密存储目标配置", err)
+			}
+			return existing, config, nil
+		}
 	}
-	existing, err := s.targets.FindByID(ctx, *input.TargetID)
+	// 草稿只在内存中合并配置，不保存测试状态，也不额外创建一次客户端。
+	config, _, err := s.prepareConfig(existing, input.Payload)
 	if err != nil {
-		return nil, apperror.Internal("STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
+		return nil, nil, err
 	}
-	if existing == nil {
-		return nil, apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", fmt.Errorf("storage target %d not found", *input.TargetID))
+	return &model.StorageTarget{Type: input.Payload.Type}, config, nil
+}
+
+func (s *StorageTargetService) probeStorage(ctx context.Context, kind string, config map[string]any) error {
+	probe, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	provider, err := s.registry.Create(probe, storage.ParseProviderType(kind), config)
+	if err != nil {
+		return err
 	}
-	if strings.TrimSpace(input.Payload.Type) == "" && strings.TrimSpace(input.Payload.Name) == "" && len(input.Payload.Config) == 0 {
-		return existing, nil
-	}
-	// 草稿测试只复用原有的掩码配置，不保存测试状态。
-	return s.buildStorageTarget(ctx, existing, input.Payload)
+	return errors.Join(storage.RedactError(provider.TestConnection(probe)), storage.CloseProvider(ctx, provider))
 }
 
 func (s *StorageTargetService) buildStorageTarget(ctx context.Context, existing *model.StorageTarget, input StorageTargetUpsertInput) (*model.StorageTarget, error) {
-	configMap, changed, err := s.prepareConfig(ctx, existing, input)
+	configMap, changed, err := s.prepareConfig(existing, input)
 	if err != nil {
 		return nil, err
 	}
@@ -601,6 +611,13 @@ func (s *StorageTargetService) buildStorageTarget(ctx context.Context, existing 
 		// 改名、停用和修改备注不改变连接身份，保留在途备份核对的配置版本。
 		ciphertext = existing.ConfigCiphertext
 	} else {
+		provider, err := s.registry.Create(ctx, storage.ParseProviderType(input.Type), configMap)
+		if err != nil {
+			return nil, apperror.BadRequest("STORAGE_TARGET_INVALID_CONFIG", err.Error(), err)
+		}
+		if err := storage.CloseProvider(ctx, provider); err != nil {
+			return nil, apperror.Internal("STORAGE_TARGET_CLOSE_FAILED", "无法释放存储连接", err)
+		}
 		ciphertext, err = s.cipher.EncryptJSON(configMap)
 		if err != nil {
 			return nil, apperror.Internal("STORAGE_TARGET_ENCRYPT_FAILED", "无法保存存储目标配置", err)
@@ -632,7 +649,7 @@ func (s *StorageTargetService) buildStorageTarget(ctx context.Context, existing 
 	return item, nil
 }
 
-func (s *StorageTargetService) prepareConfig(ctx context.Context, existing *model.StorageTarget, input StorageTargetUpsertInput) (map[string]any, bool, error) {
+func (s *StorageTargetService) prepareConfig(existing *model.StorageTarget, input StorageTargetUpsertInput) (map[string]any, bool, error) {
 	if err := s.validateType(input.Type); err != nil {
 		return nil, false, err
 	}
@@ -654,15 +671,7 @@ func (s *StorageTargetService) prepareConfig(ctx context.Context, existing *mode
 	if err != nil {
 		return nil, false, err
 	}
-	changed := !reflect.DeepEqual(configMap, previous)
-	if existing != nil && !changed {
-		// 仅更新元数据时无需连接服务，目标离线也能停用。
-		return configMap, false, nil
-	}
-	if _, err := s.registry.Create(ctx, storage.ParseProviderType(input.Type), configMap); err != nil {
-		return nil, false, apperror.BadRequest("STORAGE_TARGET_INVALID_CONFIG", sanitizeMessage(err.Error()), err)
-	}
-	return configMap, changed, nil
+	return configMap, !reflect.DeepEqual(configMap, previous), nil
 }
 
 func (s *StorageTargetService) decryptTargetConfig(item *model.StorageTarget) (map[string]any, error) {

@@ -328,3 +328,58 @@ func TestStorageHealthAndManualTestsDoNotEchoRemoteErrors(t *testing.T) {
 		}
 	}
 }
+
+type countedProbeFactory struct {
+	storageRclone.LocalDiskFactory
+	opened, checked, closed int
+	fail                    bool
+}
+type countedProbe struct {
+	storage.StorageProvider
+	factory *countedProbeFactory
+}
+
+func (f *countedProbeFactory) New(context.Context, map[string]any) (storage.StorageProvider, error) {
+	f.opened++
+	if f.fail {
+		return nil, fmt.Errorf("connection failed private-marker")
+	}
+	return &countedProbe{factory: f}, nil
+}
+func (p *countedProbe) TestConnection(ctx context.Context) error {
+	if _, ok := ctx.Deadline(); !ok {
+		return fmt.Errorf("probe missing deadline")
+	}
+	p.factory.checked++
+	return nil
+}
+func (p *countedProbe) Shutdown(context.Context) error { p.factory.closed++; return nil }
+
+func TestDraftTestOnlyOpensOneConnectionAndClosesIt(t *testing.T) {
+	svc, _, _, _, _, _ := newAgentServicePoolTestHarness(t)
+	factory := &countedProbeFactory{}
+	s := NewStorageTargetService(svc.storageRepo, nil, storage.NewRegistry(factory), svc.cipher)
+	ctx := t.Context()
+	id := uint(1)
+	p := StorageTargetUpsertInput{Name: "disk", Type: "local_disk", Config: map[string]any{"basePath": t.TempDir()}}
+	if err := s.TestConnection(ctx, StorageTargetTestInput{TargetID: &id, Payload: p}); err != nil {
+		t.Fatal(err)
+	}
+	if factory.opened != 1 || factory.checked != 1 || factory.closed != 1 {
+		t.Fatal("draft test leaked or opened additional clients")
+	}
+	if _, err := s.Update(ctx, id, p); err != nil {
+		t.Fatal(err)
+	}
+	if factory.opened != 2 || factory.checked != 1 || factory.closed != 2 {
+		t.Fatal("save leaked a connection or forced a write test")
+	}
+	factory.fail = true
+	if err := s.TestConnection(ctx, StorageTargetTestInput{TargetID: &id}); err == nil || strings.Contains(err.Error(), "private-marker") {
+		t.Fatal("provider error was ignored or leaked")
+	}
+	got, err := s.Get(ctx, id)
+	if err != nil || got.LastTestStatus != "failed" || got.LastTestedAt == nil || strings.Contains(got.LastTestMessage, "private-marker") {
+		t.Fatal("client initialization failure not recorded safely")
+	}
+}
