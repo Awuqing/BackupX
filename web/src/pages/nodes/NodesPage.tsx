@@ -14,6 +14,7 @@ import { resolveErrorMessage } from '../../utils/error'
 import { formatDateTime } from '../../utils/format'
 import type { UserInfo } from '../../services/auth'
 import i18n from '../../i18n'
+import { RotateNodeTokenDialog } from './RotateNodeTokenDialog'
 import { AgentInstallWizard } from './AgentInstallWizard'
 import { EditNodeModal, NodeActions } from './NodeActions'
 import { filterNodes, nodeHealth, nodeLabels } from './node-filters'
@@ -70,6 +71,7 @@ export default function NodesPage() {
   const [error, setError] = useState('')
   const active = useRef<AbortController>()
   const manageable = canManageNodes(useAuthStore((state) => state.user))
+  const [rotateNode, setRotateNode] = useState<NodeSummary>()
   const [editNode, setEditNode] = useState<NodeSummary>()
   const [wizardVisible, setWizardVisible] = useState(false)
   const [wizardFixedNode, setWizardFixedNode] = useState<{ id: number; name: string }>()
@@ -255,6 +257,7 @@ export default function NodesPage() {
               node={node}
               onEdit={() => setEditNode(node)}
               onInstall={() => openWizard(node)}
+              onRotate={() => setRotateNode(node)}
               onDeleted={() => {
                 if (direct) filter('nodeId')
                 void fetchNodes()
@@ -355,6 +358,9 @@ export default function NodesPage() {
                 void fetchNodes()
               }}
             />
+          )}
+          {rotateNode && (
+            <RotateNodeTokenDialog node={rotateNode} close={() => setRotateNode(undefined)} />
           )}
           {wizardVisible && (
             <AgentInstallWizard

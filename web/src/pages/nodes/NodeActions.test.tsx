@@ -1,6 +1,6 @@
 import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { afterEach, it, vi, expect } from 'vitest'
-import { Modal } from '@arco-design/web-react'
+import { RotateNodeTokenDialog } from './RotateNodeTokenDialog'
 import '../../i18n'
 import type { NodeSummary } from '../../types/nodes'
 import { updateNode, rotateNodeToken, deleteNode } from '../../services/nodes'
@@ -46,13 +46,19 @@ it('validates node edits and keeps unsaved fields on failure', async () => {
   expect(input).toHaveValue(' East 02 ')
 })
 it('asks for confirmation before rotating a token', async () => {
-  const confirm = vi
-    .spyOn(Modal, 'confirm')
-    .mockImplementation(() => ({}) as ReturnType<typeof Modal.confirm>)
-  render(<NodeActions node={node} onEdit={vi.fn()} onInstall={vi.fn()} onDeleted={vi.fn()} />)
+  const confirm = vi.fn()
+  render(
+    <NodeActions
+      node={node}
+      onRotate={confirm}
+      onEdit={vi.fn()}
+      onInstall={vi.fn()}
+      onDeleted={vi.fn()}
+    />,
+  )
   fireEvent.click(screen.getByRole('button', { name: 'East 更多操作' }))
   fireEvent.click(await screen.findByText('轮换令牌'))
-  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: '轮换 East 的令牌' }))
+  expect(confirm).toHaveBeenCalledOnce()
   expect(rotateNodeToken).not.toHaveBeenCalled()
   expect(deleteNode).not.toHaveBeenCalled()
 })
@@ -62,6 +68,7 @@ it('only exposes editing on the local master', async () => {
       node={{ ...node, isLocal: true }}
       onEdit={vi.fn()}
       onInstall={vi.fn()}
+      onRotate={vi.fn()}
       onDeleted={vi.fn()}
     />,
   )
@@ -70,3 +77,36 @@ it('only exposes editing on the local master', async () => {
   expect(screen.queryByText('轮换令牌')).toBeNull()
   expect(screen.queryByText('删除')).toBeNull()
 })
+
+it('rotates with a grace period by default and keeps the new token private', async () => {
+  vi.mocked(rotateNodeToken).mockResolvedValueOnce({
+    newToken: 'synthetic-new',
+    previousRevoked: false,
+  })
+  const close = vi.fn()
+  render(<RotateNodeTokenDialog node={node} close={close} />)
+  expect(screen.getByText(/24 小时/)).toBeInTheDocument()
+  expect(rotateNodeToken).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '轮换令牌' }))
+  expect(await screen.findByText('新令牌')).toBeInTheDocument()
+  expect(rotateNodeToken).toHaveBeenCalledWith(7, false)
+  expect(document.body.innerHTML).not.toContain('synthetic-new')
+  fireEvent.click(screen.getByText('显示'))
+  expect(screen.getByRole('textbox')).toHaveValue('synthetic-new')
+  fireEvent.click(screen.getByText('已保存，关闭'))
+  expect(close).toHaveBeenCalledOnce()
+})
+
+it.each([true, undefined])(
+  'does not assume immediate revocation without confirmation (%s)',
+  async (previousRevoked) => {
+    vi.mocked(rotateNodeToken).mockResolvedValueOnce({ newToken: 'synthetic-new', previousRevoked })
+    render(<RotateNodeTokenDialog node={node} close={vi.fn()} />)
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(rotateNodeToken).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '立即轮换并撤销' }))
+    expect(await screen.findByText('新令牌')).toBeInTheDocument()
+    expect(rotateNodeToken).toHaveBeenCalledWith(7, true)
+    expect(screen.getByText(previousRevoked ? /旧令牌已失效/ : /服务端未确认/)).toBeInTheDocument()
+  },
+)

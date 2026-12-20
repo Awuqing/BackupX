@@ -61,9 +61,11 @@ export async function createInstallToken(nodeId: number, input: InstallTokenInpu
   return unwrapApiEnvelope(response.data)
 }
 
-export async function rotateNodeToken(nodeId: number) {
-  const response = await http.post<ApiEnvelope<{ newToken: string }>>(
+export async function rotateNodeToken(nodeId: number, revokePrevious: boolean) {
+  const response = await http.post<ApiEnvelope<{ newToken: string; previousRevoked?: boolean }>>(
     `/nodes/${nodeId}/rotate-token`,
+    undefined,
+    { params: { revokePrevious } },
   )
   return unwrapApiEnvelope(response.data)
 }

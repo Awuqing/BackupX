@@ -1,18 +1,9 @@
-import {
-  Button,
-  Dropdown,
-  Menu,
-  Modal,
-  Message,
-  Typography,
-  Input,
-  InputNumber,
-} from '@arco-design/web-react'
+import { Button, Dropdown, Menu, Modal, Message, Input, InputNumber } from '@arco-design/web-react'
 import { useState } from 'react'
 import { nodeNameError } from './node-names'
 import { useTranslation } from 'react-i18next'
 import { IconMore } from '../../components/icons'
-import { updateNode, deleteNode, rotateNodeToken } from '../../services/nodes'
+import { updateNode, deleteNode } from '../../services/nodes'
 import type { NodeSummary } from '../../types/nodes'
 import { resolveErrorMessage } from '../../utils/error'
 
@@ -20,38 +11,13 @@ interface ActionProps {
   node: NodeSummary
   onEdit: () => void
   onInstall: () => void
+  onRotate: () => void
   onDeleted: () => void
 }
 
-export function NodeActions({ node, onEdit, onInstall, onDeleted }: ActionProps) {
+export function NodeActions({ node, onEdit, onInstall, onRotate, onDeleted }: ActionProps) {
   const { t } = useTranslation()
   const name = node.name
-  function confirmRotation() {
-    Modal.confirm({
-      title: t('nodes.rotateConfirm', { name }),
-      content: t('nodes.rotateHint'),
-      okText: t('nodes.rotate'),
-      cancelText: t('common.cancel'),
-      onOk: async () => {
-        try {
-          const { newToken } = await rotateNodeToken(node.id)
-          Modal.success({
-            title: t('nodes.rotated'),
-            content: (
-              <div className="bx-stack">
-                <span>{t('nodes.rotateHint')}</span>
-                <Typography.Text code copyable style={{ wordBreak: 'break-all' }}>
-                  {newToken}
-                </Typography.Text>
-              </div>
-            ),
-          })
-        } catch (cause) {
-          Message.error(resolveErrorMessage(cause, t('nodes.rotateFail')))
-        }
-      },
-    })
-  }
   function confirmDelete() {
     Modal.confirm({
       title: t('nodes.deleteTitle', { name }),
@@ -84,7 +50,7 @@ export function NodeActions({ node, onEdit, onInstall, onDeleted }: ActionProps)
             </Menu.Item>
           )}
           {!node.isLocal && (
-            <Menu.Item key="rotate" onClick={confirmRotation}>
+            <Menu.Item key="rotate" onClick={onRotate}>
               {t('nodes.rotate')}
             </Menu.Item>
           )}

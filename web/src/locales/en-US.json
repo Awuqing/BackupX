@@ -609,7 +609,16 @@
     "statusFilter": "Filter nodes",
     "max": "Limit {{count}}",
     "noAgent": "No heartbeat reported",
-    "partial": "Some command queues are unavailable. Node connection status is still shown."
+    "partial": "Some command queues are unavailable. Node connection status is still shown.",
+    "savedToken": "Saved, close",
+    "rotateImmediately": "Rotate and revoke",
+    "revoked": "Previous tokens are revoked. Update the Agent configuration and restart it.",
+    "noConfirmation": "Master did not confirm immediate revocation. Save the new token, then check the Master version and the status of previous tokens.",
+    "newToken": "New token",
+    "saveToken": "Available only here. Store it privately and keep terminal history and screenshots confidential.",
+    "linksExpire": "Rotation invalidates all previously issued installation links for this node.",
+    "immediate": "Revoke previous tokens now",
+    "immediateHint": "The next request with an old token will fail. Running jobs may be interrupted. Requests already accepted can still complete."
   },
   "search": {
     "title": "Global search",

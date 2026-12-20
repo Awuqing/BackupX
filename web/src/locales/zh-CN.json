@@ -609,7 +609,16 @@
     "statusFilter": "节点筛选",
     "max": "并发上限 {{count}}",
     "noAgent": "尚未上报心跳",
-    "partial": "部分节点的队列数据不可用，仍可查看节点连接状态。"
+    "partial": "部分节点的队列数据不可用，仍可查看节点连接状态。",
+    "savedToken": "已保存，关闭",
+    "rotateImmediately": "立即轮换并撤销",
+    "revoked": "旧令牌已失效。请用新令牌更新 Agent 配置并重启。",
+    "noConfirmation": "服务端未确认立即撤销。请先保存新令牌，再核对 Master 版本和旧令牌状态。",
+    "newToken": "新令牌",
+    "saveToken": "仅在此处提供一次。请安全保存，避免分享终端历史和截图。",
+    "linksExpire": "轮换后，之前签发的安装链接立即失效。",
+    "immediate": "立即撤销旧令牌",
+    "immediateHint": "旧令牌下次认证将失败，可能中断正在运行的任务。已开始的请求不会自动撤回。"
   },
   "search": {
     "title": "全局搜索",
