@@ -15,6 +15,13 @@ import (
 var version = "dev"
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "archive-conflicts" {
+		if err := runArchiveConflicts(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "otp-channels" {
 		if err := runOTPChannels(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
