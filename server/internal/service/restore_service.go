@@ -519,6 +519,7 @@ func (s *RestoreService) restoreChain(ctx context.Context, chain []model.BackupR
 		if err != nil {
 			return err
 		}
+		defer closeExecutionStorage(ctx, provider, logger)
 		logger.Infof("读取 CDC 仓库快照：%s", record.StoragePath)
 		return backup.NewRepositoryStore(s.cipher.Key()).Restore(ctx, provider, record.StoragePath, record.Checksum, spec, logger)
 	}
@@ -1110,5 +1111,6 @@ func (s *RestoreService) downloadRestoreArtifact(ctx context.Context, record *mo
 		return "", err
 	}
 
+	defer closeExecutionStorage(ctx, provider, logger)
 	return downloadPreparedArtifact(ctx, provider, s.cipher, record, parentTempDir, logger)
 }

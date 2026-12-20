@@ -166,6 +166,7 @@ func TestRestoreServiceStart_LocalNodeExecutesInline(t *testing.T) {
 	}
 
 	// 用同步 async 让测试可等待
+	clients := trackLocalProviders(h.service.storageRegistry)
 	done := make(chan struct{})
 	h.service.async = func(job func(context.Context)) bool {
 		go func() {
@@ -186,6 +187,7 @@ func TestRestoreServiceStart_LocalNodeExecutesInline(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatalf("restore did not complete in time")
 	}
+	clients.checkReleased(t, 1)
 
 	final, err := h.service.Get(ctx, detail.ID)
 	if err != nil {
