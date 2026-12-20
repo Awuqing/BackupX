@@ -151,10 +151,11 @@ export function BackupTaskFormDrawer({
   const keepsPassword = initialValue && storedPassword && sameDatabaseLogin(initialValue, draft)
 
   useEffect(() => {
+    const nextRevision = editorRevision.current + 1
     setQuickCreateLoading(false)
     setQuickCreateVisible(false)
     return () => {
-      editorRevision.current++
+      editorRevision.current = nextRevision
     }
   }, [visible, initialValue?.id])
 
