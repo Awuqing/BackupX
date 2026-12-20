@@ -126,3 +126,59 @@ func TestInstallerMissingPrivateCAStopsBeforeDownload(t *testing.T) {
 		t.Fatal("missing CA not detected")
 	}
 }
+
+func TestInstallerStatusPassesCredentialsOnlyViaStdin(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("POSIX sh unavailable")
+	}
+	grep, err := exec.LookPath("grep")
+	if err != nil {
+		t.Skip("grep unavailable")
+	}
+	for _, client := range []string{"curl", "wget"} {
+		t.Run(client, func(t *testing.T) {
+			ctx := testCtx
+			if client == "curl" {
+				ctx.ProxyURL = "socks5h://127.0.0.1:1080"
+				ctx.CACertFile = "/etc/fixture.pem"
+			}
+			script, err := RenderScript(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			helpers, _, ok := strings.Cut(script, "# 1. 前置检查")
+			if !ok {
+				t.Fatal("missing template preflight")
+			}
+			root := t.TempDir()
+			cmd := exec.Command(sh, "-s")
+			cmd.Dir = root
+			cmd.Env = []string{"PATH=" + root, "GREP=" + grep}
+			cmd.Stdin = strings.NewReader(helpers + `
+grep() { "$GREP" "$@"; }
+` + client + `() {
+    case "$*" in *"$AGENT_TOKEN"*) return 1;; esac
+    read -r line || return 1
+    case "$1" in
+        -q)
+            [ "$line" = "X-Agent-Token: $AGENT_TOKEN" ] || return 1
+            [ "$*" = "-q -fsS --max-time 5 --proxy $PROXY_URL --cacert $CA_CERT_FILE -H @- $MASTER_URL/api/v1/agent/self" ] || return 1
+            ;;
+        --config=/dev/stdin)
+            [ "$line" = "header = X-Agent-Token: $AGENT_TOKEN" ] || return 1
+            [ "$*" = "--config=/dev/stdin -q -T 5 --max-redirect=0 -O - $MASTER_URL/api/v1/agent/self" ] || return 1
+            ;;
+        *) return 1 ;;
+    esac
+    printf '%s' '{"status":"online"}'
+}
+agent_is_online
+`)
+			output, err := cmd.CombinedOutput()
+			if err != nil || strings.Contains(string(output), ctx.AgentToken) {
+				t.Fatalf("private status check failed: %v", err)
+			}
+		})
+	}
+}

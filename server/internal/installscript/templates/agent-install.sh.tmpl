@@ -37,18 +37,20 @@ download_file() {
 }
 
 agent_is_online() {
+    # 从标准输入传入认证头，避免长期令牌出现在进程参数里。探活不跟随重定向。
     if command -v curl >/dev/null 2>&1; then
-        if [ -n "$PROXY_URL" ] && [ -n "$CA_CERT_FILE" ]; then
-            response=$(curl -fsS --max-time 5 --proxy "$PROXY_URL" --cacert "$CA_CERT_FILE" -H "X-Agent-Token: ${AGENT_TOKEN}" "${MASTER_URL}/api/v1/agent/self" 2>/dev/null) || return 1
-        elif [ -n "$PROXY_URL" ]; then
-            response=$(curl -fsS --max-time 5 --proxy "$PROXY_URL" -H "X-Agent-Token: ${AGENT_TOKEN}" "${MASTER_URL}/api/v1/agent/self" 2>/dev/null) || return 1
-        elif [ -n "$CA_CERT_FILE" ]; then
-            response=$(curl -fsS --max-time 5 --cacert "$CA_CERT_FILE" -H "X-Agent-Token: ${AGENT_TOKEN}" "${MASTER_URL}/api/v1/agent/self" 2>/dev/null) || return 1
-        else
-            response=$(curl -fsS --max-time 5 -H "X-Agent-Token: ${AGENT_TOKEN}" "${MASTER_URL}/api/v1/agent/self" 2>/dev/null) || return 1
+        set -- -q -fsS --max-time 5
+        if [ -n "$PROXY_URL" ]; then
+            set -- "$@" --proxy "$PROXY_URL"
         fi
+        if [ -n "$CA_CERT_FILE" ]; then
+            set -- "$@" --cacert "$CA_CERT_FILE"
+        fi
+        response=$(printf '%s\n' "X-Agent-Token: ${AGENT_TOKEN}" |
+            curl "$@" -H @- "${MASTER_URL}/api/v1/agent/self" 2>/dev/null) || return 1
     else
-        response=$(wget -q -T 5 --max-redirect=0 -O - --header="X-Agent-Token: ${AGENT_TOKEN}" "${MASTER_URL}/api/v1/agent/self" 2>/dev/null) || return 1
+        response=$(printf 'header = %s\n' "X-Agent-Token: ${AGENT_TOKEN}" |
+            wget --config=/dev/stdin -q -T 5 --max-redirect=0 -O - "${MASTER_URL}/api/v1/agent/self" 2>/dev/null) || return 1
     fi
     printf '%s' "$response" | grep -q '"status":"online"'
 }
