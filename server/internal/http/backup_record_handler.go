@@ -91,6 +91,14 @@ func (h *BackupRecordHandler) Page(c *gin.Context) {
 		}
 		filter.Locked = &locked
 	}
+	if raw := c.Query("partial"); raw != "" {
+		partial, err := strconv.ParseBool(raw)
+		if err != nil || (partial && filter.Status != "" && filter.Status != model.BackupRecordStatusSuccess) {
+			invalid("partial 必须为布尔值，部分写入仅适用于成功记录")
+			return
+		}
+		filter.PartialOnly = partial
+	}
 	filter.Query = strings.TrimSpace(c.Query("q"))
 	if len([]rune(filter.Query)) > 128 {
 		invalid("关键词不能超过 128 个字符")

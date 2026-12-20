@@ -423,12 +423,12 @@ func TestBackupRecordPageValidationAndLegacyResponse(t *testing.T) {
 	if rec := request("/page", false); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous request: %d", rec.Code)
 	}
-	for _, query := range []string{"page=0", "page=x", "pageSize=101", "pageSize=-1", "taskId=0", "storageTargetId=x", "status=bogus", "locked=maybe", "backupKind=unknown", "dateFrom=2026-12-20T00:00:00Z&dateTo=2026-12-19T00:00:00Z"} {
+	for _, query := range []string{"page=0", "page=x", "pageSize=101", "pageSize=-1", "taskId=0", "storageTargetId=x", "status=bogus", "locked=maybe", "partial=maybe", "partial=true&status=running", "partial=true&status=failed", "backupKind=unknown", "dateFrom=2026-12-20T00:00:00Z&dateTo=2026-12-19T00:00:00Z"} {
 		if rec := request("/page?"+query, true); rec.Code != http.StatusBadRequest {
 			t.Fatalf("%s: %d %s", query, rec.Code, rec.Body.String())
 		}
 	}
-	rec := request("/page?status=success&locked=false&backupKind=full&storageTargetId=2&q=test", true)
+	rec := request("/page?status=success&locked=false&partial=true&backupKind=full&storageTargetId=2&q=test", true)
 	var result struct{ Data service.BackupRecordPage }
 	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != http.StatusOK || result.Data.Page != 1 || result.Data.PageSize != 20 || result.Data.Items == nil || result.Data.Counts == nil {
 		t.Fatalf("unexpected page: %v %s", err, rec.Body.String())
