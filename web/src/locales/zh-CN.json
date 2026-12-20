@@ -1773,6 +1773,10 @@
     "reloadError": "存储列表刷新失败，请重试。",
     "edit": "返回修改",
     "revoke": "撤销链接并返回修改",
-    "refresh": "关闭并刷新存储列表"
+    "refresh": "关闭并刷新存储列表",
+    "invalidLink": "未能获取有效的 Google 授权链接，请重试。",
+    "continue": "继续授权",
+    "preparing": "正在生成一次性授权链接…",
+    "required": "新目标和更换过 Client ID 的目标需先完成授权。确认后再打开 Google。"
   }
 }

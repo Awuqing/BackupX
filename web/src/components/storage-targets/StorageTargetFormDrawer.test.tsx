@@ -1,10 +1,16 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import '../../i18n'
+import { startGoogleDriveAuth, cancelGoogleDriveAuth } from '../../services/storage-targets'
 import { listRcloneBackends } from '../../services/rclone'
 import { StorageTargetFormDrawer } from './StorageTargetFormDrawer'
 import type { StorageTargetDetail, StorageTester } from '../../types/storage-targets'
 
+vi.mock('../../services/storage-targets', () => ({
+  startGoogleDriveAuth: vi.fn(),
+  cancelGoogleDriveAuth: vi.fn(),
+  getStorageTarget: vi.fn(),
+}))
 vi.mock('../../services/rclone', () => ({ listRcloneBackends: vi.fn(async () => []) }))
 afterEach(() => {
   cleanup()
@@ -19,7 +25,8 @@ function open(initialValue: StorageTargetDetail | null = null) {
     onCancel: vi.fn(),
     onSubmit: vi.fn(),
     onTest: vi.fn<StorageTester>(async () => ({ success: true, message: '已完成测试' })),
-    onGoogleDriveAuth: vi.fn(),
+    onDriveSaved: vi.fn(),
+    onDriveRefresh: vi.fn(),
   }
   render(<StorageTargetFormDrawer {...props} />)
   return props
@@ -225,4 +232,47 @@ it('searches option names and help without matching or losing entered values', a
   fireEvent.change(query, { target: { value: 'tcp' } })
   expect(screen.getByLabelText('port')).toBeVisible()
   expect(screen.queryByLabelText('pass')).toBeNull()
+})
+
+it('requires a new Google grant after a client ID change and retains edits on revocation', async () => {
+  const props = open({
+    id: 8,
+    name: 'drive',
+    type: 'google_drive',
+    enabled: false,
+    starred: false,
+    description: '',
+    lastTestStatus: 'unknown',
+    updatedAt: '2026-02-08T02:00:00Z',
+    quotaBytes: 512,
+    config: { clientId: '********', clientSecret: '********', refreshToken: '********' },
+    maskedFields: ['clientId', 'clientSecret', 'refreshToken'],
+  })
+  vi.mocked(startGoogleDriveAuth).mockResolvedValueOnce({
+    flowId: 'test',
+    expiresAt: new Date(Date.now() + 20000).toISOString(),
+    authUrl: 'https://accounts.google.com/o/oauth2/auth?state=abc',
+  })
+  vi.mocked(cancelGoogleDriveAuth).mockResolvedValueOnce({ cancelled: true })
+  expect(await screen.findByRole('button', { name: '重新授权 Google Drive' })).toBeVisible()
+  fireEvent.change(screen.getByLabelText('Client ID'), { target: { value: 'next' } })
+  expect(screen.queryByRole('button', { name: '保存' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '测试当前修改' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '继续授权' }))
+  expect(startGoogleDriveAuth).not.toHaveBeenCalled()
+  fireEvent.change(screen.getByLabelText('Client Secret'), { target: { value: 'temporary' } })
+  fireEvent.click(screen.getByRole('button', { name: '继续授权' }))
+  expect(await screen.findByRole('link', { name: /打开 Google/ })).toBeVisible()
+  expect(startGoogleDriveAuth).toHaveBeenCalledWith(
+    expect.objectContaining({
+      quotaBytes: 512,
+      enabled: false,
+      expectedUpdatedAt: '2026-02-08T02:00:00Z',
+    }),
+    8,
+    expect.any(AbortSignal),
+  )
+  fireEvent.click(screen.getByRole('button', { name: /撤销链接/ }))
+  expect(await screen.findByLabelText('Client ID')).toHaveValue('next')
+  expect(props.onSubmit).not.toHaveBeenCalled()
 })

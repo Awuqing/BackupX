@@ -31,7 +31,6 @@ import {
   createStorageTarget,
   deleteStorageTarget,
   getStorageTarget,
-  startGoogleDriveAuth,
   testSavedStorageTarget,
   testStorageTarget,
   toggleStorageTargetStar,
@@ -140,13 +139,9 @@ export function StorageTargetsPage() {
       }
     })
   }
-  async function handleGoogleDriveAuth(value: StorageTargetPayload, targetId?: number) {
-    try {
-      const result = await startGoogleDriveAuth(value, targetId)
-      window.open(result.authUrl, '_blank', 'noopener,noreferrer')
-    } catch (reason) {
-      Message.error(resolveErrorMessage(reason))
-    }
+  async function refreshAfterDrive() {
+    closeDrawer()
+    await refresh()
   }
 
   const columns = [
@@ -414,7 +409,11 @@ export function StorageTargetsPage() {
           onCancel={closeDrawer}
           onSubmit={handleSubmit}
           onTest={handleDraftTest}
-          onGoogleDriveAuth={handleGoogleDriveAuth}
+          onDriveSaved={async () => {
+            Message.success(t('drive.success'))
+            await refreshAfterDrive()
+          }}
+          onDriveRefresh={refreshAfterDrive}
         />
       )}
     </div>

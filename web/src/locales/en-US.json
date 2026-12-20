@@ -1773,6 +1773,10 @@
     "reloadError": "Storage could not be refreshed. Try again.",
     "edit": "Back to edit",
     "revoke": "Revoke link and edit",
-    "refresh": "Close and refresh storage"
+    "refresh": "Close and refresh storage",
+    "invalidLink": "Could not obtain a valid Google authorization link. Try again.",
+    "continue": "Continue to Google",
+    "preparing": "Preparing a single-use link…",
+    "required": "New targets and changed client IDs need authorization. Review the settings before opening Google."
   }
 }

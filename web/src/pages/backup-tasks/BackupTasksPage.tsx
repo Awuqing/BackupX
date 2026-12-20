@@ -66,7 +66,6 @@ import { listNodes } from '../../services/nodes'
 import {
   createStorageTarget,
   listStorageTargets,
-  startGoogleDriveAuth,
   testStorageTarget,
 } from '../../services/storage-targets'
 import type {
@@ -342,11 +341,6 @@ export function BackupTasksPage() {
     const result = await createStorageTarget(value)
     Message.success(t('storage.created'))
     return result
-  }
-
-  async function handleGoogleDriveAuth(value: StorageTargetPayload, targetId?: number) {
-    const result = await startGoogleDriveAuth(value, targetId)
-    window.open(result.authUrl, '_blank')
   }
 
   async function reloadStorageTargets() {
@@ -785,7 +779,6 @@ export function BackupTasksPage() {
         onSubmit={handleSubmit}
         onCreateStorageTarget={handleCreateStorageTarget}
         onTestStorageTarget={testStorageTarget}
-        onGoogleDriveAuth={handleGoogleDriveAuth}
         onStorageTargetCreated={reloadStorageTargets}
       />
 

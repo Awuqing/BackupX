@@ -67,7 +67,6 @@ interface BackupTaskFormDrawerProps {
   onSubmit: (value: BackupTaskPayload, taskId?: number) => Promise<void>
   onCreateStorageTarget?: (value: StorageTargetPayload) => Promise<StorageTargetDetail>
   onTestStorageTarget?: StorageTester
-  onGoogleDriveAuth?: (value: StorageTargetPayload, targetId?: number) => Promise<void>
   onStorageTargetCreated?: () => Promise<void>
 }
 
@@ -130,7 +129,6 @@ export function BackupTaskFormDrawer({
   onSubmit,
   onCreateStorageTarget,
   onTestStorageTarget,
-  onGoogleDriveAuth,
   onStorageTargetCreated,
 }: BackupTaskFormDrawerProps) {
   const [draft, setDraft] = useState<BackupTaskPayload>(createEmptyDraft())
@@ -970,7 +968,12 @@ export function BackupTaskFormDrawer({
           onCancel={() => setQuickCreateVisible(false)}
           onSubmit={handleQuickCreateSubmit}
           onTest={onTestStorageTarget}
-          onGoogleDriveAuth={onGoogleDriveAuth ?? (async () => {})}
+          onDriveSaved={applyCreatedTarget}
+          onDriveRefresh={async () => {
+            const revision = editorRevision.current
+            await onStorageTargetCreated?.()
+            if (revision === editorRevision.current) setQuickCreateVisible(false)
+          }}
         />
       )}
     </Drawer>
