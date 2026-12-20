@@ -50,5 +50,25 @@
   gap: 6px;
 }
 .bx-window-editor .bx-schedule-pair {
-  grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
+}
+
+.bx-window-index {
+  display: none;
+}
+@media (max-width: 480px) {
+  .bx-window-action {
+    display: none;
+  }
+  .bx-window-editor {
+    gap: 12px;
+  }
+}
+@media (max-width: 360px) {
+  .bx-window-label {
+    display: none;
+  }
+  .bx-window-index {
+    display: inline;
+  }
 }

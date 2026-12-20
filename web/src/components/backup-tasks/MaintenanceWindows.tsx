@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { WeekdayPicker } from '../CronInput/WeekdayPicker'
 import { mondayFirst } from '../CronInput/schedule-labels'
-import { IconPlus } from '../icons'
+import { IconDelete, IconPlus } from '../icons'
 import { WindowTimeline } from './WindowTimeline'
 import {
   formatWindows,
@@ -110,23 +110,43 @@ function WindowEditor({ value, onCancel, onChange }: Props & { onCancel: () => v
               type={i === index ? 'primary' : 'secondary'}
               status={windowError(item) ? 'danger' : 'default'}
               aria-pressed={i === index}
+              aria-label={t('windows.slot', { number: i + 1 })}
               onClick={() => setIndex(i)}
             >
-              {t('windows.slot', { number: i + 1 })}
+              <span className="bx-window-label">{t('windows.slot', { number: i + 1 })}</span>
+              <span className="bx-window-index">{i + 1}</span>
             </Button>
           ))}
           <Button
             size="small"
             type="outline"
             icon={<IconPlus />}
+            title={t('windows.add')}
+            aria-label={t('windows.add')}
             disabled={invalid}
             onClick={() => {
               setSlots([...slots, { days: mondayFirst, start: '', end: '' }])
               setIndex(slots.length)
             }}
           >
-            {t('windows.add')}
+            <span className="bx-window-action">{t('windows.add')}</span>
           </Button>
+          {slots.length > 1 && (
+            <Button
+              size="small"
+              type="text"
+              icon={<IconDelete />}
+              aria-label={t('windows.remove')}
+              title={t('windows.remove')}
+              status="danger"
+              onClick={() => {
+                setSlots(slots.filter((_, i) => i !== index))
+                setIndex(Math.max(0, index - 1))
+              }}
+            >
+              <span className="bx-window-action">{t('windows.remove')}</span>
+            </Button>
+          )}
         </div>
         <div className="bx-window-row">
           <div className="bx-window-options">
@@ -136,19 +156,6 @@ function WindowEditor({ value, onCancel, onChange }: Props & { onCancel: () => v
               </Button>
             ))}
           </div>
-          {slots.length > 1 && (
-            <Button
-              size="small"
-              type="text"
-              status="danger"
-              onClick={() => {
-                setSlots(slots.filter((_, i) => i !== index))
-                setIndex(Math.max(0, index - 1))
-              }}
-            >
-              {t('windows.remove')}
-            </Button>
-          )}
         </div>
         <WeekdayPicker allowEmpty days={slot.days} onChange={(days) => update({ days })} />
         <div className="bx-schedule-pair">
