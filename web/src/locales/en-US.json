@@ -1797,7 +1797,7 @@
     "primary": "Primary backup records",
     "additional": "Additional direct writes",
     "copies": "Replicas with a backup record",
-    "running": "Active copies and restores",
+    "running": "Active writes, copies and restores",
     "notice": "This removes the connection and saved credentials. Remote objects and local files remain.",
     "blocked": "This target is still in use. Disable it to stop new writes while keeping access to existing backups.",
     "replication": "Active replications",
@@ -1805,6 +1805,7 @@
     "history": "View copies whose backup records were removed ({{count}})",
     "reviewed": "I reviewed the copies and kept the details needed to access them.",
     "confirm": "Remove settings",
-    "unused": "No tasks or backups depend on this connection."
+    "unused": "No tasks or backups depend on this connection.",
+    "backup": "View running backups"
   }
 }

@@ -157,6 +157,9 @@ export function StorageRemovalDialog({ id, onClose, onDeleted }: Props) {
             )}
             {preview.runningCount > 0 && (
               <div className="bx-storage-remove-running">
+                <Link className="bx-link" to="/backup/records?status=running">
+                  {t('storageRemoval.backup')}
+                </Link>
                 <Link className="bx-link" to="/replication/records?status=running">
                   {t('storageRemoval.replication')}
                 </Link>

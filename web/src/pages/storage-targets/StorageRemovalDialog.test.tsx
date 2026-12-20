@@ -61,6 +61,10 @@ it('shows the correct record scopes for storage in use and never enables deletio
     'href',
     '/backup/tasks?storageTargetId=3',
   )
+  expect(screen.getByRole('link', { name: '查看运行中的备份' })).toHaveAttribute(
+    'href',
+    '/backup/records?status=running',
+  )
   expect(screen.getByRole('link', { name: '查看运行中的恢复' })).toHaveAttribute(
     'href',
     '/restore/records?status=running',
