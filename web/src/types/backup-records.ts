@@ -63,7 +63,17 @@ export interface StorageUploadResultItem {
   error?: string
 }
 
+export interface BackupSource {
+  type: string
+  sourcePaths?: string[]
+  dbName?: string
+  dbPath?: string
+  hanaKind?: 'full' | 'incremental' | 'differential' | 'log'
+}
+
 export interface BackupRecordDetail extends BackupRecordSummary {
+  source?: BackupSource
+  sourceInvalid?: boolean
   nodeId?: number
   nodeName?: string
   nodeLocal?: boolean
