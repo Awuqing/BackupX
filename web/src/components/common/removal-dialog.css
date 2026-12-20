@@ -1,4 +1,4 @@
-.bx-storage-removal {
+.bx-removal {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
@@ -7,45 +7,45 @@
   overflow-wrap: anywhere;
   line-height: 1.55;
 }
-.bx-storage-removal dl,
-.bx-storage-removal dd {
+.bx-removal dl,
+.bx-removal dd {
   margin: 0;
 }
-.bx-storage-remove-title,
-.bx-storage-removal dl div {
+.bx-remove-title,
+.bx-removal dl div {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 12px;
 }
-.bx-storage-remove-title span:first-child {
+.bx-remove-title span:first-child {
   font-size: 16px;
   color: var(--bx-navy);
 }
-.bx-storage-remove-title span:last-child {
+.bx-remove-title span:last-child {
   flex: none;
   color: var(--bx-muted);
 }
-.bx-storage-removal dl div {
+.bx-removal dl div {
   padding: 8px 0;
   color: var(--color-text-2);
   border-bottom: 1px solid var(--bx-line);
 }
-.bx-storage-removal dd {
+.bx-removal dd {
   color: var(--bx-navy);
   font-variant-numeric: tabular-nums;
 }
-.bx-storage-removal div > .bx-link {
+.bx-removal div > .bx-link {
   display: inline-block;
   margin-bottom: 6px;
 }
-.bx-storage-remove-buttons,
-.bx-storage-remove-running {
+.bx-remove-buttons,
+.bx-remove-running {
   display: flex;
   gap: 8px 16px;
   flex-wrap: wrap;
 }
-.bx-storage-remove-buttons {
+.bx-remove-buttons {
   justify-content: flex-end;
   gap: 8px;
 }
