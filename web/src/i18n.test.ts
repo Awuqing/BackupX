@@ -1,3 +1,5 @@
+import zh from './locales/zh-CN.json'
+import en from './locales/en-US.json'
 import i18n, { normalizeLanguage, setApplicationLanguage } from './i18n'
 
 describe('application language', () => {
@@ -31,4 +33,22 @@ describe('application language', () => {
       write.mockRestore()
     }
   })
+})
+
+function translationFields(source: unknown, prefix = '', fields: Record<string, string[]> = {}) {
+  if (typeof source === 'string') {
+    if (!source.trim()) throw new Error('Empty translation: ' + prefix)
+    fields[prefix] = [...source.matchAll(/{{\s*([^{}]+?)\s*}}/g)].map((match) => match[1]).sort()
+  } else if (source && typeof source === 'object') {
+    for (const [key, value] of Object.entries(source)) {
+      translationFields(value, prefix ? prefix + '.' + key : key, fields)
+    }
+  } else {
+    throw new Error('Expected translated text at ' + prefix)
+  }
+  return fields
+}
+
+it('keeps Chinese and English keys and interpolation variables aligned', () => {
+  expect(translationFields(en)).toEqual(translationFields(zh))
 })
