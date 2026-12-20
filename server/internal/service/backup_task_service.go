@@ -388,6 +388,9 @@ func (s *BackupTaskService) Create(ctx context.Context, input BackupTaskUpsertIn
 		return nil, err
 	}
 	if err := s.tasks.Create(ctx, item); err != nil {
+		if errors.Is(err, repository.ErrNodeMissing) {
+			return nil, apperror.Conflict("BACKUP_NODE_CHANGED", "执行节点已被移除，请刷新后重新选择", nil)
+		}
 		if errors.Is(err, repository.ErrTaskTargetMissing) {
 			return nil, apperror.Conflict("BACKUP_STORAGE_TARGET_CHANGED", "存储目标已被移除，请刷新后重新选择", err)
 		}
@@ -432,6 +435,9 @@ func (s *BackupTaskService) Update(ctx context.Context, id uint, input BackupTas
 	item.ID = existing.ID
 	item.CreatedAt = existing.CreatedAt
 	if err := s.tasks.Update(ctx, item); err != nil {
+		if errors.Is(err, repository.ErrNodeMissing) {
+			return nil, apperror.Conflict("BACKUP_NODE_CHANGED", "执行节点已被移除，请刷新后重新选择", nil)
+		}
 		if errors.Is(err, repository.ErrTaskTargetMissing) {
 			return nil, apperror.Conflict("BACKUP_STORAGE_TARGET_CHANGED", "存储目标已被移除，请刷新后重新选择", err)
 		}

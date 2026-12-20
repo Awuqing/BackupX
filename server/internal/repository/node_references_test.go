@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"errors"
 	"testing"
 
 	"backupx/server/internal/model"
@@ -80,5 +81,31 @@ func TestNodeReferencesGuardLateWrites(t *testing.T) {
 				t.Fatalf("unexpected node after delete, err=%v", err)
 			}
 		})
+	}
+}
+
+func TestTasksCannotRecreateRemovedNodes(t *testing.T) {
+	ctx := t.Context()
+	repo := newBackupTaskTestRepository(t)
+	task := &model.BackupTask{Name: "local", StorageTargetID: 1}
+	if err := repo.Create(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	removed := model.Node{ID: 91, Name: "removed", Token: "previous"}
+	task.NodeID, task.Node = removed.ID, removed
+	if err := repo.Update(ctx, task); !errors.Is(err, ErrNodeMissing) {
+		t.Fatalf("updated task with missing node: %v", err)
+	}
+	if err := repo.Create(ctx, &model.BackupTask{Name: "stale", StorageTargetID: 1, NodeID: removed.ID, Node: removed}); !errors.Is(err, ErrNodeMissing) {
+		t.Fatalf("created task on missing node: %v", err)
+	}
+	if stored, err := repo.FindByID(ctx, task.ID); err != nil || stored == nil || stored.NodeID != 0 {
+		t.Fatalf("original task changed: %v", err)
+	}
+	if stale, err := repo.FindByName(ctx, "stale"); err != nil || stale != nil {
+		t.Fatalf("stale task survived: %v", err)
+	}
+	if node, err := NewNodeRepository(repo.db).FindByID(ctx, removed.ID); err != nil || node != nil {
+		t.Fatalf("removed node recreated: %v", err)
 	}
 }

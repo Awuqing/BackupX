@@ -46,22 +46,26 @@ func (r *failingDeleteBackupTaskRepository) Delete(context.Context, uint) error 
 	return r.deleteErr
 }
 
-func newBackupTaskServiceForTest(t *testing.T) (*BackupTaskService, repository.StorageTargetRepository, repository.BackupTaskRepository) {
+func newBackupTaskServiceForTest(t *testing.T, fixtures ...*model.Node) (*BackupTaskService, repository.StorageTargetRepository, repository.BackupTaskRepository) {
 	t.Helper()
 	db := newServiceTestDatabase(t)
 	targets := repository.NewStorageTargetRepository(db)
 	tasks := repository.NewBackupTaskRepository(db)
 	service := NewBackupTaskService(tasks, targets, codec.NewConfigCipher("task-service-secret"))
+	nodes := repository.NewNodeRepository(db)
+	if err := nodes.BatchCreate(t.Context(), fixtures); err != nil {
+		t.Fatal(err)
+	}
+	service.SetNodeRepository(nodes)
 	return service, targets, tasks
 }
 
 func TestBackupTaskServiceAcceptsEncryptedRemoteTasks(t *testing.T) {
 	ctx := context.Background()
-	service, targets, _ := newBackupTaskServiceForTest(t)
-	service.SetNodeRepository(&nodeRepoStub{nodes: []model.Node{
-		{ID: 41, Name: "master", Token: "master-token", Status: model.NodeStatusOnline, IsLocal: true},
-		{ID: 42, Name: "edge", Token: "edge-token", Status: model.NodeStatusOnline, IsLocal: false},
-	}})
+	service, targets, _ := newBackupTaskServiceForTest(t,
+		&model.Node{ID: 41, Name: "master", Token: "master-token", Status: model.NodeStatusOnline, IsLocal: true},
+		&model.Node{ID: 42, Name: "edge", Token: "edge-token", Status: model.NodeStatusOnline},
+	)
 	if err := targets.Create(ctx, &model.StorageTarget{Name: "local", Type: "local_disk", Enabled: true, ConfigCiphertext: "ciphertext", ConfigVersion: 1, LastTestStatus: "unknown"}); err != nil {
 		t.Fatalf("seed storage target error: %v", err)
 	}

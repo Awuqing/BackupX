@@ -301,7 +301,7 @@ func (r *GormBackupTaskRepository) ListByNodeID(ctx context.Context, nodeID uint
 func (r *GormBackupTaskRepository) Create(ctx context.Context, item *model.BackupTask) error {
 	enabled, days, copies := item.Enabled, item.RetentionDays, item.MaxBackups
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Omit("StorageTarget", "StorageTargets").Create(item).Error; err != nil {
+		if err := tx.Omit("StorageTarget", "StorageTargets", "Node").Create(item).Error; err != nil {
 			return err
 		}
 		if err := checkTaskTargets(tx, item); err != nil {
@@ -370,6 +370,9 @@ var ErrTaskTargetMissing = errors.New("storage target no longer exists")
 
 // 在事务取得写锁后重新核对，避免草稿校验后存储被删除，或让关联保存重新插入旧配置。
 func checkTaskTargets(tx *gorm.DB, item *model.BackupTask) error {
+	if err := ensureNodeExists(tx, item.NodeID); err != nil {
+		return err
+	}
 	ids := make(map[uint]struct{}, len(item.StorageTargets)+1)
 	add := func(id uint) {
 		if id > 0 {

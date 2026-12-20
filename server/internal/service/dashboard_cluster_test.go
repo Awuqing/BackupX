@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"backupx/server/internal/model"
+	"backupx/server/internal/repository"
 )
 
 func TestNodePerformanceKeepsOldLocalAndRemovedNodeRecords(t *testing.T) {
@@ -43,13 +44,22 @@ func TestNodePerformanceKeepsOldLocalAndRemovedNodeRecords(t *testing.T) {
 }
 
 func TestClusterOverviewUsesHeartbeatAndExcludesDynamicPoolsFromLocalTasks(t *testing.T) {
-	svc, _, _, tasks, _, _ := newDashboardNotificationTestDeps(t)
-	ctx := context.Background()
+	db := newServiceTestDatabase(t)
+	tasks := repository.NewBackupTaskRepository(db)
+	ctx := t.Context()
+	targets := repository.NewStorageTargetRepository(db)
+	if err := targets.Create(ctx, &model.StorageTarget{Name: "local", Type: "local_disk", Enabled: true, ConfigCiphertext: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewDashboardService(tasks, repository.NewBackupRecordRepository(db), targets)
 	old := time.Now().UTC().Add(-time.Hour)
-	nodes := &nodeRepoStub{nodes: []model.Node{
-		{ID: 4, Name: "master", IsLocal: true, Status: model.NodeStatusOnline, LastSeen: old},
-		{ID: 5, Name: "remote", Status: model.NodeStatusOnline, LastSeen: old},
-	}}
+	nodes := repository.NewNodeRepository(db)
+	if err := nodes.BatchCreate(ctx, []*model.Node{
+		{ID: 4, Name: "master", Token: "local", IsLocal: true, Status: model.NodeStatusOnline, LastSeen: old},
+		{ID: 5, Name: "remote", Token: "remote", Status: model.NodeStatusOnline, LastSeen: old},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	svc.SetClusterDependencies(nodes, "v2.6.0")
 	for _, task := range []model.BackupTask{
 		{Name: "local"},

@@ -1,6 +1,29 @@
 package repository
 
-import "context"
+import (
+	"context"
+	"errors"
+
+	"backupx/server/internal/model"
+	"gorm.io/gorm"
+)
+
+var ErrNodeMissing = errors.New("execution node no longer exists")
+
+// 在写事务取得锁后校验目标，关闭配置校验、节点池选择与实际写入之间的删除窗口。
+func ensureNodeExists(tx *gorm.DB, id uint) error {
+	if id == 0 {
+		return nil // Master
+	}
+	var count int64
+	if err := tx.Model(&model.Node{}).Where("id = ?", id).Count(&count).Error; err != nil {
+		return err
+	}
+	if count == 0 {
+		return ErrNodeMissing
+	}
+	return nil
+}
 
 // NodeReferences 记录执行节点的实时依赖。任务迁移和节点池重新调度都不会改变历史归档的执行节点。
 type NodeReferences struct {

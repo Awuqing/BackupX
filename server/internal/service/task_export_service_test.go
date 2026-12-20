@@ -10,15 +10,13 @@ import (
 
 func newTaskTransfer(t *testing.T, names ...string) *TaskExportService {
 	t.Helper()
-	svc, targets, tasks := newBackupTaskServiceForTest(t)
-	nodes := &nodeRepoStub{nodes: []model.Node{{ID: 5, Name: "edge"}}}
-	svc.SetNodeRepository(nodes)
+	svc, targets, tasks := newBackupTaskServiceForTest(t, &model.Node{ID: 5, Name: "edge", Token: "fixture"})
 	for _, name := range names {
 		if err := targets.Create(t.Context(), &model.StorageTarget{Name: name, Type: "local_disk", Enabled: true, ConfigCiphertext: "not-for-export", ConfigVersion: 1}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return NewTaskExportService(svc, tasks, targets, nodes)
+	return NewTaskExportService(svc, tasks, targets, svc.nodes)
 }
 
 func TestTransferExcludesSecretsAndRejectsIncompleteReferences(t *testing.T) {
