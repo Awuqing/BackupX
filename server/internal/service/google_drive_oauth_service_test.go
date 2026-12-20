@@ -8,8 +8,10 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"backupx/server/internal/apperror"
+	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
 	"backupx/server/internal/storage/codec"
@@ -64,6 +66,10 @@ func TestGoogleDriveOAuthServiceStartAndComplete(t *testing.T) {
 	calls := 0
 	ctx := driveTokenContext(t, func(req *http.Request) {
 		calls++
+		verifier := req.Form.Get("code_verifier")
+		if verifier == "" || u.Query().Get("code_challenge_method") != "S256" || u.Query().Get("code_challenge") != oauth2.S256ChallengeFromVerifier(verifier) || strings.Contains(auth.AuthorizationURL, verifier) {
+			t.Fatal("PKCE challenge not bound to the exchange")
+		}
 		if req.Form.Get("code") != "auth-code" || req.Form.Get("client_id") != "client-id" {
 			t.Fatal("missing OAuth exchange parameters")
 		}
@@ -158,5 +164,38 @@ func TestGoogleDriveRenewalKeepsQuotaAndRejectsStaleUpdates(t *testing.T) {
 	current, err := s.Get(ctx, initial.ID)
 	if err != nil || current.Name != "changed" {
 		t.Fatal("lost concurrent changes")
+	}
+}
+
+func TestGoogleDriveAuthorizationOriginAndExpiredDrafts(t *testing.T) {
+	s := newOfflineDriveService(t)
+	ctx := t.Context()
+	for _, origin := range []string{"null", "ftp://example.org", "https://user@host/", "https://host/path", "https://host/?", "https://host#id", "https://:443", "//example.org"} {
+		if _, err := s.StartGoogleDriveOAuth(ctx, newDriveRequest(), origin); err == nil {
+			t.Fatalf("accepted origin %s", origin)
+		}
+	}
+	if normalizeOrigin(" http://[::1]:8340/ ") != "http://[::1]:8340" {
+		t.Fatal("IPv6 origin rejected")
+	}
+	stale := &model.OAuthSession{ProviderType: storage.TypeGoogleDrive, State: "old", PayloadCiphertext: "expired", ExpiresAt: time.Now().Add(-time.Second)}
+	if err := s.oauthSessions.Create(ctx, stale); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.StartGoogleDriveOAuth(ctx, newDriveRequest(), "https://backup.invalid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.StartGoogleDriveOAuth(ctx, newDriveRequest(), "https://backup.invalid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.oauthSessions.FindByState(ctx, stale.State)
+	if err != nil || before != nil {
+		t.Fatal("expired draft retained")
+	}
+	active, err := s.oauthSessions.FindByState(ctx, a.State)
+	if err != nil || active == nil || a.State == b.State {
+		t.Fatal("active authorization invalidated")
 	}
 }

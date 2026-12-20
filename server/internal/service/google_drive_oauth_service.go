@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -44,6 +45,7 @@ type GoogleDriveAuthStartResult struct {
 }
 
 type googleDriveOAuthDraft struct {
+	Verifier          string     `json:"verifier"`
 	ExpectedUpdatedAt *time.Time `json:"expectedUpdatedAt,omitempty"`
 	QuotaBytes        int64      `json:"quotaBytes"`
 	Subject           string     `json:"subject"`
@@ -55,6 +57,13 @@ type googleDriveOAuthDraft struct {
 	ClientSecret      string     `json:"clientSecret"`
 	FolderID          string     `json:"folderId"`
 	RedirectURI       string     `json:"redirectUri"`
+}
+
+func (draft *googleDriveOAuthDraft) oauthConfig() *oauth2.Config {
+	return &oauth2.Config{
+		ClientID: draft.ClientID, ClientSecret: draft.ClientSecret, RedirectURL: draft.RedirectURI,
+		Endpoint: googleoauth.Endpoint, Scopes: []string{"https://www.googleapis.com/auth/drive"},
+	}
 }
 
 func (s *StorageTargetService) StartGoogleDriveOAuth(ctx context.Context, input GoogleDriveAuthStartInput, origin string) (*GoogleDriveAuthStartResult, error) {
@@ -70,6 +79,7 @@ func (s *StorageTargetService) StartGoogleDriveOAuth(ctx context.Context, input 
 		return nil, err
 	}
 	draft.Subject = input.Subject
+	draft.Verifier = oauth2.GenerateVerifier()
 	payload, err := s.cipher.EncryptJSON(draft)
 	if err != nil {
 		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_ENCRYPT_FAILED", "无法创建授权会话", err)
@@ -78,13 +88,17 @@ func (s *StorageTargetService) StartGoogleDriveOAuth(ctx context.Context, input 
 	if err != nil {
 		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_STATE_FAILED", "无法生成授权状态", err)
 	}
-	expiresAt := time.Now().UTC().Add(10 * time.Minute)
+	now := time.Now().UTC()
+	if err := s.oauthSessions.DeleteExpired(ctx, now); err != nil {
+		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_SESSION_FAILED", "无法清理过期的授权会话", err)
+	}
+	expiresAt := now.Add(10 * time.Minute)
 	session := &model.OAuthSession{ProviderType: storage.TypeGoogleDrive, State: state, PayloadCiphertext: payload, TargetID: input.TargetID, ExpiresAt: expiresAt}
 	if err := s.oauthSessions.Create(ctx, session); err != nil {
 		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_SESSION_FAILED", "无法创建授权会话", err)
 	}
-	oauthCfg := &oauth2.Config{ClientID: draft.ClientID, ClientSecret: draft.ClientSecret, RedirectURL: draft.RedirectURI, Endpoint: googleoauth.Endpoint, Scopes: []string{"https://www.googleapis.com/auth/drive"}}
-	url := oauthCfg.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.SetAuthURLParam("prompt", "consent"))
+	oauthCfg := draft.oauthConfig()
+	url := oauthCfg.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.S256ChallengeOption(draft.Verifier), oauth2.SetAuthURLParam("prompt", "consent"))
 	return &GoogleDriveAuthStartResult{AuthorizationURL: url, State: state, ExpiresAt: expiresAt}, nil
 }
 
@@ -106,7 +120,7 @@ func (s *StorageTargetService) CompleteGoogleDriveOAuth(ctx context.Context, inp
 	if draft.Subject == "" || draft.Subject != input.Subject {
 		return nil, apperror.Forbidden("STORAGE_GOOGLE_OAUTH_SUBJECT_MISMATCH", "请使用发起授权的账号重新授权", nil)
 	}
-	if (session.TargetID == nil) != (draft.TargetID == nil) || (draft.TargetID != nil && *draft.TargetID != *session.TargetID) {
+	if draft.Verifier == "" || (session.TargetID == nil) != (draft.TargetID == nil) || (draft.TargetID != nil && *draft.TargetID != *session.TargetID) {
 		return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_STATE_INVALID", "Google Drive 授权目标已失效", nil)
 	}
 	claimed, err := s.oauthSessions.Claim(ctx, session, time.Now())
@@ -126,8 +140,8 @@ func (s *StorageTargetService) CompleteGoogleDriveOAuth(ctx context.Context, inp
 			return nil, storageTargetChanged()
 		}
 	}
-	oauthCfg := &oauth2.Config{ClientID: draft.ClientID, ClientSecret: draft.ClientSecret, RedirectURL: draft.RedirectURI, Endpoint: googleoauth.Endpoint, Scopes: []string{"https://www.googleapis.com/auth/drive"}}
-	token, err := oauthCfg.Exchange(ctx, strings.TrimSpace(input.Code))
+	oauthCfg := draft.oauthConfig()
+	token, err := oauthCfg.Exchange(ctx, strings.TrimSpace(input.Code), oauth2.VerifierOption(draft.Verifier))
 	if err != nil {
 		return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_EXCHANGE_FAILED", "Google Drive 授权码换取失败，请重新授权", nil)
 	}
@@ -261,6 +275,11 @@ func (s *StorageTargetService) buildGoogleDriveDraft(ctx context.Context, input 
 }
 
 func normalizeOrigin(origin string) string {
-	origin = strings.TrimSpace(origin)
-	return strings.TrimRight(origin, "/")
+	value := strings.TrimSpace(origin)
+	u, err := url.Parse(value)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil ||
+		(u.Path != "" && u.Path != "/") || u.RawPath != "" || strings.ContainsAny(value, "?#") {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
 }
