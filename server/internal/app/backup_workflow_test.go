@@ -2,9 +2,11 @@ package app
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -106,6 +108,9 @@ func (c *workflowClient) create(route string, input any) uint {
 type workflowRecord struct {
 	ID           uint
 	Status       string
+	FileName     string
+	FileSize     int64
+	Checksum     string
 	BackupKind   string
 	BaseRecordID uint
 	TargetPath   string
@@ -173,6 +178,18 @@ func TestEncryptedDifferentialRestoreWorkflow(t *testing.T) {
 	client.close()
 	client = newWorkflowClient(t, dir, "/auth/login")
 	item := fmt.Sprintf("/backup/records/%d", diff.ID)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api"+item+"/download", nil)
+	req.Header.Set("Authorization", "Bearer "+client.token)
+	file := httptest.NewRecorder()
+	client.router.ServeHTTP(file, req)
+	kind, params, err := mime.ParseMediaType(file.Header().Get("Content-Disposition"))
+	if err != nil || kind != "attachment" || params["filename"] != diff.FileName || file.Code != http.StatusOK {
+		t.Fatalf("unexpected download: %d %v (%v)", file.Code, file.Header(), err)
+	}
+	if file.Header().Get("Content-Length") != fmt.Sprint(diff.FileSize) || int64(file.Body.Len()) != diff.FileSize ||
+		fmt.Sprintf("%x", sha256.Sum256(file.Body.Bytes())) != diff.Checksum {
+		t.Fatal("download does not match the recorded encrypted archive")
+	}
 	client.run("verify", item+"/verify", map[string]string{"mode": "deep"})
 	write("edit.txt", "after backup")
 	result := client.run("restore", item+"/restore", map[string]any{
