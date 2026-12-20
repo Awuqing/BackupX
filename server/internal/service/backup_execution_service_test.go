@@ -436,7 +436,7 @@ func TestBackupExecutionServiceRepositoryModeRoundTrip(t *testing.T) {
 	if readErr != nil || closeErr != nil {
 		t.Fatalf("read repository export: read=%v close=%v", readErr, closeErr)
 	}
-	if len(exported) == 0 || !strings.HasSuffix(download.FileName, ".tar") {
+	if len(exported) == 0 || int64(len(exported)) != download.Size || !strings.HasSuffix(download.FileName, ".tar") {
 		t.Fatalf("unexpected repository export: name=%s size=%d", download.FileName, len(exported))
 	}
 

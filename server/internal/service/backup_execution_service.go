@@ -62,6 +62,7 @@ const (
 
 type DownloadedArtifact struct {
 	FileName string
+	Size     int64
 	Reader   io.ReadCloser
 }
 
@@ -327,7 +328,13 @@ func (s *BackupExecutionService) openDownload(ctx context.Context, recordID uint
 			cleanupErr := os.RemoveAll(tempDir)
 			return nil, apperror.Internal("BACKUP_RECORD_DOWNLOAD_FAILED", "无法打开 CDC 导出归档", errors.Join(err, cleanupErr))
 		}
-		return &DownloadedArtifact{FileName: exportName, Reader: &temporaryArtifactReader{File: file, directory: tempDir}}, nil
+		// CDC 记录的是逻辑大小，导出 tar 的头和填充也需要计入下载长度。
+		reader := &temporaryArtifactReader{File: file, directory: tempDir}
+		info, err := file.Stat()
+		if err != nil {
+			return nil, apperror.Internal("BACKUP_RECORD_DOWNLOAD_FAILED", "无法读取 CDC 导出归档大小", errors.Join(err, reader.Close()))
+		}
+		return &DownloadedArtifact{FileName: exportName, Size: info.Size(), Reader: reader}, nil
 	}
 	reader, err := storage.OpenDownload(ctx, provider, record.StoragePath)
 	if err != nil {
@@ -337,7 +344,7 @@ func (s *BackupExecutionService) openDownload(ctx context.Context, recordID uint
 	if strings.TrimSpace(fileName) == "" {
 		fileName = filepath.Base(record.StoragePath)
 	}
-	return &DownloadedArtifact{FileName: fileName, Reader: reader}, nil
+	return &DownloadedArtifact{FileName: fileName, Size: record.FileSize, Reader: reader}, nil
 }
 
 func (s *BackupExecutionService) DeleteRecord(ctx context.Context, recordID uint) error {
