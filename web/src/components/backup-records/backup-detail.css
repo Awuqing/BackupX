@@ -55,3 +55,20 @@
   max-height: 55vh;
   overflow: auto;
 }
+
+.bx-archive-download {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  margin-bottom: 16px;
+  font-size: 13px;
+  background: var(--color-fill-1);
+  border-radius: 3px;
+}
+.bx-archive-download-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

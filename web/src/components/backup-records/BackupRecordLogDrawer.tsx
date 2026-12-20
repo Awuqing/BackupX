@@ -1,10 +1,9 @@
-import { Alert, Button, Message, Modal, Tag, Typography } from '@arco-design/web-react'
+import { Alert, Button, Message, Modal, Progress, Tag, Typography } from '@arco-design/web-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   deleteBackupRecord,
-  downloadBackupRecord,
   getBackupRecord,
   streamBackupRecordLogs,
 } from '../../services/backup-records'
@@ -25,6 +24,7 @@ import { BackupSourceFields } from './BackupSourceFields'
 import { partialWrite, RecordStatus } from './RecordStatus'
 import { RecordDrawer, RecordTimingFields } from './RecordDrawer'
 import { RecordLogViewer } from './RecordLogViewer'
+import { useArchiveDownload } from './useArchiveDownload'
 import { useRecordDetail } from './useRecordDetail'
 import './backup-detail.css'
 import { ReplicationConfirmModal } from './ReplicationConfirmModal'
@@ -100,27 +100,13 @@ export function BackupRecordLogDrawer({
       : mode === 'direct'
         ? t('records.agentDirect')
         : ''
-  const disabled = acting || restorePreparing || restoreLoading || verifyLoading || !!detail.error
-  async function handleDownload() {
-    if (!recordId) {
-      return
-    }
-    setActionError('')
-    setActing(true)
-    try {
-      const result = await downloadBackupRecord(recordId)
-      const url = window.URL.createObjectURL(result.blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = result.fileName
-      link.click()
-      window.URL.revokeObjectURL(url)
-    } catch (downloadError) {
-      setActionError(resolveErrorMessage(downloadError, t('records.downloadError')))
-    } finally {
-      setActing(false)
-    }
-  }
+  const download = useArchiveDownload(visible ? record : undefined)
+  const { progress } = download
+  const percent = progress?.total
+    ? Math.min(100, Math.floor((100 * progress.loaded) / progress.total))
+    : undefined
+  const disabled =
+    acting || !!progress || restorePreparing || restoreLoading || verifyLoading || !!detail.error
 
   // handleOpenRestore 准备恢复所需的任务上下文并打开确认弹窗。
   // 只有在用户明确二次确认后，才会真正触发异步恢复流程。
@@ -296,7 +282,13 @@ export function BackupRecordLogDrawer({
               </Button>
             )}
             {success && !remoteDisk && (
-              <Button disabled={disabled} onClick={() => void handleDownload()}>
+              <Button
+                disabled={disabled}
+                onClick={() => {
+                  setActionError('')
+                  void download.start()
+                }}
+              >
                 {t('records.download')}
               </Button>
             )}
@@ -333,6 +325,48 @@ export function BackupRecordLogDrawer({
               </Button>
             )}
           </div>
+          {progress && (
+            <div className="bx-archive-download">
+              <div className="bx-archive-download-line">
+                <span role="status">
+                  {t('records.downloading')} · {formatBytes(progress.loaded)}
+                  {progress.total
+                    ? ' / ' + formatBytes(progress.total) + ' (' + percent + '%)'
+                    : ''}
+                </span>
+                <Button size="small" onClick={download.cancel}>
+                  {t('records.cancelDownload')}
+                </Button>
+              </div>
+              {percent !== undefined && (
+                <Progress percent={percent} size="small" showText={false} />
+              )}
+              <span className="bx-muted">{t('records.downloadCloseHint')}</span>
+            </div>
+          )}
+          {download.error && (
+            <Alert
+              type="error"
+              content={t(
+                download.error === 'picker'
+                  ? 'records.downloadPicker'
+                  : download.error === 'length'
+                    ? 'records.downloadMismatch'
+                    : 'records.downloadError',
+              )}
+              action={
+                download.error === 'picker' && (
+                  <Button
+                    size="small"
+                    disabled={disabled}
+                    onClick={() => void download.start(true)}
+                  >
+                    {t('records.downloadCompatibility')}
+                  </Button>
+                )
+              }
+            />
+          )}
           <dl>
             <BackupSourceFields record={record} />
             <dt>{t('backup.storageTarget')}</dt>

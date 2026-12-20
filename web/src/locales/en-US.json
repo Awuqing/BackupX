@@ -394,7 +394,15 @@
     "primaryStorage": "Primary storage",
     "additionalStorage": "Additional write target",
     "replicaStorage": "Replication target",
-    "removeScope": "Remove filter {{description}}"
+    "removeScope": "Remove filter {{description}}",
+    "downloadSaved": "Archive saved",
+    "downloadHandedOff": "Check your browser’s downloads to confirm the save",
+    "downloadCloseHint": "Closing this panel or switching records cancels the download.",
+    "cancelDownload": "Cancel download",
+    "downloading": "Downloading",
+    "downloadPicker": "Cannot write to this location. Choose another file or use browser download, which buffers the full archive in memory.",
+    "downloadCompatibility": "Browser download",
+    "downloadMismatch": "Size mismatch. The save was stopped. Check the source archive before retrying."
   },
   "storage": {
     "title": "Storage",

@@ -27,14 +27,6 @@ function buildRecordQuery(filter: BackupRecordListFilter) {
   return query
 }
 
-function parseContentDisposition(value?: string) {
-  if (!value) {
-    return 'backup-artifact.bin'
-  }
-  const match = value.match(/filename="?([^";]+)"?/i)
-  return match?.[1] ?? 'backup-artifact.bin'
-}
-
 export async function listBackupRecords(filter: BackupRecordListFilter = {}) {
   const response = await http.get<ApiEnvelope<BackupRecordSummary[]>>('/backup/records', {
     params: buildRecordQuery(filter),
@@ -64,14 +56,6 @@ export async function getBackupRecordContents(id: number, signal?: AbortSignal) 
     { signal },
   )
   return unwrapApiEnvelope(response.data)
-}
-
-export async function downloadBackupRecord(id: number) {
-  const response = await http.get<Blob>(`/backup/records/${id}/download`, { responseType: 'blob' })
-  return {
-    blob: response.data,
-    fileName: parseContentDisposition(response.headers['content-disposition']),
-  }
 }
 
 export async function deleteBackupRecord(id: number) {
