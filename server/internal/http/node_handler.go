@@ -100,13 +100,35 @@ func (h *NodeHandler) Create(c *gin.Context) {
 	response.Success(c, gin.H{"token": token})
 }
 
-func (h *NodeHandler) Delete(c *gin.Context) {
+func nodeRemovalID(c *gin.Context) (uint, bool) {
+	c.Header("Cache-Control", "no-store")
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
+	if err != nil || id == 0 {
+		response.Error(c, apperror.BadRequest("NODE_ID_INVALID", "节点编号无效", nil))
+		return 0, false
+	}
+	return uint(id), true
+}
+
+func (h *NodeHandler) PreviewRemoval(c *gin.Context) {
+	id, ok := nodeRemovalID(c)
+	if !ok {
+		return
+	}
+	preview, err := h.service.References(c.Request.Context(), id)
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
-	if err := h.service.Delete(c.Request.Context(), uint(id), c.Query("expectedName")); err != nil {
+	response.Success(c, preview)
+}
+
+func (h *NodeHandler) Delete(c *gin.Context) {
+	id, ok := nodeRemovalID(c)
+	if !ok {
+		return
+	}
+	if err := h.service.Delete(c.Request.Context(), id, c.Query("expectedName")); err != nil {
 		response.Error(c, err)
 		return
 	}

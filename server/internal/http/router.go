@@ -330,6 +330,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		nodes.GET("/:id", nodeHandler.Get)
 		nodes.POST("", RequireRole("admin"), nodeHandler.Create)
 		nodes.PUT("/:id", RequireRole("admin"), nodeHandler.Update)
+		nodes.GET("/:id/delete-preview", RequireRole("admin"), nodeHandler.PreviewRemoval)
 		nodes.DELETE("/:id", RequireRole("admin"), nodeHandler.Delete)
 		// 文件浏览会枚举节点文件系统目录（含 /etc、/root 等），属敏感读操作：
 		// 限制为非 viewer（admin/operator），与"创建备份任务需选源路径"的权限对齐，
