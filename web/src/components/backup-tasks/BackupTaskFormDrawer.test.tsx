@@ -1,5 +1,5 @@
 import '../../i18n'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { BackupTaskDetail } from '../../types/backup-tasks'
 import type { StorageTargetDetail } from '../../types/storage-targets'
@@ -377,4 +377,32 @@ it('requires an explicit choice before changing replica targets to CDC repositor
     undefined,
   )
   expect(initialValue.replicationTargetIds).toEqual([2])
+})
+
+it('does not apply a late storage refresh to a new task draft', async () => {
+  let finish!: () => void
+  const props = {
+    ...setup(),
+    onCreateStorageTarget: vi.fn(async () => target(2)),
+    onStorageTargetCreated: vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        }),
+    ),
+  }
+  const { rerender } = render(<BackupTaskFormDrawer {...props} />)
+  await fill()
+  fireEvent.click(screen.getByRole('button', { name: /快速新建/ }))
+  fireEvent.click(screen.getByRole('button', { name: '完成快速创建' }))
+  await waitFor(() => expect(props.onStorageTargetCreated).toHaveBeenCalledOnce())
+  rerender(<BackupTaskFormDrawer {...props} visible={false} />)
+  rerender(<BackupTaskFormDrawer {...props} storageTargets={[target(1), target(2)]} />)
+  await fill()
+  await act(async () => finish())
+  fireEvent.click(screen.getByRole('button', { name: '保存任务' }))
+  expect(props.onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({ storageTargetIds: [1] }),
+    undefined,
+  )
 })

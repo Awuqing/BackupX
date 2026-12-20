@@ -140,6 +140,7 @@ export function BackupTaskFormDrawer({
   const [quickCreateVisible, setQuickCreateVisible] = useState(false)
   const [quickCreateLoading, setQuickCreateLoading] = useState(false)
   const draftId = useRef<number>()
+  const editorRevision = useRef(0)
   const stepHeader = useRef<HTMLDivElement>(null)
   const { t } = useTranslation()
   const nameLabel = template ? t('template.name') : t('backup.taskName')
@@ -152,9 +153,16 @@ export function BackupTaskFormDrawer({
   const keepsPassword = initialValue && storedPassword && sameDatabaseLogin(initialValue, draft)
 
   useEffect(() => {
+    setQuickCreateLoading(false)
+    setQuickCreateVisible(false)
+    return () => {
+      editorRevision.current++
+    }
+  }, [visible, initialValue?.id])
+
+  useEffect(() => {
     if (!visible) {
       draftId.current = undefined
-      setQuickCreateVisible(false)
       return
     }
     // 快速新建存储会刷新选项，只有打开抽屉或切换任务时才初始化草稿。
@@ -843,31 +851,38 @@ export function BackupTaskFormDrawer({
     )
   }
 
+  async function applyCreatedTarget(
+    created: StorageTargetDetail,
+    revision = editorRevision.current,
+  ) {
+    if (revision !== editorRevision.current) return
+    setQuickCreateVisible(false)
+    try {
+      await onStorageTargetCreated?.()
+    } catch {
+      if (revision === editorRevision.current) setError(t('taskForm.targetRefreshError'))
+      return
+    }
+    if (revision !== editorRevision.current) return
+    if (!created.enabled) {
+      setError(t('taskForm.targetDisabled'))
+      return
+    }
+    setDraft((current) => {
+      const ids = Array.from(new Set([...current.storageTargetIds, created.id]))
+      return { ...current, storageTargetIds: ids, storageTargetId: ids[0] }
+    })
+    setError('')
+  }
+
   async function handleQuickCreateSubmit(value: StorageTargetPayload) {
     if (!onCreateStorageTarget) return
+    const revision = editorRevision.current
     setQuickCreateLoading(true)
     try {
-      const created = await onCreateStorageTarget(value)
-      setQuickCreateVisible(false)
-      if (onStorageTargetCreated) {
-        try {
-          await onStorageTargetCreated()
-        } catch {
-          setError(t('taskForm.targetRefreshError'))
-          return
-        }
-      }
-      if (!created.enabled) {
-        setError(t('taskForm.targetDisabled'))
-        return
-      }
-      setDraft((current) => {
-        const ids = Array.from(new Set([...current.storageTargetIds, created.id]))
-        return { ...current, storageTargetIds: ids, storageTargetId: ids[0] }
-      })
-      setError('')
+      await applyCreatedTarget(await onCreateStorageTarget(value), revision)
     } finally {
-      setQuickCreateLoading(false)
+      if (revision === editorRevision.current) setQuickCreateLoading(false)
     }
   }
 
