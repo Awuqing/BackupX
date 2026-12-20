@@ -1573,7 +1573,15 @@
     "rpo": "RPO (hours)",
     "rpoHint": "The dashboard flags overdue backups. Set to 0 to disable monitoring.",
     "failures": "Consecutive failures",
-    "failHint": "Set to 1 to notify on every failure."
+    "failHint": "Set to 1 to notify on every failure.",
+    "dependencies": "Task dependencies",
+    "upstream": "Upstream tasks",
+    "optionalUpstream": "Leave empty to run independently",
+    "replicas": "Replica destinations",
+    "optionalReplicas": "Leave empty to skip replication",
+    "triggerHint": "Each successful upstream backup can trigger this task. Its own schedule still applies.",
+    "cdcReplicas": "CDC snapshots share data and indexes. Choose multiple primary destinations for complete repositories.",
+    "replicaHint": "Copy successful backups to other destinations. Include off-site storage and test restores regularly."
   },
   "databasePicker": {
     "placeholder": "Database names, separated by commas",

@@ -1053,36 +1053,39 @@ export function BackupTaskFormDrawer({
         </div>
 
         <Divider style={{ margin: '8px 0' }} orientation="left">
-          <Typography.Text type="secondary">任务依赖（工作流）</Typography.Text>
+          <Typography.Text type="secondary">{t('taskForm.dependencies')}</Typography.Text>
         </Divider>
         <div>
-          <Typography.Text>上游任务（完成后触发本任务）</Typography.Text>
+          <Typography.Text>{t('taskForm.upstream')}</Typography.Text>
           <Select
             mode="multiple"
             style={{ width: '100%' }}
+            aria-label={t('taskForm.upstream')}
             value={draft.dependsOnTaskIds}
-            placeholder="选择上游任务（留空 = 独立任务）"
+            placeholder={t('taskForm.optionalUpstream')}
             options={(allTasks ?? [])
-              .filter((t) => t.id !== initialValue?.id)
-              .map((t) => ({ label: t.name, value: t.id }))}
+              .filter((task) => task.id !== initialValue?.id)
+              .map((task) => ({ label: task.name, value: task.id }))}
             onChange={(values: number[]) => updateDraft({ dependsOnTaskIds: values })}
             allowClear
           />
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            上游任务全部成功后自动触发本任务。例如："DB 备份" → "归档打包"。系统会自动检测循环依赖。
+            {t('taskForm.triggerHint')}
           </Typography.Paragraph>
         </div>
 
         <Divider style={{ margin: '8px 0' }} orientation="left">
-          <Typography.Text type="secondary">备份复制（3-2-1 规则）</Typography.Text>
+          <Typography.Text type="secondary">{t('menu.replication')}</Typography.Text>
         </Divider>
         <div>
-          <Typography.Text>副本目标存储（与主存储不同）</Typography.Text>
+          <Typography.Text>{t('taskForm.replicas')}</Typography.Text>
           <Select
             mode="multiple"
             style={{ width: '100%' }}
+            allowClear
+            aria-label={t('taskForm.replicas')}
             value={draft.replicationTargetIds}
-            placeholder="选择副本目标（不选 = 不启用复制）"
+            placeholder={t('taskForm.optionalReplicas')}
             options={storageTargetOptions.filter(
               (opt) => !(draft.storageTargetIds ?? []).includes(opt.value as number),
             )}
@@ -1091,8 +1094,8 @@ export function BackupTaskFormDrawer({
           />
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
             {draft.backupMode === 'repository'
-              ? 'CDC 仓库包含共享 pack 与索引，不能只复制单个快照对象；请在“存储目标”中直接多选以生成完整仓库副本。'
-              : '备份成功后自动镜像到副本存储。满足 3-2-1 规则：至少 2 份副本、至少 1 份异地。建议选不同 provider 的目标。'}
+              ? t('taskForm.cdcReplicas')
+              : t('taskForm.replicaHint')}
           </Typography.Paragraph>
         </div>
 
