@@ -759,6 +759,12 @@ func (s *BackupExecutionService) executeRepositoryTask(ctx context.Context, task
 			failures = append(failures, fmt.Sprintf("%s: %s", targetName, message))
 			continue
 		}
+		if err := recheckWriteTarget(ctx, s.targets, target); err != nil {
+			unlock()
+			result.uploadResults = append(result.uploadResults, StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: err.Error()})
+			failures = append(failures, fmt.Sprintf("%s: %v", targetName, err))
+			continue
+		}
 		upload, uploadErr := store.Upload(ctx, provider, plan, snapshotKey)
 		unlock()
 		if uploadErr != nil {
@@ -1122,7 +1128,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 				if attempt > 1 {
 					backoff := time.Duration(attempt-1) * uploadRetryBackoff
 					logger.Warnf("存储目标 %s 第 %d 次重试（等待 %v）：%v", targetName, attempt, backoff, lastUploadErr)
-					if waitErr := waitForUploadRetry(ctx, backoff); waitErr != nil {
+					if waitErr := s.waitForUploadRetry(ctx, target, backoff); waitErr != nil {
 						uploadResults[index] = StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: waitErr.Error()}
 						logger.Warnf("存储目标 %s 上传重试已取消：%v", targetName, waitErr)
 						return
@@ -1149,7 +1155,9 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 					})
 				})
 				lastUploadErr = provider.Upload(ctx, storagePath, pr, fileSize, map[string]string{"taskId": fmt.Sprintf("%d", task.ID), "recordId": fmt.Sprintf("%d", recordID)})
-				artifact.Close()
+				if closeErr := artifact.Close(); closeErr != nil {
+					logger.Warnf("关闭存储目标 %s 的本地文件失败：%v", targetName, closeErr)
+				}
 				if lastUploadErr == nil {
 					break
 				}
@@ -1307,6 +1315,16 @@ func (s *BackupExecutionService) storageUsageSnapshot(ctx context.Context) (map[
 		usage[item.StorageTargetID] = item.TotalSize
 	}
 	return usage, nil
+}
+
+func (s *BackupExecutionService) waitForUploadRetry(ctx context.Context, target *model.StorageTarget, delay time.Duration) error {
+	if err := recheckWriteTarget(ctx, s.targets, target); err != nil {
+		return err
+	}
+	if err := waitForUploadRetry(ctx, delay); err != nil {
+		return err
+	}
+	return recheckWriteTarget(ctx, s.targets, target)
 }
 
 func waitForUploadRetry(ctx context.Context, delay time.Duration) error {

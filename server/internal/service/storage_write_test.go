@@ -69,3 +69,30 @@ func TestDisabledStorageSkipsNewUploadsButKeepsExistingBackups(t *testing.T) {
 		})
 	}
 }
+
+func TestUploadRetryRequiresSameEnabledDestination(t *testing.T) {
+	s, _, _, targets, _, _, _ := newExecutionTestServices(t)
+	ctx := context.Background()
+	target, err := targets.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.waitForUploadRetry(ctx, target, 0); err != nil {
+		t.Fatal(err)
+	}
+	changed := *target
+	changed.ConfigCiphertext, err = s.cipher.EncryptJSON(map[string]any{"basePath": t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := targets.Update(ctx, &changed); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.waitForUploadRetry(ctx, target, 0); err == nil || !strings.Contains(err.Error(), "配置已变更") {
+		t.Fatalf("expected changed configuration, got %v", err)
+	}
+	setWriteTargetEnabled(t, targets, target.ID, false)
+	if err := s.waitForUploadRetry(ctx, &changed, 0); err == nil || !strings.Contains(err.Error(), "停用") {
+		t.Fatalf("expected disabled target, got %v", err)
+	}
+}
