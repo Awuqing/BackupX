@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -261,5 +262,32 @@ func TestNodeHealthRecoversFromOldErrorsWithoutLosingHistory(t *testing.T) {
 	item, err = svc.Get(ctx, node.ID)
 	if err != nil || item.Health != "degraded" || item.Queue.RecentFailures != 1 || item.Queue.Timeouts != 1 {
 		t.Fatalf("recent failure without message missing: %+v, %v", item, err)
+	}
+}
+
+func TestNodeNameRulesForCreateBatchAndEdit(t *testing.T) {
+	ctx := context.Background()
+	nodes := repository.NewNodeRepository(openNodeServiceDB(t))
+	svc := NewNodeService(nodes, "test")
+	if _, err := svc.Create(ctx, NodeCreateInput{Name: "  主节点  "}); err != nil {
+		t.Fatal(err)
+	}
+	items, err := svc.BatchCreate(ctx, []string{strings.Repeat("中", 128)})
+	if err != nil || len(items) != 1 {
+		t.Fatalf("unicode batch: %v", err)
+	}
+	for _, name := range []string{"  ", "prod\nmain", "archive\x00copy", "a\u2028b", strings.Repeat("中", 129)} {
+		if _, err := svc.Create(ctx, NodeCreateInput{Name: name}); err == nil {
+			t.Fatal("invalid single node created")
+		}
+		if _, err := svc.BatchCreate(ctx, []string{name}); err == nil {
+			t.Fatal("invalid batch created")
+		}
+		if _, err := svc.Update(ctx, items[0].ID, NodeUpdateInput{Name: name}); err == nil {
+			t.Fatal("invalid node edit accepted")
+		}
+	}
+	if _, err := svc.BatchCreate(ctx, []string{"主节点"}); err == nil {
+		t.Fatal("untrimmed name was persisted")
 	}
 }

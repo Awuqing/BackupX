@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
@@ -233,12 +235,16 @@ func nodeHealth(status string, queue repository.AgentCommandQueueSummary) string
 
 // Create registers a new remote node and returns its authentication token.
 func (s *NodeService) Create(ctx context.Context, input NodeCreateInput) (string, error) {
+	name := strings.TrimSpace(input.Name)
+	if err := validateNodeName(name); err != nil {
+		return "", err
+	}
 	token, err := generateToken()
 	if err != nil {
 		return "", fmt.Errorf("generate token: %w", err)
 	}
 	node := &model.Node{
-		Name:     input.Name,
+		Name:     name,
 		Token:    token,
 		Status:   model.NodeStatusOffline,
 		IsLocal:  false,
@@ -383,8 +389,8 @@ func (s *NodeService) Update(ctx context.Context, id uint, input NodeUpdateInput
 		return nil, apperror.New(http.StatusNotFound, "NODE_NOT_FOUND", "节点不存在", nil)
 	}
 	node.Name = strings.TrimSpace(input.Name)
-	if node.Name == "" {
-		return nil, apperror.BadRequest("NODE_INVALID", "节点名称不能为空", nil)
+	if err := validateNodeName(node.Name); err != nil {
+		return nil, err
 	}
 	if input.MaxConcurrent < 0 {
 		return nil, apperror.BadRequest("NODE_INVALID", "并发上限不能为负数", nil)
@@ -561,6 +567,21 @@ func (s *NodeService) RotateToken(ctx context.Context, id uint) (string, error) 
 	return newTok, nil
 }
 
+func validateNodeName(name string) error {
+	if name == "" {
+		return apperror.BadRequest("NODE_INVALID", "节点名称不能为空", nil)
+	}
+	if utf8.RuneCountInString(name) > 128 {
+		return apperror.BadRequest("NODE_NAME_TOO_LONG", "节点名称不能超过 128 个字符", nil)
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return apperror.BadRequest("NODE_INVALID", "节点名称不能包含换行或控制字符", nil)
+		}
+	}
+	return nil
+}
+
 // validateBatchNames 校验并去重批次内名称（空白行忽略）。
 func validateBatchNames(names []string) ([]string, error) {
 	if len(names) == 0 {
@@ -576,9 +597,8 @@ func validateBatchNames(names []string) ([]string, error) {
 		if name == "" {
 			continue
 		}
-		if len(name) > 128 {
-			return nil, apperror.BadRequest("NODE_NAME_TOO_LONG",
-				fmt.Sprintf("节点名「%s」超过 128 字符", name), nil)
+		if err := validateNodeName(name); err != nil {
+			return nil, err
 		}
 		if seen[name] {
 			return nil, apperror.BadRequest("NODE_DUPLICATE_NAME",
