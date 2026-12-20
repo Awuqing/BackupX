@@ -763,6 +763,7 @@ func (s *BackupExecutionService) executeRepositoryTask(ctx context.Context, task
 		logger.Infof("同步 CDC 仓库到存储目标：%s", targetName)
 		if err := recheckWriteTarget(ctx, s.targets, target); err != nil {
 			unlock()
+			closeStorage(ctx, provider, s.logger)
 			result.uploadResults = append(result.uploadResults, StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: err.Error()})
 			failures = append(failures, fmt.Sprintf("%s: %v", targetName, err))
 			continue
@@ -770,6 +771,7 @@ func (s *BackupExecutionService) executeRepositoryTask(ctx context.Context, task
 		upload, uploadErr := store.Upload(ctx, provider, plan, snapshotKey)
 		unlock()
 		if uploadErr != nil {
+			closeStorage(ctx, provider, s.logger)
 			result.uploadResults = append(result.uploadResults, StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: uploadErr.Error()})
 			failures = append(failures, fmt.Sprintf("%s: %v", targetName, uploadErr))
 			logger.Warnf("存储目标 %s CDC 仓库同步失败：%v", targetName, uploadErr)
@@ -819,6 +821,8 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 	var manifestJSON string
 	var mysqlCheckpoint string
 	var retentionProviders map[uint]storage.StorageProvider
+	// 只有成功上传的连接会交给保留策略。收尾结束后再关闭，含记录写入失败路径。
+	defer func() { s.closeProviders(ctx, retentionProviders) }()
 	completeRecord := func() {
 		readyForRetention := status == model.BackupRecordStatusSuccess && len(retentionProviders) == len(uploadResults)
 		if status == model.BackupRecordStatusSuccess && !readyForRetention {
@@ -1106,6 +1110,11 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 				logger.Warnf("存储目标 %s 无法写入：%v", targetName, resolveErr)
 				return
 			}
+			defer func() {
+				if uploaded[index] == nil {
+					closeStorage(ctx, provider, s.logger)
+				}
+			}()
 			logger.Infof("开始上传备份到存储目标：%s", targetName)
 			// 上传级重试：最多 3 次，等待时间随 context 取消及时退出。
 			var lastUploadErr error
@@ -1157,7 +1166,9 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			if hr.n != fileSize {
 				uploadResults[index] = StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: fmt.Sprintf("完整性校验失败: 预期 %d bytes, 实际传输 %d bytes", fileSize, hr.n)}
 				logger.Errorf("存储目标 %s 完整性校验失败：预期 %d bytes, 实际传输 %d bytes", targetName, fileSize, hr.n)
-				_ = provider.Delete(ctx, storagePath)
+				if deleteErr := provider.Delete(ctx, storagePath); deleteErr != nil {
+					logger.Warnf("清理存储目标 %s 中的不完整归档失败：%v", targetName, storage.RedactError(deleteErr))
+				}
 				return
 			}
 			// 取第一个成功目标的哈希写入 record（所有目标读同一文件，哈希一定相同）

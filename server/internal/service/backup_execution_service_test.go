@@ -79,7 +79,15 @@ type testStorageProvider struct {
 	failUpload  bool
 	blockUpload <-chan struct{}
 	onUpload    func()
+	onShutdown  func()
 	objects     map[string][]byte
+}
+
+func (p *testStorageProvider) Shutdown(context.Context) error {
+	if p.onShutdown != nil {
+		p.onShutdown()
+	}
+	return nil
 }
 
 func (p *testStorageProvider) Type() storage.ProviderType { return "test_storage" }
@@ -396,6 +404,7 @@ func TestBackupExecutionServiceRepositoryModeRoundTrip(t *testing.T) {
 		large[index] = byte((index * 31) % 251)
 	}
 	largePath := filepath.Join(sourceDir, "large.bin")
+	clients := trackLocalProviders(executionService.storageRegistry)
 	if err := os.WriteFile(largePath, large, 0o640); err != nil {
 		t.Fatalf("write large fixture: %v", err)
 	}
@@ -419,6 +428,7 @@ func TestBackupExecutionServiceRepositoryModeRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second repository backup returned error: %v", err)
 	}
+	clients.checkReleased(t, 2)
 	stored, err := records.FindByID(ctx, second.ID)
 	if err != nil {
 		t.Fatalf("FindByID repository record returned error: %v", err)
@@ -795,9 +805,11 @@ func TestBackupExecutionServiceUploadRetryStopsWhenContextCancelled(t *testing.T
 	executionService, _, tasks, targets, records, _, _ := newExecutionTestServices(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	var cancelOnce sync.Once
+	closed := 0
 	failing := &testStorageProvider{
 		name:       "failing",
 		failUpload: true,
+		onShutdown: func() { closed++ },
 		onUpload: func() {
 			cancelOnce.Do(cancel)
 		},
@@ -848,6 +860,9 @@ func TestBackupExecutionServiceUploadRetryStopsWhenContextCancelled(t *testing.T
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("expected cancelled upload retry to stop without waiting for backoff sleep")
+	}
+	if closed != 1 {
+		t.Fatalf("cancelled upload released client %d times", closed)
 	}
 }
 
