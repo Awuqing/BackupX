@@ -54,6 +54,10 @@ func Open(cfg config.DatabaseConfig, logger *zap.Logger) (*gorm.DB, error) {
 		return nil, fmt.Errorf("migrate schema: %w", err)
 	}
 
+	if err := normalizeUnassignedTaskNodes(db); err != nil {
+		return nil, fmt.Errorf("normalize unassigned task nodes: %w", err)
+	}
+
 	// 一次性数据迁移：从 backup_tasks.storage_target_id 回填到多对多中间表
 	var count int64
 	if err := db.Model(&model.BackupTaskStorageTarget{}).Count(&count).Error; err != nil {
@@ -76,6 +80,27 @@ func Open(cfg config.DatabaseConfig, logger *zap.Logger) (*gorm.DB, error) {
 	logger.Info("database initialized", zap.String("path", cfg.Path))
 	initialized = true
 	return db, nil
+}
+
+// Master 和动态节点池在 API 中都用 0 表示未绑定；SQLite 的可空外键需要 NULL。
+// 保留旧表、默认值和真实节点绑定，兼容 GORM 新建任务和编辑时显式写入的 0。
+func normalizeUnassignedTaskNodes(db *gorm.DB) error {
+	const unset = ` WHEN NEW.node_id = 0 AND NOT EXISTS (SELECT 1 FROM nodes WHERE id = 0)
+		BEGIN
+			UPDATE backup_tasks SET node_id = NULL WHERE id = NEW.id;
+		END`
+	return db.Transaction(func(tx *gorm.DB) error {
+		for _, stmt := range []string{
+			"CREATE TRIGGER IF NOT EXISTS backup_tasks_unbound_insert AFTER INSERT ON backup_tasks" + unset,
+			"CREATE TRIGGER IF NOT EXISTS backup_tasks_unbound_update AFTER UPDATE OF node_id ON backup_tasks" + unset,
+			"UPDATE backup_tasks SET node_id = NULL WHERE node_id = 0 AND NOT EXISTS (SELECT 1 FROM nodes WHERE id = 0)",
+		} {
+			if err := tx.Exec(stmt).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func reconcileInterruptedOperations(db *gorm.DB, completedAt time.Time) (int64, error) {
