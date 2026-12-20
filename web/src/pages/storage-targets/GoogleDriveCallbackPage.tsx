@@ -4,6 +4,7 @@ import axios from 'axios'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { announceDriveTarget } from '../../components/storage-targets/drive-events'
 import { completeGoogleDriveAuth } from '../../services/storage-targets'
 import { useAuthStore } from '../../stores/auth'
 import type { GoogleDriveCallbackResult } from '../../types/storage-targets'
@@ -58,7 +59,13 @@ export function GoogleDriveCallbackPage() {
         return
       }
       setOutcome({ state: 'pending' })
-      request.current = { key, result: completeGoogleDriveAuth(state, code) }
+      request.current = {
+        key,
+        result: completeGoogleDriveAuth(state, code).then((target) => {
+          announceDriveTarget(target.flowId, target.id)
+          return target
+        }),
+      }
     }
     if (!request.current) {
       setOutcome((old) => (old.state === 'pending' ? { state: 'missing' } : old))
