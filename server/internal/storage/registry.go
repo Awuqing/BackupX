@@ -70,7 +70,7 @@ func (r *Registry) Create(ctx context.Context, providerType string, config map[s
 	}
 	provider, err := factory.New(ctx, config)
 	if err != nil {
-		return nil, apperror.BadRequest("STORAGE_TARGET_INVALID_CONFIG", "无法创建存储客户端", err)
+		return nil, apperror.BadRequest("STORAGE_TARGET_INVALID_CONFIG", "无法创建存储客户端", RedactError(err))
 	}
 	return provider, nil
 }
