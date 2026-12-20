@@ -82,6 +82,9 @@ func TestStorageDeleteRechecksDependenciesAndRevision(t *testing.T) {
 		{"other copy", &model.BackupRecord{TaskID: 1, StorageTargetID: 2, StorageUploadResults: `[{"storageTargetId":1,"status":"success"}]`}, false},
 		{"replication", &model.ReplicationRecord{BackupRecordID: 1, DestTargetID: 1, Status: "success"}, false},
 		{"pending", &model.ReplicationRecord{BackupRecordID: 3, DestTargetID: 1, Status: "running"}, false},
+		{"in-flight direct", &model.BackupRecord{TaskID: 1, StorageTargetID: 2, PlannedTargetIDs: "2,1", Status: "running"}, false},
+		{"other plan", &model.BackupRecord{TaskID: 1, StorageTargetID: 2, PlannedTargetIDs: "2,11,21", Status: "running"}, true},
+		{"failed direct", &model.BackupRecord{TaskID: 1, StorageTargetID: 2, PlannedTargetIDs: "2,1", Status: "failed"}, true},
 		{"restore", &model.RestoreRecord{BackupRecordID: 1, SourceTargetID: 1, Status: "running"}, false},
 		{"retained history", &model.ReplicationRecord{BackupRecordID: 3, DestTargetID: 1, Status: "success"}, true},
 	} {

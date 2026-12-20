@@ -444,11 +444,18 @@ func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async b
 	startedAt := s.now()
 	// 取第一个存储目标 ID 做兼容
 	primaryTargetID := task.StorageTargetID
-	if tids := collectTargetIDs(task); len(tids) > 0 {
+	tids := collectTargetIDs(task)
+	if len(tids) > 0 {
 		primaryTargetID = tids[0]
 	}
-	record := &model.BackupRecord{TaskID: task.ID, StorageTargetID: primaryTargetID, NodeID: resolvedNodeID, Status: "running", StartedAt: startedAt}
+	record := &model.BackupRecord{
+		TaskID: task.ID, TaskUpdatedAt: &task.UpdatedAt, StorageTargetID: primaryTargetID,
+		PlannedTargetIDs: encodeUintCSV(tids), NodeID: resolvedNodeID, Status: model.BackupRecordStatusRunning, StartedAt: startedAt,
+	}
 	if err := s.records.Create(ctx, record); err != nil {
+		if errors.Is(err, repository.ErrBackupTaskChanged) {
+			return nil, apperror.Conflict("BACKUP_TASK_CHANGED", "任务配置已变更，请刷新后重新执行", nil)
+		}
 		return nil, apperror.Internal("BACKUP_RECORD_CREATE_FAILED", "无法创建备份记录", err)
 	}
 	runTask := *task

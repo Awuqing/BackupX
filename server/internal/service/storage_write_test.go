@@ -332,3 +332,34 @@ func TestAgentDirectStorageQuotasShareSingleSnapshot(t *testing.T) {
 		}
 	}
 }
+
+func TestStorageTargetProtectedWhileBackupKeepsItsOriginalPlan(t *testing.T) {
+	s, _ := newDualTargetTask(t)
+	ctx := t.Context()
+	var run func(context.Context)
+	s.async = func(job func(context.Context)) bool { run = job; return true }
+	first, err := s.RunTaskByID(ctx, 1)
+	if err != nil || first.Status != "running" || run == nil {
+		t.Fatalf("start: %+v %v", first, err)
+	}
+	task, err := s.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.StorageTargets = []model.StorageTarget{{ID: 1}}
+	if err := s.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.targets.References(ctx, 2)
+	if err != nil || before.CanDelete || before.TaskCount != 0 || before.RunningCount != 1 {
+		t.Fatalf("active plan: %+v %v", before, err)
+	}
+	if ok, err := s.targets.DeleteIfUnused(ctx, 2, &before.UpdatedAt); err != nil || ok {
+		t.Fatalf("delete active target: %v %v", ok, err)
+	}
+	run(ctx)
+	after, err := s.targets.References(ctx, 2)
+	if err != nil || after.CanDelete || after.RunningCount != 0 || after.AdditionalCount != 1 {
+		t.Fatalf("retained copy: %+v %v", after, err)
+	}
+}

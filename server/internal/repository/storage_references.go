@@ -45,6 +45,8 @@ const storageReferenceCounts = `SELECT
 		AND EXISTS (SELECT 1 FROM backup_records b WHERE b.id = r.backup_record_id)) AS replica_count,
 	(SELECT count(*) FROM replication_records WHERE status='running'
 		AND (dest_target_id = @target OR source_target_id = @target))
+	+ (SELECT count(*) FROM backup_records WHERE status='running' AND storage_target_id <> @target
+		AND instr(',' || planned_target_ids || ',', @token) > 0)
 	+ (SELECT count(*) FROM restore_records WHERE status='running' AND source_target_id = @target) AS running_count`
 
 func storageReferenceArgs(id uint) map[string]any {
