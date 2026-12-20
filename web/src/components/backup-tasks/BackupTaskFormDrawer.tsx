@@ -13,18 +13,16 @@ import {
   Grid,
 } from '@arco-design/web-react'
 import { useTranslation } from 'react-i18next'
-import { VerificationModePicker } from '../verification-records/VerificationModePicker'
 import { supportsDeepMode, supportsVerification } from '../../utils/verification'
 import { IconDelete, IconPlus } from '../icons'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { resolveErrorMessage } from '../../utils/error'
 import { CronInput } from '../CronInput'
 import { databaseNameError } from './database-name'
 import { hasDatabasePassword, sameDatabaseLogin } from './database-login'
 import '../common/edit-drawer.css'
 import './task-editor.css'
-import { MaintenanceWindows } from './MaintenanceWindows'
-import { RetentionFields } from './RetentionFields'
+import { TaskProtection } from './TaskProtection'
 import { SchedulePreview } from './SchedulePreview'
 import type {
   StorageTargetDetail,
@@ -32,20 +30,13 @@ import type {
   StorageTargetSummary,
 } from '../../types/storage-targets'
 import type { StorageConnectionTestResult } from '../../types/storage-targets'
-import type {
-  BackupMode,
-  BackupTaskDetail,
-  BackupTaskPayload,
-  BackupTaskType,
-} from '../../types/backup-tasks'
+import type { BackupTaskDetail, BackupTaskPayload, BackupTaskType } from '../../types/backup-tasks'
 import type { NodeSummary } from '../../types/nodes'
 import { DatabasePicker } from '../common/DatabasePicker'
 import { DirectoryPicker } from '../common/DirectoryPicker'
 import { StorageTargetFormDrawer } from '../storage-targets/StorageTargetFormDrawer'
-import { StorageTargetName } from '../storage-targets/StorageTargetName'
 import { SourceServerSelector } from './SourceServerSelector'
 import {
-  backupCompressionOptions,
   backupTaskTypeOptions,
   defaultSapHanaExtraConfig,
   getDefaultPort,
@@ -243,18 +234,6 @@ export function BackupTaskFormDrawer({
     const content = stepHeader.current?.closest('.arco-drawer-content')
     if (content) content.scrollTop = 0
   }, [currentStep, visible])
-
-  const storageTargetOptions = useMemo(() => {
-    const sorted = [...storageTargets].sort((a, b) => {
-      if (a.starred !== b.starred) return a.starred ? -1 : 1
-      return 0
-    })
-    return sorted.map((item) => ({
-      label: <StorageTargetName name={item.name} starred={item.starred} />,
-      value: item.id,
-      disabled: !item.enabled,
-    }))
-  }, [storageTargets])
 
   function updateDraft(patch: Partial<BackupTaskPayload>) {
     setDraft((current) => {
@@ -882,258 +861,6 @@ export function BackupTaskFormDrawer({
     }
   }
 
-  function renderPolicyStep() {
-    return (
-      <Space direction="vertical" size={18} className="bx-task-fields">
-        <div>
-          <Typography.Text>{t('backup.storageTarget')}</Typography.Text>
-          <div className="bx-task-targets">
-            <Select
-              aria-label={t('backup.storageTarget')}
-              mode="multiple"
-              value={draft.storageTargetIds?.length > 0 ? draft.storageTargetIds : undefined}
-              placeholder={t('taskForm.chooseTargets')}
-              options={storageTargetOptions}
-              onChange={(values: number[]) =>
-                updateDraft({
-                  storageTargetIds: values,
-                  storageTargetId: values[0] ?? 0,
-                  replicationTargetIds: draft.replicationTargetIds.filter(
-                    (id) => !values.includes(id),
-                  ),
-                })
-              }
-            />
-            {onCreateStorageTarget && (
-              <Button
-                type="outline"
-                icon={<IconPlus />}
-                onClick={() => setQuickCreateVisible(true)}
-              >
-                {t('taskForm.quickCreate')}
-              </Button>
-            )}
-          </div>
-          {usesAgent ? (
-            <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-              {t('taskForm.remoteHint')}
-            </Typography.Paragraph>
-          ) : null}
-        </div>
-        <div>
-          <Typography.Text>{t('backup.compression')}</Typography.Text>
-          <Select
-            aria-label={t('backup.compression')}
-            value={draft.compression}
-            options={backupCompressionOptions(t)}
-            onChange={(value) =>
-              updateDraft({ compression: value as BackupTaskPayload['compression'] })
-            }
-          />
-        </div>
-        {isFileBackupTask(draft.type) && (
-          <div>
-            <Typography.Text>{t('backup.mode')}</Typography.Text>
-            <Select
-              aria-label={t('backup.mode')}
-              value={draft.backupMode}
-              options={[
-                { label: t('taskForm.full'), value: 'full' },
-                { label: t('taskForm.diff'), value: 'differential', disabled: usesAgent },
-                { label: t('taskForm.cdc'), value: 'repository', disabled: usesAgent },
-              ]}
-              onChange={(value) =>
-                updateDraft(
-                  value === 'repository'
-                    ? {
-                        backupMode: value as BackupMode,
-                        replicationTargetIds: [],
-                      }
-                    : { backupMode: value as BackupMode },
-                )
-              }
-            />
-            {draft.backupMode === 'differential' && (
-              <div style={{ marginTop: 8 }}>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  {t('taskForm.diffHint')}
-                </Typography.Text>
-                <InputNumber
-                  style={{ width: '100%', marginTop: 4 }}
-                  aria-label={t('taskForm.daysFull')}
-                  precision={0}
-                  placeholder={t('taskForm.daysFull')}
-                  prefix={t('taskForm.fullInterval')}
-                  min={1}
-                  value={draft.diffFullIntervalDays}
-                  onChange={(value) => updateDraft({ diffFullIntervalDays: Number(value ?? 7) })}
-                />
-              </div>
-            )}
-            {draft.backupMode === 'repository' && (
-              <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 8 }}>
-                {t('taskForm.cdcHint')}
-              </Typography.Paragraph>
-            )}
-          </div>
-        )}
-        <RetentionFields
-          taskId={template ? undefined : initialValue?.id}
-          value={draft}
-          onChange={updateDraft}
-        />
-        <div>
-          <Typography.Text>{t('taskForm.tags')}</Typography.Text>
-          <Input
-            aria-label={t('taskForm.tags')}
-            maxLength={500}
-            value={draft.tags}
-            placeholder={t('taskForm.tagExample')}
-            onChange={(value) => updateDraft({ tags: value })}
-          />
-        </div>
-        <Space align="center" size="medium">
-          <Typography.Text>{t('taskForm.encrypt')}</Typography.Text>
-          <Switch
-            aria-label={t('taskForm.encrypt')}
-            checked={draft.encrypt}
-            onChange={(checked) => updateDraft({ encrypt: checked })}
-          />
-        </Space>
-
-        <Divider style={{ margin: '8px 0' }} orientation="left">
-          <Typography.Text type="secondary">{t('taskForm.alerts')}</Typography.Text>
-        </Divider>
-        <div>
-          <Typography.Text>{t('taskForm.rpo')}</Typography.Text>
-          <InputNumber
-            style={{ width: '100%' }}
-            aria-label={t('taskForm.rpo')}
-            precision={0}
-            value={draft.slaHoursRpo}
-            min={0}
-            onChange={(value) => updateDraft({ slaHoursRpo: Number(value ?? 0) })}
-          />
-          <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            {t('taskForm.rpoHint')}
-          </Typography.Paragraph>
-        </div>
-        <div>
-          <Typography.Text>{t('taskForm.failures')}</Typography.Text>
-          <InputNumber
-            style={{ width: '100%' }}
-            aria-label={t('taskForm.failures')}
-            precision={0}
-            value={draft.alertOnConsecutiveFails}
-            min={1}
-            max={20}
-            onChange={(value) => updateDraft({ alertOnConsecutiveFails: Number(value ?? 1) })}
-          />
-          <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            {t('taskForm.failHint')}
-          </Typography.Paragraph>
-        </div>
-
-        <Divider style={{ margin: '8px 0' }} orientation="left">
-          <Typography.Text type="secondary">{t('backup.window')}</Typography.Text>
-        </Divider>
-        <div>
-          <MaintenanceWindows
-            value={draft.maintenanceWindows}
-            onChange={(maintenanceWindows) => updateDraft({ maintenanceWindows })}
-          />
-          {visible && <SchedulePreview expr={draft.cronExpr} windows={draft.maintenanceWindows} />}
-        </div>
-
-        <Divider style={{ margin: '8px 0' }} orientation="left">
-          <Typography.Text type="secondary">{t('taskForm.dependencies')}</Typography.Text>
-        </Divider>
-        <div>
-          <Typography.Text>{t('taskForm.upstream')}</Typography.Text>
-          <Select
-            mode="multiple"
-            style={{ width: '100%' }}
-            aria-label={t('taskForm.upstream')}
-            value={draft.dependsOnTaskIds}
-            placeholder={t('taskForm.optionalUpstream')}
-            options={(allTasks ?? [])
-              .filter((task) => task.id !== initialValue?.id)
-              .map((task) => ({ label: task.name, value: task.id }))}
-            onChange={(values: number[]) => updateDraft({ dependsOnTaskIds: values })}
-            allowClear
-          />
-          <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            {t('taskForm.triggerHint')}
-          </Typography.Paragraph>
-        </div>
-
-        <Divider style={{ margin: '8px 0' }} orientation="left">
-          <Typography.Text type="secondary">{t('menu.replication')}</Typography.Text>
-        </Divider>
-        <div>
-          <Typography.Text>{t('taskForm.replicas')}</Typography.Text>
-          <Select
-            mode="multiple"
-            style={{ width: '100%' }}
-            allowClear
-            aria-label={t('taskForm.replicas')}
-            value={draft.replicationTargetIds}
-            placeholder={t('taskForm.optionalReplicas')}
-            options={storageTargetOptions.filter(
-              (opt) => !(draft.storageTargetIds ?? []).includes(opt.value as number),
-            )}
-            disabled={draft.backupMode === 'repository'}
-            onChange={(values: number[]) => updateDraft({ replicationTargetIds: values })}
-          />
-          <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            {draft.backupMode === 'repository'
-              ? t('taskForm.cdcReplicas')
-              : t('taskForm.replicaHint')}
-          </Typography.Paragraph>
-        </div>
-
-        <Divider style={{ margin: '8px 0' }} orientation="left">
-          <Typography.Text type="secondary">{t('menu.verification')}</Typography.Text>
-        </Divider>
-        <Space align="center" size="medium">
-          <Typography.Text>{t('checks.schedule')}</Typography.Text>
-          <Switch
-            aria-label={t('checks.schedule')}
-            disabled={!canVerify && !draft.verifyEnabled}
-            checked={draft.verifyEnabled}
-            onChange={(checked) => updateDraft({ verifyEnabled: checked })}
-          />
-        </Space>
-        {!canVerify && <Alert type="info" content={t('records.verifyUnsupported')} />}
-        {draft.verifyEnabled && canVerify && (
-          <>
-            <div>
-              <Typography.Text>{t('checks.cron')}</Typography.Text>
-              <CronInput
-                allowManual={false}
-                value={draft.verifyCronExpr}
-                onChange={(value) => updateDraft({ verifyCronExpr: value })}
-              />
-              {visible && <SchedulePreview expr={draft.verifyCronExpr} />}
-              <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-                {t('checks.scheduleHint')}
-              </Typography.Paragraph>
-            </div>
-            <VerificationModePicker
-              taskType={draft.type}
-              repository={draft.backupMode === 'repository'}
-              value={draft.verifyMode}
-              onChange={(verifyMode) => updateDraft({ verifyMode })}
-            />
-            {draft.verifyMode === 'deep' && supportsDeepMode(draft.type) && (
-              <Alert type="info" content={t('checks.temporary')} />
-            )}
-          </>
-        )}
-      </Space>
-    )
-  }
-
   return (
     <Drawer
       className="bx-edit-drawer bx-task-editor"
@@ -1189,7 +916,19 @@ export function BackupTaskFormDrawer({
       </div>
       {currentStep === 0 ? renderBasicStep() : null}
       {currentStep === 1 ? renderSourceStep() : null}
-      {currentStep === 2 ? renderPolicyStep() : null}
+      {currentStep === 2 && (
+        <TaskProtection
+          visible={visible}
+          draft={draft}
+          updateDraft={updateDraft}
+          taskId={template ? undefined : initialValue?.id}
+          storageTargets={storageTargets}
+          allTasks={allTasks}
+          usesAgent={usesAgent}
+          canVerify={canVerify}
+          onCreateTarget={onCreateStorageTarget ? () => setQuickCreateVisible(true) : undefined}
+        />
+      )}
 
       {onCreateStorageTarget && (
         <StorageTargetFormDrawer
