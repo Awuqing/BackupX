@@ -126,7 +126,7 @@ export function DistributionPanels({
         failed={statsFailed}
         items={usage?.map((target) => ({
           label: target.targetName || t('dashboard.targetFallback', { id: target.storageTargetId }),
-          to: '/backup/records?storageTargetId=' + target.storageTargetId,
+          to: '/storage-targets?storageTargetId=' + target.storageTargetId,
           amount: target.totalSize,
         }))}
       />

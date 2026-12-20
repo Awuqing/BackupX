@@ -99,7 +99,7 @@ it('directs users to matching tasks, recent records, targets and individual days
   )
   expect(screen.getByRole('link', { name: /^cold 4 KB/ })).toHaveAttribute(
     'href',
-    '/backup/records?storageTargetId=3',
+    '/storage-targets?storageTargetId=3',
   )
   fireEvent.click(screen.getByRole('button', { name: '7 天' }))
   await screen.findByText(/近 7 天 · 已结束 0/)
