@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io/fs"
 	"net"
-	"os"
 	"syscall"
 )
 
@@ -36,13 +35,14 @@ func RedactError(err error) error {
 	if err == nil {
 		return nil
 	}
+	var networkErr net.Error
 	var dnsErr *net.DNSError
 	var certErr *tls.CertificateVerificationError
 	message := failed
 	switch {
 	case errors.Is(err, context.Canceled):
 		message = cancelled
-	case errors.Is(err, context.DeadlineExceeded), os.IsTimeout(err):
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &networkErr) && networkErr.Timeout():
 		message = timeout
 	case errors.As(err, &dnsErr):
 		message = dns

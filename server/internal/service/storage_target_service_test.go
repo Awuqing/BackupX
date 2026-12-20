@@ -282,3 +282,49 @@ func TestWebDAVPlainPasswordReachesOnlyTheTestServerAndIsPreserved(t *testing.T)
 		t.Fatal("missing authenticated WebDAV list requests")
 	}
 }
+
+type diagnosticFactory struct{ storageRclone.LocalDiskFactory }
+type diagnosticProvider struct{ storage.StorageProvider }
+
+func (diagnosticFactory) New(context.Context, map[string]any) (storage.StorageProvider, error) {
+	return diagnosticProvider{}, nil
+}
+func (diagnosticProvider) TestConnection(context.Context) error {
+	return fmt.Errorf("remote answered with private-marker: %w", context.DeadlineExceeded)
+}
+
+func TestStorageHealthAndManualTestsDoNotEchoRemoteErrors(t *testing.T) {
+	ctx := t.Context()
+	svc, _, _, _, _, _ := newAgentServicePoolTestHarness(t)
+	s := NewStorageTargetService(svc.storageRepo, nil, storage.NewRegistry(diagnosticFactory{}), svc.cipher)
+	id := uint(1)
+	item, err := svc.storageRepo.FindByID(ctx, id)
+	if err != nil || item == nil {
+		t.Fatal(err)
+	}
+	item.LastTestStatus, item.LastTestMessage = "failed", "legacy private-marker"
+	if err := svc.storageRepo.Update(ctx, item); err != nil {
+		t.Fatal(err)
+	}
+	if detail, err := s.Get(ctx, id); err != nil || strings.Contains(detail.LastTestMessage, "private-marker") {
+		t.Fatal("leaked legacy test output")
+	}
+	err = s.TestConnection(ctx, StorageTargetTestInput{TargetID: &id})
+	if err == nil || !strings.Contains(err.Error(), "超时") || strings.Contains(err.Error(), "private-marker") {
+		t.Fatal("unsafe manual response")
+	}
+	for i := 0; i < 2; i++ {
+		if i == 1 {
+			capture := &minioCapacityWarningCapture{}
+			s.runHealthCheckOnce(ctx, capture, &sync.Mutex{}, make(map[uint]bool))
+			message, ok := capture.fields["error"].(string)
+			if !ok || message != err.Error() {
+				t.Fatal("unexpected notification diagnostic")
+			}
+		}
+		stored, readErr := svc.storageRepo.FindByID(ctx, id)
+		if readErr != nil || stored == nil || stored.LastTestStatus != "failed" || stored.LastTestMessage != err.Error() {
+			t.Fatal("persisted remote error")
+		}
+	}
+}

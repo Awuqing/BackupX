@@ -260,11 +260,11 @@ func (s *StorageTargetService) TestConnection(ctx context.Context, input Storage
 		return apperror.BadRequest("STORAGE_TARGET_INVALID_CONFIG", sanitizeMessage(err.Error()), err)
 	}
 	now := time.Now().UTC()
-	testErr := provider.TestConnection(ctx)
+	testErr := storage.RedactError(provider.TestConnection(ctx))
 	item.LastTestedAt = &now
 	if testErr != nil {
 		item.LastTestStatus = "failed"
-		item.LastTestMessage = sanitizeMessage(testErr.Error())
+		item.LastTestMessage = testErr.Error()
 	} else {
 		item.LastTestStatus = "success"
 		item.LastTestMessage = "连接成功"
@@ -273,7 +273,7 @@ func (s *StorageTargetService) TestConnection(ctx context.Context, input Storage
 		saved, updateErr := s.targets.SaveTestResult(ctx, item)
 		if updateErr != nil {
 			if testErr != nil {
-				return apperror.BadRequest("STORAGE_TARGET_TEST_FAILED", sanitizeMessage(testErr.Error()), errors.Join(testErr, fmt.Errorf("save connection test result: %w", updateErr)))
+				return apperror.BadRequest("STORAGE_TARGET_TEST_FAILED", item.LastTestMessage, errors.Join(testErr, fmt.Errorf("save connection test result: %w", updateErr)))
 			}
 			return apperror.Internal("STORAGE_TARGET_TEST_RESULT_SAVE_FAILED", "连接成功，但无法保存测试结果", updateErr)
 		}
@@ -282,7 +282,7 @@ func (s *StorageTargetService) TestConnection(ctx context.Context, input Storage
 		}
 	}
 	if testErr != nil {
-		return apperror.BadRequest("STORAGE_TARGET_TEST_FAILED", sanitizeMessage(testErr.Error()), testErr)
+		return apperror.BadRequest("STORAGE_TARGET_TEST_FAILED", item.LastTestMessage, testErr)
 	}
 	return nil
 }
@@ -414,7 +414,7 @@ func (s *StorageTargetService) runHealthCheckOnce(ctx context.Context, dispatche
 			}
 			continue
 		}
-		testErr := provider.TestConnection(ctx)
+		testErr := storage.RedactError(provider.TestConnection(ctx))
 		if testErr != nil {
 			if s.applyHealthResult(ctx, &target, now, false, testErr.Error()) {
 				s.notifyUnhealthyTransition(ctx, dispatcher, mu, notified, &target, target.LastTestMessage)
@@ -438,7 +438,7 @@ func (s *StorageTargetService) applyHealthResult(ctx context.Context, target *mo
 	} else {
 		target.LastTestStatus = "failed"
 	}
-	target.LastTestMessage = sanitizeMessage(message)
+	target.LastTestMessage = storage.TestMessage(target.LastTestStatus, message)
 	saved, err := s.targets.SaveTestResult(ctx, target)
 	return err == nil && saved
 }
@@ -747,7 +747,7 @@ func toStorageTargetSummary(item *model.StorageTarget) StorageTargetSummary {
 		ConfigVersion:   item.ConfigVersion,
 		LastTestedAt:    item.LastTestedAt,
 		LastTestStatus:  item.LastTestStatus,
-		LastTestMessage: item.LastTestMessage,
+		LastTestMessage: storage.TestMessage(item.LastTestStatus, item.LastTestMessage),
 		QuotaBytes:      item.QuotaBytes,
 		UpdatedAt:       item.UpdatedAt,
 	}
