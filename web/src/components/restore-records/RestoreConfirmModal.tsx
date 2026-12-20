@@ -207,7 +207,7 @@ export function RestoreConfirmModal({
               )}
             </div>
             <dl className="bx-restore-summary">
-              {!sourceBlocked && <BackupSourceFields record={record} />}
+              {!sourceBlocked && <BackupSourceFields record={record} displayedType={task.type} />}
               <dt>{t('restoreSource.label')}</dt>
               <dd className="bx-restore-origin" aria-live="polite">
                 <span>

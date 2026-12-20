@@ -259,6 +259,7 @@ it('only permits an explicit local destination after a source move', () => {
   }
   const view = render(<RestoreConfirmModal {...props} />)
   expect(screen.getByText('/srv/old')).toBeInTheDocument()
+  expect(screen.getAllByText('文件目录')).toHaveLength(1)
   expect(screen.getByRole('radio', { name: '任务默认目录' })).toBeDisabled()
   const button = screen.getByRole('button', { name: '开始恢复' })
   expect(button).toBeDisabled()

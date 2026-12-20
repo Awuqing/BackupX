@@ -9,7 +9,13 @@ const hanaLabels = {
   differential: 'taskForm.hanaDifferential',
 }
 
-export function BackupSourceFields({ record }: { record: BackupRecordDetail }) {
+export function BackupSourceFields({
+  record,
+  displayedType,
+}: {
+  record: BackupRecordDetail
+  displayedType?: string
+}) {
   const { t } = useTranslation()
   const source = record.source
   if (!source || record.sourceInvalid) {
@@ -24,11 +30,15 @@ export function BackupSourceFields({ record }: { record: BackupRecordDetail }) {
   }
 
   const paths = source.sourcePaths ?? []
+  const showType =
+    source.type !== displayedType ||
+    !!source.hanaKind ||
+    (!paths.length && !source.dbName && !source.dbPath)
   return (
     <>
       <dt>{t('archiveSource.label')}</dt>
       <dd>
-        {getBackupTaskTypeLabel(source.type, t)}
+        {showType && getBackupTaskTypeLabel(source.type, t)}
         {source.hanaKind && ' · ' + t(hanaLabels[source.hanaKind])}
         {source.dbName && <div>{source.dbName}</div>}
         {source.dbPath && <div>{source.dbPath}</div>}
