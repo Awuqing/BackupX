@@ -220,6 +220,10 @@ func (s *ReplicationService) Start(ctx context.Context, backupRecordID, destTarg
 	if _, busy := s.activeUploads.LoadOrStore(key, struct{}{}); busy {
 		return nil, apperror.Conflict("REPLICATION_IN_PROGRESS", "此目标路径已有复制任务，请等待任务结束", nil)
 	}
+	if err := s.checkDestinationOwner(ctx, rep); err != nil {
+		s.activeUploads.Delete(key)
+		return nil, err
+	}
 	if err := s.replications.Create(ctx, rep); err != nil {
 		s.activeUploads.Delete(key)
 		return nil, apperror.Internal("REPLICATION_CREATE_FAILED", "无法创建复制记录", err)
@@ -336,6 +340,10 @@ func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.
 		errMessage = appErrorMessage(err)
 		return
 	}
+	if err := s.checkDestinationOwner(ctx, rep); err != nil {
+		errMessage = appErrorMessage(err)
+		return
+	}
 	destProvider, err := storageProviderFromTarget(ctx, s.storageRegistry, s.cipher, dest)
 	if err != nil {
 		errMessage = err.Error()
@@ -358,6 +366,17 @@ func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.
 	fileSize = size
 	rep.Checksum = checksum
 	status = model.ReplicationStatusSuccess
+}
+
+func (s *ReplicationService) checkDestinationOwner(ctx context.Context, rep *model.ReplicationRecord) error {
+	taken, err := s.records.ReplicationDestinationTaken(ctx, rep.BackupRecordID, rep.DestTargetID, rep.StoragePath)
+	if err != nil {
+		return apperror.Internal("REPLICATION_DEST_CHECK_FAILED", "无法确认目标路径归属，已停止复制", err)
+	}
+	if taken {
+		return apperror.Conflict("REPLICATION_DEST_OCCUPIED", "目标路径已有其他归档或副本，请选择其他存储目标", nil)
+	}
+	return nil
 }
 
 func (s *ReplicationService) checkReplicationWrite(ctx context.Context, dest *model.StorageTarget, recordID uint, size int64) error {

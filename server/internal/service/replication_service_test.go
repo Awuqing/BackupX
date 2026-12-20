@@ -430,3 +430,40 @@ func TestAutomaticReplicationQuotaUsesActualSizeWhenMissing(t *testing.T) {
 		t.Fatalf("auto copy: %+v %v", copies, err)
 	}
 }
+
+func TestReplicationNeverOverwritesAnotherRecord(t *testing.T) {
+	ctx := t.Context()
+	h := newReplicationTestHarness(t)
+	source, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil || source.Status != "success" {
+		t.Fatalf("source: %+v %v", source, err)
+	}
+	var pending func(context.Context)
+	h.repl.async = func(job func(context.Context)) bool { pending = job; return true }
+	job, err := h.repl.Start(ctx, source.ID, 2, "tester")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(h.destDir, filepath.FromSlash(source.StoragePath))
+	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dest, []byte("independent"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := &model.BackupRecord{TaskID: 1, StorageTargetID: 2, StoragePath: source.StoragePath, Locked: true, Status: "success"}
+	if err := h.records.Create(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	pending(ctx)
+	final, err := h.repl.Get(ctx, job.ID)
+	if err != nil || final.Status != "failed" || !strings.Contains(final.ErrorMessage, "目标路径已有") {
+		t.Fatalf("queued copy: %+v %v", final, err)
+	}
+	if _, err := h.repl.Start(ctx, source.ID, 2, "tester"); err == nil || !strings.Contains(err.Error(), "目标路径已有") {
+		t.Fatalf("retry: %v", err)
+	}
+	if data, err := os.ReadFile(dest); err != nil || string(data) != "independent" {
+		t.Fatalf("target replaced: %v", err)
+	}
+}
