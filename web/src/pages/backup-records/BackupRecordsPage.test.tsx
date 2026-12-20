@@ -71,6 +71,37 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
+it('switches to partial writes without counting duplicates or carrying the previous page', async () => {
+  openPage()
+  await screen.findByText('site')
+  const filtered = fixture('mixed targets')
+  filtered.page = 1
+  filtered.total = 1
+  filtered.counts = { success: 1 }
+  vi.mocked(getBackupRecordPage).mockResolvedValue(filtered)
+  fireEvent.click(screen.getByRole('button', { name: '部分写入' }))
+  await screen.findByText('mixed targets')
+  expect(vi.mocked(getBackupRecordPage).mock.lastCall?.[0]).toMatchObject({
+    partial: true,
+    status: undefined,
+    locked: false,
+    page: 1,
+  })
+  expect(screen.getByRole('button', { name: /部分写入\s*1/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  fireEvent.click(screen.getByRole('button', { name: '失败' }))
+  await waitFor(() =>
+    expect(vi.mocked(getBackupRecordPage).mock.lastCall?.[0]).toMatchObject({
+      partial: undefined,
+      status: 'failed',
+      locked: false,
+      page: 1,
+    }),
+  )
+})
+
 it('distinguishes incomplete writes from completed and failed jobs', async () => {
   const page = fixture()
   Object.assign(page.items[0], { uploadedTargets: 2, failedTargets: 1 })

@@ -389,7 +389,8 @@
     "noArtifact": "暂无文件信息",
     "partialWrite": "部分写入 {{written}}/{{total}}",
     "writeWarning": "已写入 {{written}} 个目标，另有 {{failed}} 个失败。请核对失败原因和可用副本。",
-    "showUploads": "查看目标"
+    "showUploads": "查看目标",
+    "partialFilter": "部分写入"
   },
   "storage": {
     "title": "存储管理",

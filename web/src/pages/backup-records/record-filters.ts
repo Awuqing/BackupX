@@ -25,11 +25,14 @@ export function recordPageQuery(params: URLSearchParams): BackupRecordPageQuery 
   const from = params.get('from')
   const to = params.get('to')
   const locked = params.get('locked')
+  const status = recordStatuses.find((value) => value === params.get('status'))
   const size = Number(params.get('pageSize'))
   return {
     taskId: positiveId(params.get('taskId')),
     storageTargetId: positiveId(params.get('storageTargetId')),
-    status: recordStatuses.find((value) => value === params.get('status')),
+    status,
+    partial:
+      params.get('partial') === 'true' && (!status || status === 'success') ? true : undefined,
     backupKind: backupKinds.find((value) => value === params.get('backupKind')),
     locked: locked === 'true' ? true : locked === 'false' ? false : undefined,
     dateFrom: from ? from + 'T00:00:00Z' : undefined,

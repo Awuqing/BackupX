@@ -89,6 +89,7 @@ export interface BackupRecordPageQuery extends BackupRecordListFilter {
   pageSize: number
   storageTargetId?: number
   locked?: boolean
+  partial?: boolean
   backupKind?: BackupRecordSummary['backupKind']
   q?: string
 }

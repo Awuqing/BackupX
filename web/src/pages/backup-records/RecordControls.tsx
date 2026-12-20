@@ -49,19 +49,29 @@ export function RecordEmpty({
 
 export function RecordStatusTabs({
   status,
-  counts,
+  partial,
+  counts: pageCounts,
   change,
 }: {
   status: BackupRecordListFilter['status']
+  partial?: boolean
   counts?: RecordPage<unknown>['counts']
   change: Change
 }) {
   const { t } = useTranslation()
+  // 部分写入是成功记录的子集，避免将其计数重复加到全部记录。
+  const counts = partial ? undefined : pageCounts
   return (
     <FilterTabs
       label={t('records.status')}
-      value={status ?? ''}
-      onChange={(status) => change({ status })}
+      value={partial ? 'partial' : (status ?? '')}
+      onChange={(status) =>
+        change(
+          status === 'partial'
+            ? { partial: 'true', status: undefined }
+            : { status, partial: undefined },
+        )
+      }
       options={[
         {
           value: '',
@@ -83,6 +93,15 @@ export function RecordStatusTabs({
           label: t('records.statusFailed'),
           count: counts && (counts.failed ?? 0),
         },
+        ...(partial === undefined
+          ? []
+          : [
+              {
+                value: 'partial',
+                label: t('records.partialFilter'),
+                count: partial ? pageCounts?.success : undefined,
+              },
+            ]),
       ]}
     />
   )

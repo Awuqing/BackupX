@@ -176,7 +176,12 @@ export function BackupRecordsPage() {
         </Button>
       </PageHeading>
       <section className="bx-panel">
-        <RecordStatusTabs status={query.status} counts={result?.counts} change={change} />
+        <RecordStatusTabs
+          status={query.status}
+          partial={!!query.partial}
+          counts={result?.counts}
+          change={change}
+        />
         <RecordFilters
           query={query}
           onChange={change}
