@@ -421,3 +421,32 @@ func TestStorageTargetUsageIncludesOtherSuccessfulDirectWrites(t *testing.T) {
 		t.Fatalf("storage breakdown: %+v %v", usage, err)
 	}
 }
+
+func TestStorageInventoryUsesOneSnapshotWithoutOpeningProviders(t *testing.T) {
+	svc, _, records, _, _, _ := newAgentServicePoolTestHarness(t)
+	ctx := t.Context()
+	second := &model.StorageTarget{Name: "cold", Type: "local_disk", Enabled: true, ConfigCiphertext: "broken"}
+	if err := svc.storageRepo.Create(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	s := NewStorageTargetService(svc.storageRepo, nil, storage.NewRegistry(), svc.cipher)
+	counted := &storageUsageCountingRecordRepo{BackupRecordRepository: records}
+	s.SetBackupRecordRepository(counted)
+	basic, err := s.List(ctx)
+	if err != nil || len(basic) != 2 || basic[0].Recorded != nil || counted.usageCalls != 0 {
+		t.Fatal("unexpected aggregate for target selector")
+	}
+	all, err := s.ListWithUsage(ctx)
+	if err != nil || len(all) != 2 || counted.usageCalls != 1 {
+		t.Fatalf("snapshot: %v, calls %d", err, counted.usageCalls)
+	}
+	for _, target := range all {
+		if target.Recorded == nil || (target.Recorded.RecordCount == 1) != (target.ID == 1) {
+			t.Fatalf("wrong breakdown: %+v", target.Recorded)
+		}
+	}
+	capacity, err := s.GetCapacity(ctx, second.ID)
+	if err != nil || capacity.CapacityError == "" || counted.usageCalls != 1 {
+		t.Fatal("expected an isolated capacity error")
+	}
+}

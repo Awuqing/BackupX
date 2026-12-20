@@ -145,3 +145,30 @@ func TestStorageDeletionPreviewsAndRechecksReferences(t *testing.T) {
 		t.Fatal("removing the configuration affected the directory")
 	}
 }
+
+func TestStorageInventoryAllowsSeparateCapacityRequests(t *testing.T) {
+	router, auth := newTestHTTPRouter(t)
+	admin, err := auth.Setup(t.Context(), service.SetupInput{Username: "admin", Password: "password-123", DisplayName: "Admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	doAccountRequest(t, router, admin.Token, "POST", "/storage-targets", fmt.Sprintf(`{"name":"disk","type":"local_disk","config":{"basePath":%q}}`, dir), 200)
+	read := func(query string) string {
+		t.Helper()
+		return doAccountRequest(t, router, admin.Token, "GET", "/storage-targets"+query, "", 200).Body.String()
+	}
+	if strings.Contains(read(""), `"recorded"`) {
+		t.Fatal("plain list includes usage")
+	}
+	metadata := read("?includeUsage=true")
+	if !strings.Contains(metadata, `"recorded":{`) || !strings.Contains(metadata, `"replicaBytes":0`) || strings.Contains(metadata, dir) {
+		t.Fatal("missing local usage or exposure of path")
+	}
+	if capacity := read("/1/capacity"); strings.Contains(capacity, "recordCount") || !strings.Contains(capacity, "diskUsage") {
+		t.Fatal("expected capacity only")
+	}
+	if usage := read("/1/usage"); !strings.Contains(usage, "recordCount") || !strings.Contains(usage, "diskUsage") {
+		t.Fatal("incomplete legacy usage response")
+	}
+}

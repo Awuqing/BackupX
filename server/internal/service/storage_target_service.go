@@ -35,18 +35,19 @@ type StorageTargetTestInput struct {
 }
 
 type StorageTargetSummary struct {
-	ID              uint       `json:"id"`
-	Name            string     `json:"name"`
-	Type            string     `json:"type"`
-	Description     string     `json:"description"`
-	Enabled         bool       `json:"enabled"`
-	Starred         bool       `json:"starred"`
-	ConfigVersion   int        `json:"configVersion"`
-	LastTestedAt    *time.Time `json:"lastTestedAt"`
-	LastTestStatus  string     `json:"lastTestStatus"`
-	LastTestMessage string     `json:"lastTestMessage"`
-	QuotaBytes      int64      `json:"quotaBytes"`
-	UpdatedAt       time.Time  `json:"updatedAt"`
+	Recorded        *repository.StorageAmounts `json:"recorded,omitempty"`
+	ID              uint                       `json:"id"`
+	Name            string                     `json:"name"`
+	Type            string                     `json:"type"`
+	Description     string                     `json:"description"`
+	Enabled         bool                       `json:"enabled"`
+	Starred         bool                       `json:"starred"`
+	ConfigVersion   int                        `json:"configVersion"`
+	LastTestedAt    *time.Time                 `json:"lastTestedAt"`
+	LastTestStatus  string                     `json:"lastTestStatus"`
+	LastTestMessage string                     `json:"lastTestMessage"`
+	QuotaBytes      int64                      `json:"quotaBytes"`
+	UpdatedAt       time.Time                  `json:"updatedAt"`
 }
 
 type StorageTargetDetail struct {
@@ -92,6 +93,27 @@ func (s *StorageTargetService) List(ctx context.Context) ([]StorageTargetSummary
 		result = append(result, toStorageTargetSummary(&item))
 	}
 	return result, nil
+}
+
+// ListWithUsage 只读本地记录。远端容量按需分开查询，避免按存储数重复展开历史写入结果。
+func (s *StorageTargetService) ListWithUsage(ctx context.Context) ([]StorageTargetSummary, error) {
+	items, err := s.List(ctx)
+	if err != nil || len(items) == 0 || s.records == nil {
+		return items, err
+	}
+	usage, err := s.records.StorageUsage(ctx)
+	if err != nil {
+		return nil, apperror.Internal("STORAGE_TARGET_USAGE_FAILED", "无法统计存储目标的备份记录", err)
+	}
+	byID := make(map[uint]repository.StorageAmounts, len(usage))
+	for _, row := range usage {
+		byID[row.StorageTargetID] = row.StorageAmounts
+	}
+	for i := range items {
+		amounts := byID[items[i].ID]
+		items[i].Recorded = &amounts
+	}
+	return items, nil
 }
 
 func (s *StorageTargetService) Get(ctx context.Context, id uint) (*StorageTargetDetail, error) {
@@ -599,11 +621,26 @@ type StorageTargetUsage struct {
 	TargetID   uint   `json:"targetId"`
 	TargetName string `json:"targetName"`
 	repository.StorageAmounts
+	StorageCapacity
+}
+type StorageCapacity struct {
 	DiskUsage     *storage.StorageUsageInfo `json:"diskUsage,omitempty"`
 	CapacityError string                    `json:"capacityError,omitempty"`
 }
 
 func (s *StorageTargetService) GetUsage(ctx context.Context, id uint) (*StorageTargetUsage, error) {
+	return s.loadUsage(ctx, id, true)
+}
+
+func (s *StorageTargetService) GetCapacity(ctx context.Context, id uint) (*StorageCapacity, error) {
+	usage, err := s.loadUsage(ctx, id, false)
+	if err != nil {
+		return nil, err
+	}
+	return &usage.StorageCapacity, nil
+}
+
+func (s *StorageTargetService) loadUsage(ctx context.Context, id uint, includeRecorded bool) (*StorageTargetUsage, error) {
 	target, err := s.targets.FindByID(ctx, id)
 	if err != nil {
 		return nil, apperror.Internal("STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
@@ -612,7 +649,7 @@ func (s *StorageTargetService) GetUsage(ctx context.Context, id uint) (*StorageT
 		return nil, apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", fmt.Errorf("storage target %d not found", id))
 	}
 	result := &StorageTargetUsage{TargetID: id, TargetName: target.Name}
-	if s.records != nil {
+	if includeRecorded && s.records != nil {
 		amounts, usageErr := s.records.TargetStorageUsage(ctx, id, 0)
 		if usageErr != nil {
 			return nil, apperror.Internal("STORAGE_TARGET_USAGE_FAILED", "无法统计存储目标的备份记录", usageErr)

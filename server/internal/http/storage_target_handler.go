@@ -37,7 +37,11 @@ func NewStorageTargetHandler(service *service.StorageTargetService, auditService
 }
 
 func (h *StorageTargetHandler) List(c *gin.Context) {
-	items, err := h.service.List(c.Request.Context())
+	list := h.service.List
+	if c.Query("includeUsage") == "true" {
+		list = h.service.ListWithUsage
+	}
+	items, err := list(c.Request.Context())
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -328,6 +332,19 @@ func (h *StorageTargetHandler) ToggleStar(c *gin.Context) {
 		return
 	}
 	response.Success(c, item)
+}
+
+func (h *StorageTargetHandler) GetCapacity(c *gin.Context) {
+	id, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+	capacity, err := h.service.GetCapacity(c.Request.Context(), id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, capacity)
 }
 
 func (h *StorageTargetHandler) GetUsage(c *gin.Context) {
