@@ -2,6 +2,8 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import {
   completeGoogleDriveAuth,
   previewStorageRemoval,
+  listStorageTargets,
+  getStorageTargetCapacity,
   deleteStorageTarget,
   cancelGoogleDriveAuth,
   startGoogleDriveAuth,
@@ -96,4 +98,18 @@ it('checks storage references without mutating the target and binds delete to th
   expect(api.delete).toHaveBeenCalledWith('/storage-targets/2', {
     params: { expectedUpdatedAt: updatedAt },
   })
+})
+
+it('loads the local inventory once and queries physical capacity separately', async () => {
+  const signal = new AbortController().signal
+  api.get.mockResolvedValue({ data: { data: [] } })
+  await listStorageTargets(signal)
+  expect(api.get).toHaveBeenLastCalledWith('/storage-targets', { signal, params: undefined })
+  await listStorageTargets(signal, true)
+  expect(api.get).toHaveBeenLastCalledWith('/storage-targets', {
+    signal,
+    params: { includeUsage: true },
+  })
+  await getStorageTargetCapacity(2, signal)
+  expect(api.get).toHaveBeenLastCalledWith('/storage-targets/2/capacity', { signal })
 })

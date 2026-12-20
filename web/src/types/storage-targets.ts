@@ -3,7 +3,18 @@ export type StorageTargetType = string
 export type StorageTestStatus = 'unknown' | 'success' | 'failed'
 export type StorageFieldType = 'input' | 'password' | 'switch'
 
+export interface StorageAmounts {
+  totalSize: number
+  recordCount: number
+  additionalCount?: number
+  replicaCount?: number
+  primaryBytes?: number
+  additionalBytes?: number
+  replicaBytes?: number
+}
+
 export interface StorageTargetSummary {
+  recorded?: StorageAmounts
   id: number
   name: string
   type: StorageTargetType

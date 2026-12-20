@@ -2,6 +2,7 @@ import { http } from './http'
 import type {
   GoogleDriveAuthStartResult,
   GoogleDriveCallbackResult,
+  StorageAmounts,
   StorageConnectionTestResult,
   StorageRemovalPreview,
   StorageTestOptions,
@@ -20,8 +21,9 @@ function unwrap<T>(response: ApiEnvelope<T>) {
   return response.data
 }
 
-export async function listStorageTargets(signal?: AbortSignal) {
+export async function listStorageTargets(signal?: AbortSignal, includeUsage = false) {
   const response = await http.get<ApiEnvelope<StorageTargetSummary[]>>('/storage-targets', {
+    params: includeUsage ? { includeUsage: true } : undefined,
     signal,
   })
   return unwrap(response.data)
@@ -130,13 +132,21 @@ export interface StorageDiskUsage {
   objects?: number
 }
 
-export interface StorageTargetUsage {
-  targetId: number
-  targetName: string
-  recordCount: number
-  totalSize: number
+interface TargetCapacity {
   diskUsage?: StorageDiskUsage
   capacityError?: string
+}
+
+export interface StorageTargetUsage extends TargetCapacity, StorageAmounts {
+  targetId: number
+  targetName: string
+}
+
+export async function getStorageTargetCapacity(id: number, signal: AbortSignal) {
+  const response = await http.get<ApiEnvelope<TargetCapacity>>(`/storage-targets/${id}/capacity`, {
+    signal,
+  })
+  return unwrap(response.data)
 }
 
 export async function toggleStorageTargetStar(id: number) {
