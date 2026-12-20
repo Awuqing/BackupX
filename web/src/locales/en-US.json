@@ -1619,5 +1619,27 @@
     "selection": "Selected {{path}}",
     "fileHint": "Open a folder and select the SQLite file.",
     "directoryHint": "Open the folder you want to back up, then confirm."
+  },
+  "windows": {
+    "choose": "Choose times",
+    "edit": "Edit times",
+    "title": "Set maintenance windows",
+    "apply": "Apply",
+    "replace": "Replace",
+    "unsupported": "Some of the original input is not recognized. Choose Replace to overwrite it.",
+    "slot": "Window {{number}}",
+    "add": "Add window",
+    "remove": "Remove",
+    "from": "Start time",
+    "to": "End time",
+    "weekday": "Mon–Fri",
+    "weekend": "Weekend",
+    "needDay": "Select at least one day.",
+    "needTime": "Enter both times.",
+    "sameTime": "Choose different start and end times.",
+    "otherError": "Check window {{number}}.",
+    "tooLong": "Formatted windows exceed {{max}} characters. Shorten the selection.",
+    "hours": "Server time, including the start and excluding the end. Any matching window allows a run.",
+    "overnight": "Both parts use the selected days. Selecting Saturday alone excludes early Sunday."
   }
 }

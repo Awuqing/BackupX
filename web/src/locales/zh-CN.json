@@ -1619,5 +1619,27 @@
     "selection": "已选 {{path}}",
     "fileHint": "打开目录并选择 SQLite 文件。",
     "directoryHint": "打开需要备份的目录，再确认选择。"
+  },
+  "windows": {
+    "choose": "选择时段",
+    "edit": "编辑时段",
+    "title": "设置维护窗口",
+    "apply": "应用时段",
+    "replace": "替换原文",
+    "unsupported": "无法识别完整配置。确认替换后才会覆盖以下原文。",
+    "slot": "时段 {{number}}",
+    "add": "添加时段",
+    "remove": "移除此段",
+    "from": "开始时间",
+    "to": "结束时间",
+    "weekday": "周一至周五",
+    "weekend": "周末",
+    "needDay": "至少选择一天。",
+    "needTime": "请填写开始和结束时间。",
+    "sameTime": "起止时间不能相同。",
+    "otherError": "请先修正时段 {{number}}。",
+    "tooLong": "格式化后超过 {{max}} 个字符，请减少时段或星期选择。",
+    "hours": "服务器时间，包含开始时刻，不含结束时刻。满足任一时段即可执行。",
+    "overnight": "跨午夜的两段都按所选星期判断。例如只选周六时，周日凌晨不开放。"
   }
 }
