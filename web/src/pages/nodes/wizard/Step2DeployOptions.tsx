@@ -1,5 +1,6 @@
 import React from 'react'
-import { Form, Radio, Select, Input, Typography } from '@arco-design/web-react'
+import { useTranslation } from 'react-i18next'
+import { Checkbox, Form, Radio, Select, Input, Typography } from '@arco-design/web-react'
 import type { InstallMode, InstallArch, InstallSource } from '../../../types/nodes'
 import { AgentConnectionOptions, type AgentConnectionValue } from './AgentConnectionOptions'
 
@@ -18,9 +19,18 @@ interface Props {
   masterVersion: string | null
   value: DeployOptions
   onChange: (v: DeployOptions) => void
+  includeEmbedded: boolean
+  onEmbeddedChange?: (value: boolean) => void
 }
 
-export function Step2DeployOptions({ masterVersion, value, onChange }: Props) {
+export function Step2DeployOptions({
+  masterVersion,
+  value,
+  onChange,
+  includeEmbedded,
+  onEmbeddedChange,
+}: Props) {
+  const { t } = useTranslation()
   const update = (patch: Partial<DeployOptions>) => onChange({ ...value, ...patch })
   const versionKnown = isReleaseVersion(masterVersion)
   const versionLoading = masterVersion === null
@@ -121,6 +131,17 @@ export function Step2DeployOptions({ masterVersion, value, onChange }: Props) {
       </Form.Item>
 
       <AgentConnectionOptions value={value} onChange={(connection) => update(connection)} />
+      {onEmbeddedChange && (
+        <Form.Item
+          extra={
+            <Text type={includeEmbedded ? 'warning' : 'secondary'}>{t('deploy.embeddedHint')}</Text>
+          }
+        >
+          <Checkbox checked={includeEmbedded} onChange={onEmbeddedChange}>
+            {t('deploy.includeEmbedded')}
+          </Checkbox>
+        </Form.Item>
+      )}
     </Form>
   )
 }

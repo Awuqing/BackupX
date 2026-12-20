@@ -1819,5 +1819,9 @@
     "hana": "Direct recovery requires a full data backup. Use SAP HANA tools for logs or delta chains.",
     "moved": "The remote source path has changed. Check the original path first.",
     "alternate": "The source path has changed. Choose a new destination."
+  },
+  "deploy": {
+    "includeEmbedded": "Include an embedded fallback command",
+    "embeddedHint": "Use only if the installation endpoint is unreachable. This command contains the long-lived node token and outlasts the one-time link."
   }
 }

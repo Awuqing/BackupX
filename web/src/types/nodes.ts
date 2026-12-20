@@ -54,6 +54,7 @@ export interface InstallTokenInput {
   agentVersion: string
   downloadSrc: InstallSource
   ttlSeconds: number
+  includeEmbedded?: boolean
   agentMasterUrl?: string
   proxyUrl?: string
   caCertFile?: string

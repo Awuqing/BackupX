@@ -36,6 +36,7 @@ export function AgentInstallWizard({
   const [singleName, setSingleName] = useState('')
   const [batchText, setBatchText] = useState('')
   const deployFlow = useAgentDeployFlow()
+  const [includeEmbedded, setIncludeEmbedded] = useState(false)
 
   const [deploy, setDeploy] = useState<DeployOptions>({
     mode: 'systemd',
@@ -116,7 +117,10 @@ export function AgentInstallWizard({
       Message.warning(connectionError)
       return
     }
-    const installInput = toInstallTokenInput(deploy)
+    const installInput = {
+      ...toInstallTokenInput(deploy),
+      includeEmbedded: mode === 'single' && includeEmbedded,
+    }
     setSubmitting(true)
     try {
       if (fixedNode) {
@@ -148,7 +152,10 @@ export function AgentInstallWizard({
     if (!singleNodeInfo) return
     setSubmitting(true)
     try {
-      const row = await deployFlow.regenerateNode(singleNodeInfo, toInstallTokenInput(deploy))
+      const row = await deployFlow.regenerateNode(singleNodeInfo, {
+        ...toInstallTokenInput(deploy),
+        includeEmbedded,
+      })
       if (!mountedRef.current) return
       if (row.status === 'ready' && row.installToken) {
         setSingleToken(row.installToken)
@@ -268,7 +275,13 @@ export function AgentInstallWizard({
 
       {!submitting && step === 1 && (
         <>
-          <Step2DeployOptions masterVersion={masterVersion} value={deploy} onChange={setDeploy} />
+          <Step2DeployOptions
+            masterVersion={masterVersion}
+            value={deploy}
+            onChange={setDeploy}
+            includeEmbedded={includeEmbedded}
+            onEmbeddedChange={mode === 'single' ? setIncludeEmbedded : undefined}
+          />
         </>
       )}
 
@@ -335,6 +348,5 @@ function toBatchRows(rows: AgentDeployRow[]): BatchCommandRow[] {
     command: row.command,
     expiresAt: row.expiresAt,
     errorMessage: row.errorMessage,
-    embeddedCommand: row.embeddedCommand,
   }))
 }

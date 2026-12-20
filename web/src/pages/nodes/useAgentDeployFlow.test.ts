@@ -50,7 +50,26 @@ describe('createAgentDeployFlow', () => {
       status: 'ready',
     })
     expect(result.rows[0].command).toContain('/api/install/install-token')
-    expect(result.rows[0].embeddedCommand).toContain('IyEvYmluL3NoCg==')
+    expect(result.rows[0].installToken?.scriptBase64).toBeUndefined()
+  })
+
+  it('only requests a long-lived fallback for an explicit single-node deployment', async () => {
+    const requests: boolean[] = []
+    const flow = createAgentDeployFlow({
+      batchCreateNodes: async (names) => names.map((name, i) => ({ name, id: i + 1 })),
+      createInstallToken: async (_id, input) => {
+        requests.push(input.includeEmbedded === true)
+        return tokenResult()
+      },
+    })
+    const options = { ...deployOptions(), includeEmbedded: true }
+    const node = { id: 7, name: 'worker' }
+    const first = await flow.submitExistingNode(node, options)
+    expect(first.rows[0].installToken?.scriptBase64).toBe('IyEvYmluL3NoCg==')
+    const batch = await flow.submitNewNodes(['a', 'b'], options)
+    expect(batch.rows.every((row) => row.installToken?.scriptBase64 === undefined)).toBe(true)
+    await flow.regenerateNode(node, deployOptions())
+    expect(requests).toEqual([true, false, false, false])
   })
 
   it('returns partialFailed when one batch token request fails', async () => {

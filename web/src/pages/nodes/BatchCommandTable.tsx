@@ -11,7 +11,6 @@ export interface BatchCommandRow {
   command: string
   expiresAt: string
   errorMessage?: string
-  embeddedCommand?: string
 }
 
 interface Props {

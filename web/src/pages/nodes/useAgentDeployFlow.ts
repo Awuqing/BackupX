@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import type { BatchCreateResult, InstallTokenInput, InstallTokenResult } from '../../types/nodes'
 import { batchCreateNodes, createInstallToken } from '../../services/nodes'
-import { buildAgentInstallCommand, buildEmbeddedAgentInstallCommand } from './installCommands'
+import { buildAgentInstallCommand } from './installCommands'
 
 export type DeployRowStatus = 'ready' | 'failed'
 export type DeployResultStatus = 'ready' | 'partialFailed'
@@ -18,7 +18,6 @@ export interface AgentDeployRow {
   command: string
   expiresAt: string
   installToken?: InstallTokenResult
-  embeddedCommand?: string
   errorMessage?: string
 }
 
@@ -40,8 +39,14 @@ export function createAgentDeployFlow(deps: AgentDeployFlowDeps) {
     input: InstallTokenInput,
   ): Promise<AgentDeployRow> => {
     try {
-      const token = await deps.createInstallToken(node.id, input)
-      return readyRow(node, token, input)
+      const request = { ...input, includeEmbedded: input.includeEmbedded === true }
+      const token = await deps.createInstallToken(node.id, request)
+      // 旧版 Master 可能忽略 includeEmbedded，未请求时不保留长期凭据。
+      return readyRow(
+        node,
+        request.includeEmbedded ? token : { ...token, scriptBase64: undefined },
+        request,
+      )
     } catch (error) {
       return {
         nodeId: node.id,
@@ -59,7 +64,7 @@ export function createAgentDeployFlow(deps: AgentDeployFlowDeps) {
       const cleanedNames = normalizeNodeNames(names)
       const nodes = await deps.batchCreateNodes(cleanedNames)
       const rows = await mapWithConcurrency(nodes, TOKEN_CONCURRENCY, (node) =>
-        issueTokenForNode(node, input),
+        issueTokenForNode(node, nodes.length > 1 ? { ...input, includeEmbedded: false } : input),
       )
       return resultFromRows(rows)
     },
@@ -97,9 +102,6 @@ function readyRow(
     }),
     expiresAt: token.expiresAt,
     installToken: token,
-    embeddedCommand: token.scriptBase64
-      ? buildEmbeddedAgentInstallCommand(token.scriptBase64)
-      : undefined,
   }
 }
 
