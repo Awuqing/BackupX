@@ -13,13 +13,8 @@ import (
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
-	"backupx/server/internal/security"
 	"backupx/server/internal/storage"
 	"backupx/server/internal/storage/codec"
-	"golang.org/x/oauth2"
-	googleoauth "golang.org/x/oauth2/google"
-	goauth2api "google.golang.org/api/oauth2/v2"
-	"google.golang.org/api/option"
 )
 
 type StorageTargetUpsertInput struct {
@@ -37,21 +32,6 @@ type StorageTargetUpsertInput struct {
 type StorageTargetTestInput struct {
 	TargetID *uint                    `json:"targetId"`
 	Payload  StorageTargetUpsertInput `json:"payload"`
-}
-
-type GoogleDriveAuthStartInput struct {
-	TargetID     *uint  `json:"targetId"`
-	Name         string `json:"name" binding:"required,min=1,max=128"`
-	Description  string `json:"description" binding:"max=255"`
-	Enabled      bool   `json:"enabled"`
-	ClientID     string `json:"clientId" binding:"required"`
-	ClientSecret string `json:"clientSecret" binding:"required"`
-	FolderID     string `json:"folderId"`
-}
-
-type GoogleDriveAuthCompleteInput struct {
-	State string `json:"state" binding:"required"`
-	Code  string `json:"code" binding:"required"`
 }
 
 type StorageTargetSummary struct {
@@ -73,23 +53,6 @@ type StorageTargetDetail struct {
 	StorageTargetSummary
 	Config       map[string]any `json:"config"`
 	MaskedFields []string       `json:"maskedFields,omitempty"`
-}
-
-type GoogleDriveAuthStartResult struct {
-	AuthorizationURL string    `json:"authorizationUrl"`
-	State            string    `json:"state"`
-	ExpiresAt        time.Time `json:"expiresAt"`
-}
-
-type googleDriveOAuthDraft struct {
-	TargetID     *uint  `json:"targetId"`
-	Name         string `json:"name"`
-	Description  string `json:"description"`
-	Enabled      bool   `json:"enabled"`
-	ClientID     string `json:"clientId"`
-	ClientSecret string `json:"clientSecret"`
-	FolderID     string `json:"folderId"`
-	RedirectURI  string `json:"redirectUri"`
 }
 
 type StorageTargetService struct {
@@ -455,110 +418,6 @@ func (s *StorageTargetService) notifyUnhealthyTransition(ctx context.Context, di
 	_ = dispatcher.DispatchEvent(ctx, model.NotificationEventStorageUnhealthy, title, body, fields)
 }
 
-func (s *StorageTargetService) StartGoogleDriveOAuth(ctx context.Context, input GoogleDriveAuthStartInput, origin string) (*GoogleDriveAuthStartResult, error) {
-	origin = normalizeOrigin(origin)
-	if origin == "" {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_ORIGIN_REQUIRED", "无法确定 Google Drive 回调地址", nil)
-	}
-	draft, err := s.buildGoogleDriveDraft(ctx, input, origin)
-	if err != nil {
-		return nil, err
-	}
-	payload, err := s.cipher.EncryptJSON(draft)
-	if err != nil {
-		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_ENCRYPT_FAILED", "无法创建授权会话", err)
-	}
-	state, err := security.GenerateSecret(24)
-	if err != nil {
-		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_STATE_FAILED", "无法生成授权状态", err)
-	}
-	expiresAt := time.Now().UTC().Add(10 * time.Minute)
-	session := &model.OAuthSession{ProviderType: storage.TypeGoogleDrive, State: state, PayloadCiphertext: payload, TargetID: input.TargetID, ExpiresAt: expiresAt}
-	if err := s.oauthSessions.Create(ctx, session); err != nil {
-		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_SESSION_FAILED", "无法创建授权会话", err)
-	}
-	oauthCfg := &oauth2.Config{ClientID: draft.ClientID, ClientSecret: draft.ClientSecret, RedirectURL: draft.RedirectURI, Endpoint: googleoauth.Endpoint, Scopes: []string{"https://www.googleapis.com/auth/drive"}}
-	url := oauthCfg.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.SetAuthURLParam("prompt", "consent"))
-	return &GoogleDriveAuthStartResult{AuthorizationURL: url, State: state, ExpiresAt: expiresAt}, nil
-}
-
-func (s *StorageTargetService) CompleteGoogleDriveOAuth(ctx context.Context, input GoogleDriveAuthCompleteInput) (*StorageTargetDetail, error) {
-	session, err := s.oauthSessions.FindByState(ctx, strings.TrimSpace(input.State))
-	if err != nil {
-		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_SESSION_FAILED", "无法读取授权会话", err)
-	}
-	if session == nil || session.ProviderType != storage.TypeGoogleDrive || session.UsedAt != nil || !time.Now().UTC().Before(session.ExpiresAt) {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_STATE_INVALID", "Google Drive 授权状态无效或已过期", nil)
-	}
-	var draft googleDriveOAuthDraft
-	if err := s.cipher.DecryptJSON(session.PayloadCiphertext, &draft); err != nil {
-		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_DECRYPT_FAILED", "无法读取授权会话内容", err)
-	}
-	claimed, err := s.oauthSessions.Claim(ctx, session, time.Now())
-	if err != nil {
-		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_SESSION_FAILED", "无法领取 Google Drive 授权会话", err)
-	}
-	if !claimed {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_STATE_INVALID", "Google Drive 授权状态无效或已过期", nil)
-	}
-	oauthCfg := &oauth2.Config{ClientID: draft.ClientID, ClientSecret: draft.ClientSecret, RedirectURL: draft.RedirectURI, Endpoint: googleoauth.Endpoint, Scopes: []string{"https://www.googleapis.com/auth/drive"}}
-	token, err := oauthCfg.Exchange(ctx, strings.TrimSpace(input.Code))
-	if err != nil {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_EXCHANGE_FAILED", "Google Drive 授权码换取失败", err)
-	}
-	if strings.TrimSpace(token.RefreshToken) == "" {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_REFRESH_TOKEN_MISSING", "未获取到 Google Drive refresh token，请重新授权", nil)
-	}
-	configMap := map[string]any{
-		"clientId":     draft.ClientID,
-		"clientSecret": draft.ClientSecret,
-		"refreshToken": token.RefreshToken,
-		"folderId":     draft.FolderID,
-		"redirectUri":  draft.RedirectURI,
-	}
-	payload := StorageTargetUpsertInput{Name: draft.Name, Type: storage.TypeGoogleDrive, Description: draft.Description, Enabled: draft.Enabled, Config: configMap}
-	var detail *StorageTargetDetail
-	if session.TargetID != nil {
-		detail, err = s.Update(ctx, *session.TargetID, payload)
-	} else {
-		detail, err = s.Create(ctx, payload)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return detail, nil
-}
-
-func (s *StorageTargetService) GoogleDriveProfile(ctx context.Context, id uint) (map[string]any, error) {
-	detail, err := s.Get(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if detail.Type != storage.TypeGoogleDrive {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_DRIVE_TYPE_MISMATCH", "目标不是 Google Drive 存储类型", nil)
-	}
-	stored, err := s.targets.FindByID(ctx, id)
-	if err != nil || stored == nil {
-		return nil, apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", err)
-	}
-	var cfg storage.GoogleDriveConfig
-	if err := s.cipher.DecryptJSON(stored.ConfigCiphertext, &cfg); err != nil {
-		return nil, apperror.Internal("STORAGE_TARGET_DECRYPT_FAILED", "无法解密存储目标配置", err)
-	}
-	cfg = cfg.Normalize()
-	oauthCfg := &oauth2.Config{ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, Endpoint: googleoauth.Endpoint, RedirectURL: cfg.RedirectURL, Scopes: []string{"https://www.googleapis.com/auth/drive"}}
-	tokenSource := oauthCfg.TokenSource(ctx, &oauth2.Token{RefreshToken: cfg.RefreshToken, Expiry: time.Now().Add(-time.Hour)})
-	client, err := goauth2api.NewService(ctx, option.WithTokenSource(tokenSource))
-	if err != nil {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_PROFILE_FAILED", "无法获取 Google Drive 用户信息", err)
-	}
-	userInfo, err := client.Userinfo.Get().Do()
-	if err != nil {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_PROFILE_FAILED", "无法获取 Google Drive 用户信息", err)
-	}
-	return map[string]any{"email": userInfo.Email, "name": userInfo.Name, "picture": userInfo.Picture}, nil
-}
-
 func (s *StorageTargetService) storageTestConfig(ctx context.Context, input StorageTargetTestInput) (*model.StorageTarget, map[string]any, error) {
 	var existing *model.StorageTarget
 	if input.TargetID != nil {
@@ -677,62 +536,6 @@ func (s *StorageTargetService) decryptTargetConfig(item *model.StorageTarget) (m
 	return configMap, nil
 }
 
-func (s *StorageTargetService) buildGoogleDriveDraft(ctx context.Context, input GoogleDriveAuthStartInput, origin string) (*googleDriveOAuthDraft, error) {
-	draft := &googleDriveOAuthDraft{
-		TargetID:     input.TargetID,
-		Name:         strings.TrimSpace(input.Name),
-		Description:  strings.TrimSpace(input.Description),
-		Enabled:      input.Enabled,
-		ClientID:     strings.TrimSpace(input.ClientID),
-		ClientSecret: strings.TrimSpace(input.ClientSecret),
-		FolderID:     strings.TrimSpace(input.FolderID),
-		RedirectURI:  strings.TrimRight(origin, "/") + "/storage-targets/google-drive/callback",
-	}
-	if input.TargetID == nil {
-		if draft.Name == "" || draft.ClientID == "" || draft.ClientSecret == "" || codec.IsMaskedString(draft.ClientID) || codec.IsMaskedString(draft.ClientSecret) {
-			return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_INVALID", "Google Drive 授权参数不完整", nil)
-		}
-		return draft, nil
-	}
-	existing, err := s.targets.FindByID(ctx, *input.TargetID)
-	if err != nil {
-		return nil, apperror.Internal("STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
-	}
-	if existing == nil {
-		return nil, apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", fmt.Errorf("storage target %d not found", *input.TargetID))
-	}
-	if existing.Type != storage.TypeGoogleDrive {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_DRIVE_TYPE_MISMATCH", "目标不是 Google Drive 存储类型", nil)
-	}
-	var cfg storage.GoogleDriveConfig
-	if err := s.cipher.DecryptJSON(existing.ConfigCiphertext, &cfg); err != nil {
-		return nil, apperror.Internal("STORAGE_TARGET_DECRYPT_FAILED", "无法解密存储目标配置", err)
-	}
-	cfg = cfg.Normalize()
-	if draft.Name == "" {
-		draft.Name = existing.Name
-	}
-	if draft.Description == "" {
-		draft.Description = existing.Description
-	}
-	if draft.ClientID == "" || codec.IsMaskedString(draft.ClientID) {
-		draft.ClientID = cfg.ClientID
-	}
-	if draft.ClientSecret == "" || codec.IsMaskedString(draft.ClientSecret) {
-		if draft.ClientID != cfg.ClientID {
-			return nil, apperror.BadRequest("STORAGE_CREDENTIAL_REQUIRED", "Google Drive 客户端已变更，请重新输入客户端密钥", nil)
-		}
-		draft.ClientSecret = cfg.ClientSecret
-	}
-	if draft.FolderID == "" {
-		draft.FolderID = cfg.FolderID
-	}
-	if draft.Name == "" || draft.ClientID == "" || draft.ClientSecret == "" {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_INVALID", "Google Drive 授权参数不完整", nil)
-	}
-	return draft, nil
-}
-
 func (s *StorageTargetService) validateType(providerType string) error {
 	if _, ok := s.registry.Factory(storage.ParseProviderType(providerType)); !ok {
 		return apperror.BadRequest("STORAGE_PROVIDER_UNSUPPORTED", "不支持的存储类型", fmt.Errorf("provider %s not found", providerType))
@@ -766,11 +569,6 @@ func sanitizeMessage(message string) string {
 		return message[:255]
 	}
 	return message
-}
-
-func normalizeOrigin(origin string) string {
-	origin = strings.TrimSpace(origin)
-	return strings.TrimRight(origin, "/")
 }
 
 func cloneMap(source map[string]any) map[string]any {

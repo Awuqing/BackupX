@@ -2,64 +2,84 @@ package service
 
 import (
 	"context"
-	"path/filepath"
+	"io"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
-	"time"
 
-	"golang.org/x/oauth2"
-
-	"backupx/server/internal/config"
-	"backupx/server/internal/database"
-	"backupx/server/internal/logger"
 	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
 	"backupx/server/internal/storage/codec"
+	storageRclone "backupx/server/internal/storage/rclone"
+	"golang.org/x/oauth2"
 )
 
+type offlineDriveFactory struct {
+	storageRclone.GoogleDriveFactory
+}
+
+func (offlineDriveFactory) New(context.Context, map[string]any) (storage.StorageProvider, error) {
+	return &testStorageProvider{}, nil
+}
+
+type driveTokenTransport func(*http.Request) (*http.Response, error)
+
+func (f driveTokenTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func newOfflineDriveService(t *testing.T) *StorageTargetService {
+	t.Helper()
+	svc, db, _, _, _, _ := newAgentServicePoolTestHarness(t)
+	return NewStorageTargetService(svc.storageRepo, repository.NewOAuthSessionRepository(db), storage.NewRegistry(offlineDriveFactory{}), svc.cipher)
+}
+
+func driveTokenContext(t *testing.T, check func(*http.Request)) context.Context {
+	t.Helper()
+	client := &http.Client{Transport: driveTokenTransport(func(req *http.Request) (*http.Response, error) {
+		if err := req.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		check(req)
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"access_token":"fixture","refresh_token":"private-refresh","token_type":"Bearer","expires_in":3600}`))}, nil
+	})}
+	return context.WithValue(t.Context(), oauth2.HTTPClient, client)
+}
+
+func newDriveRequest() GoogleDriveAuthStartInput {
+	return GoogleDriveAuthStartInput{Name: "drive", ClientID: "client-id", ClientSecret: "private-secret"}
+}
+
 func TestGoogleDriveOAuthServiceStartAndComplete(t *testing.T) {
-	tempDir := t.TempDir()
-	log, err := logger.New(config.LogConfig{Level: "error"})
+	service := newOfflineDriveService(t)
+	auth, err := service.StartGoogleDriveOAuth(t.Context(), newDriveRequest(), "https://backup.invalid")
 	if err != nil {
-		t.Fatalf("logger.New returned error: %v", err)
+		t.Fatal(err)
 	}
-	db, err := database.Open(config.DatabaseConfig{Path: filepath.Join(tempDir, "backupx.db")}, log)
-	if err != nil {
-		t.Fatalf("database.Open returned error: %v", err)
+	u, err := url.Parse(auth.AuthorizationURL)
+	if err != nil || auth.State == "" || u.Query().Get("state") != auth.State || u.Query().Get("redirect_uri") != "https://backup.invalid/storage-targets/google-drive/callback" || strings.Contains(auth.AuthorizationURL, "private-secret") {
+		t.Fatal("invalid authorization URL")
 	}
-	closeTestDatabase(t, db)
-	sessions := repository.NewOAuthSessionRepository(db)
-	service := NewGoogleDriveOAuthService(sessions, codec.New("encryption-secret"))
-	service.now = func() time.Time { return time.Date(2026, 3, 7, 0, 0, 0, 0, time.UTC) }
-	service.generateState = func() (string, error) { return "oauth-state", nil }
-	service.exchangeCode = func(context.Context, *oauth2.Config, string) (*oauth2.Token, error) {
-		return &oauth2.Token{RefreshToken: "refresh-token"}, nil
-	}
-
-	url, state, err := service.Start(context.Background(), nil, storage.GoogleDriveConfig{
-		ClientID:     "client-id",
-		ClientSecret: "client-secret",
-		RedirectURL:  "http://localhost:8340/api/storage-targets/google-drive/callback",
-		FolderID:     "folder-id",
+	calls := 0
+	ctx := driveTokenContext(t, func(req *http.Request) {
+		calls++
+		if req.Form.Get("code") != "auth-code" || req.Form.Get("client_id") != "client-id" {
+			t.Fatal("missing OAuth exchange parameters")
+		}
 	})
+	input := GoogleDriveAuthCompleteInput{State: auth.State, Code: "auth-code"}
+	result, err := service.CompleteGoogleDriveOAuth(ctx, input)
 	if err != nil {
-		t.Fatalf("Start returned error: %v", err)
+		t.Fatal(err)
 	}
-	if state != "oauth-state" {
-		t.Fatalf("expected deterministic state, got %s", state)
-	}
-	if !strings.Contains(url, "oauth-state") {
-		t.Fatalf("expected auth url to contain state, got %s", url)
-	}
-
-	result, err := service.Complete(context.Background(), state, "auth-code")
-	if err != nil {
-		t.Fatalf("Complete returned error: %v", err)
-	}
-	if _, err := service.Complete(t.Context(), state, "auth-code"); err == nil {
+	if _, err := service.CompleteGoogleDriveOAuth(ctx, input); err == nil || calls != 1 {
 		t.Fatal("reused authorization")
 	}
-	if result.Config.RefreshToken != "refresh-token" {
-		t.Fatalf("expected refresh token to be persisted")
+	target, err := service.targets.FindByID(ctx, result.ID)
+	if err != nil || target == nil || !codec.IsMaskedString(result.Config["refreshToken"].(string)) || strings.Contains(target.ConfigCiphertext, "private-refresh") {
+		t.Fatal("target or masked refresh token missing")
+	}
+	config, err := service.decryptTargetConfig(target)
+	if err != nil || config["refreshToken"] != "private-refresh" {
+		t.Fatal("missing stored token")
 	}
 }
