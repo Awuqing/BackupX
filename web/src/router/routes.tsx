@@ -64,11 +64,6 @@ const RestoreRecordsPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import('../pages/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })),
 )
-const GoogleDriveCallbackPage = lazy(() =>
-  import('../pages/storage-targets/GoogleDriveCallbackPage').then((module) => ({
-    default: module.GoogleDriveCallbackPage,
-  })),
-)
 const StorageTargetsPage = lazy(() =>
   import('../pages/storage-targets/StorageTargetsPage').then((module) => ({
     default: module.StorageTargetsPage,
@@ -148,10 +143,6 @@ export const appRoutes: readonly AppRouteDefinition[] = [
     path: 'storage-targets',
     element: <StorageTargetsPage />,
     menu: { group: 'resources', labelKey: 'storageTargets', icon: <IconStorage /> },
-  },
-  {
-    path: 'storage-targets/google-drive/callback',
-    element: <GoogleDriveCallbackPage />,
   },
   {
     path: 'nodes',

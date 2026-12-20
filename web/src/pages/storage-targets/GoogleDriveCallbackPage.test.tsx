@@ -3,6 +3,7 @@ import { StrictMode } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import '../../i18n'
+import { RouterView } from '../../router'
 import { useAuthStore } from '../../stores/auth'
 import { completeGoogleDriveAuth } from '../../services/storage-targets'
 import { GoogleDriveCallbackPage } from './GoogleDriveCallbackPage'
@@ -87,4 +88,17 @@ it('explains a conflict without echoing untrusted messages', async () => {
   open('?code=a&state=b')
   expect(await screen.findByText(/目标已被修改/)).toBeVisible()
   expect(screen.queryByText(/private/)).toBeNull()
+})
+
+it('shows a signed-out callback without copying the code to login navigation state', async () => {
+  useAuthStore.setState({ status: 'anonymous', bootstrapped: true })
+  render(
+    <MemoryRouter initialEntries={[path + '?state=x&code=private']}>
+      <Location />
+      <RouterView />
+    </MemoryRouter>,
+  )
+  expect(await screen.findByText(/请使用发起授权的账号登录/)).toBeVisible()
+  await waitFor(() => expect(screen.getByTestId('address').textContent).toBe(path))
+  expect(completeGoogleDriveAuth).not.toHaveBeenCalled()
 })

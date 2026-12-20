@@ -5,6 +5,12 @@ import { LoginPage } from '../pages/login/LoginPage'
 import { ProtectedRoute } from './ProtectedRoute'
 import { appRoutes, type AppRouteDefinition } from './routes'
 
+const GoogleDriveCallbackPage = lazy(() =>
+  import('../pages/storage-targets/GoogleDriveCallbackPage').then((module) => ({
+    default: module.GoogleDriveCallbackPage,
+  })),
+)
+
 const AppLayout = lazy(() =>
   import('../layouts/AppLayout').then((module) => ({ default: module.AppLayout })),
 )
@@ -28,6 +34,15 @@ export function RouterView() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      {/* 回调页自行检查登录状态，避免把授权参数写入登录后的返回地址。 */}
+      <Route
+        path="/storage-targets/google-drive/callback"
+        element={
+          <DeferredContent>
+            <GoogleDriveCallbackPage />
+          </DeferredContent>
+        }
+      />
       <Route
         path="/"
         element={
