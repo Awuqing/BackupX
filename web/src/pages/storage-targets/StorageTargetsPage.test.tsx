@@ -175,6 +175,10 @@ describe('storage usage', () => {
     expect(await screen.findByText('已记录用量 200 B')).toBeInTheDocument()
     expect(screen.getByText('主存储 100 B · 其他直写 80 B · 副本 20 B')).toBeVisible()
     expect(screen.getByText('已停用，未查询物理容量')).toBeVisible()
+    expect(screen.getByRole('link', { name: '其他直写 (2)' })).toHaveAttribute(
+      'href',
+      '/backup/records?additionalTargetId=1',
+    )
     expect(getStorageTargetCapacity).not.toHaveBeenCalled()
     expect(getStorageTargetUsage).not.toHaveBeenCalled()
   })

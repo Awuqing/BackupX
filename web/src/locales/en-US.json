@@ -456,7 +456,8 @@
     "primarySize": "Primary {{size}}",
     "additionalSize": "Other direct writes {{size}}",
     "replicaSize": "Replicas {{size}}",
-    "quotaAmount": "Backup quota {{size}} / {{quota}}"
+    "quotaAmount": "Backup quota {{size}} / {{quota}}",
+    "otherWrites": "Other writes ({{count}})"
   },
   "notification": {
     "title": "Notifications",

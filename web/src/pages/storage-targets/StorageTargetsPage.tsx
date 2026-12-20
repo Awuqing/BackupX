@@ -245,6 +245,11 @@ export function StorageTargetsPage() {
               {t('storage.primary')}
               {usage[item.id] && ' (' + usage[item.id]?.recordCount + ')'}
             </Link>
+            {!!usage[item.id]?.additionalCount && (
+              <Link className="bx-link" to={'/backup/records?additionalTargetId=' + item.id}>
+                {t('storage.otherWrites', { count: usage[item.id]?.additionalCount })}
+              </Link>
+            )}
             <Link className="bx-link" to={'/replication/records?destTargetId=' + item.id}>
               {t('storage.incomingCopies')}
             </Link>
