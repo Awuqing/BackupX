@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"testing/fstest"
 )
@@ -90,7 +91,7 @@ func TestDatabaseArchiveExtractionRequiresCompletePrivateFiles(t *testing.T) {
 		t.Fatal("overwrote existing file")
 	}
 	stat, err := os.Stat(filepath.Join(dest, "chan_0", "data"))
-	if err != nil || stat.Size() != 3 || stat.Mode().Perm()&0077 != 0 {
+	if err != nil || !stat.Mode().IsRegular() || stat.Size() != 3 || runtime.GOOS != "windows" && stat.Mode().Perm()&0077 != 0 {
 		t.Fatalf("stat %v %v", stat, err)
 	}
 	if err := os.Truncate(path, 1024); err != nil {

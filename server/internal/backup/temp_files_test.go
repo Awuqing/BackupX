@@ -3,6 +3,7 @@ package backup
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -48,12 +49,15 @@ func TestArtifactNamesPreserveUnicodeAndRejectUnsafeCharacters(t *testing.T) {
 			}
 		})
 	}
-	t.Setenv("TMPDIR", t.TempDir())
+	root := t.TempDir()
+	t.Setenv("TMPDIR", root)
+	t.Setenv("TMP", root)
+	t.Setenv("TEMP", root)
 	taskDir, err := CreateTaskTempDir("中文备份", startedAt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(filepath.Base(taskDir), "中文备份_20261006_010203-") {
+	if filepath.Dir(taskDir) != filepath.Join(root, "backupx") || !strings.HasPrefix(filepath.Base(taskDir), "中文备份_20261006_010203-") {
 		t.Fatalf("unexpected task directory: %q", taskDir)
 	}
 	otherDir, err := CreateTaskTempDir("中文备份", startedAt)
@@ -62,7 +66,7 @@ func TestArtifactNamesPreserveUnicodeAndRejectUnsafeCharacters(t *testing.T) {
 	}
 	if info, err := os.Stat(taskDir); err != nil {
 		t.Fatal(err)
-	} else if info.Mode().Perm()&0o077 != 0 {
+	} else if !info.IsDir() || runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
 		t.Fatalf("unexpected dump directory permissions: %v", info.Mode())
 	}
 }
