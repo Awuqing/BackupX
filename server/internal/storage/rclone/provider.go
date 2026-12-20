@@ -30,6 +30,13 @@ func newProvider(providerType storage.ProviderType, rfs fs.Fs) *Provider {
 
 func (p *Provider) Type() storage.ProviderType { return p.providerType }
 
+func (p *Provider) Shutdown(ctx context.Context) error {
+	if stop := p.rfs.Features().Shutdown; stop != nil {
+		return stop(ctx)
+	}
+	return nil
+}
+
 // TestConnection 验证连通性。对本地磁盘会先确保目录存在。
 func (p *Provider) TestConnection(ctx context.Context) error {
 	// 确保根目录存在（本地磁盘等后端需要预创建）

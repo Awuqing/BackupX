@@ -56,3 +56,25 @@ func TestDecodeConfig(t *testing.T) {
 		t.Fatalf("expected base path to decode")
 	}
 }
+
+type shortLivedProvider struct {
+	fakeProvider
+	called bool
+}
+
+func (p *shortLivedProvider) Shutdown(ctx context.Context) error {
+	_, hasDeadline := ctx.Deadline()
+	p.called = ctx.Err() == nil && hasDeadline
+	return nil
+}
+func TestCloseProviderReleasesAfterCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	provider := &shortLivedProvider{}
+	if err := CloseProvider(ctx, provider); err != nil || !provider.called {
+		t.Fatal("missing independent shutdown")
+	}
+	if err := CloseProvider(ctx, fakeProvider{}); err != nil {
+		t.Fatal(err)
+	}
+}

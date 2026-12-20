@@ -2,6 +2,7 @@ package rclone
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -29,7 +30,11 @@ func quoteParam(s string) string {
 func newFs(ctx context.Context, providerType storage.ProviderType, remote string) (*Provider, error) {
 	rfs, err := fs.NewFs(ctx, remote)
 	if err != nil {
-		return nil, fmt.Errorf("create rclone fs for %s: %w", providerType, err)
+		// 指向文件而不是目录时，rclone 可能同时返回父目录的客户端和错误。
+		if rfs != nil {
+			err = errors.Join(err, storage.CloseProvider(ctx, newProvider(providerType, rfs)))
+		}
+		return nil, fmt.Errorf("create rclone fs for %s: %w", providerType, storage.RedactError(err))
 	}
 	return newProvider(providerType, rfs), nil
 }
