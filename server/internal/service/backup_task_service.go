@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -387,6 +388,9 @@ func (s *BackupTaskService) Create(ctx context.Context, input BackupTaskUpsertIn
 		return nil, err
 	}
 	if err := s.tasks.Create(ctx, item); err != nil {
+		if errors.Is(err, repository.ErrTaskTargetMissing) {
+			return nil, apperror.Conflict("BACKUP_STORAGE_TARGET_CHANGED", "存储目标已被移除，请刷新后重新选择", err)
+		}
 		return nil, apperror.Internal("BACKUP_TASK_CREATE_FAILED", "无法创建备份任务", err)
 	}
 	if s.scheduler != nil {
@@ -428,6 +432,9 @@ func (s *BackupTaskService) Update(ctx context.Context, id uint, input BackupTas
 	item.ID = existing.ID
 	item.CreatedAt = existing.CreatedAt
 	if err := s.tasks.Update(ctx, item); err != nil {
+		if errors.Is(err, repository.ErrTaskTargetMissing) {
+			return nil, apperror.Conflict("BACKUP_STORAGE_TARGET_CHANGED", "存储目标已被移除，请刷新后重新选择", err)
+		}
 		return nil, apperror.Internal("BACKUP_TASK_UPDATE_FAILED", "无法更新备份任务", err)
 	}
 	if s.scheduler != nil {

@@ -97,6 +97,9 @@ func TestBackupFinalizationFailurePreservesHistoryAndSuppressesSuccess(t *testin
 		t.Fatalf("load task: %v", err)
 	}
 	task.AlertOnConsecutiveFails = 5
+	if err := s.targets.Create(ctx, &model.StorageTarget{Name: "replica", Type: "local_disk", Enabled: true, ConfigCiphertext: "{}"}); err != nil {
+		t.Fatal(err)
+	}
 	task.ReplicationTargetIDs = "3"
 	if err := s.tasks.Update(ctx, task); err != nil {
 		t.Fatal(err)

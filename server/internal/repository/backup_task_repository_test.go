@@ -2,6 +2,8 @@ package repository
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -84,6 +86,11 @@ func TestCreatePreservesDisabledBackupTask(t *testing.T) {
 func TestStorageReferencesIncludeReplicaOnlyAndLegacyTasks(t *testing.T) {
 	ctx := context.Background()
 	repo := newBackupTaskTestRepository(t)
+	for _, id := range []uint{2, 12, 23} {
+		if err := repo.db.Create(&model.StorageTarget{ID: id, Name: fmt.Sprintf("replica-%d", id), Type: "local_disk", ConfigCiphertext: "{}"}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, task := range []*model.BackupTask{
 		{Name: "multi", StorageTargetID: 1, ReplicationTargetIDs: "12, 2,23"},
 		{Name: "other", StorageTargetID: 1, ReplicationTargetIDs: "12,23"},
@@ -344,5 +351,46 @@ func TestTaskSearchProjectionSkipsConfigurationAndCredentials(t *testing.T) {
 	item := items[0]
 	if item.ID != task.ID || item.DBName != "daily" || item.NodePoolTag != "prod" || item.Tags != "daily" || item.DBPasswordCiphertext != "" || item.ExtraConfig != "" || item.StorageTarget.ID != 0 || len(item.StorageTargets) > 0 {
 		t.Fatal("unexpected search projection")
+	}
+}
+
+func TestStorageDeletionCannotBeUndoneBySavingTaskAssociations(t *testing.T) {
+	ctx := t.Context()
+	tasks := newBackupTaskTestRepository(t)
+	targets := NewStorageTargetRepository(tasks.db)
+	old := &model.StorageTarget{Name: "retired", Type: "local_disk", ConfigCiphertext: "sensitive"}
+	if err := targets.Create(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := targets.DeleteIfUnused(ctx, old.ID, nil); err != nil || !ok {
+		t.Fatalf("delete: %v, %v", ok, err)
+	}
+	task := &model.BackupTask{Name: "new", Type: "file", StorageTargetID: old.ID, StorageTarget: *old, StorageTargets: []model.StorageTarget{*old}}
+	if err := tasks.Create(ctx, task); !errors.Is(err, ErrTaskTargetMissing) {
+		t.Fatalf("stale task create: %v", err)
+	}
+	if item, err := targets.FindByID(ctx, old.ID); err != nil || item != nil {
+		t.Fatal("resurrected an obsolete target")
+	}
+	if created, err := tasks.FindByName(ctx, "new"); err != nil || created != nil {
+		t.Fatal("failed create was not rolled back")
+	}
+	task = &model.BackupTask{Name: "current", Type: "file", StorageTargetID: 1}
+	if err := tasks.Create(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	task.Name = "edited"
+	task.ReplicationTargetIDs = fmt.Sprint(old.ID)
+	if err := tasks.Update(ctx, task); !errors.Is(err, ErrTaskTargetMissing) {
+		t.Fatalf("stale replica: %v", err)
+	}
+	task.ReplicationTargetIDs = ""
+	task.StorageTargets = []model.StorageTarget{{ID: 1}, *old}
+	if err := tasks.Update(ctx, task); !errors.Is(err, ErrTaskTargetMissing) {
+		t.Fatalf("stale direct write: %v", err)
+	}
+	saved, err := tasks.FindByID(ctx, task.ID)
+	if err != nil || saved.Name != "current" || saved.ReplicationTargetIDs != "" || len(saved.StorageTargets) != 1 || saved.StorageTargets[0].ID != 1 {
+		t.Fatal("failed edit changed task or target assignments")
 	}
 }

@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"time"
 
 	"backupx/server/internal/model"
@@ -309,12 +311,15 @@ func (r *GormBackupTaskRepository) ListByNodeID(ctx context.Context, nodeID uint
 func (r *GormBackupTaskRepository) Create(ctx context.Context, item *model.BackupTask) error {
 	enabled, days, copies := item.Enabled, item.RetentionDays, item.MaxBackups
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(item).Error; err != nil {
+		if err := tx.Omit("StorageTarget", "StorageTargets").Create(item).Error; err != nil {
+			return err
+		}
+		if err := checkTaskTargets(tx, item); err != nil {
 			return err
 		}
 		// GORM 的字段默认值会覆盖 false 和 0。提交前恢复用户明确选择的停用和不限期策略。
 		if item.Enabled != enabled || item.RetentionDays != days || item.MaxBackups != copies {
-			if err := tx.Model(item).UpdateColumns(map[string]any{
+			if err := tx.Model(&model.BackupTask{}).Where("id = ?", item.ID).UpdateColumns(map[string]any{
 				"enabled": enabled, "retention_days": days, "max_backups": copies,
 			}).Error; err != nil {
 				return err
@@ -361,11 +366,44 @@ func (r *GormBackupTaskRepository) Update(ctx context.Context, item *model.Backu
 		if result.RowsAffected == 0 {
 			return gorm.ErrRecordNotFound
 		}
+		if err := checkTaskTargets(tx, item); err != nil {
+			return err
+		}
 		if len(item.StorageTargets) > 0 {
 			return tx.Model(item).Omit("StorageTargets.*").Association("StorageTargets").Replace(item.StorageTargets)
 		}
 		return nil
 	})
+}
+
+var ErrTaskTargetMissing = errors.New("storage target no longer exists")
+
+// 在事务取得写锁后重新核对，避免草稿校验后存储被删除，或让关联保存重新插入旧配置。
+func checkTaskTargets(tx *gorm.DB, item *model.BackupTask) error {
+	ids := make(map[uint]struct{}, len(item.StorageTargets)+1)
+	add := func(id uint) {
+		if id > 0 {
+			ids[id] = struct{}{}
+		}
+	}
+	add(item.StorageTargetID)
+	for _, target := range item.StorageTargets {
+		add(target.ID)
+	}
+	for _, id := range model.ParseTaskIDs(item.ReplicationTargetIDs) {
+		add(id)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	var count int64
+	if err := tx.Model(&model.StorageTarget{}).Where("id IN ?", slices.Collect(maps.Keys(ids))).Count(&count).Error; err != nil {
+		return err
+	}
+	if count != int64(len(ids)) {
+		return ErrTaskTargetMissing
+	}
+	return nil
 }
 
 // syncStorageTargets 确保中间表数据一致：优先使用 StorageTargets，回退到 StorageTargetID
@@ -375,7 +413,7 @@ func (r *GormBackupTaskRepository) syncStorageTargets(ctx context.Context, item 
 		targets = []model.StorageTarget{{ID: item.StorageTargetID}}
 	}
 	if len(targets) > 0 {
-		return r.db.WithContext(ctx).Model(item).Association("StorageTargets").Replace(targets)
+		return r.db.WithContext(ctx).Model(item).Omit("StorageTargets.*").Association("StorageTargets").Replace(targets)
 	}
 	return nil
 }
