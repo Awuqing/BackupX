@@ -230,6 +230,10 @@ it('shows the original database next to a conflicting destination and refuses to
     />,
   )
   expect(screen.getByText('sales')).toBeVisible()
+  expect(
+    screen.getByText('sales').compareDocumentPosition(screen.getByText(record.fileName)) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
   expect(screen.getByText('db:3306 / orders')).toBeVisible()
   expect(screen.getByText(/原始库名与当前任务不一致/)).toBeVisible()
   const button = screen.getByRole('button', { name: '开始恢复' })

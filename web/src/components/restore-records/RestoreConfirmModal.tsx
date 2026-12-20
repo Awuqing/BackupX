@@ -182,6 +182,11 @@ export function RestoreConfirmModal({
         <div className="bx-restore-review">
           <div className="bx-restore-body">
             {!allowAlt && targetReview}
+            {sourceBlocked && !record.sourceInvalid && (
+              <dl className="bx-restore-summary">
+                <BackupSourceFields record={record} />
+              </dl>
+            )}
             <div className="bx-restore-source">
               <div className="bx-actions">
                 <Tag color="arcoblue" size="small">
@@ -195,7 +200,7 @@ export function RestoreConfirmModal({
               )}
             </div>
             <dl className="bx-restore-summary">
-              <BackupSourceFields record={record} />
+              {!sourceBlocked && <BackupSourceFields record={record} />}
               <dt>{t('restoreSource.label')}</dt>
               <dd>
                 {sourceTarget === undefined
