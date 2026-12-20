@@ -51,6 +51,7 @@ type StorageTargetSummary struct {
 
 type StorageTargetDetail struct {
 	StorageTargetSummary
+	OAuthFlowID  string         `json:"flowId,omitempty"`
 	Config       map[string]any `json:"config"`
 	MaskedFields []string       `json:"maskedFields,omitempty"`
 }

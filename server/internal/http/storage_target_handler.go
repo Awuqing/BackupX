@@ -172,7 +172,7 @@ func (h *StorageTargetHandler) StartGoogleDriveOAuth(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	response.Success(c, gin.H{"authUrl": result.AuthorizationURL})
+	response.Success(c, gin.H{"authUrl": result.AuthorizationURL, "flowId": result.FlowID, "expiresAt": result.ExpiresAt})
 }
 
 func (h *StorageTargetHandler) CompleteGoogleDriveOAuth(c *gin.Context) {

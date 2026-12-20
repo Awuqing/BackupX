@@ -39,12 +39,14 @@ type GoogleDriveAuthCompleteInput struct {
 }
 
 type GoogleDriveAuthStartResult struct {
+	FlowID           string    `json:"flowId"`
 	AuthorizationURL string    `json:"authorizationUrl"`
 	State            string    `json:"state"`
 	ExpiresAt        time.Time `json:"expiresAt"`
 }
 
 type googleDriveOAuthDraft struct {
+	FlowID            string     `json:"flowId"`
 	Verifier          string     `json:"verifier"`
 	ExpectedUpdatedAt *time.Time `json:"expectedUpdatedAt,omitempty"`
 	QuotaBytes        int64      `json:"quotaBytes"`
@@ -78,6 +80,11 @@ func (s *StorageTargetService) StartGoogleDriveOAuth(ctx context.Context, input 
 	if err != nil {
 		return nil, err
 	}
+	// 只向同源标签页发送完成通知。关联标识与 OAuth state 及 PKCE 参数相互独立。
+	draft.FlowID, err = security.GenerateSecret(18)
+	if err != nil {
+		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_FLOW_FAILED", "无法生成授权标识", err)
+	}
 	draft.Subject = input.Subject
 	draft.Verifier = oauth2.GenerateVerifier()
 	payload, err := s.cipher.EncryptJSON(draft)
@@ -99,7 +106,7 @@ func (s *StorageTargetService) StartGoogleDriveOAuth(ctx context.Context, input 
 	}
 	oauthCfg := draft.oauthConfig()
 	url := oauthCfg.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.S256ChallengeOption(draft.Verifier), oauth2.SetAuthURLParam("prompt", "consent"))
-	return &GoogleDriveAuthStartResult{AuthorizationURL: url, State: state, ExpiresAt: expiresAt}, nil
+	return &GoogleDriveAuthStartResult{FlowID: draft.FlowID, AuthorizationURL: url, State: state, ExpiresAt: expiresAt}, nil
 }
 
 func (s *StorageTargetService) CompleteGoogleDriveOAuth(ctx context.Context, input GoogleDriveAuthCompleteInput) (*StorageTargetDetail, error) {
@@ -168,6 +175,7 @@ func (s *StorageTargetService) CompleteGoogleDriveOAuth(ctx context.Context, inp
 	if err != nil {
 		return nil, err
 	}
+	detail.OAuthFlowID = draft.FlowID
 	return detail, nil
 }
 

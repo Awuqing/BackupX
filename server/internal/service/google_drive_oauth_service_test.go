@@ -89,6 +89,13 @@ func TestGoogleDriveOAuthServiceStartAndComplete(t *testing.T) {
 	if _, err := service.CompleteGoogleDriveOAuth(ctx, input); err == nil || calls != 1 {
 		t.Fatal("reused authorization")
 	}
+	if auth.FlowID == "" || result.OAuthFlowID != auth.FlowID || strings.Contains(auth.AuthorizationURL, auth.FlowID) {
+		t.Fatal("invalid flow correlation")
+	}
+	saved, err := service.Get(ctx, result.ID)
+	if err != nil || saved.OAuthFlowID != "" {
+		t.Fatal("authorization ID persisted in target")
+	}
 	target, err := service.targets.FindByID(ctx, result.ID)
 	if err != nil || target == nil || !codec.IsMaskedString(result.Config["refreshToken"].(string)) || strings.Contains(target.ConfigCiphertext, "private-refresh") {
 		t.Fatal("target or masked refresh token missing")
