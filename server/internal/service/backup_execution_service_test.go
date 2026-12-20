@@ -619,9 +619,11 @@ func TestBackupAccessKeepsDownloadsAndRetentionLocksSafe(t *testing.T) {
 	if err := errors.Join(readErr, download.Reader.Close()); err != nil || n != backup.FileSize {
 		t.Fatalf("download: %d, %v", n, err)
 	}
+	clients := trackLocalProviders(execution.storageRegistry)
 	if err := records.Delete(ctx, backup.ID); err != nil {
 		t.Fatalf("delete after close: %v", err)
 	}
+	clients.checkReleased(t, 1)
 	if _, err := records.Download(ctx, backup.ID); err == nil {
 		t.Fatal("missing download returned data")
 	}

@@ -382,7 +382,9 @@ func (s *BackupExecutionService) DeleteRecord(ctx context.Context, recordID uint
 				fmt.Sprintf("该全量备份仍有 %d 个差异备份依赖它，删除会导致这些差异无法恢复。请先删除相关差异备份或等待其过期。", deps), nil)
 		}
 	}
-	plan, err := s.prepareRecordRemoval(ctx, record, make(map[uint]storage.StorageProvider))
+	providers := make(map[uint]storage.StorageProvider)
+	defer s.closeProviders(ctx, providers)
+	plan, err := s.prepareRecordRemoval(ctx, record, providers)
 	if err != nil {
 		return err
 	}

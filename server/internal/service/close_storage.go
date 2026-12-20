@@ -23,3 +23,9 @@ func closeExecutionStorage(ctx context.Context, provider storage.StorageProvider
 		logger.Warnf("释放存储连接失败：%v", err)
 	}
 }
+
+func (s *BackupExecutionService) closeProviders(ctx context.Context, providers map[uint]storage.StorageProvider) {
+	for _, provider := range providers {
+		closeStorage(ctx, provider, s.logger)
+	}
+}

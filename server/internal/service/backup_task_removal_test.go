@@ -87,7 +87,14 @@ func TestDeleteTaskPreflightsLocksAndDownloadsAcrossAllRecords(t *testing.T) {
 	if err := download.Reader.Close(); err != nil {
 		t.Fatal(err)
 	}
+	clients := trackLocalProviders(s.storageRegistry)
+	stale := "expired"
+	if _, err := tasks.DeleteIfUnchanged(ctx, 1, &stale); err == nil {
+		t.Fatal("stale preview must not delete anything")
+	}
+	clients.checkReleased(t, 2)
 	result, err := tasks.Delete(ctx, 1)
+	clients.checkReleased(t, 4)
 	if err != nil || result.RecordCount != 2 || result.CleanedFiles != 4 || result.QueuedFiles != 0 {
 		t.Fatalf("delete after release: %+v, %v", result, err)
 	}

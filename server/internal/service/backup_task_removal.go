@@ -118,10 +118,13 @@ func (s *BackupExecutionService) prepareTaskRemoval(ctx context.Context, taskID 
 		return records[i].BaseRecordID != 0 && records[j].BaseRecordID == 0
 	})
 	releases := make([]func(), 0, len(records))
+	providers := make(map[uint]storage.StorageProvider)
 	unlock := func() {
 		for _, release := range releases {
 			release()
 		}
+		// 校验或移除失败同样释放整批记录共用的客户端。
+		s.closeProviders(ctx, providers)
 	}
 	ready := false
 	defer func() {
@@ -149,7 +152,6 @@ func (s *BackupExecutionService) prepareTaskRemoval(ctx context.Context, taskID 
 	}
 
 	plans := make([]*recordRemoval, 0, len(records))
-	providers := make(map[uint]storage.StorageProvider)
 	for i := range records {
 		record := &records[i]
 		allowed, err := s.records.CanRemove(ctx, record.ID)
