@@ -586,9 +586,15 @@ func (s *StorageTargetService) buildStorageTarget(ctx context.Context, existing 
 	if err != nil {
 		return nil, err
 	}
-	ciphertext, err := s.cipher.EncryptJSON(configMap)
-	if err != nil {
-		return nil, apperror.Internal("STORAGE_TARGET_ENCRYPT_FAILED", "无法保存存储目标配置", err)
+	var ciphertext string
+	if existing != nil && !changed {
+		// 改名、停用和修改备注不改变连接身份，保留在途备份核对的配置版本。
+		ciphertext = existing.ConfigCiphertext
+	} else {
+		ciphertext, err = s.cipher.EncryptJSON(configMap)
+		if err != nil {
+			return nil, apperror.Internal("STORAGE_TARGET_ENCRYPT_FAILED", "无法保存存储目标配置", err)
+		}
 	}
 	quota := input.QuotaBytes
 	if quota < 0 {
@@ -632,6 +638,10 @@ func (s *StorageTargetService) prepareConfig(ctx context.Context, existing *mode
 		}
 		configMap = codec.MergeMaskedConfig(configMap, existingMap, s.registry.SensitiveFields(storage.ParseProviderType(input.Type)))
 		changed = !reflect.DeepEqual(configMap, existingMap)
+		if !changed {
+			// 仅更新元数据时无需连接服务，目标离线也能停用。
+			return configMap, false, nil
+		}
 	}
 	if _, err := s.registry.Create(ctx, storage.ParseProviderType(input.Type), configMap); err != nil {
 		return nil, false, apperror.BadRequest("STORAGE_TARGET_INVALID_CONFIG", sanitizeMessage(err.Error()), err)

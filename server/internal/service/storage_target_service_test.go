@@ -32,6 +32,10 @@ func TestStorageUpdateKeepsFavoriteAndResetsStaleTest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	before, err := svc.storageRepo.FindByID(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
 	input := StorageTargetUpsertInput{Name: "renamed", Type: target.Type, Enabled: true, Config: target.Config}
 	updated, err := targets.Update(ctx, 1, input)
 	if err != nil {
@@ -40,6 +44,9 @@ func TestStorageUpdateKeepsFavoriteAndResetsStaleTest(t *testing.T) {
 	if !updated.Starred || updated.LastTestedAt == nil || updated.LastTestStatus != "success" {
 		t.Fatal("renaming lost favorite or connection result")
 	}
+	if err := recheckWriteTarget(ctx, svc.storageRepo, before); err != nil {
+		t.Fatalf("renaming changed the destination: %v", err)
+	}
 	input.Config["basePath"] = t.TempDir()
 	updated, err = targets.Update(ctx, 1, input)
 	if err != nil {
@@ -47,6 +54,9 @@ func TestStorageUpdateKeepsFavoriteAndResetsStaleTest(t *testing.T) {
 	}
 	if !updated.Starred || updated.LastTestedAt != nil || updated.LastTestStatus != "unknown" || updated.LastTestMessage != "" {
 		t.Fatal("connection result from old config retained")
+	}
+	if err := recheckWriteTarget(ctx, svc.storageRepo, before); err == nil {
+		t.Fatal("changed path still matched the previous destination")
 	}
 }
 
