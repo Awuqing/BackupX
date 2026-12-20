@@ -69,6 +69,8 @@ func TestAdminEndsSessionsAndChangesRoles(t *testing.T) {
 	doAccountRequest(t, router, admin.Token, "PUT", "/users/2", `{"username":"staff","displayName":"Staff","role":"viewer"}`, 200)
 	doAccountRequest(t, router, second, "GET", "/backup/tasks", "", 401)
 	viewer := login()
+	doAccountRequest(t, router, viewer, "GET", "/storage-targets/google-drive/callback?error=cancelled", "", 403)
+	doAccountRequest(t, router, viewer, "POST", "/storage-targets/google-drive/complete", "{}", 403)
 	doAccountRequest(t, router, viewer, "GET", "/backup/tasks", "", 200)
 	doAccountRequest(t, router, viewer, "POST", route, "", 403)
 	doAccountRequest(t, router, admin.Token, "PUT", "/users/2", `{"username":"staff","displayName":"Staff","role":"viewer","disabled":true}`, 200)
