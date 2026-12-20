@@ -14,6 +14,7 @@ type BackupRecordListOptions struct {
 	TaskID          *uint
 	StorageTargetID *uint
 	Locked          *bool
+	PartialOnly     bool
 	BackupKind      string
 	Query           string
 	SummaryOnly     bool
@@ -102,6 +103,18 @@ func (r *GormBackupRecordRepository) filteredRecords(ctx context.Context, option
 	if options.Locked != nil {
 		query = query.Where("locked = ?", *options.Locked)
 	}
+	if options.PartialOnly {
+		// 只在主动筛选时展开直写结果。遗留空值、无效 JSON 和异步副本不参与判断。
+		query = query.Where("status = ?", model.BackupRecordStatusSuccess).Where(`(
+			SELECT count(DISTINCT CASE WHEN target.type = 'object'
+				THEN json_extract(target.value, '$.status') END)
+			FROM json_each(CASE WHEN json_valid(storage_upload_results) THEN
+				CASE WHEN json_type(storage_upload_results) = 'array' THEN storage_upload_results END
+			END) AS target
+			WHERE CASE WHEN target.type = 'object'
+				THEN json_extract(target.value, '$.status') IN ('success', 'failed') END
+		) = 2`)
+	}
 	if options.BackupKind != "" {
 		query = query.Where("backup_kind = ?", options.BackupKind)
 	}
@@ -129,7 +142,7 @@ func (r *GormBackupRecordRepository) List(ctx context.Context, options BackupRec
 	// Omit("Manifest")：列表不需要可能很大的清单 JSON，避免每行拖出该 TEXT 列。
 	query := r.filteredRecords(ctx, options).Order("started_at desc, id desc")
 	if options.SummaryOnly {
-		query = query.Omit("Manifest", "LogContent", "MySQLCheckpoint", "StorageUploadResults").Preload("Task", selectRecordName).Preload("StorageTarget", selectRecordName)
+		query = query.Omit("Manifest", "LogContent", "MySQLCheckpoint").Preload("Task", selectRecordName).Preload("StorageTarget", selectRecordName)
 	} else {
 		query = query.Omit("Manifest").Preload("Task").Preload("StorageTarget").Preload("Task.StorageTarget")
 	}

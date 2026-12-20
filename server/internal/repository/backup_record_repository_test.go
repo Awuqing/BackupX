@@ -285,3 +285,36 @@ func TestCountByStatusUsesFiltersWithoutPagination(t *testing.T) {
 		t.Fatalf("incorrect counts: %v, %v", counts, err)
 	}
 }
+
+func TestPartialBackupFilterCountsMixedDirectWritesBeforePaging(t *testing.T) {
+	repo, ctx := newBackupRecordTestRepository(t), t.Context()
+	const mixed = `[{"status":"success","storageTargetId":1},{"status":"failed","storageTargetId":2}]`
+	for _, row := range []struct{ status, results string }{
+		{"success", mixed}, {"failed", mixed}, {"running", mixed}, {"success", ""},
+		{"success", "broken"}, {"success", `null`}, {"success", `[null,"x",1]`},
+		{"success", `{"a":{"status":"success"},"b":{"status":"failed"}}`},
+		{"success", `[{"status":"failed"},{"status":"unknown"}]`},
+		{"success", `[{"status":"success"},{"status":"success"}]`},
+		{"success", mixed},
+	} {
+		if err := repo.Create(ctx, &model.BackupRecord{
+			TaskID: 1, StorageTargetID: 1, StartedAt: time.Unix(1000, 0), Status: row.status,
+			StorageUploadResults: row.results, LogContent: "no logs in summary", Manifest: "manifest",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opt := BackupRecordListOptions{PartialOnly: true, SummaryOnly: true, Limit: 1, Offset: 1}
+	counts, err := repo.CountByStatus(ctx, opt)
+	if err != nil || len(counts) != 1 || counts["success"] != 2 {
+		t.Fatalf("counts: %v %v", counts, err)
+	}
+	rows, err := repo.List(ctx, opt)
+	if err != nil || len(rows) != 1 || rows[0].ID != 1 || rows[0].StorageUploadResults != mixed || rows[0].LogContent != "" || rows[0].Manifest != "" {
+		t.Fatalf("partial rows: %+v %v", rows, err)
+	}
+	opt.Query = "missing"
+	if counts, err := repo.CountByStatus(ctx, opt); err != nil || len(counts) != 0 {
+		t.Fatalf("combined filters: %v %v", counts, err)
+	}
+}
