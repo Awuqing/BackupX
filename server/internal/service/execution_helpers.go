@@ -98,6 +98,21 @@ func checkWriteTarget(target *model.StorageTarget) error {
 	return nil
 }
 
+// 入队或退避后重新检查，防止配置改变时将同一份归档送往另一位置。
+func recheckWriteTarget(ctx context.Context, targets repository.StorageTargetRepository, expected *model.StorageTarget) error {
+	current, err := loadStorageTarget(ctx, targets, expected.ID)
+	if err != nil {
+		return err
+	}
+	if err := checkWriteTarget(current); err != nil {
+		return err
+	}
+	if current.Type != expected.Type || current.ConfigCiphertext != expected.ConfigCiphertext || current.QuotaBytes != expected.QuotaBytes {
+		return apperror.Conflict("BACKUP_STORAGE_TARGET_CHANGED", "存储配置已变更，请核对目标后重新执行", nil)
+	}
+	return nil
+}
+
 func storageProviderFromTarget(ctx context.Context, registry *storage.Registry, cipher *codec.ConfigCipher, target *model.StorageTarget) (storage.StorageProvider, error) {
 	configMap := map[string]any{}
 	if err := cipher.DecryptJSON(target.ConfigCiphertext, &configMap); err != nil {

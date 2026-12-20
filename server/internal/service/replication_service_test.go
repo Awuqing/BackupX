@@ -332,3 +332,48 @@ func TestReplicationRejectsCorruptSourceBeforeUpload(t *testing.T) {
 		})
 	}
 }
+
+func TestReplicationRechecksQueuedDestination(t *testing.T) {
+	for _, change := range []string{"停用", "配置已变更"} {
+		t.Run(change, func(t *testing.T) {
+			ctx := context.Background()
+			h := newReplicationTestHarness(t)
+			source, err := h.execution.RunTaskByIDSync(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var pending func(context.Context)
+			h.repl.async = func(job func(context.Context)) bool { pending = job; return true }
+			rep, err := h.repl.Start(ctx, source.ID, 2, "tester")
+			if err != nil {
+				t.Fatal(err)
+			}
+			other := t.TempDir()
+			target, err := h.repl.targets.FindByID(ctx, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if change == "停用" {
+				target.Enabled = false
+			} else {
+				target.ConfigCiphertext, err = h.repl.cipher.EncryptJSON(map[string]any{"basePath": other})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := h.repl.targets.Update(ctx, target); err != nil {
+				t.Fatal(err)
+			}
+			pending(ctx)
+			final, err := h.repl.Get(ctx, rep.ID)
+			if err != nil || final.Status != model.ReplicationStatusFailed || !strings.Contains(final.ErrorMessage, change) {
+				t.Fatalf("unexpected result: %+v %v", final, err)
+			}
+			for _, dir := range []string{other, h.destDir} {
+				if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(source.StoragePath))); !os.IsNotExist(err) {
+					t.Fatalf("unexpected write to %s: %v", dir, err)
+				}
+			}
+		})
+	}
+}

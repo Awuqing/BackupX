@@ -228,7 +228,7 @@ func (s *ReplicationService) Start(ctx context.Context, backupRecordID, destTarg
 	expectedSize, expectedChecksum := record.FileSize, strings.TrimSpace(record.Checksum)
 	if !s.async(func(runCtx context.Context) {
 		defer s.activeUploads.Delete(key)
-		s.executeReplication(runCtx, &repForRun, expectedSize, expectedChecksum)
+		s.executeReplication(runCtx, &repForRun, dest, expectedSize, expectedChecksum)
 	}) {
 		s.activeUploads.Delete(key)
 		message := "服务正在关闭，复制任务未启动"
@@ -244,7 +244,7 @@ func (s *ReplicationService) Start(ctx context.Context, backupRecordID, destTarg
 }
 
 // executeReplication 实际执行：下载源对象到本地临时文件 → 上传到目标存储。
-func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.ReplicationRecord, expectedSize int64, expectedChecksum string) {
+func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.ReplicationRecord, dest *model.StorageTarget, expectedSize int64, expectedChecksum string) {
 	if rep == nil {
 		s.logger.Error("replication record is nil")
 		return
@@ -282,12 +282,11 @@ func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.
 	}
 	defer func() { <-s.semaphore }()
 
-	sourceProvider, err := s.resolveProvider(ctx, rep.SourceTargetID)
-	if err != nil {
+	if err := recheckWriteTarget(ctx, s.targets, dest); err != nil {
 		errMessage = err.Error()
 		return
 	}
-	destProvider, err := s.resolveProvider(ctx, rep.DestTargetID)
+	sourceProvider, err := s.resolveProvider(ctx, rep.SourceTargetID)
 	if err != nil {
 		errMessage = err.Error()
 		return
@@ -330,6 +329,15 @@ func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		errMessage = fmt.Sprintf("读取复制临时文件失败: %v", err)
+		return
+	}
+	if err := recheckWriteTarget(ctx, s.targets, dest); err != nil {
+		errMessage = err.Error()
+		return
+	}
+	destProvider, err := storageProviderFromTarget(ctx, s.storageRegistry, s.cipher, dest)
+	if err != nil {
+		errMessage = err.Error()
 		return
 	}
 	transmitted := newHashingReader(file)
