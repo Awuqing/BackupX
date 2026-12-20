@@ -11,7 +11,11 @@ import (
 	"backupx/server/internal/model"
 )
 
-// 仅在隔离目录中执行模板。PATH 为空目录，除显式提供的命令外不接触宿主机服务与容器。
+// Git Bash 启动时可能自动补充系统路径。进入 shell 后再次限定命令查找范围，
+// 避免 wget 分支意外命中宿主机的 curl，并确保只调用测试提供的模拟命令。
+const isolatedPath = "PATH=\"$PWD\"\n"
+
+// 仅在隔离目录中执行模板，不接触宿主机服务与容器。
 func runInstallerFailure(t *testing.T, ctx Context, fixtures string) string {
 	t.Helper()
 	sh, err := exec.LookPath("sh")
@@ -47,7 +51,7 @@ systemctl() { echo 'unexpected service operation' >&2; exit 82; }
 	cmd := exec.Command(sh, "-s")
 	cmd.Dir = root
 	cmd.Env = []string{"PATH=" + root, "GREP=" + grep, "TMPDIR=" + root}
-	cmd.Stdin = strings.NewReader(prefix + "\n" + fixtures + "\n" + script)
+	cmd.Stdin = strings.NewReader(isolatedPath + prefix + "\n" + fixtures + "\n" + script)
 	output, err := cmd.CombinedOutput()
 	var failure *exec.ExitError
 	if !errors.As(err, &failure) || failure.ExitCode() == 0 || strings.Contains(string(output), "unexpected") || strings.Contains(string(output), ctx.AgentToken) {
@@ -155,7 +159,7 @@ func TestInstallerStatusPassesCredentialsOnlyViaStdin(t *testing.T) {
 			cmd := exec.Command(sh, "-s")
 			cmd.Dir = root
 			cmd.Env = []string{"PATH=" + root, "GREP=" + grep}
-			cmd.Stdin = strings.NewReader(helpers + `
+			cmd.Stdin = strings.NewReader(isolatedPath + helpers + `
 grep() { "$GREP" "$@"; }
 ` + client + `() {
     case "$*" in *"$AGENT_TOKEN"*) return 1;; esac
