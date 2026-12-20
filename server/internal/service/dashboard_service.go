@@ -77,10 +77,6 @@ func (s *DashboardService) Stats(ctx context.Context) (*DashboardStats, error) {
 	if err != nil {
 		return nil, apperror.Internal("DASHBOARD_STATS_FAILED", "无法统计最近成功记录数量", err)
 	}
-	totalBackupBytes, err := s.records.SumFileSize(ctx)
-	if err != nil {
-		return nil, apperror.Internal("DASHBOARD_STATS_FAILED", "无法统计备份总量", err)
-	}
 	recentRecords, err := s.records.ListRecent(ctx, 10)
 	if err != nil {
 		return nil, apperror.Internal("DASHBOARD_STATS_FAILED", "无法获取最近备份记录", err)
@@ -98,7 +94,10 @@ func (s *DashboardService) Stats(ctx context.Context) (*DashboardStats, error) {
 		return nil, apperror.Internal("DASHBOARD_STATS_FAILED", "无法统计存储使用量", err)
 	}
 	storageUsage := make([]DashboardStorageUsageItem, 0, len(usageItems))
+	// 总量只计每条成功备份一次，按目标展示时再计入其余直写和异步副本。
+	var totalBackupBytes int64
 	for _, item := range usageItems {
+		totalBackupBytes += item.PrimaryBytes
 		storageUsage = append(storageUsage, DashboardStorageUsageItem{StorageTargetID: item.StorageTargetID, TargetName: targetNames[item.StorageTargetID], TotalSize: item.TotalSize})
 	}
 	result := &DashboardStats{TotalTasks: totalTasks, EnabledTasks: enabledTasks, TotalRecords: totalRecords, TotalBackupBytes: totalBackupBytes, RecentRecords: make([]BackupRecordSummary, 0, len(recentRecords)), StorageUsage: storageUsage}

@@ -68,7 +68,6 @@ type BackupRecordRepository interface {
 	CountByStatus(context.Context, BackupRecordListOptions) (map[string]int64, error)
 	CountSince(context.Context, time.Time) (int64, error)
 	CountSuccessSince(context.Context, time.Time) (int64, error)
-	SumFileSize(context.Context) (int64, error)
 	TimelineSince(context.Context, time.Time) ([]BackupTimelinePoint, error)
 	StorageUsage(context.Context) ([]BackupStorageUsageItem, error)
 	TargetStorageUsage(context.Context, uint, uint) (BackupStorageUsageItem, error)
@@ -412,14 +411,6 @@ func (r *GormBackupRecordRepository) CountSuccessSince(ctx context.Context, sinc
 		return 0, err
 	}
 	return count, nil
-}
-
-func (r *GormBackupRecordRepository) SumFileSize(ctx context.Context) (int64, error) {
-	var sum int64
-	if err := r.db.WithContext(ctx).Model(&model.BackupRecord{}).Select("COALESCE(SUM(file_size), 0)").Scan(&sum).Error; err != nil {
-		return 0, err
-	}
-	return sum, nil
 }
 
 func (r *GormBackupRecordRepository) TimelineSince(ctx context.Context, since time.Time) ([]BackupTimelinePoint, error) {

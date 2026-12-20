@@ -135,6 +135,18 @@ func TestDashboardServiceStats(t *testing.T) {
 	if len(stats.RecentRecords) != 1 || len(stats.StorageUsage) != 1 {
 		t.Fatalf("expected recent records and storage usage, got %#v", stats)
 	}
+	for _, record := range []*model.BackupRecord{
+		{TaskID: 1, StorageTargetID: 1, Status: "failed", FileSize: 5000, StartedAt: startedAt},
+		{TaskID: 1, StorageTargetID: 1, Status: "success", FileSize: 60, StartedAt: startedAt, StorageUploadResults: `[{"storageTargetId":2,"status":"success"}]`},
+	} {
+		if err := records.Create(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stats, err = dashboardService.Stats(ctx)
+	if err != nil || stats.TotalBackupBytes != 2108 || len(stats.StorageUsage) != 2 || stats.StorageUsage[1].TotalSize != 60 {
+		t.Fatalf("unexpected totals with failures and extra writes: %+v %v", stats, err)
+	}
 }
 
 func TestNotificationServiceCreateAndDispatch(t *testing.T) {

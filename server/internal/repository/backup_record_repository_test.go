@@ -244,13 +244,6 @@ func TestBackupRecordRepositoryQueries(t *testing.T) {
 	if successCount != 1 {
 		t.Fatalf("expected success count 1, got %d", successCount)
 	}
-	sum, err := repo.SumFileSize(ctx)
-	if err != nil {
-		t.Fatalf("SumFileSize returned error: %v", err)
-	}
-	if sum != 1024 {
-		t.Fatalf("expected file size sum 1024, got %d", sum)
-	}
 	timeline, err := repo.TimelineSince(ctx, now.Add(-time.Hour))
 	if err != nil {
 		t.Fatalf("TimelineSince returned error: %v", err)
@@ -262,7 +255,7 @@ func TestBackupRecordRepositoryQueries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StorageUsage returned error: %v", err)
 	}
-	if len(usage) != 1 || usage[0].TotalSize != 1024 {
+	if len(usage) != 1 || usage[0].TotalSize != 1024 || usage[0].PrimaryBytes != 1024 {
 		t.Fatalf("unexpected usage: %#v", usage)
 	}
 	if err := repo.Delete(ctx, record.ID); err != nil {
