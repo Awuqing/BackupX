@@ -181,17 +181,15 @@ it('only sends an explicit null after opting to remove an optional credential', 
 
 it('loads dynamic metadata on demand and can retry without losing the current draft', async () => {
   const dynamic = vi.mocked(listRcloneBackends)
-  dynamic
-    .mockRejectedValueOnce(new Error('offline'))
-    .mockResolvedValueOnce([
-      {
-        name: 'sftp',
-        description: 'SSH',
-        options: [
-          { key: 'host', label: 'Host name', required: true, isPassword: false, sensitive: true },
-        ],
-      },
-    ])
+  dynamic.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([
+    {
+      name: 'sftp',
+      description: 'SSH',
+      options: [
+        { key: 'host', label: 'Host name', required: true, isPassword: false, sensitive: true },
+      ],
+    },
+  ])
   open({ ...savedWebDAV(), type: 'sftp', config: { host: '********' }, maskedFields: ['host'] })
   const retry = await screen.findByRole('button', { name: '重试' })
   const name = screen.getByLabelText('名称')
@@ -200,4 +198,31 @@ it('loads dynamic metadata on demand and can retry without losing the current dr
   expect(await screen.findByLabelText('host')).toHaveAttribute('type', 'password')
   expect(screen.getByLabelText('名称')).toHaveValue('Changed draft')
   expect(dynamic).toHaveBeenCalledTimes(2)
+})
+
+it('searches option names and help without matching or losing entered values', async () => {
+  vi.mocked(listRcloneBackends).mockResolvedValueOnce([
+    {
+      name: 'sftp',
+      description: 'SSH',
+      options: [
+        { key: 'pass', label: 'Password', required: false, isPassword: true },
+        { key: 'port', label: 'TCP', required: false, isPassword: false },
+      ],
+    },
+  ])
+  open({ ...savedWebDAV(), type: 'sftp', config: { pass: '********' }, maskedFields: ['pass'] })
+  fireEvent.click(await screen.findByRole('button', { name: /高级配置/ }))
+  const query = screen.getByLabelText('搜索字段名或说明')
+  const configured = screen.getByRole('checkbox', { name: '只看已配置项' })
+  fireEvent.click(configured)
+  expect(screen.queryByLabelText('port')).toBeNull()
+  fireEvent.change(screen.getByLabelText('pass'), { target: { value: 'secret-marker' } })
+  fireEvent.change(query, { target: { value: 'secret-marker' } })
+  expect(screen.queryByLabelText('pass')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '重置筛选' }))
+  expect(screen.getByLabelText('pass')).toHaveValue('secret-marker')
+  fireEvent.change(query, { target: { value: 'tcp' } })
+  expect(screen.getByLabelText('port')).toBeVisible()
+  expect(screen.queryByLabelText('pass')).toBeNull()
 })

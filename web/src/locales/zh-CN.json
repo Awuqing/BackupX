@@ -1697,7 +1697,11 @@
     "separator": "、",
     "help": "查看 {{field}} 说明",
     "backendError": "rclone 配置项加载失败，内置存储仍可使用。",
-    "noOptions": "未找到该后端的配置项。可继续修改基本信息和配额。"
+    "noOptions": "未找到该后端的配置项。可继续修改基本信息和配额。",
+    "pendingCount": "{{count}} 项需重填",
+    "searchKeys": "搜索字段名或说明",
+    "configured": "只看已配置项",
+    "matches": "{{count}} 项"
   },
   "storageFields": {
     "basePath": "基础目录",

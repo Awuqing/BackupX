@@ -1,17 +1,7 @@
-import {
-  Alert,
-  Button,
-  Collapse,
-  Drawer,
-  Input,
-  InputNumber,
-  Select,
-  Space,
-  Switch,
-  Typography,
-} from '@arco-design/web-react'
+import { Alert, Button, Drawer, Input, InputNumber, Select, Switch } from '@arco-design/web-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { StorageAdvanced } from './StorageAdvanced'
 import { StorageOption } from './StorageOption'
 import { connectionReview, isMask, updateStorageOption, usesStoredValue } from './storage-draft'
 import { resolveErrorMessage } from '../../utils/error'
@@ -290,8 +280,8 @@ export function StorageTargetFormDrawer({
         )
       return <Alert type="warning" content={t('storageForm.noOptions')} />
     }
-    const requiredOptions = dynamicBackend?.options.filter((opt) => opt.required) ?? []
-    const optionalOptions = dynamicBackend?.options.filter((opt) => !opt.required) ?? []
+    const requiredOptions = dynamicBackend.options.filter((opt) => opt.required)
+    const optionalOptions = dynamicBackend.options.filter((opt) => !opt.required)
 
     return (
       <>
@@ -304,20 +294,13 @@ export function StorageTargetFormDrawer({
         })}
         {requiredOptions.map(renderDynamicOption)}
         {optionalOptions.length > 0 && (
-          <Collapse bordered={false} style={{ background: 'transparent' }}>
-            <Collapse.Item
-              header={
-                <Typography.Text type="secondary">
-                  {t('storageForm.advanced', { count: optionalOptions.length })}
-                </Typography.Text>
-              }
-              name="advanced"
-            >
-              <Space direction="vertical" size="large" style={{ width: '100%' }}>
-                {optionalOptions.map(renderDynamicOption)}
-              </Space>
-            </Collapse.Item>
-          </Collapse>
+          <StorageAdvanced
+            key={draft.type}
+            options={optionalOptions}
+            config={draft.config}
+            pending={needsEntry}
+            renderOption={renderDynamicOption}
+          />
         )}
       </>
     )

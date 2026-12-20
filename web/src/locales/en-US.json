@@ -1697,7 +1697,11 @@
     "separator": ", ",
     "help": "About {{field}}",
     "backendError": "Could not load rclone options. Built-in storage types are still available.",
-    "noOptions": "Options for this backend are unavailable. You can still edit its name and quota."
+    "noOptions": "Options for this backend are unavailable. You can still edit its name and quota.",
+    "pendingCount": "{{count}} to re-enter",
+    "searchKeys": "Find an option by name or help text",
+    "configured": "Configured only",
+    "matches": "{{count}} shown"
   },
   "storageFields": {
     "basePath": "Base directory",

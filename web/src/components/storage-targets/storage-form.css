@@ -89,3 +89,31 @@
 .bx-storage-grid > .bx-storage-input:only-child {
   grid-column: 1/-1;
 }
+
+.bx-storage-advanced-trigger {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 0;
+  color: var(--bx-navy);
+  background: transparent;
+  border: none;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.bx-storage-advanced-trigger[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+.bx-storage-advanced-options {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  margin-top: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.bx-storage-advanced {
+  min-width: 0;
+}
