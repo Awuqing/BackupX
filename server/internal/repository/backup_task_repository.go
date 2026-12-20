@@ -271,16 +271,16 @@ func (r *GormBackupTaskRepository) CountByStorageTargetID(ctx context.Context, s
 	return count, nil
 }
 
-// FixedNodeTaskCounts 只统计固定绑定的任务。动态节点池和未显式指定的本机任务共用 node_id=0。
+// FixedNodeTaskCounts 排除动态节点池，未指定节点的本机任务统一计入 0。
 func (r *GormBackupTaskRepository) FixedNodeTaskCounts(ctx context.Context) (map[uint]int64, error) {
 	var rows []struct {
 		NodeID uint
 		Total  int64
 	}
 	if err := r.db.WithContext(ctx).Model(&model.BackupTask{}).
-		Select("node_id, COUNT(*) AS total").
+		Select("COALESCE(node_id, 0) AS node_id, COUNT(*) AS total").
 		Where("COALESCE(TRIM(node_pool_tag), '') = ''").
-		Group("node_id").Scan(&rows).Error; err != nil {
+		Group("COALESCE(node_id, 0)").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	counts := make(map[uint]int64, len(rows))
@@ -293,7 +293,13 @@ func (r *GormBackupTaskRepository) FixedNodeTaskCounts(ctx context.Context) (map
 // ListByNodeID 列出绑定到指定节点的任务。用于 Agent 拉取本节点待执行任务。
 func (r *GormBackupTaskRepository) ListByNodeID(ctx context.Context, nodeID uint) ([]model.BackupTask, error) {
 	var items []model.BackupTask
-	if err := r.db.WithContext(ctx).Preload("StorageTarget").Preload("StorageTargets").Preload("Node").Where("node_id = ?", nodeID).Order("id asc").Find(&items).Error; err != nil {
+	query := r.db.WithContext(ctx).Preload("StorageTarget").Preload("StorageTargets").Preload("Node")
+	if nodeID == 0 {
+		query = query.Where("node_id = 0 OR node_id IS NULL")
+	} else {
+		query = query.Where("node_id = ?", nodeID)
+	}
+	if err := query.Order("id asc").Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return items, nil

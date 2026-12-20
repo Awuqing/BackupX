@@ -175,6 +175,39 @@ func TestBackupTaskRepositoryCRUD(t *testing.T) {
 	}
 }
 
+func TestTaskNodeQueriesGroupUnassignedTasksAndExcludePoolsFromFixedCounts(t *testing.T) {
+	repo := newBackupTaskTestRepository(t)
+	ctx := t.Context()
+	node := model.Node{Name: "remote", Token: "test-node"}
+	if err := repo.db.Create(&node).Error; err != nil {
+		t.Fatal(err)
+	}
+	tasks := []model.BackupTask{
+		{Name: "master", Type: "file", StorageTargetID: 1},
+		{Name: "also-master", Type: "file", StorageTargetID: 1},
+		{Name: "pool", Type: "file", StorageTargetID: 1, NodePoolTag: "db"},
+		{Name: "remote", Type: "file", StorageTargetID: 1, NodeID: node.ID},
+	}
+	if err := repo.db.Create(&tasks).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.db.Model(&tasks[0]).UpdateColumn("node_id", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	counts, err := repo.FixedNodeTaskCounts(ctx)
+	if err != nil || len(counts) != 2 || counts[0] != 2 || counts[node.ID] != 1 {
+		t.Fatalf("fixed tasks: %v, %v", counts, err)
+	}
+	unbound, err := repo.ListByNodeID(ctx, 0)
+	if err != nil || len(unbound) != 3 || unbound[0].NodeID != 0 || unbound[2].NodePoolTag != "db" {
+		t.Fatalf("unassigned tasks: %d, %v", len(unbound), err)
+	}
+	fixed, err := repo.ListByNodeID(ctx, node.ID)
+	if err != nil || len(fixed) != 1 || fixed[0].Node.ID != node.ID {
+		t.Fatalf("remote tasks: %d, %v", len(fixed), err)
+	}
+}
+
 func TestBackupTaskRepositoryUpdateCanClearNodeIDAfterPreload(t *testing.T) {
 	ctx := context.Background()
 	repo := newBackupTaskTestRepository(t)
