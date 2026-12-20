@@ -65,8 +65,7 @@ export function StorageTargetsPage() {
   const view = targetViews.find((value) => value === params.get('view')) ?? 'all'
   const filtered = scope.filter((item) => matchesTarget(item, usage[item.id], view))
   const pending = scope.filter((target) => target.enabled && usage[target.id] === undefined).length
-  const typeLabel = (type: string) =>
-    type === 'local_disk' ? t('storage.typeLocalDisk') : getStorageTargetTypeLabel(type)
+  const typeLabel = (type: string) => getStorageTargetTypeLabel(type, t)
 
   function filter(key: string, value?: string) {
     const next = new URLSearchParams(params)

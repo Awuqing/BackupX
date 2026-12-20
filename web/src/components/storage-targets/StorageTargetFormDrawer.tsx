@@ -108,7 +108,7 @@ export function StorageTargetFormDrawer({
   }, [initialValue, visible])
 
   // 构建分类的类型选项（去重、中文标注）
-  const allTypeOptions = useMemo(() => buildAllTypeOptions(rcloneBackends), [rcloneBackends])
+  const allTypeOptions = useMemo(() => buildAllTypeOptions(rcloneBackends, t), [rcloneBackends, t])
 
   // 按分组聚合，用于 Select 的 OptGroup 渲染
   const groupedOptions = useMemo(() => {
@@ -470,7 +470,7 @@ export function StorageTargetFormDrawer({
 
         <div>
           <Typography.Title heading={6} style={{ marginTop: 0, color: 'var(--color-text-2)' }}>
-            {getStorageTargetTypeLabel(draft.type)}
+            {getStorageTargetTypeLabel(draft.type, t)}
           </Typography.Title>
           <Space direction="vertical" size="large" style={{ width: '100%' }}>
             {isDynamicType ? renderDynamicFields() : renderStaticFields()}

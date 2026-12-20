@@ -1703,5 +1703,28 @@
     "host": "主机地址",
     "port": "端口",
     "tls": "显式 FTPS"
+  },
+  "storageTypes": {
+    "s3": "S3 兼容存储（AWS / MinIO）",
+    "aliyun": "阿里云 OSS",
+    "cos": "腾讯云 COS",
+    "kodo": "七牛云 Kodo",
+    "dav": "WebDAV（Nextcloud / 坚果云）",
+    "popular": "常用",
+    "transfer": "文件传输",
+    "cloud": "云存储",
+    "drives": "网盘",
+    "hosted": "自建存储",
+    "enterprise": "企业存储",
+    "other": "其他",
+    "sftp": "SFTP（SSH 文件传输）",
+    "smb": "SMB / CIFS（Windows 共享）",
+    "azureBlob": "Azure Blob 存储",
+    "azureFiles": "Azure Files 存储",
+    "gcs": "Google Cloud Storage（GCS）",
+    "storj": "Storj 去中心化存储",
+    "oracle": "Oracle 对象存储",
+    "qingstor": "青云 QingStor",
+    "sia": "Sia 去中心化存储"
   }
 }

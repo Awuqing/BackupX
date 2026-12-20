@@ -1703,5 +1703,28 @@
     "host": "Host",
     "port": "Port",
     "tls": "Explicit FTPS"
+  },
+  "storageTypes": {
+    "s3": "S3-compatible (AWS / MinIO)",
+    "aliyun": "Alibaba Cloud OSS",
+    "cos": "Tencent Cloud COS",
+    "kodo": "Qiniu Kodo",
+    "dav": "WebDAV (Nextcloud / Nutstore)",
+    "popular": "Common",
+    "transfer": "File transfer",
+    "cloud": "Cloud storage",
+    "drives": "Cloud drives",
+    "hosted": "Self-hosted",
+    "enterprise": "Enterprise",
+    "other": "Other",
+    "sftp": "SFTP (SSH file transfer)",
+    "smb": "SMB / CIFS (Windows shares)",
+    "azureBlob": "Azure Blob Storage",
+    "azureFiles": "Azure Files",
+    "gcs": "Google Cloud Storage (GCS)",
+    "storj": "Storj",
+    "oracle": "Oracle Object Storage",
+    "qingstor": "QingCloud QingStor",
+    "sia": "Sia"
   }
 }
