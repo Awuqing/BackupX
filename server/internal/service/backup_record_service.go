@@ -24,6 +24,8 @@ type BackupRecordSummary struct {
 	StorageTargetID     uint       `json:"storageTargetId"`
 	StorageTargetName   string     `json:"storageTargetName"`
 	Status              string     `json:"status"`
+	UploadedTargets     int        `json:"uploadedTargets,omitempty"`
+	FailedTargets       int        `json:"failedTargets,omitempty"`
 	FileName            string     `json:"fileName"`
 	FileSize            int64      `json:"fileSize"`
 	Checksum            string     `json:"checksum"`
@@ -226,7 +228,22 @@ func (s *BackupRecordService) SetLock(ctx context.Context, id uint, locked bool)
 }
 
 func toBackupRecordSummary(item *model.BackupRecord) BackupRecordSummary {
-	return BackupRecordSummary{
+	return summarizeBackupRecord(item, parseStorageResults(item.StorageUploadResults))
+}
+
+func parseStorageResults(raw string) []StorageUploadResultItem {
+	if raw == "" {
+		return nil
+	}
+	var results []StorageUploadResultItem
+	if err := json.Unmarshal([]byte(raw), &results); err != nil {
+		return nil
+	}
+	return results
+}
+
+func summarizeBackupRecord(item *model.BackupRecord, results []StorageUploadResultItem) BackupRecordSummary {
+	summary := BackupRecordSummary{
 		ID:                  item.ID,
 		TaskID:              item.TaskID,
 		TaskName:            item.Task.Name,
@@ -245,12 +262,23 @@ func toBackupRecordSummary(item *model.BackupRecord) BackupRecordSummary {
 		Locked:              item.Locked,
 		BackupKind:          item.BackupKind,
 	}
+	for _, result := range results {
+		switch result.Status {
+		case model.BackupRecordStatusSuccess:
+			summary.UploadedTargets++
+		case model.BackupRecordStatusFailed:
+			summary.FailedTargets++
+		}
+	}
+	return summary
 }
 
 func toBackupRecordDetail(ctx context.Context, item *model.BackupRecord, logHub *backup.LogHub, nodes repository.NodeRepository) (*BackupRecordDetail, error) {
+	results := parseStorageResults(item.StorageUploadResults)
 	detail := &BackupRecordDetail{
-		BackupRecordSummary: toBackupRecordSummary(item), LogContent: item.LogContent,
-		TaskType: item.Task.Type, StorageTargetType: item.StorageTarget.Type,
+		BackupRecordSummary: summarizeBackupRecord(item, results), LogContent: item.LogContent,
+		StorageUploadResults: results,
+		TaskType:             item.Task.Type, StorageTargetType: item.StorageTarget.Type,
 		NodeID: item.NodeID, NodeLocal: item.NodeID == 0,
 		BaseRecordID: item.BaseRecordID, HasManifest: strings.TrimSpace(item.Manifest) != "",
 	}
@@ -279,13 +307,6 @@ func toBackupRecordDetail(ctx context.Context, item *model.BackupRecord, logHub 
 				lines = append(lines, event.Message)
 			}
 			detail.LogContent = strings.Join(lines, "\n")
-		}
-	}
-	// 解析多目标上传结果
-	if strings.TrimSpace(item.StorageUploadResults) != "" {
-		var uploadResults []StorageUploadResultItem
-		if err := json.Unmarshal([]byte(item.StorageUploadResults), &uploadResults); err == nil {
-			detail.StorageUploadResults = uploadResults
 		}
 	}
 	return detail, nil

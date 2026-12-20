@@ -134,3 +134,29 @@ func TestDifferentialContentsShowActualChanges(t *testing.T) {
 		t.Fatalf("modified baseline: %+v %v", before, err)
 	}
 }
+
+func TestBackupPageAndDetailDistinguishPartialWrites(t *testing.T) {
+	ctx := t.Context()
+	_, service, _, _, records, _, _ := newExecutionTestServices(t)
+	record := &model.BackupRecord{TaskID: 1, StorageTargetID: 1, Status: "success", StorageUploadResults: `[{"status":"success","storageTargetId":1},{"status":"failed","storageTargetId":2,"error":"offline"},{"status":"success","storageTargetId":3}]`}
+	if err := records.Create(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	page, err := service.Page(ctx, BackupRecordListInput{PartialOnly: true}, 1, 10)
+	if err != nil || page.Total != 1 || len(page.Items) != 1 {
+		t.Fatalf("page: %+v %v", page, err)
+	}
+	summary := page.Items[0]
+	if summary.Status != "success" || summary.UploadedTargets != 2 || summary.FailedTargets != 1 {
+		t.Fatalf("summary: %+v", summary)
+	}
+	detail, err := service.Get(ctx, record.ID)
+	if err != nil || detail.UploadedTargets != 2 || detail.FailedTargets != 1 || len(detail.StorageUploadResults) != 3 || detail.StorageUploadResults[1].Error != "offline" {
+		t.Fatalf("detail: %+v %v", detail, err)
+	}
+	for _, raw := range []string{"", "broken", `[{"status":"success"},0]`} {
+		if got := toBackupRecordSummary(&model.BackupRecord{StorageUploadResults: raw}); got.UploadedTargets != 0 || got.FailedTargets != 0 {
+			t.Fatalf("invalid results reported for %q", raw)
+		}
+	}
+}
