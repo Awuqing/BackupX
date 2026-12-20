@@ -1841,6 +1841,17 @@
     "readyCount": "{{ready}} of {{total}} links ready",
     "issuesOnly": "Needs attention ({{count}})",
     "failed": "Failed",
-    "instructions": "How to distribute scripts safely"
+    "instructions": "How to distribute scripts safely",
+    "single": "Single node",
+    "batch": "Batch",
+    "names": "Node names, one per line",
+    "singleHelp": "Use the environment and purpose to distinguish nodes. Up to 128 characters.",
+    "batchHelp": "Blank lines and surrounding spaces are ignored. Up to 50 nodes.",
+    "nameLength": "Use at most 128 characters per node name.",
+    "nameControl": "Remove line breaks and control characters from the name.",
+    "maxNodes": "Create up to 50 nodes at a time.",
+    "duplicateName": "Duplicate node name “{{name}}”",
+    "nameIssue": "Node {{index}} · {{issue}}",
+    "linkFailed": "Could not generate the install command."
   }
 }

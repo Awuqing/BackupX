@@ -9,6 +9,7 @@ import {
   InputNumber,
 } from '@arco-design/web-react'
 import { useState } from 'react'
+import { nodeNameError } from './node-names'
 import { useTranslation } from 'react-i18next'
 import { IconMore } from '../../components/icons'
 import { updateNode, deleteNode, rotateNodeToken } from '../../services/nodes'
@@ -119,8 +120,9 @@ export function EditNodeModal({ node, onCancel, onSaved }: EditProps) {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   async function save() {
-    if (!name.trim()) {
-      setError(t('nodes.required'))
+    const issue = nodeNameError(name)
+    if (issue) {
+      setError(issue)
       return
     }
     if (saving) return
@@ -156,7 +158,7 @@ export function EditNodeModal({ node, onCancel, onSaved }: EditProps) {
       <div className="bx-stack" style={{ gap: 16 }}>
         <div className="bx-stack" style={{ width: '100%' }}>
           <label htmlFor="node-name">{t('nodes.label')}</label>
-          <Input id="node-name" maxLength={128} value={name} onChange={setName} />
+          <Input id="node-name" value={name} onChange={setName} />
         </div>
         <div className="bx-stack" style={{ width: '100%' }}>
           <label htmlFor="node-labels">{t('nodes.labels')}</label>

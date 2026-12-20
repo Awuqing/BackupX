@@ -67,3 +67,20 @@ it('restores the full single-node view when retrying a failed explicit fallback'
   expect(batchCreateNodes).not.toHaveBeenCalled()
   expect(document.body.innerHTML).not.toContain('synthetic-script')
 })
+
+it('validates names before creating nodes and counts Unicode characters', () => {
+  render(<AgentInstallWizard {...props} />)
+  fireEvent.click(screen.getByText('批量创建'))
+  const input = screen.getByLabelText('节点名称（每行一个）')
+  const next = screen.getByRole('button', { name: '下一步' })
+  fireEvent.change(input, { target: { value: ' west \n\nwest' } })
+  expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent(
+    '批次内重复节点名',
+  )
+  expect(next).toBeDisabled()
+  fireEvent.change(input, { target: { value: 'east\n' + '中'.repeat(129) } })
+  expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent('第 2 个节点')
+  fireEvent.change(input, { target: { value: 'east\n' + '中'.repeat(128) } })
+  expect(next).toBeEnabled()
+  expect(batchCreateNodes).not.toHaveBeenCalled()
+})

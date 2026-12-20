@@ -1,3 +1,4 @@
+import { reviewNodeNames } from './node-names'
 import React, { useEffect, useRef, useState } from 'react'
 import { Modal, Steps, Button, Message, Spin } from '@arco-design/web-react'
 import { Step1NodeName, type Mode } from './wizard/Step1NodeName'
@@ -83,31 +84,7 @@ export function AgentInstallWizard({
     if (!busy) onClose()
   }
 
-  const parseBatchNames = (): string[] =>
-    batchText
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean)
-
-  const handleNextFromStep1 = () => {
-    if (mode === 'single') {
-      if (!singleName.trim()) {
-        Message.warning('请输入节点名称')
-        return
-      }
-    } else {
-      const names = parseBatchNames()
-      if (names.length === 0) {
-        Message.warning('请至少输入一个节点名称')
-        return
-      }
-      if (names.length > 50) {
-        Message.warning('单次最多创建 50 个节点')
-        return
-      }
-    }
-    setStep(1)
-  }
+  const review = reviewNodeNames(mode === 'single' ? [singleName] : batchText.split(/\r\n?|\n/))
 
   const handleGenerate = async () => {
     if (submitting) return
@@ -133,8 +110,7 @@ export function AgentInstallWizard({
         const result = await deployFlow.submitNewNodes([singleName.trim()], installInput)
         applySingleOrTableResult(result.rows)
       } else {
-        const names = parseBatchNames()
-        const result = await deployFlow.submitNewNodes(names, installInput)
+        const result = await deployFlow.submitNewNodes(review.names, installInput)
         if (!mountedRef.current) return
         setBatchRows(toBatchRows(result.rows))
         if (result.status === 'partialFailed') {
@@ -232,7 +208,7 @@ export function AgentInstallWizard({
                 </Button>
               )}
               {step === 0 ? (
-                <Button type="primary" onClick={handleNextFromStep1}>
+                <Button type="primary" disabled={!!review.error} onClick={() => setStep(1)}>
                   下一步
                 </Button>
               ) : (
@@ -276,6 +252,8 @@ export function AgentInstallWizard({
             singleName={singleName}
             onSingleNameChange={setSingleName}
             batchText={batchText}
+            count={review.names.length}
+            error={review.error}
             onBatchTextChange={setBatchText}
           />
         </>

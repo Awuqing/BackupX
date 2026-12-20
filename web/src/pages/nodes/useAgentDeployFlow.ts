@@ -1,4 +1,7 @@
 import { useMemo } from 'react'
+import i18n from '../../i18n'
+import { resolveErrorMessage } from '../../utils/error'
+import { reviewNodeNames } from './node-names'
 import type { BatchCreateResult, InstallTokenInput, InstallTokenResult } from '../../types/nodes'
 import { batchCreateNodes, createInstallToken } from '../../services/nodes'
 import { buildAgentInstallCommand } from './installCommands'
@@ -54,14 +57,15 @@ export function createAgentDeployFlow(deps: AgentDeployFlowDeps) {
         status: 'failed',
         command: '',
         expiresAt: '',
-        errorMessage: resolveErrorMessage(error),
+        errorMessage: resolveErrorMessage(error, i18n.t('deploy.linkFailed')),
       }
     }
   }
 
   return {
     async submitNewNodes(names: string[], input: InstallTokenInput): Promise<AgentDeployResult> {
-      const cleanedNames = normalizeNodeNames(names)
+      const { names: cleanedNames, error } = reviewNodeNames(names)
+      if (error) throw new Error(error)
       const nodes = await deps.batchCreateNodes(cleanedNames)
       const rows = await mapWithConcurrency(nodes, TOKEN_CONCURRENCY, (node) =>
         issueTokenForNode(node, nodes.length > 1 ? { ...input, includeEmbedded: false } : input),
@@ -112,24 +116,6 @@ function resultFromRows(rows: AgentDeployRow[]): AgentDeployResult {
   }
 }
 
-function normalizeNodeNames(names: string[]) {
-  const cleaned = names.map((name) => name.trim()).filter(Boolean)
-  if (cleaned.length === 0) {
-    throw new Error('请至少输入一个节点名称')
-  }
-  if (cleaned.length > 50) {
-    throw new Error('单次最多创建 50 个节点')
-  }
-  const seen = new Set<string>()
-  for (const name of cleaned) {
-    if (seen.has(name)) {
-      throw new Error(`批次内重复节点名：${name}`)
-    }
-    seen.add(name)
-  }
-  return cleaned
-}
-
 async function mapWithConcurrency<T, R>(
   items: T[],
   concurrency: number,
@@ -150,11 +136,4 @@ async function mapWithConcurrency<T, R>(
   })
   await Promise.all(workers)
   return results
-}
-
-function resolveErrorMessage(error: unknown) {
-  if (error instanceof Error && error.message) {
-    return error.message
-  }
-  return '生成安装命令失败'
 }
