@@ -26,6 +26,18 @@ describe('record page filters', () => {
     ).toBeUndefined()
   })
 
+  it('filters the original backup node and keeps the explicit Master ID', () => {
+    const params = new URLSearchParams('nodeId=7&status=success&page=3')
+    expect(recordPageQuery(params)).toMatchObject({ nodeId: 7, status: 'success', page: 3 })
+    expect(recordPageQuery(changeRecordFilter(params, { nodeId: 0 }))).toMatchObject({
+      nodeId: 0,
+      page: 1,
+      status: 'success',
+    })
+    for (const id of ['-1', '', '4294967296', '0x10']) {
+      expect(recordPageQuery(new URLSearchParams({ nodeId: id })).nodeId).toBeUndefined()
+    }
+  })
   it('includes the complete UTC day without rounding away sub-millisecond runs', () => {
     const filter = recordPageQuery(
       new URLSearchParams(

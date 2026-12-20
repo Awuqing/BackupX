@@ -88,6 +88,7 @@ export interface BackupRecordDetail extends BackupRecordSummary {
 }
 
 export interface BackupRecordListFilter {
+  nodeId?: number
   taskId?: number
   status?: BackupRecordStatus | ''
   dateFrom?: string

@@ -11,7 +11,6 @@ export type OperationRecord =
 export interface OperationQuery extends BackupRecordListFilter {
   kind: OperationKind
   backupRecordId?: number
-  nodeId?: number
   destTargetId?: number
   page: number
   pageSize: number

@@ -22,6 +22,7 @@ export function positiveId(value: string | null) {
 
 // 趋势由 SQLite 以 UTC 日分组，跳转记录时沿用这两个闭区间边界。
 export function recordPageQuery(params: URLSearchParams): BackupRecordPageQuery {
+  const nodeId = params.get('nodeId') === '0' ? 0 : positiveId(params.get('nodeId'))
   const from = params.get('from')
   const to = params.get('to')
   const locked = params.get('locked')
@@ -29,6 +30,7 @@ export function recordPageQuery(params: URLSearchParams): BackupRecordPageQuery 
   const size = Number(params.get('pageSize'))
   return {
     taskId: positiveId(params.get('taskId')),
+    nodeId: nodeId != null && nodeId <= 4294967295 ? nodeId : undefined,
     storageTargetId: positiveId(params.get('storageTargetId')),
     additionalTargetId: positiveId(params.get('additionalTargetId')),
     status,
@@ -45,7 +47,7 @@ export function recordPageQuery(params: URLSearchParams): BackupRecordPageQuery 
 }
 
 export function operationPageQuery(kind: OperationKind, params: URLSearchParams): OperationQuery {
-  const { taskId, status, dateFrom, dateTo, page, pageSize } = recordPageQuery(params)
+  const { taskId, nodeId, status, dateFrom, dateTo, page, pageSize } = recordPageQuery(params)
   const query: OperationQuery = {
     kind,
     taskId,
@@ -56,8 +58,7 @@ export function operationPageQuery(kind: OperationKind, params: URLSearchParams)
     pageSize,
     backupRecordId: positiveId(params.get('backupRecordId')),
   }
-  if (kind === 'restore')
-    query.nodeId = params.get('nodeId') === '0' ? 0 : positiveId(params.get('nodeId'))
+  if (kind === 'restore') query.nodeId = nodeId
   if (kind === 'replication') query.destTargetId = positiveId(params.get('destTargetId'))
   return query
 }

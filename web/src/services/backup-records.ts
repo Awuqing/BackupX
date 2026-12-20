@@ -15,6 +15,7 @@ function buildRecordQuery(filter: BackupRecordListFilter) {
   if (filter.taskId) {
     query.taskId = filter.taskId
   }
+  if (filter.nodeId != null) query.nodeId = filter.nodeId
   if (filter.status) {
     query.status = filter.status
   }
