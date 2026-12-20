@@ -1683,5 +1683,25 @@
     "authorize": "发起 Google Drive 授权",
     "required": "请填写{{field}}",
     "advanced": "高级配置（{{count}} 个可选项）"
+  },
+  "storageFields": {
+    "basePath": "基础目录",
+    "baseHint": "BackupX 将在该目录下创建和管理备份文件。",
+    "relay": "远程备份经 Master 中转",
+    "relayHint": "开启后，远程 Agent 会把产物流式传给 Master 并写入上述目录；关闭则沿用 Agent 本机目录。",
+    "region": "区域",
+    "pathStyle": "强制 Path Style",
+    "pathStyleHint": "MinIO 等兼容存储需要开启。",
+    "metrics": "查询 MinIO 集群容量",
+    "metricsHint": "使用 MinIO 监控接口查询整个集群的物理容量；普通 S3 存储无需开启。",
+    "token": "MinIO 监控 Token",
+    "tokenHint": "填写 mc admin prometheus generate 生成的 bearer_token；仅监控接口允许匿名访问时可留空。",
+    "webdav": "WebDAV 地址",
+    "folder": "目标文件夹 ID",
+    "root": "留空则使用根目录",
+    "internal": "使用内网",
+    "host": "主机地址",
+    "port": "端口",
+    "tls": "显式 FTPS"
   }
 }

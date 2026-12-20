@@ -122,7 +122,7 @@ export function StorageTargetFormDrawer({
 
   // 当前类型是否为非内置（rclone 动态后端）
   const isDynamicType = !isBuiltinType(draft.type)
-  const staticFields = isBuiltinType(draft.type) ? getStorageTargetFieldConfigs(draft.type) : []
+  const staticFields = useMemo(() => getStorageTargetFieldConfigs(draft.type, t), [draft.type, t])
 
   // 当前 rclone 后端的动态字段
   const dynamicBackend = useMemo(() => {

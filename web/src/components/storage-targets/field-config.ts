@@ -1,28 +1,28 @@
+import type { TFunction } from 'i18next'
 import type { StorageTargetFieldConfig, StorageTargetType } from '../../types/storage-targets'
 
 // ---------------------------------------------------------------------------
 // 内置类型的静态字段配置
 // ---------------------------------------------------------------------------
 
-const BUILTIN_FIELD_CONFIG: Record<string, StorageTargetFieldConfig[]> = {
-  local_disk: [
+const BUILTIN_FIELD_CONFIG: Record<string, (t: TFunction) => StorageTargetFieldConfig[]> = {
+  local_disk: (t) => [
     {
       key: 'basePath',
-      label: '基础目录',
+      label: t('storageFields.basePath'),
       type: 'input',
       required: true,
       placeholder: '/data/backups',
-      description: 'BackupX 将在该目录下创建和管理备份文件。',
+      description: t('storageFields.baseHint'),
     },
     {
       key: 'masterRelay',
-      label: '远程备份经 Master 中转',
+      label: t('storageFields.relay'),
       type: 'switch',
-      description:
-        '开启后，远程 Agent 会把产物流式传给 Master 并写入上述目录；关闭则沿用 Agent 本机目录。',
+      description: t('storageFields.relayHint'),
     },
   ],
-  s3: [
+  s3: (t) => [
     {
       key: 'endpoint',
       label: 'Endpoint',
@@ -30,7 +30,13 @@ const BUILTIN_FIELD_CONFIG: Record<string, StorageTargetFieldConfig[]> = {
       required: true,
       placeholder: 'https://s3.amazonaws.com',
     },
-    { key: 'region', label: '区域', type: 'input', required: true, placeholder: 'ap-east-1' },
+    {
+      key: 'region',
+      label: t('storageFields.region'),
+      type: 'input',
+      required: true,
+      placeholder: 'ap-east-1',
+    },
     { key: 'bucket', label: 'Bucket', type: 'input', required: true, placeholder: 'backupx-prod' },
     {
       key: 'accessKeyId',
@@ -49,38 +55,43 @@ const BUILTIN_FIELD_CONFIG: Record<string, StorageTargetFieldConfig[]> = {
     },
     {
       key: 'forcePathStyle',
-      label: '强制 Path Style',
+      label: t('storageFields.pathStyle'),
       type: 'switch',
-      description: 'MinIO 等兼容存储需要开启。',
+      description: t('storageFields.pathStyleHint'),
     },
     {
       key: 'minioCapacity',
-      label: '查询 MinIO 集群容量',
+      label: t('storageFields.metrics'),
       type: 'switch',
-      description: '使用 MinIO 监控接口查询整个集群的物理容量；普通 S3 存储无需开启。',
+      description: t('storageFields.metricsHint'),
     },
     {
       key: 'minioMetricsToken',
-      label: 'MinIO 监控 Token',
+      label: t('storageFields.token'),
       type: 'password',
       sensitive: true,
-      description:
-        '填写 mc admin prometheus generate 生成的 bearer_token；仅监控接口允许匿名访问时可留空。',
+      description: t('storageFields.tokenHint'),
     },
   ],
-  webdav: [
+  webdav: (t) => [
     {
       key: 'endpoint',
-      label: 'WebDAV 地址',
+      label: t('storageFields.webdav'),
       type: 'input',
       required: true,
       placeholder: 'https://dav.example.com/...',
     },
-    { key: 'username', label: '用户名', type: 'input', required: true },
-    { key: 'password', label: '密码', type: 'password', required: true, sensitive: true },
-    { key: 'basePath', label: '基础目录', type: 'input', placeholder: '/backupx' },
+    { key: 'username', label: t('auth.username'), type: 'input', required: true, sensitive: true },
+    {
+      key: 'password',
+      label: t('auth.password'),
+      type: 'password',
+      required: true,
+      sensitive: true,
+    },
+    { key: 'basePath', label: t('storageFields.basePath'), type: 'input', placeholder: '/backupx' },
   ],
-  google_drive: [
+  google_drive: (t) => [
     { key: 'clientId', label: 'Client ID', type: 'input', required: true, sensitive: true },
     {
       key: 'clientSecret',
@@ -89,10 +100,21 @@ const BUILTIN_FIELD_CONFIG: Record<string, StorageTargetFieldConfig[]> = {
       required: true,
       sensitive: true,
     },
-    { key: 'folderId', label: '目标文件夹 ID', type: 'input', placeholder: '留空则使用根目录' },
+    {
+      key: 'folderId',
+      label: t('storageFields.folder'),
+      type: 'input',
+      placeholder: t('storageFields.root'),
+    },
   ],
-  aliyun_oss: [
-    { key: 'region', label: '区域', type: 'input', required: true, placeholder: 'cn-hangzhou' },
+  aliyun_oss: (t) => [
+    {
+      key: 'region',
+      label: t('storageFields.region'),
+      type: 'input',
+      required: true,
+      placeholder: 'cn-hangzhou',
+    },
     { key: 'bucket', label: 'Bucket', type: 'input', required: true },
     { key: 'accessKeyId', label: 'AccessKey ID', type: 'input', required: true, sensitive: true },
     {
@@ -102,10 +124,16 @@ const BUILTIN_FIELD_CONFIG: Record<string, StorageTargetFieldConfig[]> = {
       required: true,
       sensitive: true,
     },
-    { key: 'internalNetwork', label: '使用内网', type: 'switch' },
+    { key: 'internalNetwork', label: t('storageFields.internal'), type: 'switch' },
   ],
-  tencent_cos: [
-    { key: 'region', label: '区域', type: 'input', required: true, placeholder: 'ap-guangzhou' },
+  tencent_cos: (t) => [
+    {
+      key: 'region',
+      label: t('storageFields.region'),
+      type: 'input',
+      required: true,
+      placeholder: 'ap-guangzhou',
+    },
     {
       key: 'bucket',
       label: 'Bucket',
@@ -122,8 +150,14 @@ const BUILTIN_FIELD_CONFIG: Record<string, StorageTargetFieldConfig[]> = {
       sensitive: true,
     },
   ],
-  qiniu_kodo: [
-    { key: 'region', label: '区域', type: 'input', required: true, placeholder: 'z0' },
+  qiniu_kodo: (t) => [
+    {
+      key: 'region',
+      label: t('storageFields.region'),
+      type: 'input',
+      required: true,
+      placeholder: 'z0',
+    },
     { key: 'bucket', label: 'Bucket', type: 'input', required: true },
     { key: 'accessKeyId', label: 'AccessKey', type: 'input', required: true, sensitive: true },
     {
@@ -134,19 +168,25 @@ const BUILTIN_FIELD_CONFIG: Record<string, StorageTargetFieldConfig[]> = {
       sensitive: true,
     },
   ],
-  ftp: [
+  ftp: (t) => [
     {
       key: 'host',
-      label: '主机地址',
+      label: t('storageFields.host'),
       type: 'input',
       required: true,
       placeholder: 'ftp.example.com',
     },
-    { key: 'port', label: '端口', type: 'input', placeholder: '21' },
-    { key: 'username', label: '用户名', type: 'input', required: true },
-    { key: 'password', label: '密码', type: 'password', required: true, sensitive: true },
-    { key: 'basePath', label: '基础目录', type: 'input', placeholder: '/backups' },
-    { key: 'useTLS', label: 'TLS (FTPS)', type: 'switch' },
+    { key: 'port', label: t('storageFields.port'), type: 'input', placeholder: '21' },
+    { key: 'username', label: t('auth.username'), type: 'input', required: true, sensitive: true },
+    {
+      key: 'password',
+      label: t('auth.password'),
+      type: 'password',
+      required: true,
+      sensitive: true,
+    },
+    { key: 'basePath', label: t('storageFields.basePath'), type: 'input', placeholder: '/backups' },
+    { key: 'useTLS', label: t('storageFields.tls'), type: 'switch' },
   ],
 }
 
@@ -156,8 +196,11 @@ export function isBuiltinType(type: StorageTargetType): boolean {
   return BUILTIN_TYPES.has(type)
 }
 
-export function getStorageTargetFieldConfigs(type: StorageTargetType): StorageTargetFieldConfig[] {
-  return BUILTIN_FIELD_CONFIG[type] ?? []
+export function getStorageTargetFieldConfigs(
+  type: StorageTargetType,
+  t: TFunction,
+): StorageTargetFieldConfig[] {
+  return isBuiltinType(type) ? BUILTIN_FIELD_CONFIG[type](t) : []
 }
 
 // ---------------------------------------------------------------------------

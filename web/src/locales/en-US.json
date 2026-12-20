@@ -1683,5 +1683,25 @@
     "authorize": "Connect Google Drive",
     "required": "Enter {{field}}",
     "advanced": "Advanced settings ({{count}} optional)"
+  },
+  "storageFields": {
+    "basePath": "Base directory",
+    "baseHint": "BackupX stores and manages backup files in this directory.",
+    "relay": "Relay remote backups through Master",
+    "relayHint": "When enabled, the Agent streams files to this directory on Master. When disabled, it writes to its own local directory.",
+    "region": "Region",
+    "pathStyle": "Force path-style access",
+    "pathStyleHint": "Enable for MinIO and other services that require path-style access.",
+    "metrics": "Query MinIO cluster capacity",
+    "metricsHint": "Query physical capacity across the entire MinIO cluster. Leave off for other S3 services.",
+    "token": "MinIO metrics token",
+    "tokenHint": "Use the bearer_token from mc admin prometheus generate. Leave blank only if anonymous metrics access is enabled.",
+    "webdav": "WebDAV URL",
+    "folder": "Destination folder ID",
+    "root": "Leave blank for the root",
+    "internal": "Use private network",
+    "host": "Host",
+    "port": "Port",
+    "tls": "Explicit FTPS"
   }
 }
