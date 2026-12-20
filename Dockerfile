@@ -9,8 +9,8 @@
 ARG USE_CHINA_MIRROR=false
 
 
-# ---- Stage 1: Build frontend ----
-FROM node:24-alpine AS web-builder
+# 前端静态文件与目标架构无关，多个平台共用同一份原生构建结果。
+FROM --platform=$BUILDPLATFORM node:24-alpine AS web-builder
 ARG USE_CHINA_MIRROR
 
 # 国内镜像：npm 使用淘宝源
