@@ -24,6 +24,7 @@ export interface RetentionPreview {
   candidateSize: number
   locked: number
   protectedBases: number
+  protectedShared?: number
   oldestIds: number[]
 }
 
@@ -76,6 +77,7 @@ export interface TaskRemovalPreview {
   recordCount: number
   lockedCount: number
   runningCount: number
+  sharedCount?: number
   totalSize: number
   blockedBy?: string[]
 }

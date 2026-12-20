@@ -115,3 +115,13 @@ export interface RecordPage<T> {
 }
 
 export type BackupRecordPage = RecordPage<BackupRecordSummary>
+
+export interface ArchiveConflict {
+  recordId: number
+  targetId: number
+  otherId: number
+  replica: boolean
+  taskId?: number
+}
+
+export type ArchiveConflictPage = Omit<RecordPage<ArchiveConflict>, 'counts'>

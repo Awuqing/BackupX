@@ -1,5 +1,6 @@
 import { http, type ApiEnvelope, unwrapApiEnvelope } from './http'
 import type {
+  ArchiveConflictPage,
   BackupLogEvent,
   BackupRecordContents,
   BackupRecordDetail,
@@ -37,6 +38,17 @@ export async function listBackupRecords(filter: BackupRecordListFilter = {}) {
 
 export async function getBackupRecordPage(params: BackupRecordPageQuery, signal?: AbortSignal) {
   const response = await http.get<ApiEnvelope<BackupRecordPage>>('/backup/records/page', {
+    params,
+    signal,
+  })
+  return unwrapApiEnvelope(response.data)
+}
+
+export async function listArchiveConflicts(
+  params: { taskId?: number; page: number; pageSize: number },
+  signal: AbortSignal,
+) {
+  const response = await http.get<ApiEnvelope<ArchiveConflictPage>>('/backup/records/conflicts', {
     params,
     signal,
   })
