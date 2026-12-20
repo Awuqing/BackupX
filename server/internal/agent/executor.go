@@ -226,6 +226,7 @@ func (e *Executor) uploadToTarget(ctx context.Context, recordID uint, target Sto
 		closeErr := f.Close()
 		return errors.Join(fmt.Errorf("create provider: %w", err), closeErr)
 	}
+	defer e.closeStorage(ctx, provider)
 	meta := map[string]string{
 		"taskId":   fmt.Sprintf("%d", taskID),
 		"recordId": fmt.Sprintf("%d", recordID),
@@ -372,12 +373,19 @@ func (l *restoreLogger) WriteLine(message string) {
 	}
 }
 
+func (e *Executor) closeStorage(ctx context.Context, provider storage.StorageProvider) {
+	if err := storage.CloseProvider(ctx, provider); err != nil {
+		e.logger.Warn("close agent storage provider failed", zap.String("provider", provider.Type()), zap.Error(err))
+	}
+}
+
 // DeleteStorageObject 在 Agent 本机上删除指定存储对象（供跨节点清理调用）。
 func (e *Executor) DeleteStorageObject(ctx context.Context, targetType string, targetConfig map[string]any, storagePath string) error {
 	provider, err := e.storageRegistry.Create(ctx, targetType, targetConfig)
 	if err != nil {
 		return fmt.Errorf("create provider: %w", err)
 	}
+	defer e.closeStorage(ctx, provider)
 	return provider.Delete(ctx, storagePath)
 }
 

@@ -116,12 +116,13 @@ func TestExecuteRunTaskRecordsPerTargetUploadResults(t *testing.T) {
 	defer server.Close()
 
 	executor := NewExecutor(NewMasterClient(server.URL, "token", false), filepath.Join(t.TempDir(), "tmp"))
-	executor.storageRegistry = storage.NewRegistry(&agentTestStorageFactory{
+	factory := &agentTestStorageFactory{
 		providers: map[string]*agentTestStorageProvider{
 			"broken": {name: "broken", failUpload: true},
 			"ok":     {name: "ok", objects: map[string][]byte{}},
 		},
-	})
+	}
+	executor.storageRegistry = storage.NewRegistry(factory)
 
 	if err := executor.ExecuteRunTask(context.Background(), 1, 99); err != nil {
 		t.Fatalf("ExecuteRunTask returned error: %v", err)
@@ -143,6 +144,17 @@ func TestExecuteRunTaskRecordsPerTargetUploadResults(t *testing.T) {
 	}
 	if finalUpdate.StoragePath == "" || finalUpdate.FileSize <= 0 || finalUpdate.Checksum == "" {
 		t.Fatalf("expected artifact metadata in final update, got %#v", finalUpdate)
+	}
+	for name, provider := range factory.providers {
+		if provider.closed != 1 {
+			t.Fatalf("provider %s closed %d times", name, provider.closed)
+		}
+	}
+	if err := executor.DeleteStorageObject(t.Context(), factory.Type(), map[string]any{"name": "ok"}, finalUpdate.StoragePath); err != nil {
+		t.Fatal(err)
+	}
+	if provider := factory.providers["ok"]; provider.closed != 2 || len(provider.objects) != 0 {
+		t.Fatal("agent deletion did not release its own client")
 	}
 }
 
@@ -374,6 +386,12 @@ type agentTestStorageProvider struct {
 	name       string
 	failUpload bool
 	objects    map[string][]byte
+	closed     int
+}
+
+func (p *agentTestStorageProvider) Shutdown(context.Context) error {
+	p.closed++
+	return nil
 }
 
 func (p *agentTestStorageProvider) Type() storage.ProviderType { return "agent_test_storage" }
