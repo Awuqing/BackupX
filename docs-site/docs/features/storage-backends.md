@@ -42,9 +42,12 @@ Every [rclone backend](https://rclone.org/overview/) is exposed as a first-class
 
 ## Multiple targets per task
 
-A backup task can fan out to multiple targets in parallel. All targets receive the same artifact; a per-target status is recorded:
+A regular backup uploads in parallel. The record is `success` once at least one destination succeeds, and `failed` when all fail. Open the record to check each destination and error. The successful primary is preferred, followed by the first successful alternative. A partially uploaded backup skips automatic retention cleanup for that run. Independent replication runs after a successful backup and has its own history.
 
-- Success: storage path + size
-- Failed: error message
+### Disable a destination
 
-If any target fails after retries, the record status is `failed` but successful targets are preserved (no rollback).
+Disabling a destination blocks new backup and replication writes. A task with other enabled destinations continues there. If none are enabled, the backup fails before reading the source. Fix disabled or missing destinations before saving or re-enabling a task. The task editor can unlink unavailable destinations from the draft. This action leaves older archives intact.
+
+Historical reads, restores and explicit deletion follow their normal permissions. Disabling a destination cannot revoke a connection already in use or credentials previously delivered to an Agent. Pause affected tasks and let transfers finish before changing storage.
+
+Review credentials when changing an endpoint, account, bucket or connection options. The server checks draft tests and saves before opening the new connection. Enter credentials again or explicitly clear optional secrets. Renaming a destination keeps its existing connection settings.

@@ -55,6 +55,10 @@ Run [`backupx otp-channels --check`](../reference/cli#backupx-otp-channels) with
 
 After schema migration, an administrator can select **Sign-in delivery** under Notifications. If no administrator can sign in, use the [offline assignment procedure](../reference/cli#backupx-otp-channels). Verify fresh sign-in while you still have your fallback. Resetting a password keeps MFA enabled.
 
+### Storage assignments
+
+Review tasks that still reference disabled storage, including replication destinations. Re-enable the intended targets or remove them from the task draft. Pause tasks before updating the Master and Agents together. Connections already open and credentials already issued cannot be recalled by changing the enabled flag. Review historical access to sensitive rclone fields and replace provider credentials if exposure is suspected. Keep the BackupX data encryption key available for restores.
+
 ## Snapshot a Docker deployment
 
 This example creates a consistent file-level copy without requiring access to Docker's volume directory:
