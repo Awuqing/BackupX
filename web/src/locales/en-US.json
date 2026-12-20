@@ -1812,6 +1812,12 @@
     "label": "Original source",
     "paths": "{{count}} source paths",
     "invalid": "Source metadata is incomplete. Check the archive first.",
-    "legacy": "This older record has no source details. Check the original path or database name."
+    "legacy": "This older record has no source details. Check the original path or database name.",
+    "type": "Archive and task types differ. Check the task type before restoring.",
+    "database": "The task now selects different databases. Review the database names and target instance.",
+    "node": "The original node is no longer assigned to this task. Review the node and connection settings.",
+    "hana": "Direct recovery requires a full data backup. Use SAP HANA tools for logs or delta chains.",
+    "moved": "The remote source path has changed. Check the original path first.",
+    "alternate": "The source path has changed. Choose a new destination."
   }
 }

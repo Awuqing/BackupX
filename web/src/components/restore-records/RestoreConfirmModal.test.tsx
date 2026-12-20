@@ -216,3 +216,57 @@ it('requires consent for the reviewed tenant and never silently reuses it', () =
   expect(screen.getByText(/核对系统库端口/)).toBeVisible()
   expect(start).toBeDisabled()
 })
+
+it('shows the original database next to a conflicting destination and refuses to start', () => {
+  const onConfirm = vi.fn()
+  render(
+    <RestoreConfirmModal
+      visible
+      loading={false}
+      backupRecord={{ ...record, source: { type: 'mongodb', dbName: 'sales' }, backupKind: 'full' }}
+      task={{ ...task, type: 'mongodb', dbName: 'orders' }}
+      onCancel={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  )
+  expect(screen.getByText('sales')).toBeVisible()
+  expect(screen.getByText('db:3306 / orders')).toBeVisible()
+  expect(screen.getByText(/原始库名与当前任务不一致/)).toBeVisible()
+  const button = screen.getByRole('button', { name: '开始恢复' })
+  expect(button).toBeDisabled()
+  fireEvent.click(button)
+  expect(onConfirm).not.toHaveBeenCalled()
+})
+
+it('only permits an explicit local destination after a source move', () => {
+  const onConfirm = vi.fn()
+  const props = {
+    visible: true,
+    loading: false,
+    onConfirm,
+    onCancel: vi.fn(),
+    task: { ...task, type: 'file' as const, sourcePaths: ['/srv/new'] },
+    backupRecord: {
+      ...record,
+      backupKind: 'full' as const,
+      nodeId: 0,
+      source: { type: 'file', sourcePaths: ['/srv/old'] },
+    },
+  }
+  const view = render(<RestoreConfirmModal {...props} />)
+  expect(screen.getByText('/srv/old')).toBeInTheDocument()
+  expect(screen.getByRole('radio', { name: '任务默认目录' })).toBeDisabled()
+  const button = screen.getByRole('button', { name: '开始恢复' })
+  expect(button).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('恢复目录'), { target: { value: '/staging' } })
+  fireEvent.click(button)
+  expect(onConfirm).toHaveBeenCalledWith({ targetPath: '/staging' })
+  view.rerender(
+    <RestoreConfirmModal
+      {...props}
+      backupRecord={{ ...props.backupRecord, nodeId: 5, nodeLocal: false }}
+    />,
+  )
+  expect(screen.getByText(/远程任务的源路径已改变/)).toBeInTheDocument()
+  expect(button).toBeDisabled()
+})

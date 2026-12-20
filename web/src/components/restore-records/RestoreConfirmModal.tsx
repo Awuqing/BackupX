@@ -6,6 +6,8 @@ import type { RestoreOptions } from '../../types/restore-records'
 import type { BackupTaskDetail } from '../../types/backup-tasks'
 import { formatUtcTime } from '../../utils/format'
 import { getBackupTaskTypeLabel } from '../backup-tasks/field-config'
+import { BackupSourceFields } from '../backup-records/BackupSourceFields'
+import { reviewRestoreSource } from './source-review'
 import { RestoreSourcePicker } from './RestoreSourcePicker'
 import './restore-confirm.css'
 
@@ -72,7 +74,10 @@ export function RestoreConfirmModal({
   const nodeName = record?.nodeName || (task?.nodeId === nodeId ? task.nodeName : undefined)
   const sqlite = task?.type === 'sqlite'
   const allowAlt = local && (task?.type === 'file' || sqlite)
-  const useAlt = allowAlt && (alternate ?? sqlite)
+  const review = ready ? reviewRestoreSource(record, task) : 'match'
+  const moved = review === 'moved' && !!allowAlt
+  const sourceBlocked = !moved && review !== 'match' && review !== 'legacy'
+  const useAlt = allowAlt && (moved || (alternate ?? sqlite))
   const newDatabase = useAlt && sqlite
   const target = useAlt ? targetPath.trim() : task && restoreDestination(task)
   const invalidPath =
@@ -103,10 +108,12 @@ export function RestoreConfirmModal({
   const reviewKey =
     hana && !hanaBlocked ? [record?.id, task.updatedAt, sourceTarget].join('/') : undefined
   const hanaConfirmed = !!reviewKey && hanaReview === reviewKey
-  const allowCopies = !hanaBlocked && !!local && record?.backupKind !== 'repository'
+  const allowCopies =
+    !sourceBlocked && !hanaBlocked && !!local && record?.backupKind !== 'repository'
   const invalidSource = sourceTarget === null || (sourceTarget !== undefined && !allowCopies)
   const disabled =
     !ready ||
+    sourceBlocked ||
     (hana && !hanaConfirmed) ||
     loading ||
     invalidPath ||
@@ -188,6 +195,7 @@ export function RestoreConfirmModal({
               )}
             </div>
             <dl className="bx-restore-summary">
+              <BackupSourceFields record={record} />
               <dt>{t('restoreSource.label')}</dt>
               <dd>
                 {sourceTarget === undefined
@@ -235,13 +243,14 @@ export function RestoreConfirmModal({
             )}
             {allowAlt && (
               <div className="bx-stack">
+                {moved && <span className="bx-muted">{t('archiveSource.alternate')}</span>}
                 <Radio.Group
                   className="bx-restore-options"
                   aria-label={t('restoreDialog.location')}
                   value={useAlt ? 'custom' : 'default'}
                   onChange={(value) => setAlternate(value === 'custom')}
                 >
-                  <Radio value="default">
+                  <Radio value="default" disabled={moved}>
                     {t(sqlite ? 'restoreDialog.originalDb' : 'restoreDialog.default')}
                   </Radio>
                   <Radio value="custom">
@@ -282,7 +291,9 @@ export function RestoreConfirmModal({
             )}
           </div>
           <div className="bx-restore-notice">
-            {hana ? (
+            {sourceBlocked ? (
+              <Alert type="error" content={t('archiveSource.' + review)} />
+            ) : hana ? (
               <div className="bx-restore-hana">
                 <Alert type="warning" content={t(hanaBlocked || 'restoreDialog.hanaWarning')} />
                 {!hanaBlocked && (
