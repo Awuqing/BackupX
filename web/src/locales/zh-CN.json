@@ -1293,7 +1293,10 @@
     "proceed": "确认操作",
     "totpOnly": "请使用验证器的动态码，恢复码仅用于登录。",
     "unassigned": "管理员尚未指定{{method}}的投递渠道。",
-    "deliveryFailed": "无法检查登录投递渠道。"
+    "deliveryFailed": "无法检查登录投递渠道。",
+    "unsupportedKey": "当前浏览器不支持通行密钥",
+    "creationCancelled": "通行密钥创建已取消",
+    "useCancelled": "通行密钥验证已取消"
   },
   "loginDelivery": {
     "title": "登录投递",

@@ -1,3 +1,4 @@
+import i18n from '../i18n'
 import type { UserInfo } from '../services/auth'
 
 // 用户角色常量，与后端 model.UserRole* 保持一致。
@@ -29,11 +30,11 @@ export function canWrite(user?: UserInfo | null): boolean {
 export function roleLabel(role?: string): string {
   switch ((role ?? '').toLowerCase()) {
     case UserRole.Admin:
-      return '管理员'
+      return i18n.t('menu.administrator')
     case UserRole.Operator:
-      return '运维'
+      return i18n.t('menu.operator')
     case UserRole.Viewer:
-      return '只读'
+      return i18n.t('menu.viewer')
     default:
       return role ?? '-'
   }

@@ -1293,7 +1293,10 @@
     "proceed": "Confirm change",
     "totpOnly": "Use your authenticator code here. Recovery codes are for sign-in only.",
     "unassigned": "An administrator has not assigned a channel for {{method}}.",
-    "deliveryFailed": "Could not check sign-in delivery."
+    "deliveryFailed": "Could not check sign-in delivery.",
+    "unsupportedKey": "Passkeys are unavailable in this browser.",
+    "creationCancelled": "Passkey registration was canceled.",
+    "useCancelled": "Passkey verification was canceled."
   },
   "loginDelivery": {
     "title": "Sign-in delivery",
