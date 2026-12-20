@@ -25,6 +25,8 @@ func NewOAuthSessionRepository(db *gorm.DB) *GormOAuthSessionRepository {
 }
 
 func (r *GormOAuthSessionRepository) Create(ctx context.Context, item *model.OAuthSession) error {
+	// SQLite 比较序列化时间，创建、领取和清理都使用 UTC。
+	item.ExpiresAt = item.ExpiresAt.UTC()
 	return r.db.WithContext(ctx).Create(item).Error
 }
 
@@ -49,5 +51,5 @@ func (r *GormOAuthSessionRepository) FindByState(ctx context.Context, state stri
 }
 
 func (r *GormOAuthSessionRepository) DeleteExpired(ctx context.Context, before time.Time) error {
-	return r.db.WithContext(ctx).Where("expires_at <= ?", before).Delete(&model.OAuthSession{}).Error
+	return r.db.WithContext(ctx).Where("expires_at <= ?", before.UTC()).Delete(&model.OAuthSession{}).Error
 }

@@ -126,3 +126,21 @@ func TestConcurrentOAuthClaimsConsumeOneUnexpiredPayload(t *testing.T) {
 		t.Fatal("used payload was retained")
 	}
 }
+
+func TestOAuthExpiryIgnoresLocalOffsets(t *testing.T) {
+	repo, ctx := newOAuthSessionTestRepository(t), t.Context()
+	at := time.Date(2026, 11, 29, 20, 0, 0, 0, time.UTC)
+	session := &model.OAuthSession{State: "offset", ProviderType: "google_drive", PayloadCiphertext: "encrypted", ExpiresAt: at.In(time.FixedZone("east", 8*60*60))}
+	if err := repo.Create(ctx, session); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := repo.Claim(ctx, session, at); err != nil || ok {
+		t.Fatalf("accepted expired authorization: %v %v", ok, err)
+	}
+	if err := repo.DeleteExpired(ctx, at.In(time.FixedZone("west", -4*60*60))); err != nil {
+		t.Fatal(err)
+	}
+	if stored, err := repo.FindByState(ctx, session.State); err != nil || stored != nil {
+		t.Fatal("expired authorization retained")
+	}
+}
