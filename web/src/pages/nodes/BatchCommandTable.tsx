@@ -1,174 +1,107 @@
-import React, { useEffect, useState } from 'react'
-import { Table, Button, Space, Message, Typography, Tag } from '@arco-design/web-react'
-import { IconCopy, IconDownload, IconRefresh } from '../../components/icons'
-
-const { Text } = Typography
-
-export interface BatchCommandRow {
-  nodeId: number
-  nodeName: string
-  status: 'ready' | 'failed'
-  command: string
-  expiresAt: string
-  errorMessage?: string
-  embeddedCommand?: string
-}
+import { useState } from 'react'
+import { Button, Checkbox, Message, Tag } from '@arco-design/web-react'
+import { useTranslation } from 'react-i18next'
+import { IconDownload, IconRefresh } from '../../components/icons'
+import { formatRemaining, secondsLeft, useInstallClock } from './command-lifetime'
+import { buildBatchExport, getExportableBatchRows, type BatchCommandRow } from './batch-export'
+import { InstallCommandBlock } from './wizard/InstallCommandBlock'
 
 interface Props {
   rows: BatchCommandRow[]
   onRetryNode?: (row: BatchCommandRow) => void
+  retrying?: number
 }
 
-export function BatchCommandTable({ rows, onRetryNode }: Props) {
-  const [remaining, setRemaining] = useState<Record<number, number>>({})
-
-  useEffect(() => {
-    const tick = () => {
-      const next: Record<number, number> = {}
-      rows.forEach((r) => {
-        next[r.nodeId] = secondsLeft(r.expiresAt)
-      })
-      setRemaining(next)
+export function BatchCommandTable({ rows, onRetryNode, retrying }: Props) {
+  const { t } = useTranslation()
+  const now = useInstallClock(rows)
+  const [issuesOnly, setIssuesOnly] = useState(false)
+  const ready = new Set(getExportableBatchRows(rows, now))
+  const needsAttention = rows.length - ready.size
+  const first = rows.find((row) => ready.has(row))
+  const filter = issuesOnly && needsAttention > 0
+  const filename = 'backupx-agents-' + new Date(now).toISOString().slice(0, 10) + '.sh'
+  function exportAll() {
+    const content = buildBatchExport(rows)
+    if (!content) return Message.warning(t('deploy.expired'))
+    const url = URL.createObjectURL(new Blob([content], { type: 'text/x-shellscript' }))
+    const link = document.createElement('a')
+    try {
+      link.href = url
+      link.download = filename
+      document.body.appendChild(link)
+      link.click()
+    } finally {
+      link.remove()
+      URL.revokeObjectURL(url)
     }
-    tick()
-    const id = setInterval(tick, 1000)
-    return () => clearInterval(id)
-  }, [rows])
-
-  const copy = async (s: string) => {
-    await navigator.clipboard.writeText(s)
-    Message.success('已复制')
-  }
-
-  const exportAll = () => {
-    const exportRows = getExportableBatchRows(rows)
-    const content = [
-      '#!/bin/sh',
-      '# BackupX Agent 批量部署脚本',
-      '# 使用方法：在目标机逐个执行下面对应节点命令',
-      '',
-      ...exportRows.map((r) => `# --- ${r.nodeName} ---\n${r.command}`),
-    ].join('\n\n')
-    const blob = new Blob([content], { type: 'text/x-shellscript' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `backupx-batch-install-${new Date().toISOString().slice(0, 10)}.sh`
-    a.click()
-    URL.revokeObjectURL(url)
   }
 
   return (
-    <div>
-      <Table
-        size="small"
-        pagination={false}
-        columns={[
-          { title: '节点', dataIndex: 'nodeName', width: 140 },
-          {
-            title: '状态',
-            dataIndex: 'status',
-            width: 90,
-            render: (status: BatchCommandRow['status']) =>
-              status === 'ready' ? <Tag color="green">可执行</Tag> : <Tag color="red">失败</Tag>,
-          },
-          {
-            title: '安装命令',
-            dataIndex: 'command',
-            render: (cmd: unknown, row: BatchCommandRow) => {
-              const left = remaining[row.nodeId] ?? 0
-              if (row.status === 'failed') {
-                return (
-                  <Text type="error" style={{ fontSize: 12 }}>
-                    {row.errorMessage || '生成安装命令失败'}
-                  </Text>
-                )
-              }
-              return (
-                <Text
-                  style={{
-                    fontSize: 12,
-                    wordBreak: 'break-all',
-                    opacity: left === 0 ? 0.4 : 1,
-                  }}
-                >
-                  {cmd as string}
-                </Text>
-              )
-            },
-          },
-          {
-            title: '剩余',
-            dataIndex: 'expiresAt',
-            width: 90,
-            render: (_v: unknown, row: BatchCommandRow) => {
-              const left = remaining[row.nodeId] ?? 0
-              if (row.status === 'failed') {
-                return (
-                  <Text type="secondary" style={{ fontSize: 12 }}>
-                    -
-                  </Text>
-                )
-              }
-              return (
-                <Text type={left === 0 ? 'secondary' : 'primary'} style={{ fontSize: 12 }}>
-                  {left === 0
-                    ? '已过期'
-                    : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}
-                </Text>
-              )
-            },
-          },
-          {
-            title: '操作',
-            width: 110,
-            render: (_v: unknown, row: BatchCommandRow) => (
-              <Space>
-                {row.status === 'ready' && (
+    <div className="bx-install-result">
+      <div className="bx-install-row">
+        <span role="status">
+          {t('deploy.readyCount', { ready: ready.size, total: rows.length })}
+        </span>
+        {needsAttention > 0 && needsAttention < rows.length && (
+          <Checkbox checked={filter} onChange={setIssuesOnly}>
+            {t('deploy.issuesOnly', { count: needsAttention })}
+          </Checkbox>
+        )}
+        {first && (
+          <Button icon={<IconDownload />} onClick={exportAll}>
+            {t('deploy.export', { count: ready.size })}
+          </Button>
+        )}
+      </div>
+      {first && (
+        <details className="bx-install-note bx-install-guide">
+          <summary>{t('deploy.instructions')}</summary>
+          <div>{t('deploy.exportHint', { filename, id: first.nodeId })}</div>
+        </details>
+      )}
+      {rows.map((row) => {
+        const label = '#' + row.nodeId + ' · ' + row.nodeName
+        if (ready.has(row))
+          return filter ? null : (
+            <InstallCommandBlock
+              key={row.nodeId}
+              label={label}
+              command={row.command}
+              expiresAt={row.expiresAt}
+              status={<Tag color="green">{formatRemaining(secondsLeft(row.expiresAt, now))}</Tag>}
+            />
+          )
+        const failed = row.status === 'failed'
+        return (
+          <div key={row.nodeId} className="bx-install-block" role="group" aria-label={label}>
+            <div className="bx-install-row">
+              <span>{label}</span>
+              <div className="bx-install-buttons">
+                <Tag color={failed ? 'red' : 'orange'}>
+                  {t(failed ? 'deploy.failed' : 'deploy.expired')}
+                </Tag>
+                {onRetryNode && (
                   <Button
                     size="small"
-                    icon={<IconCopy />}
-                    onClick={() => copy(row.command)}
-                    disabled={(remaining[row.nodeId] ?? 0) === 0}
+                    icon={<IconRefresh />}
+                    loading={retrying === row.nodeId}
+                    disabled={retrying !== undefined}
+                    onClick={() => onRetryNode(row)}
                   >
-                    复制
+                    {t(failed ? 'common.retry' : 'deploy.regenerate')}
                   </Button>
                 )}
-                {row.status === 'failed' && onRetryNode && (
-                  <Button size="small" icon={<IconRefresh />} onClick={() => onRetryNode(row)}>
-                    重试
-                  </Button>
-                )}
-              </Space>
-            ),
-          },
-        ]}
-        data={rows}
-        rowKey="nodeId"
-      />
-      <div style={{ marginTop: 12, textAlign: 'right' }}>
-        <Space>
-          <Button
-            icon={<IconDownload />}
-            onClick={exportAll}
-            disabled={getExportableBatchRows(rows).length === 0}
-          >
-            导出 .sh
-          </Button>
-        </Space>
-      </div>
+              </div>
+            </div>
+            {failed && row.errorMessage && (
+              <div role="alert" className="bx-install-warning">
+                {row.errorMessage}
+              </div>
+            )}
+          </div>
+        )
+      })}
     </div>
   )
-}
-
-function secondsLeft(expiresAt: string) {
-  if (!expiresAt) {
-    return 0
-  }
-  const exp = new Date(expiresAt).getTime()
-  return Math.max(0, Math.floor((exp - Date.now()) / 1000))
-}
-
-export function getExportableBatchRows(rows: BatchCommandRow[]) {
-  return rows.filter((row) => row.status === 'ready' && secondsLeft(row.expiresAt) > 0)
 }

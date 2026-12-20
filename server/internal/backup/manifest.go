@@ -27,6 +27,28 @@ type Manifest struct {
 	Entries []ManifestEntry `json:"entries"`
 }
 
+// ManifestDelta 仅记录本次归档相对于全量基线的变化，避免每次差异备份重复存储整个清单。
+type ManifestDelta struct {
+	Changed []ManifestEntry `json:"changed"`
+	Deleted []string        `json:"deleted,omitempty"`
+}
+
+// ApplyDelta 与恢复顺序一致，先写入新条目，再移除本次删除的路径。
+func (m Manifest) ApplyDelta(delta ManifestDelta) Manifest {
+	entries := m.index()
+	for _, entry := range delta.Changed {
+		entries[entry.Path] = entry
+	}
+	for _, name := range delta.Deleted {
+		delete(entries, name)
+	}
+	result := Manifest{Entries: make([]ManifestEntry, 0, len(entries))}
+	for _, entry := range entries {
+		result.Entries = append(result.Entries, entry)
+	}
+	return result
+}
+
 // EncodeManifest 将清单序列化为紧凑 JSON。
 func EncodeManifest(m Manifest) ([]byte, error) {
 	return json.Marshal(m)

@@ -1,7 +1,6 @@
 package http
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
@@ -9,7 +8,6 @@ import (
 	"time"
 
 	"backupx/server/internal/apperror"
-	"backupx/server/internal/backup"
 	"backupx/server/internal/service"
 	"backupx/server/pkg/response"
 
@@ -26,16 +24,14 @@ func NewVerificationHandler(verifyService *service.VerificationService, auditSer
 	return &VerificationHandler{service: verifyService, auditService: auditService}
 }
 
-// TriggerByTask 接收任务级手动触发。使用最新成功备份为源。
-func (h *VerificationHandler) TriggerByTask(c *gin.Context) {
-	taskID, ok := parseUintParam(c, "id")
-	if !ok {
-		return
-	}
+func verificationRequest(c *gin.Context) (string, string, bool) {
 	var input struct {
 		Mode string `json:"mode"`
 	}
-	_ = c.ShouldBindJSON(&input)
+	if err := c.ShouldBindJSON(&input); err != nil && err != io.EOF {
+		response.Error(c, apperror.BadRequest("VERIFY_REQUEST_INVALID", "验证参数格式错误", err))
+		return "", "", false
+	}
 	triggeredBy := ""
 	if subject, exists := c.Get(contextUserSubjectKey); exists {
 		triggeredBy = strings.TrimSpace(fmt.Sprintf("%v", subject))
@@ -43,7 +39,20 @@ func (h *VerificationHandler) TriggerByTask(c *gin.Context) {
 	if triggeredBy == "" {
 		triggeredBy = "manual"
 	}
-	detail, err := h.service.StartByTask(c.Request.Context(), taskID, input.Mode, triggeredBy)
+	return input.Mode, triggeredBy, true
+}
+
+// TriggerByTask 接收任务级手动触发。使用最新成功备份为源。
+func (h *VerificationHandler) TriggerByTask(c *gin.Context) {
+	taskID, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+	mode, triggeredBy, ok := verificationRequest(c)
+	if !ok {
+		return
+	}
+	detail, err := h.service.StartByTask(c.Request.Context(), taskID, mode, triggeredBy)
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -59,18 +68,11 @@ func (h *VerificationHandler) TriggerByRecord(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var input struct {
-		Mode string `json:"mode"`
+	mode, triggeredBy, ok := verificationRequest(c)
+	if !ok {
+		return
 	}
-	_ = c.ShouldBindJSON(&input)
-	triggeredBy := ""
-	if subject, exists := c.Get(contextUserSubjectKey); exists {
-		triggeredBy = strings.TrimSpace(fmt.Sprintf("%v", subject))
-	}
-	if triggeredBy == "" {
-		triggeredBy = "manual"
-	}
-	detail, err := h.service.Start(c.Request.Context(), recordID, input.Mode, triggeredBy)
+	detail, err := h.service.Start(c.Request.Context(), recordID, mode, triggeredBy)
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -108,57 +110,7 @@ func (h *VerificationHandler) Get(c *gin.Context) {
 }
 
 func (h *VerificationHandler) StreamLogs(c *gin.Context) {
-	id, ok := parseUintParam(c, "id")
-	if !ok {
-		return
-	}
-	detail, err := h.service.Get(c.Request.Context(), id)
-	if err != nil {
-		response.Error(c, err)
-		return
-	}
-	events := detail.LogEvents
-	completed := detail.Status != "running"
-	channel, cancel, err := h.service.SubscribeLogs(c.Request.Context(), id, 64)
-	if err != nil {
-		response.Error(c, err)
-		return
-	}
-	defer cancel()
-	c.Writer.Header().Set("Content-Type", "text/event-stream")
-	c.Writer.Header().Set("Cache-Control", "no-cache")
-	c.Writer.Header().Set("Connection", "keep-alive")
-	flusher, ok := c.Writer.(interface{ Flush() })
-	if !ok {
-		response.Error(c, apperror.Internal("VERIFY_STREAM_UNSUPPORTED", "当前连接不支持日志流", nil))
-		return
-	}
-	for _, event := range events {
-		if err := writeVerifySSEEvent(c.Writer, event); err != nil {
-			return
-		}
-		flusher.Flush()
-	}
-	if completed {
-		return
-	}
-	for {
-		select {
-		case <-c.Request.Context().Done():
-			return
-		case event, ok := <-channel:
-			if !ok {
-				return
-			}
-			if err := writeVerifySSEEvent(c.Writer, event); err != nil {
-				return
-			}
-			flusher.Flush()
-			if event.Completed {
-				return
-			}
-		}
-	}
+	streamRecordLogs(c, h.service.SubscribeLogs)
 }
 
 func buildVerifyFilter(c *gin.Context) (service.VerificationRecordListInput, error) {
@@ -195,13 +147,4 @@ func buildVerifyFilter(c *gin.Context) (service.VerificationRecordListInput, err
 		filter.DateTo = &parsed
 	}
 	return filter, nil
-}
-
-func writeVerifySSEEvent(writer io.Writer, event backup.LogEvent) error {
-	payload, err := json.Marshal(event)
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(writer, "event: log\ndata: %s\n\n", payload)
-	return err
 }

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"backupx/server/internal/apperror"
@@ -67,8 +68,8 @@ func (s *UserService) Create(ctx context.Context, input UserUpsertInput) (*UserS
 	if !model.IsValidRole(input.Role) {
 		return nil, apperror.BadRequest("USER_INVALID", "非法的角色", nil)
 	}
-	if strings.TrimSpace(input.Password) == "" {
-		return nil, apperror.BadRequest("USER_INVALID", "创建用户必须指定密码", nil)
+	if err := validateAccountInput(input.Username, input.DisplayName, input.Password, true); err != nil {
+		return nil, err
 	}
 	existing, err := s.users.FindByUsername(ctx, strings.TrimSpace(input.Username))
 	if err != nil {
@@ -108,6 +109,9 @@ func (s *UserService) Update(ctx context.Context, id uint, input UserUpsertInput
 	if !model.IsValidRole(input.Role) {
 		return nil, apperror.BadRequest("USER_INVALID", "非法的角色", nil)
 	}
+	if err := validateAccountInput(input.Username, input.DisplayName, input.Password, false); err != nil {
+		return nil, err
+	}
 	// 校验用户名冲突
 	if strings.TrimSpace(input.Username) != existing.Username {
 		dup, err := s.users.FindByUsername(ctx, strings.TrimSpace(input.Username))
@@ -118,7 +122,22 @@ func (s *UserService) Update(ctx context.Context, id uint, input UserUpsertInput
 			return nil, apperror.Conflict("USER_USERNAME_EXISTS", "用户名已存在", nil)
 		}
 	}
-	passwordChanged := strings.TrimSpace(input.Password) != ""
+	if input.Disabled || input.Role != model.UserRoleAdmin {
+		if err := s.allowRemovingAdmin(ctx, existing); err != nil {
+			return nil, err
+		}
+	}
+	if address := strings.TrimSpace(input.Email); existing.EmailOTPEnabled && address != "" && address != strings.TrimSpace(existing.Email) && !validOTPEmail(address) {
+		return nil, apperror.BadRequest("AUTH_EMAIL_INVALID", "登录验证码需要单个有效邮箱地址", nil)
+	}
+	if phone := strings.TrimSpace(input.Phone); existing.SMSOTPEnabled && phone != "" && phone != strings.TrimSpace(existing.Phone) && !validOTPPhone(phone) {
+		return nil, apperror.BadRequest("AUTH_PHONE_INVALID", "登录验证码需要单个手机号", nil)
+	}
+	passwordChanged := input.Password != ""
+	identityChanged := strings.TrimSpace(input.Username) != existing.Username || input.Role != existing.Role || input.Disabled != existing.Disabled
+	if passwordChanged || identityChanged {
+		existing.SessionVersion++
+	}
 	disabledChanged := input.Disabled && !existing.Disabled
 	emailChanged := strings.TrimSpace(input.Email) != strings.TrimSpace(existing.Email)
 	phoneChanged := strings.TrimSpace(input.Phone) != strings.TrimSpace(existing.Phone)
@@ -156,6 +175,9 @@ func (s *UserService) Update(ctx context.Context, id uint, input UserUpsertInput
 	}
 	clearTrustedDevicesIfMFAOff(existing)
 	if err := s.users.Update(ctx, existing); err != nil {
+		if errors.Is(err, repository.ErrUserChanged) {
+			return nil, userChanged()
+		}
 		return nil, apperror.Internal("USER_UPDATE_FAILED", "无法更新用户", err)
 	}
 	summary := toUserSummary(existing)
@@ -170,17 +192,57 @@ func (s *UserService) Delete(ctx context.Context, id uint) error {
 	if existing == nil {
 		return apperror.New(404, "USER_NOT_FOUND", "用户不存在", nil)
 	}
-	// 禁止删除系统中最后一个 admin（防止系统失权）
-	if existing.Role == model.UserRoleAdmin {
-		count, err := s.users.CountByRole(ctx, model.UserRoleAdmin)
-		if err != nil {
-			return apperror.Internal("USER_COUNT_FAILED", "无法统计管理员数量", err)
-		}
-		if count <= 1 {
-			return apperror.BadRequest("USER_LAST_ADMIN", "不能删除系统最后一个管理员", nil)
-		}
+	if err := s.allowRemovingAdmin(ctx, existing); err != nil {
+		return err
 	}
-	return s.users.Delete(ctx, id)
+	if err := s.users.Delete(ctx, id); err != nil {
+		if errors.Is(err, repository.ErrUserChanged) {
+			return userChanged()
+		}
+		return apperror.Internal("USER_DELETE_FAILED", "无法删除用户", err)
+	}
+	return nil
+}
+
+func userChanged() error {
+	return apperror.Conflict("USER_CHANGED", "账号或管理员状态已变更，请刷新后重试", nil)
+}
+
+func (s *UserService) allowRemovingAdmin(ctx context.Context, existing *model.User) error {
+	if existing.Role != model.UserRoleAdmin || existing.Disabled {
+		return nil
+	}
+	count, err := s.users.CountByRole(ctx, model.UserRoleAdmin)
+	if err != nil {
+		return apperror.Internal("USER_COUNT_FAILED", "无法统计管理员数量", err)
+	}
+	if count <= 1 {
+		return apperror.BadRequest("USER_LAST_ADMIN", "请至少保留一个已启用的管理员账号", nil)
+	}
+	return nil
+}
+
+// RevokeSessions 结束交互式登录和可信设备授权，保留密码、已配置的 MFA 和独立 API Key。
+func (s *UserService) RevokeSessions(ctx context.Context, id uint) (*UserSummary, error) {
+	user, err := s.users.FindByID(ctx, id)
+	if err != nil {
+		return nil, apperror.Internal("USER_GET_FAILED", "无法获取用户", err)
+	}
+	if user == nil {
+		return nil, apperror.New(404, "USER_NOT_FOUND", "用户不存在", nil)
+	}
+	user.SessionVersion++
+	user.TrustedDevices = ""
+	user.OutOfBandOTPCiphertext = ""
+	user.WebAuthnChallengeCiphertext = ""
+	if err := s.users.Update(ctx, user); err != nil {
+		if errors.Is(err, repository.ErrUserChanged) {
+			return nil, userChanged()
+		}
+		return nil, apperror.Internal("USER_REVOKE_FAILED", "无法结束登录", err)
+	}
+	summary := toUserSummary(user)
+	return &summary, nil
 }
 
 func (s *UserService) ResetTwoFactor(ctx context.Context, id uint) (*UserSummary, error) {
@@ -191,6 +253,7 @@ func (s *UserService) ResetTwoFactor(ctx context.Context, id uint) (*UserSummary
 	if existing == nil {
 		return nil, apperror.New(404, "USER_NOT_FOUND", "用户不存在", nil)
 	}
+	existing.SessionVersion++
 	existing.TwoFactorEnabled = false
 	existing.TwoFactorSecretCiphertext = ""
 	existing.TwoFactorRecoveryCodeHashes = ""

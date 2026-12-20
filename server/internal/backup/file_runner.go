@@ -3,12 +3,15 @@ package backup
 import (
 	"archive/tar"
 	"context"
+	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -22,7 +25,10 @@ func (r *FileRunner) Type() string {
 	return "file"
 }
 
-func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*RunResult, error) {
+func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (result *RunResult, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	// 解析源路径列表：优先 SourcePaths，回退 SourcePath
 	sourcePaths := task.SourcePaths
 	if len(sourcePaths) == 0 && strings.TrimSpace(task.SourcePath) != "" {
@@ -44,13 +50,18 @@ func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*R
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if err != nil {
+			result = nil
+			err = errors.Join(err, os.RemoveAll(tempDir))
+		}
+	}()
 	artifactFile, err := os.Create(artifactPath)
 	if err != nil {
 		return nil, fmt.Errorf("create tar artifact: %w", err)
 	}
-	defer artifactFile.Close()
 	tw := tar.NewWriter(artifactFile)
-	defer tw.Close()
+	defer func() { err = errors.Join(err, tw.Close(), artifactFile.Close()) }()
 
 	excludes := normalizeExcludePatterns(task.ExcludePatterns)
 
@@ -60,7 +71,9 @@ func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*R
 	baseIndex := map[string]ManifestEntry{}
 	seen := map[string]struct{}{}
 	var manifest *Manifest
+	var delta *ManifestDelta
 	if differential {
+		delta = &ManifestDelta{Changed: make([]ManifestEntry, 0)}
 		baseIndex = task.BaseManifest.index()
 		writer.WriteLine(fmt.Sprintf("差异备份模式：基线含 %d 个条目", len(baseIndex)))
 	} else {
@@ -83,9 +96,14 @@ func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*R
 		dirCount := 0
 
 		walkErr := filepath.Walk(sourcePath, func(currentPath string, currentInfo os.FileInfo, walkErr error) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if walkErr != nil {
-				writer.WriteLine(fmt.Sprintf("[WARN] 无法访问 %s: %v", currentPath, walkErr))
-				return nil
+				return fmt.Errorf("read source entry %s: %w", currentPath, walkErr)
+			}
+			if currentInfo.IsDir() && filepath.Clean(currentPath) == filepath.Clean(tempDir) {
+				return filepath.SkipDir
 			}
 			relPath, err := filepath.Rel(baseParent, currentPath)
 			if err != nil {
@@ -99,6 +117,9 @@ func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*R
 				}
 				return nil
 			}
+			if archiveName == deletionsEntryName {
+				return fmt.Errorf("归档路径 %s 与差异备份元数据同名，请调整源目录或排除该路径", archiveName)
+			}
 			if currentPath == sourcePath && currentInfo.IsDir() {
 				return nil
 			}
@@ -109,6 +130,7 @@ func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*R
 				if !changedSince(baseIndex, entry) {
 					return nil // 自全量以来未变更，跳过
 				}
+				delta.Changed = append(delta.Changed, entry)
 			} else {
 				manifest.Entries = append(manifest.Entries, entry)
 			}
@@ -134,11 +156,8 @@ func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*R
 					if err != nil {
 						return err
 					}
-					defer file.Close()
-					if _, err := io.CopyN(tw, file, currentInfo.Size()); err != nil && err != io.EOF {
-						return err
-					}
-					return nil
+					_, copyErr := io.CopyN(tw, file, currentInfo.Size())
+					return errors.Join(copyErr, file.Close())
 				}(); copyErr != nil {
 					return copyErr
 				}
@@ -161,8 +180,12 @@ func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*R
 		totalDirCount += dirCount
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if differential {
 		deletions := deletedPaths(baseIndex, seen)
+		delta.Deleted = deletions
 		if err := writeDeletionsEntry(tw, deletions); err != nil {
 			return nil, err
 		}
@@ -170,32 +193,36 @@ func (r *FileRunner) Run(_ context.Context, task TaskSpec, writer LogWriter) (*R
 	} else if len(sourcePaths) > 1 {
 		writer.WriteLine(fmt.Sprintf("全部源路径打包完成（共 %d 个目录，%d 个文件）", totalDirCount, totalFileCount))
 	}
-	return &RunResult{ArtifactPath: artifactPath, FileName: filepath.Base(artifactPath), TempDir: tempDir, Manifest: manifest}, nil
+	return &RunResult{ArtifactPath: artifactPath, FileName: filepath.Base(artifactPath), TempDir: tempDir, Manifest: manifest, ManifestDelta: delta}, nil
 }
 
-func (r *FileRunner) Restore(_ context.Context, task TaskSpec, artifactPath string, writer LogWriter) error {
+func (r *FileRunner) Restore(ctx context.Context, task TaskSpec, artifactPath string, writer LogWriter) (err error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	artifactFile, err := os.Open(artifactPath)
 	if err != nil {
 		return fmt.Errorf("open tar artifact: %w", err)
 	}
-	defer artifactFile.Close()
-	// 恢复目标：优先取 SourcePaths 的第一个路径的父目录，回退 SourcePath
-	restoreSource := task.SourcePath
-	if len(task.SourcePaths) > 0 {
-		restoreSource = task.SourcePaths[0]
+	defer func() { err = errors.Join(err, artifactFile.Close()) }()
+	targetParent, err := fileRestoreDirectory(task)
+	if err != nil {
+		return err
 	}
-	targetParent := filepath.Dir(filepath.Clean(strings.TrimSpace(restoreSource)))
-	// 恢复到指定位置：非空时归档解压到用户指定目录，而非原始源父目录。
-	if override := strings.TrimSpace(task.RestoreTargetPath); override != "" {
-		targetParent = filepath.Clean(override)
+	if strings.TrimSpace(task.RestoreTargetPath) != "" {
 		writer.WriteLine(fmt.Sprintf("恢复到指定目录：%s", targetParent))
 	}
-	if err := os.MkdirAll(targetParent, 0o755); err != nil {
-		return fmt.Errorf("create restore parent: %w", err)
+	root, err := openRestoreRoot(targetParent, true)
+	if err != nil {
+		return fmt.Errorf("open restore root: %w", err)
 	}
+	defer func() { err = errors.Join(err, root.Close()) }()
 	var pendingDeletions []string
 	tr := tar.NewReader(artifactFile)
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		header, err := tr.Next()
 		if err == io.EOF {
 			break
@@ -214,7 +241,7 @@ func (r *FileRunner) Restore(_ context.Context, task TaskSpec, artifactPath stri
 			}
 			continue
 		}
-		cleanName := path.Clean(strings.TrimSpace(header.Name))
+		cleanName := strings.TrimSuffix(header.Name, "/")
 		if cleanName == "." || cleanName == "" {
 			continue
 		}
@@ -222,29 +249,18 @@ func (r *FileRunner) Restore(_ context.Context, task TaskSpec, artifactPath stri
 		if len(task.SelectedPaths) > 0 && !pathSelected(cleanName, task.SelectedPaths) {
 			continue
 		}
-		targetPath, ok := resolveWithinParent(targetParent, cleanName)
-		if !ok {
-			return fmt.Errorf("tar entry escapes restore path")
+		targetPath, err := filepath.Localize(cleanName)
+		if err != nil || !filepath.IsLocal(targetPath) {
+			return fmt.Errorf("invalid restore path %q", cleanName)
 		}
 		switch header.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(targetPath, os.FileMode(header.Mode)); err != nil {
+			if err := root.MkdirAll(targetPath, os.FileMode(header.Mode).Perm()); err != nil {
 				return fmt.Errorf("create restore dir: %w", err)
 			}
 		case tar.TypeReg, tar.TypeRegA:
-			if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
-				return fmt.Errorf("create restore parent dir: %w", err)
-			}
-			file, err := os.OpenFile(targetPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, os.FileMode(header.Mode))
-			if err != nil {
-				return fmt.Errorf("create restore file: %w", err)
-			}
-			if _, err := io.Copy(file, tr); err != nil {
-				file.Close()
-				return fmt.Errorf("write restore file: %w", err)
-			}
-			if err := file.Close(); err != nil {
-				return fmt.Errorf("close restore file: %w", err)
+			if err := restoreRegularFile(ctx, root, targetPath, tr, os.FileMode(header.Mode).Perm()); err != nil {
+				return fmt.Errorf("restore file %s: %w", cleanName, err)
 			}
 		}
 	}
@@ -252,7 +268,7 @@ func (r *FileRunner) Restore(_ context.Context, task TaskSpec, artifactPath stri
 	if len(task.SelectedPaths) > 0 {
 		pendingDeletions = filterSelectedPaths(pendingDeletions, task.SelectedPaths)
 	}
-	if err := applyDeletions(targetParent, pendingDeletions, writer); err != nil {
+	if err := applyDeletions(ctx, root, pendingDeletions, writer); err != nil {
 		return err
 	}
 	writer.WriteLine("文件恢复完成")
@@ -262,7 +278,7 @@ func (r *FileRunner) Restore(_ context.Context, task TaskSpec, artifactPath stri
 // pathSelected 判断归档条目名是否落在选中集合内（精确匹配或位于选中目录之下）。
 func pathSelected(name string, selected []string) bool {
 	for _, sel := range selected {
-		clean := path.Clean(strings.TrimSpace(sel))
+		clean := path.Clean(sel)
 		if clean == "" || clean == "." {
 			continue
 		}
@@ -277,25 +293,44 @@ func pathSelected(name string, selected []string) bool {
 func filterSelectedPaths(paths []string, selected []string) []string {
 	filtered := make([]string, 0, len(paths))
 	for _, p := range paths {
-		if pathSelected(path.Clean(strings.TrimSpace(p)), selected) {
+		if pathSelected(path.Clean(p), selected) {
 			filtered = append(filtered, p)
 		}
 	}
 	return filtered
 }
 
-// resolveWithinParent 将归档相对名安全解析为 targetParent 下的绝对路径；
-// 越界（路径穿越）时返回 ok=false。提取与删除共用此校验，杜绝逃逸。
-func resolveWithinParent(targetParent, name string) (string, bool) {
-	targetPath := filepath.Clean(filepath.Join(targetParent, filepath.FromSlash(name)))
-	cleanParent := filepath.Clean(targetParent)
-	if targetPath == cleanParent {
-		return targetPath, true
+// 先写同目录临时文件，读到截断归档、写入失败或取消时保留原文件。
+func restoreRegularFile(ctx context.Context, root *os.Root, name string, src io.Reader, mode os.FileMode) (err error) {
+	dir := filepath.Dir(name)
+	if err := root.MkdirAll(dir, 0o755); err != nil {
+		return err
 	}
-	if !strings.HasPrefix(targetPath, cleanParent+string(filepath.Separator)) {
-		return "", false
+	if info, statErr := root.Lstat(name); statErr == nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("target is not a regular file: %s", name)
+		}
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return statErr
 	}
-	return targetPath, true
+	tmp := filepath.Join(dir, ".backupx-restore-"+rand.Text())
+	file, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, root.Remove(tmp))
+		}
+	}()
+	_, copyErr := io.Copy(file, src)
+	if copyErr == nil {
+		copyErr = file.Chmod(mode)
+	}
+	if err := errors.Join(copyErr, file.Close(), ctx.Err()); err != nil {
+		return err
+	}
+	return root.Rename(tmp, name)
 }
 
 // writeDeletionsEntry 将差异备份的删除路径列表写入归档特殊条目。
@@ -314,24 +349,49 @@ func writeDeletionsEntry(tw *tar.Writer, deletions []string) error {
 	return nil
 }
 
-// applyDeletions 在基线恢复之上删除差异归档记录的路径（仅差异备份恢复时存在）。
-// 每个路径经 resolveWithinParent 校验，越界即报错；目标不存在视为已删除。
-func applyDeletions(targetParent string, deletions []string, writer LogWriter) error {
+// 只移除差异清单中明确列出的条目。子项先于父目录，保留目标目录中额外的文件。
+func applyDeletions(ctx context.Context, root *os.Root, deletions []string, writer LogWriter) error {
+	sort.Sort(sort.Reverse(sort.StringSlice(deletions)))
+	removed := 0
 	for _, name := range deletions {
-		clean := path.Clean(strings.TrimSpace(name))
-		if clean == "." || clean == "" {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		local, err := filepath.Localize(name)
+		if err != nil || !filepath.IsLocal(local) || local == "." {
+			return fmt.Errorf("invalid deletion path %q", name)
+		}
+		info, err := root.Lstat(local)
+		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		targetPath, ok := resolveWithinParent(targetParent, clean)
-		if !ok {
-			return fmt.Errorf("deletion entry escapes restore path")
+		if err != nil {
+			return err
 		}
-		if err := os.RemoveAll(targetPath); err != nil {
-			return fmt.Errorf("apply deletion %s: %w", clean, err)
+		if info.IsDir() {
+			f, openErr := root.Open(local)
+			if openErr != nil {
+				return openErr
+			}
+			children, readErr := f.Readdirnames(1)
+			if errors.Is(readErr, io.EOF) {
+				readErr = nil
+			}
+			if err := errors.Join(readErr, f.Close()); err != nil {
+				return err
+			}
+			if len(children) > 0 {
+				writer.WriteLine(fmt.Sprintf("保留含其他文件的目录：%s", name))
+				continue
+			}
 		}
+		if err := root.Remove(local); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("apply deletion %s: %w", name, err)
+		}
+		removed++
 	}
-	if len(deletions) > 0 {
-		writer.WriteLine(fmt.Sprintf("已应用差异删除 %d 项", len(deletions)))
+	if removed > 0 {
+		writer.WriteLine(fmt.Sprintf("已应用差异删除 %d 项", removed))
 	}
 	return nil
 }

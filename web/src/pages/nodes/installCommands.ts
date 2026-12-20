@@ -1,6 +1,6 @@
 const INSTALL_MAGIC_MARKER = 'BACKUPX_AGENT_INSTALL_V1'
 
-function shellQuote(value: string) {
+export function shellQuote(value: string) {
   return `'${value.replace(/'/g, `'\\''`)}'`
 }
 
@@ -29,29 +29,50 @@ function curlFetch(url: string, destination: string, options: InstallFetchOption
   return args.join(' ')
 }
 
+// 在子 Shell 内收紧文件权限，确保失败时也能清理脚本，不修改调用者的 umask 或变量。
+function runTemporaryInstaller(steps: string[], template = '') {
+  return (
+    '( ' +
+    [
+      'umask 077',
+      'tmp=$(mktemp' + template + ')',
+      `trap 'rm -f "$tmp"' 0`,
+      ...steps,
+      runScriptCommand('"$tmp"'),
+    ].join(' && ') +
+    ' )'
+  )
+}
+
+const validateInstaller = `[ "$(head -n 1 "$tmp")" = '#!/bin/sh' ] && grep -q '^# Magic: ${INSTALL_MAGIC_MARKER}' "$tmp"`
+
+function remoteInstaller(
+  url: string,
+  fallbackUrl: string | undefined,
+  options: InstallFetchOptions,
+  template?: string,
+) {
+  const primary = url.trim()
+  const fallback = fallbackUrl?.trim() || legacyInstallUrl(primary)
+  const urls = fallback && fallback !== primary ? [primary, fallback] : [primary]
+  const attempts = urls.map(
+    (endpoint) => `( ${curlFetch(endpoint, '"$tmp"', options)} && ${validateInstaller} )`,
+  )
+  // 错误响应可能包含内部地址或令牌，不能将响应正文打印到终端。
+  return runTemporaryInstaller(
+    [
+      `{ ${attempts.join(' || ')} || { echo 'BackupX install download failed or returned non-script content. Check /api/install and /install forwarding.' >&2; false; }; }`,
+    ],
+    template,
+  )
+}
+
 export function buildAgentInstallCommand(
   url: string,
   fallbackUrl?: string,
   options: InstallFetchOptions = {},
 ) {
-  const primary = url.trim()
-  const fallback = (fallbackUrl || legacyInstallUrl(primary)).trim()
-  const urls = fallback && fallback !== primary ? [primary, fallback] : [primary]
-  const marker = shellQuote(INSTALL_MAGIC_MARKER)
-  const fetchScript =
-    urls.length > 1
-      ? `(${curlFetch(urls[0], '"$tmp"', options)} && grep -q ${marker} "$tmp" || ${curlFetch(urls[1], '"$tmp"', options)})`
-      : `(${curlFetch(urls[0], '"$tmp"', options)} && grep -q ${marker} "$tmp")`
-
-  return (
-    [
-      'umask 077',
-      'tmp=$(mktemp)',
-      fetchScript,
-      `{ grep -q ${marker} "$tmp" || { echo 'BackupX install endpoint returned non-script content; check reverse proxy /api/install or /install forwarding.' >&2; head -5 "$tmp" >&2; false; }; }`,
-      runScriptCommand('"$tmp"'),
-    ].join(' && ') + '; rc=$?; rm -f "$tmp"; test $rc -eq 0'
-  )
+  return remoteInstaller(url, fallbackUrl, options)
 }
 
 export function buildAgentDownloadCommand(
@@ -59,36 +80,15 @@ export function buildAgentDownloadCommand(
   fallbackUrl?: string,
   options: InstallFetchOptions = {},
 ) {
-  const primary = url.trim()
-  const fallback = (fallbackUrl || legacyInstallUrl(primary)).trim()
-  const marker = shellQuote(INSTALL_MAGIC_MARKER)
-  const fetchScript =
-    fallback && fallback !== primary
-      ? `(${curlFetch(primary, '"$tmp"', options)} && grep -q ${marker} "$tmp" || ${curlFetch(fallback, '"$tmp"', options)})`
-      : `(${curlFetch(primary, '"$tmp"', options)} && grep -q ${marker} "$tmp")`
-
-  return (
-    [
-      'umask 077',
-      'tmp=$(mktemp /tmp/bx-agent-install.XXXXXX)',
-      fetchScript,
-      `{ grep -q ${marker} "$tmp" || { echo 'BackupX install endpoint returned non-script content; check reverse proxy /api/install or /install forwarding.' >&2; head -5 "$tmp" >&2; false; }; }`,
-      runScriptCommand('"$tmp"'),
-    ].join(' && ') + '; rc=$?; rm -f "$tmp"; test $rc -eq 0'
-  )
+  return remoteInstaller(url, fallbackUrl, options, ' /tmp/bx-agent-install.XXXXXX')
 }
 
 export function buildEmbeddedAgentInstallCommand(scriptBase64: string) {
-  const marker = shellQuote(INSTALL_MAGIC_MARKER)
-  return (
-    [
-      'umask 077',
-      'enc=$(mktemp)',
-      'tmp=$(mktemp)',
-      `printf %s ${shellQuote(scriptBase64.trim())} > "$enc"`,
-      '(base64 -d < "$enc" > "$tmp" 2>/dev/null || base64 -D < "$enc" > "$tmp")',
-      `{ grep -q ${marker} "$tmp" || { echo 'BackupX embedded installer is invalid.' >&2; head -5 "$tmp" >&2; false; }; }`,
-      runScriptCommand('"$tmp"'),
-    ].join(' && ') + '; rc=$?; rm -f "$enc" "$tmp"; test $rc -eq 0'
-  )
+  return runTemporaryInstaller([
+    'enc=$(mktemp)',
+    `trap 'rm -f "$tmp" "$enc"' 0`,
+    `printf %s ${shellQuote(scriptBase64.trim())} > "$enc"`,
+    '(base64 -d < "$enc" > "$tmp" 2>/dev/null || base64 -D < "$enc" > "$tmp")',
+    `{ ${validateInstaller} || { echo 'BackupX embedded installer is invalid.' >&2; false; }; }`,
+  ])
 }

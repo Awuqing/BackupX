@@ -151,6 +151,7 @@ func (c *MasterClient) SubmitCommandResult(ctx context.Context, cmdID uint, succ
 
 // TaskSpec 与 service.AgentTaskSpec 对齐
 type TaskSpec struct {
+	RecordStartedAt *time.Time              `json:"recordStartedAt,omitempty"`
 	MySQLPITR       bool                    `json:"mysqlPitr"`
 	MySQLBase       *backup.MySQLCheckpoint `json:"mysqlBase,omitempty"`
 	BaseRecordID    uint                    `json:"baseRecordId,omitempty"`
@@ -175,11 +176,13 @@ type TaskSpec struct {
 
 // StorageTargetConfig 与 service.AgentStorageTargetConfig 对齐
 type StorageTargetConfig struct {
-	ID           uint            `json:"id"`
-	Type         string          `json:"type"`
-	Name         string          `json:"name"`
-	Config       json.RawMessage `json:"config"`
-	TransferMode string          `json:"transferMode"`
+	ID             uint            `json:"id"`
+	Disabled       bool            `json:"disabled,omitempty"`
+	RemainingBytes *int64          `json:"remainingBytes,omitempty"`
+	Type           string          `json:"type"`
+	Name           string          `json:"name"`
+	Config         json.RawMessage `json:"config"`
+	TransferMode   string          `json:"transferMode"`
 }
 
 // GetTaskSpec 拉取任务规格
@@ -271,29 +274,30 @@ type RestoreArtifact struct {
 }
 
 type RestoreSpec struct {
-	RestoreTime     *time.Time          `json:"restoreTime,omitempty"`
-	Artifacts       []RestoreArtifact   `json:"artifacts,omitempty"`
-	RestoreRecordID uint                `json:"restoreRecordId"`
-	BackupRecordID  uint                `json:"backupRecordId"`
-	TaskID          uint                `json:"taskId"`
-	TaskName        string              `json:"taskName"`
-	Type            string              `json:"type"`
-	SourcePath      string              `json:"sourcePath,omitempty"`
-	SourcePaths     []string            `json:"sourcePaths,omitempty"`
-	DBHost          string              `json:"dbHost,omitempty"`
-	DBPort          int                 `json:"dbPort,omitempty"`
-	DBUser          string              `json:"dbUser,omitempty"`
-	DBPassword      string              `json:"dbPassword,omitempty"`
-	DBName          string              `json:"dbName,omitempty"`
-	DBPath          string              `json:"dbPath,omitempty"`
-	ExtraConfig     string              `json:"extraConfig,omitempty"`
-	Compression     string              `json:"compression"`
-	EncryptionKey   string              `json:"encryptionKey,omitempty"`
-	Encrypt         bool                `json:"encrypt"`
-	Storage         StorageTargetConfig `json:"storage"`
-	StoragePath     string              `json:"storagePath"`
-	FileName        string              `json:"fileName"`
-	Checksum        string              `json:"checksum,omitempty"`
+	HANAClearLogConfirmed bool                `json:"hanaClearLogConfirmed,omitempty"`
+	RestoreTime           *time.Time          `json:"restoreTime,omitempty"`
+	Artifacts             []RestoreArtifact   `json:"artifacts,omitempty"`
+	RestoreRecordID       uint                `json:"restoreRecordId"`
+	BackupRecordID        uint                `json:"backupRecordId"`
+	TaskID                uint                `json:"taskId"`
+	TaskName              string              `json:"taskName"`
+	Type                  string              `json:"type"`
+	SourcePath            string              `json:"sourcePath,omitempty"`
+	SourcePaths           []string            `json:"sourcePaths,omitempty"`
+	DBHost                string              `json:"dbHost,omitempty"`
+	DBPort                int                 `json:"dbPort,omitempty"`
+	DBUser                string              `json:"dbUser,omitempty"`
+	DBPassword            string              `json:"dbPassword,omitempty"`
+	DBName                string              `json:"dbName,omitempty"`
+	DBPath                string              `json:"dbPath,omitempty"`
+	ExtraConfig           string              `json:"extraConfig,omitempty"`
+	Compression           string              `json:"compression"`
+	EncryptionKey         string              `json:"encryptionKey,omitempty"`
+	Encrypt               bool                `json:"encrypt"`
+	Storage               StorageTargetConfig `json:"storage"`
+	StoragePath           string              `json:"storagePath"`
+	FileName              string              `json:"fileName"`
+	Checksum              string              `json:"checksum,omitempty"`
 }
 
 // RestoreUpdate 与 service.AgentRestoreUpdate 对齐
@@ -309,6 +313,9 @@ func (c *MasterClient) GetRestoreSpec(ctx context.Context, restoreRecordID uint)
 	path := fmt.Sprintf("/api/agent/restores/%d/spec", restoreRecordID)
 	if err := c.do(ctx, http.MethodGet, path, nil, &spec); err != nil {
 		return nil, err
+	}
+	if spec.Type == "saphana" && !spec.HANAClearLogConfirmed {
+		return nil, errors.New("Master 未确认 SAP HANA 恢复范围，请升级后重新核对")
 	}
 	return &spec, nil
 }
@@ -358,6 +365,10 @@ func (c *MasterClient) do(ctx context.Context, method, path string, body any, ou
 		return err
 	}
 	req.Header.Set("X-Agent-Token", c.token)
+	switch out.(type) {
+	case *TaskSpec, *RestoreSpec:
+		req.Header.Set("X-BackupX-HANA", "1")
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

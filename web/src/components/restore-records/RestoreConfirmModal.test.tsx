@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import '../../i18n'
 import { RestoreConfirmModal } from './RestoreConfirmModal'
 import type { BackupRecordDetail } from '../../types/backup-records'
 import type { BackupTaskDetail } from '../../types/backup-tasks'
@@ -8,6 +9,8 @@ afterEach(cleanup)
 
 const record = {
   id: 2,
+  taskId: 1,
+  status: 'success',
   fileName: 'logs.pitr.tar',
   backupKind: 'binlog',
   mysqlCheckpoint: {
@@ -43,7 +46,7 @@ describe('MySQL point-in-time restore', () => {
       target: { value: '2026-11-14T09:30:00+08:00' },
     })
     fireEvent.click(screen.getByRole('button', { name: '开始恢复' }))
-    expect(onConfirm).toHaveBeenCalledWith(undefined, '2026-11-14T01:30:00.000Z')
+    expect(onConfirm).toHaveBeenCalledWith({ restoreTime: '2026-11-14T01:30:00.000Z' })
   })
 
   it('rejects missing timezone, out-of-window times and the exclusive endpoint', () => {
@@ -69,4 +72,206 @@ describe('MySQL point-in-time restore', () => {
     fireEvent.change(screen.getByLabelText('MySQL 恢复时间'), { target: { value: '' } })
     expect(screen.getByRole('button', { name: '开始恢复' })).toBeEnabled()
   })
+})
+
+function fileRestore(nodeId: number, nodeLocal: boolean, taskNode: number) {
+  const onConfirm = vi.fn()
+  render(
+    <RestoreConfirmModal
+      visible
+      loading={false}
+      selectedPaths={nodeLocal ? ['docs/readme'] : undefined}
+      backupRecord={{
+        ...record,
+        backupKind: 'full',
+        fileName: 'docs.tar',
+        nodeId,
+        nodeLocal,
+        nodeName: 'Edge',
+      }}
+      task={{ ...task, type: 'file', nodeId: taskNode, sourcePaths: ['/var/data/docs/'] }}
+      onCancel={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  )
+  return onConfirm
+}
+it('keeps a Master backup local after migration and validates custom destinations', () => {
+  const onConfirm = fileRestore(0, true, 9)
+  expect(screen.getByText('/var/data')).toBeInTheDocument()
+  expect(screen.getByText('docs/readme')).toBeInTheDocument()
+  fireEvent.click(screen.getByText('指定其他目录'))
+  const button = screen.getByRole('button', { name: '开始恢复' })
+  const input = screen.getByLabelText('恢复目录')
+  for (const value of ['', 'relative', '/tmp/../docs']) {
+    fireEvent.change(input, { target: { value } })
+    expect(button).toBeDisabled()
+  }
+  fireEvent.change(input, { target: { value: ' /srv/recovered ' } })
+  fireEvent.click(button)
+  expect(onConfirm).toHaveBeenCalledWith({ targetPath: '/srv/recovered' })
+})
+it('routes pooled records to the recorded node and hides local-only controls', () => {
+  fileRestore(7, false, 0)
+  expect(screen.getByText(/Edge · 远程节点 #7/)).toBeInTheDocument()
+  expect(screen.queryByText('指定其他目录')).toBeNull()
+})
+it('allows custom destinations on explicitly assigned local nodes', () => {
+  fileRestore(2, true, 2)
+  expect(screen.getByText('指定其他目录')).toBeInTheDocument()
+})
+it('cannot start until the task and successful source are loaded', () => {
+  const confirm = vi.fn()
+  render(
+    <RestoreConfirmModal
+      visible
+      loading={false}
+      backupRecord={record}
+      task={null}
+      onCancel={vi.fn()}
+      onConfirm={confirm}
+    />,
+  )
+  const button = screen.getByRole('button', { name: '开始恢复' })
+  expect(button).toBeDisabled()
+  fireEvent.click(button)
+  expect(confirm).not.toHaveBeenCalled()
+})
+
+it('defaults local SQLite to a new file and keeps in-place restore explicit', () => {
+  const confirm = vi.fn()
+  render(
+    <RestoreConfirmModal
+      visible
+      loading={false}
+      backupRecord={{ ...record, backupKind: 'full', nodeId: 0 }}
+      task={{ ...task, type: 'sqlite', dbPath: '/srv/ledger.db' }}
+      onCancel={vi.fn()}
+      onConfirm={confirm}
+    />,
+  )
+  const input = screen.getByLabelText('新数据库文件路径')
+  const button = screen.getByRole('button', { name: '开始恢复' })
+  for (const value of [
+    '',
+    'relative',
+    '/srv/',
+    '/srv/ledger.db',
+    '/srv/ledger.db-wal',
+    '/srv/../test.db',
+  ]) {
+    fireEvent.change(input, { target: { value } })
+    expect(button).toBeDisabled()
+  }
+  fireEvent.change(input, { target: { value: '/srv/copy.db' } })
+  fireEvent.click(button)
+  expect(confirm).toHaveBeenCalledWith({ targetPath: '/srv/copy.db' })
+  fireEvent.click(screen.getByText('写回原数据库'))
+  expect(screen.getByText(/替换原数据库/)).toBeInTheDocument()
+  fireEvent.click(button)
+  expect(confirm).toHaveBeenLastCalledWith({})
+})
+
+it('requires consent for the reviewed tenant and never silently reuses it', () => {
+  const onConfirm = vi.fn()
+  const hana = {
+    ...task,
+    type: 'saphana' as const,
+    dbName: 'FIN',
+    extraConfig: { viaSystemDB: true },
+    updatedAt: '2026-12-01T00:00:00Z',
+  }
+  const props = {
+    visible: true,
+    loading: false,
+    task: hana,
+    backupRecord: { ...record, backupKind: 'full' as const },
+    onConfirm,
+    onCancel: vi.fn(),
+  }
+  const view = render(<RestoreConfirmModal {...props} />)
+  const destination = screen.getByText('db:3306 / FIN')
+  expect(destination.closest('.bx-restore-target')).toHaveTextContent('数据库用户 · backup')
+  expect(
+    destination.compareDocumentPosition(screen.getByText(record.fileName)) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  const start = screen.getByRole('button', { name: '开始恢复' })
+  expect(start).toBeDisabled()
+  fireEvent.click(screen.getByRole('checkbox', { name: /租户 FIN 已离线/ }))
+  expect(start).toBeEnabled()
+  view.rerender(
+    <RestoreConfirmModal {...props} task={{ ...hana, updatedAt: '2026-12-02T00:00:00Z' }} />,
+  )
+  expect(start).toBeDisabled()
+  fireEvent.click(screen.getByRole('checkbox', { name: /租户 FIN 已离线/ }))
+  fireEvent.click(start)
+  expect(onConfirm).toHaveBeenCalledWith({ confirmHanaClearLog: true })
+  expect(start).toBeDisabled()
+  view.rerender(<RestoreConfirmModal {...props} task={{ ...hana, dbName: 'SYSTEMDB' }} />)
+  expect(screen.getByText(/recoverSys.py/)).toBeVisible()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(start).toBeDisabled()
+  view.rerender(<RestoreConfirmModal {...props} task={{ ...hana, extraConfig: undefined }} />)
+  expect(screen.getByText(/核对系统库端口/)).toBeVisible()
+  expect(start).toBeDisabled()
+})
+
+it('shows the original database next to a conflicting destination and refuses to start', () => {
+  const onConfirm = vi.fn()
+  render(
+    <RestoreConfirmModal
+      visible
+      loading={false}
+      backupRecord={{ ...record, source: { type: 'mongodb', dbName: 'sales' }, backupKind: 'full' }}
+      task={{ ...task, type: 'mongodb', dbName: 'orders' }}
+      onCancel={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  )
+  expect(screen.getByText('sales')).toBeVisible()
+  expect(
+    screen.getByText('sales').compareDocumentPosition(screen.getByText(record.fileName)) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  expect(screen.getByText('db:3306 / orders')).toBeVisible()
+  expect(screen.getByText(/原始库名与当前任务不一致/)).toBeVisible()
+  const button = screen.getByRole('button', { name: '开始恢复' })
+  expect(button).toBeDisabled()
+  fireEvent.click(button)
+  expect(onConfirm).not.toHaveBeenCalled()
+})
+
+it('only permits an explicit local destination after a source move', () => {
+  const onConfirm = vi.fn()
+  const props = {
+    visible: true,
+    loading: false,
+    onConfirm,
+    onCancel: vi.fn(),
+    task: { ...task, type: 'file' as const, sourcePaths: ['/srv/new'] },
+    backupRecord: {
+      ...record,
+      backupKind: 'full' as const,
+      nodeId: 0,
+      source: { type: 'file', sourcePaths: ['/srv/old'] },
+    },
+  }
+  const view = render(<RestoreConfirmModal {...props} />)
+  expect(screen.getByText('/srv/old')).toBeInTheDocument()
+  expect(screen.getAllByText('文件目录')).toHaveLength(1)
+  expect(screen.getByRole('radio', { name: '任务默认目录' })).toBeDisabled()
+  const button = screen.getByRole('button', { name: '开始恢复' })
+  expect(button).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('恢复目录'), { target: { value: '/staging' } })
+  fireEvent.click(button)
+  expect(onConfirm).toHaveBeenCalledWith({ targetPath: '/staging' })
+  view.rerender(
+    <RestoreConfirmModal
+      {...props}
+      backupRecord={{ ...props.backupRecord, nodeId: 5, nodeLocal: false }}
+    />,
+  )
+  expect(screen.getByText(/远程任务的源路径已改变/)).toBeInTheDocument()
+  expect(button).toBeDisabled()
 })

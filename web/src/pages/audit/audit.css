@@ -1,0 +1,38 @@
+.bx-audit-short {
+  display: none;
+}
+
+@media (max-width: 460px) {
+  .bx-audit-wide {
+    display: none;
+  }
+  .bx-audit-short {
+    display: inline;
+  }
+  .bx-audit-after-icon {
+    margin-inline-start: 6px;
+  }
+}
+
+.bx-audit-events button.bx-link {
+  color: #264975;
+}
+
+.bx-audit-events button.bx-muted {
+  color: var(--bx-muted);
+}
+
+.bx-audit-events button.bx-link:is(:hover, :focus-visible) {
+  color: #1856cd;
+  text-decoration: underline;
+}
+
+.bx-audit-events .bx-row-actions {
+  line-height: 1.5;
+}
+
+@media (max-width: 1120px) {
+  .bx-audit-events {
+    border-top: 1px solid var(--bx-line);
+  }
+}

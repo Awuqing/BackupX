@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +26,7 @@ import (
 	"backupx/server/internal/storage/rclone"
 	"backupx/server/pkg/compress"
 	backupcrypto "backupx/server/pkg/crypto"
+	"go.uber.org/zap"
 )
 
 type BackupExecutionNotification struct {
@@ -62,7 +62,18 @@ const (
 
 type DownloadedArtifact struct {
 	FileName string
+	Size     int64
 	Reader   io.ReadCloser
+}
+
+type activeDownload struct {
+	io.ReadCloser
+	release func()
+}
+
+func (r *activeDownload) Close() error {
+	defer r.release()
+	return r.ReadCloser.Close()
 }
 
 type temporaryArtifactReader struct {
@@ -76,19 +87,27 @@ func (r *temporaryArtifactReader) Close() error {
 	return errors.Join(closeErr, removeErr)
 }
 
-// collectTargetIDs 获取任务关联的所有存储目标 ID
+// 关联表的返回顺序不固定。执行、Agent 规格、编辑回显与导出都以主存储列为准。
 func collectTargetIDs(task *model.BackupTask) []uint {
-	if len(task.StorageTargets) > 0 {
-		ids := make([]uint, len(task.StorageTargets))
-		for i, t := range task.StorageTargets {
-			ids[i] = t.ID
+	if len(task.StorageTargets) == 0 {
+		if task.StorageTargetID != 0 {
+			return []uint{task.StorageTargetID}
 		}
-		return ids
+		return nil
 	}
-	if task.StorageTargetID > 0 {
-		return []uint{task.StorageTargetID}
+	ids := make([]uint, 0, len(task.StorageTargets))
+	for _, target := range task.StorageTargets {
+		if target.ID == task.StorageTargetID {
+			ids = append(ids, target.ID)
+			break
+		}
 	}
-	return nil
+	for _, target := range task.StorageTargets {
+		if target.ID != task.StorageTargetID {
+			ids = append(ids, target.ID)
+		}
+	}
+	return ids
 }
 
 type BackupExecutionService struct {
@@ -102,6 +121,8 @@ type BackupExecutionService struct {
 	retention          *backupretention.Service
 	cipher             *codec.ConfigCipher
 	notifier           BackupResultNotifier
+	events             *EventBroadcaster
+	logger             *zap.Logger
 	agentDispatcher    AgentDispatcher
 	replicationHook    ReplicationTrigger
 	dependentsResolver DependentsResolver
@@ -120,6 +141,10 @@ type BackupExecutionService struct {
 	// Repository mode is intentionally single-writer in v1 to avoid orphaned
 	// duplicate packs when two local tasks discover the same missing chunk.
 	repositoryLocks sync.Map
+}
+
+func (s *BackupExecutionService) SetBroadcaster(events *EventBroadcaster) {
+	s.events = events
 }
 
 // SetMetrics 注入 Prometheus 采集器。nil 时所有埋点退化为 no-op。
@@ -153,6 +178,42 @@ type DependentsResolver interface {
 // SetDependentsResolver 注入下游依赖解析器。
 func (s *BackupExecutionService) SetDependentsResolver(r DependentsResolver) {
 	s.dependentsResolver = r
+}
+
+func (s *BackupExecutionService) SetLogger(logger *zap.Logger) {
+	if logger != nil {
+		s.logger = logger
+	}
+}
+
+// AfterBackupSuccess 仅在成功状态和实际存储位置写入后调用。后续操作独立于
+// 上游执行日志和生命周期，派发失败不回滚已经成功的备份。
+func (s *BackupExecutionService) AfterBackupSuccess(ctx context.Context, task *model.BackupTask, record *model.BackupRecord) {
+	if task == nil || record == nil || record.Status != model.BackupRecordStatusSuccess {
+		return
+	}
+	if record.BackupKind != model.BackupKindRepository && s.replicationHook != nil && strings.TrimSpace(task.ReplicationTargetIDs) != "" {
+		s.replicationHook.TriggerAutoReplication(ctx, task, record)
+	}
+	if s.dependentsResolver == nil {
+		return
+	}
+	upstreamID := task.ID
+	logger := s.logger.With(zap.Uint("upstream_id", upstreamID), zap.Uint("backup_record_id", record.ID))
+	if !s.async(func(runCtx context.Context) {
+		ids, err := s.dependentsResolver.TriggerDependents(runCtx, upstreamID)
+		if err != nil {
+			logger.Warn("resolve dependent tasks failed", zap.Error(err))
+			return
+		}
+		for _, id := range ids {
+			if _, err := s.RunTaskByID(runCtx, id); err != nil {
+				logger.Warn("start dependent task failed", zap.Uint("task_id", id), zap.Error(err))
+			}
+		}
+	}) {
+		logger.Warn("skipped dependent tasks during shutdown")
+	}
 }
 
 // AgentDispatcher 抽象把任务下发给 Agent 的能力，由 AgentService 实现。
@@ -201,6 +262,7 @@ func NewBackupExecutionService(
 		retention:       retention,
 		cipher:          cipher,
 		notifier:        notifier,
+		logger:          zap.NewNop(),
 		async:           runDetached,
 		now:             func() time.Time { return time.Now().UTC() },
 		tempDir:         tempDir,
@@ -219,6 +281,20 @@ func (s *BackupExecutionService) RunTaskByIDSync(ctx context.Context, id uint) (
 }
 
 func (s *BackupExecutionService) DownloadRecord(ctx context.Context, recordID uint) (*DownloadedArtifact, error) {
+	release, err := acquireBackupUse(s.records, recordID)
+	if err != nil {
+		return nil, err
+	}
+	artifact, err := s.openDownload(ctx, recordID)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	artifact.Reader = &activeDownload{ReadCloser: artifact.Reader, release: release}
+	return artifact, nil
+}
+
+func (s *BackupExecutionService) openDownload(ctx context.Context, recordID uint) (*DownloadedArtifact, error) {
 	record, err := s.records.FindByID(ctx, recordID)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_RECORD_GET_FAILED", "无法获取备份记录详情", err)
@@ -235,6 +311,7 @@ func (s *BackupExecutionService) DownloadRecord(ctx context.Context, recordID ui
 		return nil, err
 	}
 	if record.BackupKind == model.BackupKindRepository {
+		defer closeStorage(ctx, provider, s.logger)
 		tempDir, err := os.MkdirTemp(s.tempDir, "repository-download-*")
 		if err != nil {
 			return nil, apperror.Internal("BACKUP_RECORD_DOWNLOAD_FAILED", "无法创建 CDC 导出目录", err)
@@ -251,9 +328,15 @@ func (s *BackupExecutionService) DownloadRecord(ctx context.Context, recordID ui
 			cleanupErr := os.RemoveAll(tempDir)
 			return nil, apperror.Internal("BACKUP_RECORD_DOWNLOAD_FAILED", "无法打开 CDC 导出归档", errors.Join(err, cleanupErr))
 		}
-		return &DownloadedArtifact{FileName: exportName, Reader: &temporaryArtifactReader{File: file, directory: tempDir}}, nil
+		// CDC 记录的是逻辑大小，导出 tar 的头和填充也需要计入下载长度。
+		reader := &temporaryArtifactReader{File: file, directory: tempDir}
+		info, err := file.Stat()
+		if err != nil {
+			return nil, apperror.Internal("BACKUP_RECORD_DOWNLOAD_FAILED", "无法读取 CDC 导出归档大小", errors.Join(err, reader.Close()))
+		}
+		return &DownloadedArtifact{FileName: exportName, Size: info.Size(), Reader: reader}, nil
 	}
-	reader, err := provider.Download(ctx, record.StoragePath)
+	reader, err := storage.OpenDownload(ctx, provider, record.StoragePath)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_RECORD_DOWNLOAD_FAILED", "无法下载备份文件", err)
 	}
@@ -261,10 +344,15 @@ func (s *BackupExecutionService) DownloadRecord(ctx context.Context, recordID ui
 	if strings.TrimSpace(fileName) == "" {
 		fileName = filepath.Base(record.StoragePath)
 	}
-	return &DownloadedArtifact{FileName: fileName, Reader: reader}, nil
+	return &DownloadedArtifact{FileName: fileName, Size: record.FileSize, Reader: reader}, nil
 }
 
 func (s *BackupExecutionService) DeleteRecord(ctx context.Context, recordID uint) error {
+	release := s.records.TryRemove(recordID)
+	if release == nil {
+		return apperror.Conflict("BACKUP_RECORD_IN_USE", "备份正被使用或删除，请稍后重试", nil)
+	}
+	defer release()
 	record, err := s.records.FindByID(ctx, recordID)
 	if err != nil {
 		return apperror.Internal("BACKUP_RECORD_GET_FAILED", "无法获取备份记录详情", err)
@@ -275,6 +363,13 @@ func (s *BackupExecutionService) DeleteRecord(ctx context.Context, recordID uint
 	if record.Locked {
 		return apperror.BadRequest("BACKUP_RECORD_LOCKED",
 			"该备份已保留锁定（法律保留），请先解锁再删除", nil)
+	}
+	allowed, err := s.records.CanRemove(ctx, recordID)
+	if err != nil {
+		return apperror.Internal("BACKUP_RECORD_DELETE_FAILED", "无法检查备份使用状态", err)
+	}
+	if !allowed {
+		return apperror.New(409, "BACKUP_RECORD_IN_USE", "该备份已锁定或仍在执行备份、恢复、验证或复制，请刷新记录后再试", nil)
 	}
 	// 差异链保护：禁止删除仍被差异备份依赖的全量，否则这些差异将无法恢复（与保留清理的保护一致）。
 	if record.BackupKind == model.BackupKindFull {
@@ -287,110 +382,16 @@ func (s *BackupExecutionService) DeleteRecord(ctx context.Context, recordID uint
 				fmt.Sprintf("该全量备份仍有 %d 个差异备份依赖它，删除会导致这些差异无法恢复。请先删除相关差异备份或等待其过期。", deps), nil)
 		}
 	}
-	if record.BackupKind == model.BackupKindRepository {
-		copies := []StorageUploadResultItem{{
-			StorageTargetID: record.StorageTargetID,
-			Status:          model.BackupRecordStatusSuccess,
-			StoragePath:     record.StoragePath,
-		}}
-		if strings.TrimSpace(record.StorageUploadResults) != "" {
-			if err := json.Unmarshal([]byte(record.StorageUploadResults), &copies); err != nil {
-				return apperror.Internal("BACKUP_RECORD_DELETE_FAILED", "无法解析 CDC 仓库副本信息，已停止删除以避免遗留数据", err)
-			}
-		}
-		copyPaths := make(map[uint]string, len(copies))
-		for _, copy := range copies {
-			if strings.EqualFold(copy.Status, model.BackupRecordStatusSuccess) && strings.TrimSpace(copy.StoragePath) != "" {
-				copyPaths[copy.StorageTargetID] = copy.StoragePath
-			}
-		}
-		targetIDs := make([]uint, 0, len(copyPaths))
-		for targetID := range copyPaths {
-			targetIDs = append(targetIDs, targetID)
-		}
-		sort.Slice(targetIDs, func(i, j int) bool { return targetIDs[i] < targetIDs[j] })
-		unlocks := make([]func(), 0, len(targetIDs))
-		for _, targetID := range targetIDs {
-			unlocks = append(unlocks, s.acquireRepositoryLock(targetID))
-		}
-		defer func() {
-			for index := len(unlocks) - 1; index >= 0; index-- {
-				unlocks[index]()
-			}
-		}()
-		providers := make(map[uint]storage.StorageProvider, len(targetIDs))
-		for _, targetID := range targetIDs {
-			provider, resolveErr := s.resolveProvider(ctx, targetID)
-			if resolveErr != nil {
-				return resolveErr
-			}
-			if deleteErr := provider.Delete(ctx, copyPaths[targetID]); deleteErr != nil {
-				return apperror.Internal("BACKUP_RECORD_DELETE_FAILED", "无法删除 CDC 仓库快照", deleteErr)
-			}
-			providers[targetID] = provider
-		}
-		for targetID, provider := range providers {
-			if _, pruneErr := backup.NewRepositoryStore(s.cipher.Key()).Prune(ctx, provider); pruneErr != nil {
-				return apperror.Internal("BACKUP_REPOSITORY_PRUNE_FAILED", fmt.Sprintf("无法清理存储目标 %d 的 CDC 仓库；记录暂时保留以便重试", targetID), pruneErr)
-			}
-		}
-		if err := s.records.Delete(ctx, recordID); err != nil {
-			return apperror.Internal("BACKUP_RECORD_DELETE_FAILED", "无法删除备份记录", err)
-		}
-		return nil
-	}
-	if remote, err := s.deleteRemoteLocalDiskObject(ctx, record); err != nil {
+	providers := make(map[uint]storage.StorageProvider)
+	defer s.closeProviders(ctx, providers)
+	if err := s.checkArchiveRemoval(ctx, []model.BackupRecord{*record}); err != nil {
 		return err
-	} else if !remote && strings.TrimSpace(record.StoragePath) != "" {
-		provider, err := s.resolveProvider(ctx, record.StorageTargetID)
-		if err != nil {
-			return err
-		}
-		if err := provider.Delete(ctx, record.StoragePath); err != nil {
-			return apperror.Internal("BACKUP_RECORD_DELETE_FAILED", "无法删除备份文件", err)
-		}
 	}
-	if err := s.records.Delete(ctx, recordID); err != nil {
-		return apperror.Internal("BACKUP_RECORD_DELETE_FAILED", "无法删除备份记录", err)
-	}
-	return nil
-}
-
-func (s *BackupExecutionService) deleteRemoteLocalDiskObject(ctx context.Context, record *model.BackupRecord) (bool, error) {
-	if strings.TrimSpace(record.StoragePath) == "" || s.nodeRepo == nil {
-		return false, nil
-	}
-	if record.StorageTransferMode == storage.TransferModeMasterRelay {
-		return false, nil
-	}
-	node, err := s.nodeRepo.FindByID(ctx, record.NodeID)
-	if err != nil || node == nil || node.IsLocal {
-		return false, nil
-	}
-	target, err := s.targets.FindByID(ctx, record.StorageTargetID)
+	plan, err := s.prepareRecordRemoval(ctx, record, providers)
 	if err != nil {
-		return false, apperror.Internal("BACKUP_STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
+		return err
 	}
-	if target == nil || !strings.EqualFold(target.Type, "local_disk") {
-		return false, nil
-	}
-	if s.agentDispatcher == nil {
-		return true, apperror.BadRequest("BACKUP_RECORD_CROSS_NODE_LOCAL_DISK",
-			fmt.Sprintf("该备份位于节点 %s 的本地磁盘（local_disk），Master 无法跨节点删除。请确保 Agent 在线后再操作。", node.Name),
-			nil)
-	}
-	configMap := map[string]any{}
-	if err := s.cipher.DecryptJSON(target.ConfigCiphertext, &configMap); err != nil {
-		return true, apperror.Internal("BACKUP_STORAGE_TARGET_DECRYPT_FAILED", "无法解密存储目标配置", err)
-	}
-	if _, err := s.agentDispatcher.EnqueueCommand(ctx, record.NodeID, model.AgentCommandTypeDeleteStorageObject, map[string]any{
-		"targetType":   target.Type,
-		"targetConfig": configMap,
-		"storagePath":  record.StoragePath,
-	}); err != nil {
-		return true, apperror.Internal("AGENT_COMMAND_ENQUEUE_FAILED", "无法下发远程备份文件删除命令", err)
-	}
-	return true, nil
+	return s.removePreparedRecord(ctx, plan)
 }
 
 // validateClusterAccessible 在跨节点 + local_disk 场景下拒绝 Master 端直接访问。
@@ -403,12 +404,20 @@ func (s *BackupExecutionService) validateClusterAccessible(ctx context.Context, 
 }
 
 func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async bool) (*BackupRecordDetail, error) {
+	release, err := acquireTaskUse(s.tasks, id)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	task, err := s.tasks.FindByID(ctx, id)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_TASK_GET_FAILED", "无法获取备份任务详情", err)
 	}
 	if task == nil {
 		return nil, apperror.New(404, "BACKUP_TASK_NOT_FOUND", "备份任务不存在", fmt.Errorf("backup task %d not found", id))
+	}
+	if err := validateDatabaseScope(task.Type, task.DBName); err != nil {
+		return nil, err
 	}
 	unlock := s.acquireTaskStartLock(task.ID)
 	defer unlock()
@@ -435,25 +444,45 @@ func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async b
 			return nil, perr
 		}
 	}
-	if strings.EqualFold(task.BackupMode, model.BackupModeRepository) && s.resolveRemoteNode(ctx, resolvedNodeID) != nil {
+	remoteNode, err := resolveRemoteExecutionNode(ctx, s.nodeRepo, resolvedNodeID)
+	if err != nil {
+		return nil, err
+	}
+	if remoteNode != nil && s.agentDispatcher == nil {
+		return nil, apperror.Internal("BACKUP_DISPATCH_UNAVAILABLE", "Agent 下发通道未就绪", nil)
+	}
+	if strings.EqualFold(task.BackupMode, model.BackupModeRepository) && remoteNode != nil {
 		return nil, apperror.BadRequest("BACKUP_TASK_REPOSITORY_REMOTE_UNSUPPORTED", "CDC 仓库模式当前仅支持 Master 本机单写者执行", nil)
 	}
 	startedAt := s.now()
 	// 取第一个存储目标 ID 做兼容
 	primaryTargetID := task.StorageTargetID
-	if tids := collectTargetIDs(task); len(tids) > 0 {
+	tids := collectTargetIDs(task)
+	if len(tids) > 0 {
 		primaryTargetID = tids[0]
 	}
-	record := &model.BackupRecord{TaskID: task.ID, StorageTargetID: primaryTargetID, NodeID: resolvedNodeID, Status: "running", StartedAt: startedAt}
+	snapshot, err := captureBackupSource(task)
+	if err != nil {
+		return nil, err
+	}
+	record := &model.BackupRecord{
+		SourceSnapshot: snapshot,
+		TaskID:         task.ID, TaskUpdatedAt: &task.UpdatedAt, StorageTargetID: primaryTargetID,
+		PlannedTargetIDs: encodeUintCSV(tids), NodeID: resolvedNodeID, Status: model.BackupRecordStatusRunning, StartedAt: startedAt,
+	}
 	if err := s.records.Create(ctx, record); err != nil {
+		if errors.Is(err, repository.ErrNodeMissing) {
+			return nil, apperror.Conflict("BACKUP_NODE_CHANGED", "所选节点已被移除，请刷新后重新执行", nil)
+		}
+		if errors.Is(err, repository.ErrBackupTaskChanged) {
+			return nil, apperror.Conflict("BACKUP_TASK_CHANGED", "任务配置已变更，请刷新后重新执行", nil)
+		}
 		return nil, apperror.Internal("BACKUP_RECORD_CREATE_FAILED", "无法创建备份记录", err)
 	}
 	runTask := *task
 	runTask.NodeID = resolvedNodeID
-	task.LastRunAt = &startedAt
-	task.LastStatus = "running"
-	if err := s.tasks.Update(ctx, task); err != nil {
-		finalizeErr := s.finalizeRecord(ctx, &runTask, record.ID, startedAt, model.BackupRecord{
+	if err := s.tasks.UpdateRunStatus(ctx, record); err != nil {
+		finalizeErr := s.finalizeRecord(ctx, record.ID, startedAt, model.BackupRecord{
 			Status: model.BackupRecordStatusFailed, ErrorMessage: "无法更新任务状态: " + err.Error(), StorageTargetID: primaryTargetID,
 		})
 		if finalizeErr != nil {
@@ -463,11 +492,11 @@ func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async b
 	}
 	// 多节点路由：task.NodeID 指向远程节点时，把执行任务入队给 Agent；
 	// NodeID=0 或本机节点时由 Master 直接执行。
-	if remoteNode := s.resolveRemoteNode(ctx, resolvedNodeID); remoteNode != nil {
+	if remoteNode != nil {
 		// 节点离线 → 立即把刚创建的 running 记录标记 failed，返回明确错误
 		if remoteNode.Status != model.NodeStatusOnline {
 			offlineMsg := fmt.Sprintf("节点 %s 当前离线，无法执行备份任务", remoteNode.Name)
-			if finalizeErr := s.finalizeRecord(ctx, &runTask, record.ID, startedAt, model.BackupRecord{
+			if finalizeErr := s.finalizeRecord(ctx, record.ID, startedAt, model.BackupRecord{
 				Status: model.BackupRecordStatusFailed, ErrorMessage: offlineMsg, StorageTargetID: primaryTargetID,
 			}); finalizeErr != nil {
 				return nil, apperror.Internal("BACKUP_RECORD_FINALIZE_FAILED", "无法写回备份失败状态", finalizeErr)
@@ -479,7 +508,7 @@ func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async b
 			"recordId": record.ID,
 		}); enqueueErr != nil {
 			// 入队失败 → 在记录中标记失败，继续返回详情
-			if finalizeErr := s.finalizeRecord(ctx, &runTask, record.ID, startedAt, model.BackupRecord{
+			if finalizeErr := s.finalizeRecord(ctx, record.ID, startedAt, model.BackupRecord{
 				Status: model.BackupRecordStatusFailed, ErrorMessage: "无法下发任务到远程节点: " + enqueueErr.Error(), StorageTargetID: primaryTargetID,
 			}); finalizeErr != nil {
 				enqueueErr = errors.Join(enqueueErr, finalizeErr)
@@ -488,21 +517,22 @@ func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async b
 		}
 		return s.getRecordDetail(ctx, record.ID)
 	}
-	run := func(runCtx context.Context) {
-		s.executeTask(runCtx, &runTask, record.ID, startedAt)
-	}
 	if async {
-		if !s.async(run) {
+		if !s.async(func(runCtx context.Context) {
+			if err := s.executeTask(runCtx, &runTask, record.ID, startedAt); err != nil {
+				s.logger.Error("无法确认备份记录已保存", zap.Uint("record_id", record.ID), zap.Error(err))
+			}
+		}) {
 			message := "服务正在关闭，备份任务未启动"
-			if finalizeErr := s.finalizeRecord(ctx, &runTask, record.ID, startedAt, model.BackupRecord{
+			if finalizeErr := s.finalizeRecord(ctx, record.ID, startedAt, model.BackupRecord{
 				Status: model.BackupRecordStatusFailed, ErrorMessage: message, StorageTargetID: primaryTargetID,
 			}); finalizeErr != nil {
 				return nil, apperror.Internal("BACKUP_RECORD_FINALIZE_FAILED", "无法写回备份失败状态", finalizeErr)
 			}
 			return nil, backgroundTaskUnavailable("BACKUP_SERVICE_SHUTTING_DOWN")
 		}
-	} else {
-		run(ctx)
+	} else if err := s.executeTask(ctx, &runTask, record.ID, startedAt); err != nil {
+		return nil, apperror.Internal("BACKUP_RECORD_FINALIZE_FAILED", "无法确认备份记录已保存，请核对数据库和存储目标", err)
 	}
 	return s.getRecordDetail(ctx, record.ID)
 }
@@ -543,17 +573,18 @@ func (s *BackupExecutionService) shouldNotify(ctx context.Context, task *model.B
 	if status != model.BackupRecordStatusFailed {
 		return true
 	}
-	items, err := s.records.ListByTask(ctx, task.ID)
-	if err != nil || len(items) < threshold {
+	items, err := s.records.List(ctx, repository.BackupRecordListOptions{
+		TaskID: &task.ID, Limit: threshold, SummaryOnly: true,
+	})
+	if err != nil {
+		// 查询失败时仍发送告警，避免漏报。
 		return true
 	}
-	// ListByTask 默认按 id desc 返回：取前 threshold 条
-	count := threshold
-	if len(items) < count {
-		count = len(items)
+	if len(items) < threshold {
+		return false
 	}
-	for i := 0; i < count; i++ {
-		if items[i].Status != model.BackupRecordStatusFailed {
+	for _, item := range items {
+		if item.Status != model.BackupRecordStatusFailed {
 			return false
 		}
 	}
@@ -587,35 +618,31 @@ func (s *BackupExecutionService) selectPoolNode(ctx context.Context, poolTag str
 		return nil, apperror.BadRequest("NODE_POOL_EMPTY",
 			fmt.Sprintf("节点池 %q 下无在线节点，任务无法调度", poolTag), nil)
 	}
+	if len(candidates) == 1 {
+		return candidates[0], nil
+	}
+	var counts map[uint]int64
+	if s.records != nil {
+		counts, err = s.records.RunningNodeCounts(ctx)
+		if err != nil {
+			return nil, apperror.Internal("NODE_LOAD_FAILED", "无法读取节点池运行负载", err)
+		}
+	}
+	load := func(node *model.Node) int64 {
+		running := counts[node.ID]
+		if node.IsLocal && node.ID != 0 {
+			running += counts[0]
+		}
+		return running
+	}
 	// 运行中记录数越少越优先。并列按 ID 升序（稳定、可预期）。
 	best := candidates[0]
-	bestLoad := s.countRunningOnNode(ctx, best.ID)
 	for _, n := range candidates[1:] {
-		load := s.countRunningOnNode(ctx, n.ID)
-		if load < bestLoad || (load == bestLoad && n.ID < best.ID) {
+		if load(n) < load(best) || (load(n) == load(best) && n.ID < best.ID) {
 			best = n
-			bestLoad = load
 		}
 	}
 	return best, nil
-}
-
-// countRunningOnNode 近似返回节点当前 running 记录数。失败按 0 处理（不影响功能，仅退化调度精度）。
-func (s *BackupExecutionService) countRunningOnNode(ctx context.Context, nodeID uint) int {
-	if s.records == nil {
-		return 0
-	}
-	items, err := s.records.List(ctx, repository.BackupRecordListOptions{Status: model.BackupRecordStatusRunning})
-	if err != nil {
-		return 0
-	}
-	count := 0
-	for i := range items {
-		if items[i].NodeID == nodeID {
-			count++
-		}
-	}
-	return count
 }
 
 // effectiveBandwidth 返回当前上下文应用的带宽限速字符串。
@@ -653,55 +680,41 @@ func (s *BackupExecutionService) acquireNodeSemaphore(ctx context.Context, nodeI
 	return actual.(chan struct{})
 }
 
-// isRemoteNode 判断 NodeID 是否指向一个有效的远程（非本机）节点。
-// 当未注入集群依赖、nodeID 为 0、或节点为本机时，均返回 false（走本地执行）。
-func (s *BackupExecutionService) isRemoteNode(ctx context.Context, nodeID uint) bool {
-	return s.resolveRemoteNode(ctx, nodeID) != nil
-}
-
-// resolveRemoteNode 返回 NodeID 对应的远程节点指针，或 nil 表示本机执行。
-// 相比 isRemoteNode，它让调用方能读取节点状态（在线/离线）做进一步判断。
-func (s *BackupExecutionService) resolveRemoteNode(ctx context.Context, nodeID uint) *model.Node {
-	return resolveRemoteExecutionNode(ctx, s.nodeRepo, s.agentDispatcher != nil, nodeID)
-}
-
 // resolveDifferentialBase 为差异备份解析基线全量：仅本机（NodeID=0）文件任务且 BackupMode=differential 时生效。
 // 返回最近一次「成功、含清单、未超过 DiffFullIntervalDays」的全量记录 ID 及其清单；
 // 无合适基线（首次备份 / 最近全量已过期 / 清单缺失）时 ok=false，调用方回退为全量。
-func (s *BackupExecutionService) resolveDifferentialBase(ctx context.Context, task *model.BackupTask) (uint, backup.Manifest, bool) {
+func (s *BackupExecutionService) resolveDifferentialBase(ctx context.Context, task *model.BackupTask, logger *backup.ExecutionLogger) (uint, backup.Manifest, bool) {
 	if task.Type != model.BackupTaskTypeFile || task.NodeID != 0 || !strings.EqualFold(task.BackupMode, model.BackupModeDifferential) {
 		return 0, backup.Manifest{}, false
 	}
-	records, err := s.records.ListSuccessfulByTask(ctx, task.ID)
+	full, err := s.records.LatestFull(ctx, task.ID, task.NodeID)
 	if err != nil {
+		logger.Warnf("获取差异基线失败，本次执行全量备份：%v", err)
+		return 0, backup.Manifest{}, false
+	}
+	if full == nil || strings.TrimSpace(full.StoragePath) == "" || strings.TrimSpace(full.Manifest) == "" {
+		return 0, backup.Manifest{}, false
+	}
+	if full.SourceSnapshot == "" || checkRestoreSource(full, task, false) != nil {
+		logger.Infof("无法确认源路径与上次全量一致，本次重新建立全量基线")
 		return 0, backup.Manifest{}, false
 	}
 	intervalDays := task.DiffFullIntervalDays
 	if intervalDays <= 0 {
 		intervalDays = 7
 	}
-	cutoff := time.Now().Add(-time.Duration(intervalDays) * 24 * time.Hour)
-	for i := range records {
-		rec := records[i]
-		if rec.BackupKind != model.BackupKindFull {
-			continue
-		}
-		// 最近的全量已超过强制全量间隔 → 触发新全量，限制差异链跨度与单个差异体积。
-		if rec.StartedAt.Before(cutoff) {
-			return 0, backup.Manifest{}, false
-		}
-		// 列表查询已省略 Manifest 列，这里按需单独加载最近全量的清单（FindByID 含 Manifest）。
-		full, ferr := s.records.FindByID(ctx, rec.ID)
-		if ferr != nil || full == nil || strings.TrimSpace(full.Manifest) == "" {
-			return 0, backup.Manifest{}, false
-		}
-		manifest, decErr := backup.DecodeManifest([]byte(full.Manifest))
-		if decErr != nil || len(manifest.Entries) == 0 {
-			return 0, backup.Manifest{}, false
-		}
-		return rec.ID, manifest, true
+	if full.StartedAt.Before(time.Now().UTC().AddDate(0, 0, -intervalDays)) {
+		return 0, backup.Manifest{}, false
 	}
-	return 0, backup.Manifest{}, false
+	manifest, err := backup.DecodeManifest([]byte(full.Manifest))
+	if err != nil {
+		logger.Warnf("读取全量清单失败，本次执行全量备份：%v", err)
+		return 0, backup.Manifest{}, false
+	}
+	if len(manifest.Entries) == 0 {
+		return 0, backup.Manifest{}, false
+	}
+	return full.ID, manifest, true
 }
 
 type repositoryTaskResult struct {
@@ -715,7 +728,7 @@ type repositoryTaskResult struct {
 	providers       map[uint]storage.StorageProvider
 }
 
-func (s *BackupExecutionService) executeRepositoryTask(ctx context.Context, task *model.BackupTask, recordID uint, startedAt time.Time, spec backup.TaskSpec, logger *backup.ExecutionLogger) (*repositoryTaskResult, error) {
+func (s *BackupExecutionService) executeRepositoryTask(ctx context.Context, task *model.BackupTask, recordID uint, startedAt time.Time, spec backup.TaskSpec, destinations []backupDestination, logger *backup.ExecutionLogger) (*repositoryTaskResult, error) {
 	store := backup.NewRepositoryStore(s.cipher.Key())
 	plan, err := store.BuildPlan(ctx, spec, logger)
 	if err != nil {
@@ -730,15 +743,7 @@ func (s *BackupExecutionService) executeRepositoryTask(ctx context.Context, task
 	if err != nil {
 		return nil, fmt.Errorf("encode repository manifest: %w", err)
 	}
-	targetIDs := collectTargetIDs(task)
-	if len(targetIDs) == 0 {
-		return nil, fmt.Errorf("没有关联的存储目标")
-	}
-	storageUsage, usageErr := s.storageUsageSnapshot(ctx)
-	if usageErr != nil {
-		logger.Warnf("读取存储目标用量失败，跳过本次软配额校验：%v", usageErr)
-		storageUsage = map[uint]int64{}
-	}
+	storageUsage := s.quotaUsage(ctx, destinations, logger)
 
 	snapshotKey := store.SnapshotKey(task.ID, recordID, startedAt)
 	result := &repositoryTaskResult{
@@ -746,50 +751,33 @@ func (s *BackupExecutionService) executeRepositoryTask(ctx context.Context, task
 		logicalSize:   plan.LogicalSize,
 		storagePath:   snapshotKey,
 		manifestJSON:  string(manifestBytes),
-		uploadResults: make([]StorageUploadResultItem, 0, len(targetIDs)),
+		uploadResults: make([]StorageUploadResultItem, 0, len(destinations)),
 		providers:     make(map[uint]storage.StorageProvider),
 	}
 	var failures []string
-	for _, targetID := range targetIDs {
-		target, findErr := s.targets.FindByID(ctx, targetID)
-		targetName := fmt.Sprintf("target-%d", targetID)
-		if findErr == nil && target != nil {
-			targetName = target.Name
-		}
-		if findErr != nil || target == nil {
-			message := "存储目标不存在"
-			if findErr != nil {
-				message = findErr.Error()
-			}
-			result.uploadResults = append(result.uploadResults, StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: message})
-			failures = append(failures, fmt.Sprintf("%s: %s", targetName, message))
-			continue
-		}
-		provider, resolveErr := s.resolveProviderForNode(ctx, targetID, task.NodeID)
+	for _, destination := range destinations {
+		target := destination.target
+		targetID, targetName := target.ID, target.Name
+		unlock := s.acquireRepositoryLock(targetID)
+		provider, resolveErr := s.uploadProvider(ctx, destination, task.NodeID, storageUsage[targetID], plan.LogicalSize)
 		if resolveErr != nil {
+			unlock()
 			result.uploadResults = append(result.uploadResults, StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: resolveErr.Error()})
 			failures = append(failures, fmt.Sprintf("%s: %v", targetName, resolveErr))
 			continue
 		}
 		logger.Infof("同步 CDC 仓库到存储目标：%s", targetName)
-		unlock := s.acquireRepositoryLock(targetID)
-		estimatedSize, estimateErr := store.EstimateUploadSize(ctx, provider, plan)
-		if estimateErr != nil {
+		if err := recheckWriteTarget(ctx, s.targets, target); err != nil {
 			unlock()
-			result.uploadResults = append(result.uploadResults, StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: estimateErr.Error()})
-			failures = append(failures, fmt.Sprintf("%s: %v", targetName, estimateErr))
-			continue
-		}
-		if target.QuotaBytes > 0 && storageUsage[targetID]+estimatedSize > target.QuotaBytes {
-			unlock()
-			message := fmt.Sprintf("超出存储目标配额（%d + 预计 %d > %d）", storageUsage[targetID], estimatedSize, target.QuotaBytes)
-			result.uploadResults = append(result.uploadResults, StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: message})
-			failures = append(failures, fmt.Sprintf("%s: %s", targetName, message))
+			closeStorage(ctx, provider, s.logger)
+			result.uploadResults = append(result.uploadResults, StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: err.Error()})
+			failures = append(failures, fmt.Sprintf("%s: %v", targetName, err))
 			continue
 		}
 		upload, uploadErr := store.Upload(ctx, provider, plan, snapshotKey)
 		unlock()
 		if uploadErr != nil {
+			closeStorage(ctx, provider, s.logger)
 			result.uploadResults = append(result.uploadResults, StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: uploadErr.Error()})
 			failures = append(failures, fmt.Sprintf("%s: %v", targetName, uploadErr))
 			logger.Warnf("存储目标 %s CDC 仓库同步失败：%v", targetName, uploadErr)
@@ -812,25 +800,6 @@ func (s *BackupExecutionService) executeRepositoryTask(ctx context.Context, task
 	if len(failures) > 0 {
 		logger.Warnf("部分存储目标 CDC 仓库同步失败：%s", strings.Join(failures, "; "))
 	}
-	if s.dependentsResolver != nil {
-		accepted := s.async(func(runCtx context.Context) {
-			dependents, resolveErr := s.dependentsResolver.TriggerDependents(runCtx, task.ID)
-			if resolveErr != nil {
-				logger.Warnf("解析任务 %s 的下游依赖失败：%v", task.Name, resolveErr)
-				return
-			}
-			for _, dependentID := range dependents {
-				if _, runErr := s.RunTaskByID(runCtx, dependentID); runErr != nil {
-					logger.Warnf("触发下游任务 #%d 失败（上游: %s）：%v", dependentID, task.Name, runErr)
-				} else {
-					logger.Infof("已触发下游任务 #%d（上游: %s）", dependentID, task.Name)
-				}
-			}
-		})
-		if !accepted {
-			logger.Warnf("服务正在关闭，跳过触发任务 %s 的下游依赖", task.Name)
-		}
-	}
 	return result, nil
 }
 
@@ -842,7 +811,7 @@ func (s *BackupExecutionService) acquireRepositoryLock(targetID uint) func() {
 	return lock.Unlock
 }
 
-func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.BackupTask, recordID uint, startedAt time.Time) {
+func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.BackupTask, recordID uint, startedAt time.Time) (persistErr error) {
 	logger := backup.NewExecutionLogger(recordID, s.logHub)
 	status := "failed"
 	errMessage := ""
@@ -857,12 +826,18 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 	var baseRecordID uint
 	var manifestJSON string
 	var mysqlCheckpoint string
-	var repositoryProviders map[uint]storage.StorageProvider
+	var retentionProviders map[uint]storage.StorageProvider
+	// 只有成功上传的连接会交给保留策略。收尾结束后再关闭，含记录写入失败路径。
+	defer func() { s.closeProviders(ctx, retentionProviders) }()
 	completeRecord := func() {
-		persistCtx, cancel := finalizationContext(ctx)
-		defer cancel()
-		readyForRepositoryRetention := status == model.BackupRecordStatusSuccess
+		readyForRetention := status == model.BackupRecordStatusSuccess && len(retentionProviders) == len(uploadResults)
+		if status == model.BackupRecordStatusSuccess && !readyForRetention {
+			logger.Warnf("部分存储目标未写入新备份，本次保留所有历史记录")
+		}
+		completedAt := s.now()
 		result := model.BackupRecord{
+			ID: recordID, TaskID: task.ID, NodeID: task.NodeID, StartedAt: startedAt,
+			CompletedAt: &completedAt, DurationSeconds: int(completedAt.Sub(startedAt).Seconds()),
 			Status: status, ErrorMessage: errMessage, FileName: fileName, FileSize: fileSize,
 			Checksum: checksum, StoragePath: storagePath, StorageTargetID: selectedStorageTargetID,
 		}
@@ -870,7 +845,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			resultsJSON, marshalErr := json.Marshal(uploadResults)
 			if marshalErr != nil {
 				logger.Warnf("序列化多目标上传结果失败：%v", marshalErr)
-				readyForRepositoryRetention = false
+				readyForRetention = false
 			} else {
 				result.StorageUploadResults = string(resultsJSON)
 			}
@@ -882,40 +857,63 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			result.MySQLCheckpoint = mysqlCheckpoint
 		}
 		result.LogContent = logger.String()
-		if finalizeErr := s.finalizeRecord(persistCtx, task, recordID, startedAt, result); finalizeErr != nil {
-			logger.Errorf("写回备份记录失败：%v", finalizeErr)
-			readyForRepositoryRetention = false
+		persistErr = s.finalizeRecord(ctx, recordID, startedAt, result)
+		if persistErr != nil {
+			status = model.BackupRecordStatusFailed
+			errMessage = "无法确认备份记录已保存，请核对数据库和存储目标"
+			logger.Errorf("%s", errMessage)
+			readyForRetention = false
+		} else if status == model.BackupRecordStatusSuccess {
+			hookCtx, stopHook := finalizationContext(ctx)
+			s.AfterBackupSuccess(hookCtx, task, &result)
+			stopHook()
 		}
 		// 采集任务执行结果到 Prometheus（耗时 + 产出字节 + 状态计数）
 		s.metrics.ObserveTaskRun(task.Type, status, time.Since(startedAt).Seconds(), fileSize)
-		if ctx.Err() == nil && readyForRepositoryRetention && backupKind == model.BackupKindRepository && s.retention != nil && len(repositoryProviders) > 0 {
-			targetIDs := make([]uint, 0, len(repositoryProviders))
-			for targetID := range repositoryProviders {
+		// 上传结果先落库。清理和通知的摘要独立追加，避免覆盖期间用户设置的保留锁。
+		completion := backup.NewExecutionLogger(recordID, s.logHub)
+		if ctx.Err() == nil && readyForRetention && s.retention != nil && len(retentionProviders) > 0 {
+			targetIDs := make([]uint, 0, len(retentionProviders))
+			for targetID := range retentionProviders {
 				targetIDs = append(targetIDs, targetID)
 			}
-			sort.Slice(targetIDs, func(i, j int) bool { return targetIDs[i] < targetIDs[j] })
-			unlocks := make([]func(), 0, len(targetIDs))
-			for _, targetID := range targetIDs {
-				unlocks = append(unlocks, s.acquireRepositoryLock(targetID))
-			}
-			cleanupResult, cleanupErr := s.retention.CleanupProviders(ctx, task, repositoryProviders)
-			for index := len(unlocks) - 1; index >= 0; index-- {
-				unlocks[index]()
-			}
+			unlock := s.acquireRepositoryLocks(targetIDs)
+			cleanupResult, cleanupErr := s.retention.CleanupProviders(ctx, task, retentionProviders)
+			unlock()
 			if cleanupErr != nil {
-				logger.Warnf("执行 CDC 仓库保留策略失败：%v", cleanupErr)
+				completion.Warnf("执行保留策略失败，请检查历史备份与存储连接")
 			} else {
-				for _, warning := range cleanupResult.Warnings {
-					logger.Warnf("CDC 仓库保留策略警告：%s", warning)
+				if cleanupResult.DeletedRecords > 0 || cleanupResult.DeletedObjects > 0 {
+					completion.Infof("保留策略已清理 %d 条记录、%d 个存储对象", cleanupResult.DeletedRecords, cleanupResult.DeletedObjects)
+				}
+				if len(cleanupResult.Warnings) > 0 {
+					completion.Warnf("保留策略有 %d 条警告，请核对历史备份的存储位置与权限", len(cleanupResult.Warnings))
 				}
 			}
 		}
-		if s.shouldNotify(persistCtx, task, status) {
-			if err := s.notifier.NotifyBackupResult(persistCtx, BackupExecutionNotification{Task: task, Record: &model.BackupRecord{ID: recordID, TaskID: task.ID, Status: status, FileName: fileName, FileSize: fileSize, StoragePath: storagePath, ErrorMessage: errMessage, StartedAt: startedAt}, Error: buildOptionalError(errMessage)}); err != nil {
-				logger.Warnf("发送备份通知失败：%v", err)
+		// 清理大仓库可能耗尽写回记录的超时时间，通知使用独立的收尾时限。
+		notifyCtx, stopNotify := finalizationContext(ctx)
+		// 写回失败时无法从历史中可靠计算连续失败次数，直接尝试告警。
+		if persistErr != nil || s.shouldNotify(notifyCtx, task, status) {
+			notice := model.BackupRecord{
+				ID: recordID, TaskID: task.ID, Status: status, FileName: fileName, FileSize: fileSize,
+				StoragePath: storagePath, ErrorMessage: errMessage, StartedAt: startedAt,
+				CompletedAt: result.CompletedAt, DurationSeconds: result.DurationSeconds,
+			}
+			if err := s.notifier.NotifyBackupResult(notifyCtx, BackupExecutionNotification{Task: task, Record: &notice, Error: buildOptionalError(errMessage)}); err != nil {
+				// 渠道返回的错误可能包含带令牌的 URL。
+				completion.Warnf("发送备份通知失败，请检查通知渠道的连接与凭据")
 			}
 		} else {
-			logger.Infof("连续失败次数未达通知阈值（%d），跳过本次告警", task.AlertOnConsecutiveFails)
+			completion.Infof("连续失败次数未达通知阈值（%d），跳过本次告警", task.AlertOnConsecutiveFails)
+		}
+		stopNotify()
+		if lines := completion.String(); persistErr == nil && lines != "" {
+			logCtx, stopLog := finalizationContext(ctx)
+			if err := s.records.AppendCompletionLog(logCtx, recordID, lines); err != nil {
+				s.logger.Warn("追加备份收尾日志失败", zap.Uint("record_id", recordID), zap.Error(err))
+			}
+			stopLog()
 		}
 		s.logHub.Complete(recordID, status)
 	}
@@ -943,6 +941,13 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 	s.metrics.IncTaskRunning()
 	defer s.metrics.DecTaskRunning()
 
+	destinations, failures, err := s.planBackupUploads(ctx, task)
+	if err != nil {
+		uploadResults = failures
+		errMessage = err.Error()
+		logger.Errorf("检查存储目标失败：%v", err)
+		return
+	}
 	spec, err := s.buildTaskSpec(task, startedAt)
 	if err != nil {
 		errMessage = err.Error()
@@ -951,7 +956,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 	}
 	if task.Type == model.BackupTaskTypeFile && strings.EqualFold(task.BackupMode, model.BackupModeRepository) {
 		backupKind = model.BackupKindRepository
-		repositoryResult, repositoryErr := s.executeRepositoryTask(ctx, task, recordID, startedAt, spec, logger)
+		repositoryResult, repositoryErr := s.executeRepositoryTask(ctx, task, recordID, startedAt, spec, destinations, logger)
 		if repositoryErr != nil {
 			errMessage = repositoryErr.Error()
 			logger.Errorf("执行 CDC 仓库备份失败：%v", repositoryErr)
@@ -963,14 +968,14 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		storagePath = repositoryResult.storagePath
 		selectedStorageTargetID = repositoryResult.storageTargetID
 		uploadResults = repositoryResult.uploadResults
-		repositoryProviders = repositoryResult.providers
+		retentionProviders = repositoryResult.providers
 		manifestJSON = repositoryResult.manifestJSON
 		status = model.BackupRecordStatusSuccess
-		logger.Infof("CDC 仓库备份执行完成")
+		logger.Infof("CDC 仓库快照写入完成")
 		return
 	}
 	// 差异备份：解析基线全量，命中则切换为差异模式（仅本机文件任务）。
-	if baseID, baseManifest, ok := s.resolveDifferentialBase(ctx, task); ok {
+	if baseID, baseManifest, ok := s.resolveDifferentialBase(ctx, task, logger); ok {
 		spec.Differential = true
 		spec.BaseManifest = baseManifest
 		baseRecordID = baseID
@@ -984,17 +989,22 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			return
 		}
 		spec.MySQLBase, baseRecordID = base, baseID
-		if baseID > 0 {
-			record, err := s.records.FindByID(ctx, recordID)
-			if err != nil || record == nil {
-				errMessage = "无法为 MySQL 日志归档保留基线"
-				return
-			}
-			record.BackupKind, record.BaseRecordID = model.BackupKindBinlog, baseID
-			if err := s.records.Update(ctx, record); err != nil {
-				errMessage = err.Error()
-				return
-			}
+	}
+	if baseRecordID > 0 {
+		kind := model.BackupKindDifferential
+		if spec.MySQLPITR {
+			kind = model.BackupKindBinlog
+		}
+		reserved, err := s.records.ReserveBase(ctx, recordID, baseRecordID, kind)
+		if err != nil {
+			errMessage = err.Error()
+			logger.Errorf("登记全量基线 #%d 失败：%v", baseRecordID, err)
+			return
+		}
+		if !reserved {
+			errMessage = fmt.Sprintf("全量基线 #%d 已不可用或执行已结束，请重新备份", baseRecordID)
+			logger.Errorf("%s", errMessage)
+			return
 		}
 	}
 	runner, err := s.runnerRegistry.Runner(spec.Type)
@@ -1021,6 +1031,14 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		}
 	} else if spec.Differential {
 		backupKind = model.BackupKindDifferential
+		if result.ManifestDelta != nil {
+			data, err := json.Marshal(result.ManifestDelta)
+			if err != nil {
+				logger.Warnf("差异清单序列化失败，内容浏览仅展示基线：%v", err)
+			} else {
+				manifestJSON = string(data)
+			}
+		}
 	} else {
 		backupKind = model.BackupKindFull
 	}
@@ -1035,6 +1053,9 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		if !result.MySQLCheckpoint.Full {
 			backupKind = model.BackupKindBinlog
 		}
+	}
+	if backupKind == model.BackupKindFull {
+		baseRecordID = 0
 	}
 	finalPath := result.ArtifactPath
 	if strings.EqualFold(task.Compression, "gzip") && !strings.HasSuffix(strings.ToLower(finalPath), ".gz") {
@@ -1074,51 +1095,32 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 	}
 	fileSize = info.Size()
 	fileName = filepath.Base(finalPath)
-	storagePath = backup.BuildStorageKey(task.Type, startedAt, fileName)
+	storagePath = backup.BuildRecordStorageKey(task.Type, startedAt, recordID, fileName)
 
-	// 收集所有存储目标
-	targetIDs := collectTargetIDs(task)
-	if len(targetIDs) == 0 {
-		errMessage = "没有关联的存储目标"
-		logger.Errorf("没有关联的存储目标")
-		return
-	}
-	storageUsage, err := s.storageUsageSnapshot(ctx)
-	if err != nil {
-		logger.Warnf("读取存储目标用量失败，跳过本次软配额校验：%v", err)
-		storageUsage = map[uint]int64{}
-	}
+	storageUsage := s.quotaUsage(ctx, destinations, logger)
 
 	// 并行上传到所有目标
-	uploadResults = make([]StorageUploadResultItem, len(targetIDs))
+	uploadResults = make([]StorageUploadResultItem, len(destinations))
+	uploaded := make([]storage.StorageProvider, len(destinations))
 	var checksumOnce sync.Once
 	var wg sync.WaitGroup
-	for i, tid := range targetIDs {
+	for i, destination := range destinations {
 		wg.Add(1)
-		go func(index int, targetID uint) {
+		go func(index int, destination backupDestination) {
 			defer wg.Done()
-			target, findErr := s.targets.FindByID(ctx, targetID)
-			targetName := fmt.Sprintf("target-%d", targetID)
-			if findErr == nil && target != nil {
-				targetName = target.Name
-			}
-			// 节点级带宽覆盖：若 task 绑定节点并配置了 BandwidthLimit，覆盖全局限速
-			provider, resolveErr := s.resolveProviderForNode(ctx, targetID, task.NodeID)
+			target := destination.target
+			targetID, targetName := target.ID, target.Name
+			provider, resolveErr := s.uploadProvider(ctx, destination, task.NodeID, storageUsage[targetID], fileSize)
 			if resolveErr != nil {
 				uploadResults[index] = StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: resolveErr.Error()}
-				logger.Warnf("存储目标 %s 创建客户端失败：%v", targetName, resolveErr)
+				logger.Warnf("存储目标 %s 无法写入：%v", targetName, resolveErr)
 				return
 			}
-			// 软限额校验：QuotaBytes > 0 时，已累计 + 本次 > 配额 → 拒绝上传
-			if target != nil && target.QuotaBytes > 0 {
-				currentUsed := storageUsage[targetID]
-				if currentUsed+fileSize > target.QuotaBytes {
-					quotaMsg := fmt.Sprintf("超出存储目标 %s 的配额（%d + %d > %d）", targetName, currentUsed, fileSize, target.QuotaBytes)
-					uploadResults[index] = StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: quotaMsg}
-					logger.Warnf("%s", quotaMsg)
-					return
+			defer func() {
+				if uploaded[index] == nil {
+					closeStorage(ctx, provider, s.logger)
 				}
-			}
+			}()
 			logger.Infof("开始上传备份到存储目标：%s", targetName)
 			// 上传级重试：最多 3 次，等待时间随 context 取消及时退出。
 			var lastUploadErr error
@@ -1127,7 +1129,7 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 				if attempt > 1 {
 					backoff := time.Duration(attempt-1) * uploadRetryBackoff
 					logger.Warnf("存储目标 %s 第 %d 次重试（等待 %v）：%v", targetName, attempt, backoff, lastUploadErr)
-					if waitErr := waitForUploadRetry(ctx, backoff); waitErr != nil {
+					if waitErr := s.waitForUploadRetry(ctx, target, backoff); waitErr != nil {
 						uploadResults[index] = StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: waitErr.Error()}
 						logger.Warnf("存储目标 %s 上传重试已取消：%v", targetName, waitErr)
 						return
@@ -1154,7 +1156,9 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 					})
 				})
 				lastUploadErr = provider.Upload(ctx, storagePath, pr, fileSize, map[string]string{"taskId": fmt.Sprintf("%d", task.ID), "recordId": fmt.Sprintf("%d", recordID)})
-				artifact.Close()
+				if closeErr := artifact.Close(); closeErr != nil {
+					logger.Warnf("关闭存储目标 %s 的本地文件失败：%v", targetName, closeErr)
+				}
 				if lastUploadErr == nil {
 					break
 				}
@@ -1168,7 +1172,9 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			if hr.n != fileSize {
 				uploadResults[index] = StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "failed", Error: fmt.Sprintf("完整性校验失败: 预期 %d bytes, 实际传输 %d bytes", fileSize, hr.n)}
 				logger.Errorf("存储目标 %s 完整性校验失败：预期 %d bytes, 实际传输 %d bytes", targetName, fileSize, hr.n)
-				_ = provider.Delete(ctx, storagePath)
+				if deleteErr := provider.Delete(ctx, storagePath); deleteErr != nil {
+					logger.Warnf("清理存储目标 %s 中的不完整归档失败：%v", targetName, storage.RedactError(deleteErr))
+				}
 				return
 			}
 			// 取第一个成功目标的哈希写入 record（所有目标读同一文件，哈希一定相同）
@@ -1176,30 +1182,24 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			checksumOnce.Do(func() { checksum = targetChecksum })
 			uploadResults[index] = StorageUploadResultItem{StorageTargetID: targetID, StorageTargetName: targetName, Status: "success", StoragePath: storagePath, FileSize: fileSize}
 			logger.Infof("存储目标 %s 上传成功 (%d bytes, SHA-256=%s)", targetName, fileSize, targetChecksum)
-			// 每个成功目标独立执行保留策略
-			if s.retention != nil {
-				cleanupResult, cleanupErr := s.retention.Cleanup(ctx, task, provider)
-				if cleanupErr != nil {
-					logger.Warnf("存储目标 %s 执行保留策略失败：%v", targetName, cleanupErr)
-				} else {
-					for _, warning := range cleanupResult.Warnings {
-						logger.Warnf("存储目标 %s 保留策略警告：%s", targetName, warning)
-					}
-				}
-			}
-		}(i, tid)
+			uploaded[index] = provider
+		}(i, destination)
 	}
 	wg.Wait()
 
 	// 汇总结果：任意一个 success → 整体 success
 	anySuccess := false
 	var failedMessages []string
-	for _, r := range uploadResults {
+	// 上传全部结束后再汇总。历史记录只在新记录提交成功后统一清理一次。
+	retentionProviders = make(map[uint]storage.StorageProvider, len(destinations))
+	for i, r := range uploadResults {
 		if r.Status == "success" {
-			anySuccess = true
-			if selectedStorageTargetID == task.StorageTargetID {
+			retentionProviders[r.StorageTargetID] = uploaded[i]
+			// 主目标成功时始终优先使用它，否则使用第一个成功的备用目标。
+			if !anySuccess || r.StorageTargetID == task.StorageTargetID {
 				selectedStorageTargetID = r.StorageTargetID
 			}
+			anySuccess = true
 		} else if r.Error != "" {
 			failedMessages = append(failedMessages, fmt.Sprintf("%s: %s", r.StorageTargetName, r.Error))
 		}
@@ -1209,59 +1209,18 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 		if len(failedMessages) > 0 {
 			logger.Warnf("部分存储目标上传失败：%s", strings.Join(failedMessages, "; "))
 		}
-		logger.Infof("备份执行完成")
-		// 自动派发复制（3-2-1）：任务配置 ReplicationTargetIDs 且本次有任意目标成功时生效
-		// 触发下游依赖任务（best-effort，失败仅 warn）
-		if s.dependentsResolver != nil {
-			accepted := s.async(func(runCtx context.Context) {
-				dependents, err := s.dependentsResolver.TriggerDependents(runCtx, task.ID)
-				if err != nil {
-					logger.Warnf("解析任务 %s 的下游依赖失败：%v", task.Name, err)
-					return
-				}
-				for _, depID := range dependents {
-					_, runErr := s.RunTaskByID(runCtx, depID)
-					if runErr != nil {
-						logger.Warnf("触发下游任务 #%d 失败（上游: %s）: %v", depID, task.Name, runErr)
-					} else {
-						logger.Infof("已触发下游任务 #%d（上游: %s）", depID, task.Name)
-					}
-				}
-			})
-			if !accepted {
-				logger.Warnf("服务正在关闭，跳过触发任务 %s 的下游依赖", task.Name)
-			}
-		}
-		if s.replicationHook != nil && strings.TrimSpace(task.ReplicationTargetIDs) != "" {
-			record := &model.BackupRecord{
-				ID:              recordID,
-				TaskID:          task.ID,
-				StorageTargetID: selectedStorageTargetID,
-				NodeID:          task.NodeID,
-				Status:          "success",
-				FileName:        fileName,
-				FileSize:        fileSize,
-				Checksum:        checksum,
-				StoragePath:     storagePath,
-				StartedAt:       startedAt,
-			}
-			// 取第一个成功的上传作为源 target，避免从失败目标拉取
-			for _, r := range uploadResults {
-				if r.Status == "success" {
-					record.StorageTargetID = r.StorageTargetID
-					break
-				}
-			}
-			logger.Infof("触发自动复制（3-2-1 规则）：%s", task.ReplicationTargetIDs)
-			s.replicationHook.TriggerAutoReplication(ctx, task, record)
-		}
+		logger.Infof("备份上传完成")
 	} else {
 		errMessage = strings.Join(failedMessages, "; ")
 		logger.Errorf("所有存储目标上传均失败")
 	}
+	return
 }
 
-func (s *BackupExecutionService) finalizeRecord(ctx context.Context, task *model.BackupTask, recordID uint, startedAt time.Time, result model.BackupRecord) error {
+func (s *BackupExecutionService) finalizeRecord(ctx context.Context, recordID uint, startedAt time.Time, result model.BackupRecord) error {
+	// 创建记录后客户端断开也必须收尾，否则残留的运行中记录将阻止下一次执行。
+	ctx, cancel := finalizationContext(ctx)
+	defer cancel()
 	record, err := s.records.FindByID(ctx, recordID)
 	if err != nil {
 		return err
@@ -1269,7 +1228,10 @@ func (s *BackupExecutionService) finalizeRecord(ctx context.Context, task *model
 	if record == nil {
 		return fmt.Errorf("backup record %d not found", recordID)
 	}
-	completedAt := s.now()
+	if result.CompletedAt == nil {
+		completedAt := s.now()
+		result.CompletedAt = &completedAt
+	}
 	record.Status = result.Status
 	if result.StorageTargetID > 0 {
 		record.StorageTargetID = result.StorageTargetID
@@ -1286,28 +1248,74 @@ func (s *BackupExecutionService) finalizeRecord(ctx context.Context, task *model
 		record.Manifest = result.Manifest
 		record.MySQLCheckpoint = result.MySQLCheckpoint
 	}
-	record.DurationSeconds = int(completedAt.Sub(startedAt).Seconds())
+	record.DurationSeconds = int(result.CompletedAt.Sub(startedAt).Seconds())
 	record.ErrorMessage = strings.TrimSpace(result.ErrorMessage)
 	record.LogContent = strings.TrimSpace(result.LogContent)
-	record.CompletedAt = &completedAt
-	if err := s.records.Update(ctx, record); err != nil {
+	record.CompletedAt = result.CompletedAt
+	if err := s.saveBackupResult(ctx, record); err != nil {
 		return err
 	}
-	task.LastRunAt = &startedAt
-	task.LastStatus = result.Status
-	return s.tasks.Update(ctx, task)
+	// 备份已经可恢复。任务摘要或推送失败不应阻止自动复制与后续任务。
+	if err := publishBackupCompletion(ctx, s.tasks, s.events, record); err != nil {
+		s.logger.Warn("更新备份任务摘要或推送结果失败", zap.Uint("record_id", recordID), zap.Error(err))
+		if appendErr := s.records.AppendCompletionLog(ctx, recordID, "[WARN] 执行记录已保存，任务摘要或实时通知可能未更新"); appendErr != nil {
+			s.logger.Warn("追加任务摘要警告失败", zap.Uint("record_id", recordID), zap.Error(appendErr))
+		}
+	}
+	return nil
 }
 
-func (s *BackupExecutionService) storageUsageSnapshot(ctx context.Context) (map[uint]int64, error) {
-	items, err := s.records.StorageUsage(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("storage usage snapshot: %w", err)
+func publishBackupCompletion(ctx context.Context, tasks repository.BackupTaskRepository, events *EventBroadcaster, record *model.BackupRecord) error {
+	summaryErr := tasks.UpdateRunStatus(ctx, record)
+	if summaryErr != nil && ctx.Err() == nil {
+		// 摘要写入按记录编号防止覆盖更新的任务，允许短暂写入失败后补写。
+		if retryErr := tasks.UpdateRunStatus(ctx, record); retryErr != nil {
+			summaryErr = errors.Join(summaryErr, retryErr)
+		} else {
+			summaryErr = nil
+		}
 	}
-	usage := make(map[uint]int64, len(items))
-	for _, item := range items {
-		usage[item.StorageTargetID] = item.TotalSize
+	return errors.Join(summaryErr, events.backupFinished(ctx, record))
+}
+
+// 写入报错时先核对实际终态，只有该记录还在执行才重试一次。成功后才可复制或清理历史。
+func (s *BackupExecutionService) saveBackupResult(ctx context.Context, record *model.BackupRecord) error {
+	for attempt := 0; ; attempt++ {
+		changed, err := s.records.FinalizeRunning(ctx, record)
+		if err == nil {
+			if !changed {
+				return fmt.Errorf("backup record %d is no longer running", record.ID)
+			}
+			return nil
+		}
+		saved, readErr := s.records.FindByID(ctx, record.ID)
+		if readErr != nil {
+			return errors.Join(err, readErr)
+		}
+		if saved == nil || saved.TaskID != record.TaskID {
+			return err
+		}
+		if saved.Status == record.Status && saved.CompletedAt != nil && saved.CompletedAt.Equal(*record.CompletedAt) &&
+			saved.StorageTargetID == record.StorageTargetID && saved.StoragePath == record.StoragePath &&
+			saved.FileName == record.FileName && saved.FileSize == record.FileSize && saved.Checksum == record.Checksum &&
+			saved.StorageUploadResults == record.StorageUploadResults && saved.BackupKind == record.BackupKind &&
+			saved.BaseRecordID == record.BaseRecordID && saved.Manifest == record.Manifest && saved.MySQLCheckpoint == record.MySQLCheckpoint {
+			return nil
+		}
+		if attempt != 0 || saved.Status != model.BackupRecordStatusRunning {
+			return err
+		}
 	}
-	return usage, nil
+}
+
+func (s *BackupExecutionService) waitForUploadRetry(ctx context.Context, target *model.StorageTarget, delay time.Duration) error {
+	if err := recheckWriteTarget(ctx, s.targets, target); err != nil {
+		return err
+	}
+	if err := waitForUploadRetry(ctx, delay); err != nil {
+		return err
+	}
+	return recheckWriteTarget(ctx, s.targets, target)
 }
 
 func waitForUploadRetry(ctx context.Context, delay time.Duration) error {
@@ -1325,43 +1333,19 @@ func waitForUploadRetry(ctx context.Context, delay time.Duration) error {
 }
 
 func (s *BackupExecutionService) resolveProvider(ctx context.Context, targetID uint) (storage.StorageProvider, error) {
-	return s.resolveProviderForNode(ctx, targetID, 0)
+	return resolveStorageProvider(s.transferContext(ctx, 0), s.targets, s.storageRegistry, s.cipher, targetID)
 }
 
-// resolveProviderForNode 根据节点的 BandwidthLimit 覆盖全局默认。
-// nodeID=0 或节点未配置时退化为全局默认。
-// 仅在 Master 本地执行生效；Agent 会收到自身 Node 配置，并在独立 runtime 中应用。
-func (s *BackupExecutionService) resolveProviderForNode(ctx context.Context, targetID uint, nodeID uint) (storage.StorageProvider, error) {
-	// 注入 rclone 传输配置（重试、节点级带宽覆盖全局）
-	ctx = rclone.ConfiguredContext(ctx, rclone.TransferConfig{
+// Master 传输按节点配置覆盖全局带宽限制。Agent 在独立的运行环境中应用配置。
+func (s *BackupExecutionService) transferContext(ctx context.Context, nodeID uint) context.Context {
+	return rclone.ConfiguredContext(ctx, rclone.TransferConfig{
 		LowLevelRetries: s.retries,
 		BandwidthLimit:  s.effectiveBandwidth(ctx, nodeID),
 	})
-	return resolveStorageProvider(ctx, s.targets, s.storageRegistry, s.cipher, targetID)
 }
 
 func (s *BackupExecutionService) buildTaskSpec(task *model.BackupTask, startedAt time.Time) (backup.TaskSpec, error) {
 	return buildBackupTaskSpec(s.cipher, task, startedAt, s.tempDir)
-}
-
-// applyHANAExtraConfig 从 ExtraConfig map 中提取 SAP HANA 字段填入 DatabaseSpec。
-// 不识别的键被忽略，保持向后兼容。
-func applyHANAExtraConfig(spec *backup.DatabaseSpec, extra map[string]any) {
-	if v, ok := extra["instanceNumber"].(string); ok {
-		spec.InstanceNumber = strings.TrimSpace(v)
-	}
-	if v, ok := extra["backupLevel"].(string); ok {
-		spec.BackupLevel = strings.ToLower(strings.TrimSpace(v))
-	}
-	if v, ok := extra["backupType"].(string); ok {
-		spec.BackupType = strings.ToLower(strings.TrimSpace(v))
-	}
-	if v, ok := extra["backupChannels"].(float64); ok {
-		spec.BackupChannels = int(v)
-	}
-	if v, ok := extra["maxRetries"].(float64); ok {
-		spec.MaxRetries = int(v)
-	}
 }
 
 func (s *BackupExecutionService) getRecordDetail(ctx context.Context, recordID uint) (*BackupRecordDetail, error) {
@@ -1372,7 +1356,7 @@ func (s *BackupExecutionService) getRecordDetail(ctx context.Context, recordID u
 	if record == nil {
 		return nil, apperror.New(404, "BACKUP_RECORD_NOT_FOUND", "备份记录不存在", fmt.Errorf("backup record %d not found", recordID))
 	}
-	return toBackupRecordDetail(record, s.logHub), nil
+	return toBackupRecordDetail(ctx, record, s.logHub, s.nodeRepo)
 }
 
 func writeReaderToFile(targetPath string, reader io.ReadCloser) error {

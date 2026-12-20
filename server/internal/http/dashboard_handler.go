@@ -89,7 +89,11 @@ func (h *DashboardHandler) Timeline(c *gin.Context) {
 		}
 		days = parsed
 	}
-	payload, err := h.service.Timeline(c.Request.Context(), days)
+	timeline := h.service.Timeline
+	if c.Query("calendar") == "true" {
+		timeline = h.service.CalendarTimeline
+	}
+	payload, err := timeline(c.Request.Context(), days)
 	if err != nil {
 		response.Error(c, err)
 		return

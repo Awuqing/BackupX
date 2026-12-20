@@ -1,9 +1,12 @@
 import { http, type ApiEnvelope, unwrapApiEnvelope } from './http'
 import type {
+  ArchiveConflictPage,
   BackupLogEvent,
   BackupRecordContents,
   BackupRecordDetail,
   BackupRecordListFilter,
+  BackupRecordPage,
+  BackupRecordPageQuery,
   BackupRecordSummary,
 } from '../types/backup-records'
 import { streamLogEvents, type LogStreamHandlers } from './log-stream'
@@ -13,6 +16,7 @@ function buildRecordQuery(filter: BackupRecordListFilter) {
   if (filter.taskId) {
     query.taskId = filter.taskId
   }
+  if (filter.nodeId != null) query.nodeId = filter.nodeId
   if (filter.status) {
     query.status = filter.status
   }
@@ -25,14 +29,6 @@ function buildRecordQuery(filter: BackupRecordListFilter) {
   return query
 }
 
-function parseContentDisposition(value?: string) {
-  if (!value) {
-    return 'backup-artifact.bin'
-  }
-  const match = value.match(/filename="?([^";]+)"?/i)
-  return match?.[1] ?? 'backup-artifact.bin'
-}
-
 export async function listBackupRecords(filter: BackupRecordListFilter = {}) {
   const response = await http.get<ApiEnvelope<BackupRecordSummary[]>>('/backup/records', {
     params: buildRecordQuery(filter),
@@ -40,25 +36,39 @@ export async function listBackupRecords(filter: BackupRecordListFilter = {}) {
   return unwrapApiEnvelope(response.data)
 }
 
-export async function getBackupRecord(id: number) {
-  const response = await http.get<ApiEnvelope<BackupRecordDetail>>(`/backup/records/${id}`)
+export async function getBackupRecordPage(params: BackupRecordPageQuery, signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<BackupRecordPage>>('/backup/records/page', {
+    params,
+    signal,
+  })
+  return unwrapApiEnvelope(response.data)
+}
+
+export async function listArchiveConflicts(
+  params: { taskId?: number; page: number; pageSize: number },
+  signal: AbortSignal,
+) {
+  const response = await http.get<ApiEnvelope<ArchiveConflictPage>>('/backup/records/conflicts', {
+    params,
+    signal,
+  })
+  return unwrapApiEnvelope(response.data)
+}
+
+export async function getBackupRecord(id: number, signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<BackupRecordDetail>>(`/backup/records/${id}`, {
+    signal,
+  })
   return unwrapApiEnvelope(response.data)
 }
 
 // getBackupRecordContents 获取备份记录的文件清单（内容浏览，只读）。
-export async function getBackupRecordContents(id: number) {
+export async function getBackupRecordContents(id: number, signal?: AbortSignal) {
   const response = await http.get<ApiEnvelope<BackupRecordContents>>(
     `/backup/records/${id}/contents`,
+    { signal },
   )
   return unwrapApiEnvelope(response.data)
-}
-
-export async function downloadBackupRecord(id: number) {
-  const response = await http.get<Blob>(`/backup/records/${id}/download`, { responseType: 'blob' })
-  return {
-    blob: response.data,
-    fileName: parseContentDisposition(response.headers['content-disposition']),
-  }
 }
 
 export async function deleteBackupRecord(id: number) {

@@ -1,7 +1,7 @@
 ---
 sidebar_position: 2
 title: CLI Reference
-description: backupx subcommands — server, agent, backint, reset-password.
+description: backupx subcommands — server, agent, backint, archive-conflicts, otp-channels, reset-password.
 ---
 
 # CLI Reference
@@ -63,18 +63,49 @@ backupx backint -f <function> -i <input> -o <output> -p <params>
 
 The `-p` file must define `STORAGE_TYPE` and either `STORAGE_CONFIG_JSON` or `STORAGE_CONFIG`. Optional keys include `PARALLEL_FACTOR`, `COMPRESS`, `LOG_FILE`, `CATALOG_DB`, and `KEY_PREFIX`.
 
-## `backupx reset-password`
+## `backupx archive-conflicts`
 
-Reset an admin password directly in the SQLite database. No server restart needed.
+Use the new binary with a config pointing to a protected snapshot of the v2.6.0 or current database. The command opens the existing database read-only and performs no migrations.
 
 ```bash
-backupx reset-password --username admin --password 'newpass123' [--config /path/to/config.yaml]
+backupx archive-conflicts --config /etc/backupx/config.yaml --check
+```
+
+A report lists target and backup IDs and distinguishes direct writes from replicas. The command never downloads an object or prints its path. With `--check`, conflicts and inspection errors both produce a nonzero exit status. Without it, a successful inspection exits zero even if it finds conflicts. Follow the [upgrade checklist](../operations/upgrade-recovery) before removing any object.
+
+## `backupx otp-channels`
+
+Check the existing database with the **new** binary and the Master configuration. This read-only command works before the first upgrade. It reports active account counts by method and lists email and Webhook channel IDs, names, enabled state and sign-in assignments. It does not send a code.
+
+```bash
+backupx otp-channels --config /etc/backupx/config.yaml --check
+```
+
+Without `--check`, missing assignments produce a warning. With `--check`, a missing assignment needed by an enabled account produces a nonzero exit status. This checks routing, not delivery. Arrange another working administrator sign-in method before upgrading.
+
+After the upgraded Master has initialized its schema, an administrator with server access can also assign an existing enabled channel offline. Stop the Master first. Substitute the intended ID and supply its endpoint on a single line from a protected file. For email, use `host:port` (bracket IPv6 hosts). For SMS, use the full trusted HTTPS gateway URL. A URL can contain credentials.
+
+```bash
+backupx otp-channels --config /etc/backupx/config.yaml \
+  --assign 7 --endpoint-stdin < /run/secrets/backupx-otp-endpoint
+```
+
+To replace an existing assignment of that type, add `--previous-id` with the current ID. The endpoint must match the saved configuration. The new binding and the CLI audit entry are written together. Repeat the check, restart the Master and verify sign-in before closing your other session.
+
+## `backupx reset-password`
+
+Use the matching Master binary and configuration to reset a local account. The example reads a single line from a protected file provisioned by your secret manager. Replace the path with your own. The command opens an existing database without starting the server or running migrations.
+
+```bash
+backupx reset-password --username admin --password-stdin \
+  --config /etc/backupx/config.yaml < /run/secrets/backupx-new-password
 ```
 
 | Flag | Description |
 |------|-------------|
 | `--username` | Target username (default: `admin`) |
-| `--password` | New password (min 8 chars, required) |
+| `--password-stdin` | Read one password from standard input. A final LF or CRLF is removed. |
+| `--password` | Legacy argument. Process listings or shell history may expose its value. |
 | `--config` | Config path (used to locate the database file) |
 
-Run this command on the Master host with access to the configured SQLite path. Avoid placing the new password directly in retained shell history.
+Choose one password source. The new password must have at least 8 characters, contain a non-whitespace character, and fit in 72 UTF-8 bytes. A reset ends existing login sessions and clears trusted devices. The account's role, enabled state, MFA configuration and independent API keys stay unchanged. Sign in again with your new password.

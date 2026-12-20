@@ -1,0 +1,30 @@
+.bx-storage-option {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  align-content: start;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.bx-storage-option-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  color: var(--color-text-1);
+}
+.bx-storage-option-hint {
+  color: var(--bx-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.bx-storage-option-hint summary {
+  cursor: pointer;
+  color: var(--color-primary-6);
+}
+.bx-storage-pending {
+  margin-inline-start: 8px;
+  color: #a14a05;
+  font-size: 12px;
+}

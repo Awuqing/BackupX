@@ -1,416 +1,428 @@
 import {
   Alert,
   Button,
-  Card,
+  Dropdown,
   Empty,
-  Grid,
+  Input,
+  Menu,
   Message,
-  PageHeader,
-  Progress,
-  Space,
-  Spin,
+  Select,
+  Table,
   Tag,
   Typography,
 } from '@arco-design/web-react'
-import axios from 'axios'
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
+import { FilterTabs } from '../../components/common/FilterTabs'
+import { PageHeading } from '../../components/common/PageHeading'
+import {
+  IconMore,
+  IconPlus,
+  IconRefresh,
+  IconSearch,
+  IconStar,
+  IconStarFill,
+} from '../../components/icons'
+import { getStorageTargetTypeLabel } from '../../components/storage-targets/field-config'
+import { StorageTargetFormDrawer } from '../../components/storage-targets/StorageTargetFormDrawer'
 import {
   createStorageTarget,
-  deleteStorageTarget,
   getStorageTarget,
-  getStorageTargetUsage,
-  listStorageTargets,
-  startGoogleDriveAuth,
   testSavedStorageTarget,
   testStorageTarget,
   toggleStorageTargetStar,
-  type StorageTargetUsage,
   updateStorageTarget,
 } from '../../services/storage-targets'
-import { formatBytes } from '../../utils/format'
+import { useAuthStore } from '../../stores/auth'
 import type {
-  StorageConnectionTestResult,
+  StorageTestOptions,
   StorageTargetDetail,
   StorageTargetPayload,
   StorageTargetSummary,
 } from '../../types/storage-targets'
-import { getStorageTargetTypeLabel } from '../../components/storage-targets/field-config'
-import { StorageTargetFormDrawer } from '../../components/storage-targets/StorageTargetFormDrawer'
-import { StorageTargetName } from '../../components/storage-targets/StorageTargetName'
-
-function resolveErrorMessage(error: unknown) {
-  if (axios.isAxiosError(error)) {
-    return error.response?.data?.message ?? '请求失败，请稍后重试'
-  }
-  return '请求失败，请稍后重试'
-}
-
-function renderTestStatus(target: StorageTargetSummary) {
-  switch (target.lastTestStatus) {
-    case 'success':
-      return (
-        <Tag color="green" bordered>
-          连接正常
-        </Tag>
-      )
-    case 'failed':
-      return (
-        <Tag color="red" bordered>
-          最近测试失败
-        </Tag>
-      )
-    default:
-      return (
-        <Tag color="arcoblue" bordered>
-          未测试
-        </Tag>
-      )
-  }
-}
+import { resolveErrorMessage } from '../../utils/error'
+import { formatDateTime } from '../../utils/format'
+import { canWrite } from '../../utils/permissions'
+import { StorageRemovalDialog } from './StorageRemovalDialog'
+import { StorageCapacity } from './StorageCapacity'
+import { matchesTarget, scopeTargets, targetViews } from './storage-filters'
+import { useTargetInventory } from './useTargetInventory'
+import './storage-targets.css'
 
 export function StorageTargetsPage() {
-  const [targets, setTargets] = useState<StorageTargetSummary[]>([])
-  const [loading, setLoading] = useState(true)
+  const { t } = useTranslation()
+  const writable = useAuthStore((state) => canWrite(state.user))
+  const { targets, loading, error, usage, refresh, retry, updateFavorite } = useTargetInventory()
+  const [params, setParams] = useSearchParams()
   const [submitting, setSubmitting] = useState(false)
-  const [testing, setTesting] = useState(false)
+  const [busy, setBusy] = useState<number | null>(null)
+  const [removal, setRemoval] = useState<number>()
   const [drawerVisible, setDrawerVisible] = useState(false)
   const [editingTarget, setEditingTarget] = useState<StorageTargetDetail | null>(null)
-  const [error, setError] = useState('')
-  const [usageMap, setUsageMap] = useState<Record<number, StorageTargetUsage>>({})
+  const scope = scopeTargets(targets, params)
+  const view = targetViews.find((value) => value === params.get('view')) ?? 'all'
+  const filtered = scope.filter((item) => matchesTarget(item, usage[item.id], view))
+  const pending = scope.filter(
+    (target) =>
+      target.enabled && (usage[target.id] === undefined || usage[target.id]?.capacityPending),
+  ).length
+  const typeLabel = (type: string) => getStorageTargetTypeLabel(type, t)
 
-  const loadTargets = useCallback(async () => {
-    setLoading(true)
+  function filter(key: string, value?: string) {
+    const next = new URLSearchParams(params)
+    if (value && !(key === 'view' && value === 'all')) next.set(key, value)
+    else next.delete(key)
+    setParams(next, { replace: true })
+  }
+  async function actOnTarget(id: number, action: () => Promise<void>) {
+    setBusy(id)
     try {
-      const result = await listStorageTargets()
-      setTargets(result)
-      setError('')
-      // 异步加载每个启用目标的使用量（容量 About）。失败不阻塞列表展示。
-      const usageEntries = await Promise.all(
-        result
-          .filter((t) => t.enabled)
-          .map(async (t) => {
-            try {
-              const u = await getStorageTargetUsage(t.id)
-              return [t.id, u] as const
-            } catch {
-              return null
-            }
-          }),
-      )
-      const next: Record<number, StorageTargetUsage> = {}
-      for (const entry of usageEntries) {
-        if (entry) next[entry[0]] = entry[1]
-      }
-      setUsageMap(next)
-    } catch (loadError) {
-      setError(resolveErrorMessage(loadError))
+      await action()
+    } catch (reason) {
+      Message.error(resolveErrorMessage(reason))
     } finally {
-      setLoading(false)
+      setBusy(null)
     }
-  }, [])
-
-  useEffect(() => {
-    void loadTargets()
-  }, [loadTargets])
-
-  // Auto-refresh when user comes back from Google Drive OAuth tab
-  useEffect(() => {
-    function handleVisibilityChange() {
-      if (document.visibilityState === 'visible') {
-        void loadTargets()
-      }
-    }
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
-  }, [loadTargets])
-
-  async function openEdit(id: number) {
-    setSubmitting(true)
-    try {
+  }
+  function openEdit(id: number) {
+    void actOnTarget(id, async () => {
       const detail = await getStorageTarget(id)
       setEditingTarget(detail)
       setDrawerVisible(true)
-    } catch (loadError) {
-      Message.error(resolveErrorMessage(loadError))
-    } finally {
-      setSubmitting(false)
-    }
+    })
   }
-
+  function closeDrawer() {
+    setDrawerVisible(false)
+    setEditingTarget(null)
+  }
   async function handleSubmit(value: StorageTargetPayload, targetId?: number) {
     setSubmitting(true)
     try {
-      if (targetId) {
-        await updateStorageTarget(targetId, value)
-        Message.success('存储目标已更新')
-      } else {
-        await createStorageTarget(value)
-        Message.success('存储目标已创建')
-      }
-      setDrawerVisible(false)
-      setEditingTarget(null)
-      await loadTargets()
-    } catch (submitError) {
-      Message.error(resolveErrorMessage(submitError))
-      throw submitError
+      if (targetId) await updateStorageTarget(targetId, value)
+      else await createStorageTarget(value)
+      Message.success(t(targetId ? 'storage.updated' : 'storage.created'))
+      closeDrawer()
+      await refresh()
     } finally {
       setSubmitting(false)
     }
   }
-
-  async function handleDelete(id: number) {
-    if (!window.confirm('确定删除该存储目标吗？')) {
-      return
-    }
-    try {
-      await deleteStorageTarget(id)
-      Message.success('存储目标已删除')
-      await loadTargets()
-    } catch (deleteError) {
-      Message.error(resolveErrorMessage(deleteError))
-    }
+  function onStorageDeleted() {
+    setRemoval(undefined)
+    Message.success(t('storage.deleted'))
+    if (params.get('storageTargetId') === String(removal)) filter('storageTargetId')
+    void refresh()
   }
-
-  async function handleDraftTest(
-    value: StorageTargetPayload,
-    targetId?: number,
-  ): Promise<StorageConnectionTestResult> {
-    setTesting(true)
+  async function handleDraftTest(value: StorageTargetPayload, options: StorageTestOptions) {
     try {
-      // When editing an existing target, use saved config test to avoid sending masked values
-      const result = targetId
-        ? await testSavedStorageTarget(targetId)
-        : await testStorageTarget(value)
-      Message.success(result.message)
-      if (targetId) {
-        await loadTargets()
-      }
-      return result
-    } catch (testError) {
-      const message = resolveErrorMessage(testError)
-      Message.error(message)
-      return { success: false, message }
+      return await testStorageTarget(value, options)
     } finally {
-      setTesting(false)
+      if (options.saved && !options.signal.aborted) void refresh()
     }
+  }
+  function handleSavedTest(id: number) {
+    void actOnTarget(id, async () => {
+      try {
+        const result = await testSavedStorageTarget(id)
+        if (result.success) Message.success(result.message)
+        else Message.error(result.message)
+      } finally {
+        // 失败也会更新后端测试状态。
+        await refresh()
+      }
+    })
+  }
+  async function refreshAfterDrive() {
+    closeDrawer()
+    await refresh()
   }
 
-  async function handleSavedTest(id: number) {
-    try {
-      const result = await testSavedStorageTarget(id)
-      Message.success(result.message)
-      await loadTargets()
-    } catch (testError) {
-      Message.error(resolveErrorMessage(testError))
-    }
-  }
-
-  async function handleToggleStar(id: number) {
-    try {
-      await toggleStorageTargetStar(id)
-      await loadTargets()
-    } catch (starError) {
-      Message.error(resolveErrorMessage(starError))
-    }
-  }
-
-  async function handleGoogleDriveAuth(value: StorageTargetPayload, targetId?: number) {
-    try {
-      const result = await startGoogleDriveAuth(value, targetId)
-      window.open(result.authUrl, '_blank')
-    } catch (authError) {
-      Message.error(resolveErrorMessage(authError))
-      throw authError
-    }
-  }
+  const columns = [
+    {
+      title: t('storage.target'),
+      dataIndex: 'name',
+      className: 'bx-row-main',
+      render: (_: unknown, item: StorageTargetSummary) => (
+        <div className="bx-stack">
+          <div className="bx-target-title">
+            {writable ? (
+              <button
+                type="button"
+                aria-label={
+                  t(item.starred ? 'storage.removeStar' : 'storage.addStar') + ' ' + item.name
+                }
+                aria-pressed={item.starred}
+                disabled={busy !== null}
+                onClick={() =>
+                  void actOnTarget(item.id, async () =>
+                    updateFavorite(await toggleStorageTargetStar(item.id)),
+                  )
+                }
+              >
+                {item.starred ? <IconStarFill /> : <IconStar />}
+              </button>
+            ) : (
+              item.starred && <IconStarFill />
+            )}
+            <span>{item.name}</span>
+          </div>
+          <div className="bx-actions">
+            <Tag size="small" color="arcoblue">
+              {typeLabel(item.type)}
+            </Tag>
+            {!item.enabled && <Tag size="small">{t('storage.disabled')}</Tag>}
+          </div>
+          {item.description && <span className="bx-muted">{item.description}</span>}
+          <span className="bx-muted">
+            {t('storage.updatedTime', { time: formatDateTime(item.updatedAt) })}
+          </span>
+        </div>
+      ),
+    },
+    {
+      title: t('storage.connection'),
+      dataIndex: 'lastTestStatus',
+      render: (_: unknown, item: StorageTargetSummary) => (
+        <div className="bx-stack">
+          <span className="bx-mobile-label">{t('storage.connection')}</span>
+          <Tag
+            color={
+              item.lastTestStatus === 'success'
+                ? 'green'
+                : item.lastTestStatus === 'failed'
+                  ? 'red'
+                  : 'gray'
+            }
+            size="small"
+          >
+            {t(
+              item.lastTestStatus === 'success'
+                ? 'storage.passed'
+                : item.lastTestStatus === 'failed'
+                  ? 'storage.failedTest'
+                  : 'storage.unknown',
+            )}
+          </Tag>
+          {item.lastTestedAt && (
+            <time className="bx-muted" dateTime={item.lastTestedAt}>
+              {formatDateTime(item.lastTestedAt)}
+            </time>
+          )}
+          {item.lastTestMessage && <span className="bx-muted">{item.lastTestMessage}</span>}
+        </div>
+      ),
+    },
+    {
+      title: t('storage.usage'),
+      dataIndex: 'quotaBytes',
+      className: 'bx-usage-cell',
+      width: '30%',
+      render: (_: unknown, item: StorageTargetSummary) => (
+        <>
+          <span className="bx-mobile-label">{t('storage.usage')}</span>
+          <StorageCapacity
+            enabled={item.enabled}
+            usage={usage[item.id]}
+            quota={item.quotaBytes}
+            retry={() => retry(item.id)}
+          />
+        </>
+      ),
+    },
+    {
+      title: t('common.actions'),
+      dataIndex: 'actions',
+      className: 'bx-row-actions',
+      width: 280,
+      render: (_: unknown, item: StorageTargetSummary) => (
+        <div className="bx-stack">
+          <div className="bx-actions">
+            <Link className="bx-link" to={'/backup/tasks?storageTargetId=' + item.id}>
+              {t('storage.tasks')}
+            </Link>
+            <Link className="bx-link" to={'/backup/records?storageTargetId=' + item.id}>
+              {t('storage.primary')}
+              {usage[item.id] && ' (' + usage[item.id]?.recordCount + ')'}
+            </Link>
+            {!!usage[item.id]?.additionalCount && (
+              <Link className="bx-link" to={'/backup/records?additionalTargetId=' + item.id}>
+                {t('storage.otherWrites', { count: usage[item.id]?.additionalCount })}
+              </Link>
+            )}
+            <Link className="bx-link" to={'/replication/records?destTargetId=' + item.id}>
+              {t('storage.incomingCopies')}
+            </Link>
+          </div>
+          {writable && (
+            <div className="bx-actions">
+              <Button
+                type="text"
+                size="small"
+                disabled={busy !== null}
+                onClick={() => handleSavedTest(item.id)}
+              >
+                {t('storage.testConnection')}
+              </Button>
+              <Button
+                type="text"
+                size="small"
+                disabled={busy !== null}
+                onClick={() => openEdit(item.id)}
+              >
+                {t('common.edit')}
+              </Button>
+              <Dropdown
+                trigger="click"
+                position="br"
+                droplist={
+                  <Menu onClickMenuItem={() => setRemoval(item.id)}>
+                    <Menu.Item key="delete">
+                      <Typography.Text type="error">{t('common.delete')}</Typography.Text>
+                    </Menu.Item>
+                  </Menu>
+                }
+              >
+                <Button
+                  size="small"
+                  aria-label={t('storage.more', { name: item.name })}
+                  icon={<IconMore />}
+                  loading={busy === item.id}
+                  disabled={busy !== null}
+                />
+              </Dropdown>
+            </div>
+          )}
+        </div>
+      ),
+    },
+  ]
 
   return (
-    <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <PageHeader
-        style={{ paddingBottom: 16 }}
-        title="存储目标"
-        subTitle="管理本地磁盘、S3 Compatible、WebDAV 与 Google Drive 等备份目标"
-        extra={
+    <div className="bx-page bx-targets">
+      <PageHeading title={t('menu.storageTargets')} description={t('storage.intro')}>
+        <Button icon={<IconRefresh />} loading={loading} onClick={() => void refresh()}>
+          {t('common.refresh')}
+        </Button>
+        {writable && (
           <Button
             type="primary"
+            icon={<IconPlus />}
+            disabled={busy !== null}
             onClick={() => {
               setEditingTarget(null)
               setDrawerVisible(true)
             }}
           >
-            新建存储目标
+            {t('storage.newTarget')}
           </Button>
-        }
-      />
-
-      {error ? <Alert type="error" content={error} /> : null}
-
-      {loading ? (
-        <Spin />
-      ) : targets.length === 0 ? (
-        <Card>
-          <Empty description="暂无存储目标，请先创建一个备份落地点。" />
-        </Card>
-      ) : (
-        <Grid.Row gutter={[16, 16]}>
-          {targets.map((target) => (
-            <Grid.Col span={8} key={target.id}>
-              <Card style={{ height: '100%' }}>
-                <Space direction="vertical" size="medium" style={{ width: '100%' }}>
-                  <Space
-                    size="large"
-                    align="start"
-                    style={{ marginBottom: 16, width: '100%', justifyContent: 'space-between' }}
-                  >
-                    <div>
-                      <Typography.Title heading={6} style={{ marginBottom: 4 }}>
-                        <StorageTargetName name={target.name} starred={target.starred} />
-                      </Typography.Title>
-                      <Space>
-                        {getStorageTargetTypeLabel(target.type) && (
-                          <Tag color="arcoblue" bordered>
-                            {getStorageTargetTypeLabel(target.type)}
-                          </Tag>
-                        )}
-                        {target.enabled ? (
-                          <Tag color="green" bordered>
-                            已启用
-                          </Tag>
-                        ) : (
-                          <Tag color="gray" bordered>
-                            已停用
-                          </Tag>
-                        )}
-                        {renderTestStatus(target)}
-                      </Space>
-                    </div>
-                  </Space>
-
-                  {target.description ? (
-                    <Typography.Paragraph>{target.description}</Typography.Paragraph>
-                  ) : null}
-                  {target.lastTestMessage ? (
-                    <Typography.Paragraph type="secondary">
-                      最近测试：{target.lastTestMessage}
-                    </Typography.Paragraph>
-                  ) : null}
-                  {(() => {
-                    const usage = usageMap[target.id]
-                    if (!usage) return null
-                    const disk = usage.diskUsage
-                    // 真实容量优先；S3 等未提供容量的后端可按备份软配额展示。
-                    const hasDiskCapacity = disk && disk.total && disk.used !== undefined
-                    const total = hasDiskCapacity ? disk.total : target.quotaBytes
-                    const used = hasDiskCapacity ? disk.used : usage.totalSize
-                    if (total && total > 0 && used !== undefined) {
-                      const rate = used / total
-                      const percent = Math.round(rate * 100)
-                      const color = rate >= 0.85 ? '#F53F3F' : rate >= 0.7 ? '#FF7D00' : '#00B42A'
-                      return (
-                        <div>
-                          <Space size="mini" style={{ marginBottom: 4 }}>
-                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                              {hasDiskCapacity
-                                ? disk.scope === 'minio_cluster'
-                                  ? 'MinIO 集群物理容量使用率'
-                                  : '使用率'
-                                : '备份配额使用率'}{' '}
-                              {percent}%
-                            </Typography.Text>
-                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                              {formatBytes(used)} / {formatBytes(total)}
-                            </Typography.Text>
-                            {rate >= 0.85 && (
-                              <Tag color="red" bordered size="small">
-                                {hasDiskCapacity ? '容量预警' : '配额预警'}
-                              </Tag>
-                            )}
-                          </Space>
-                          <Progress
-                            percent={Math.min(100, percent)}
-                            color={color}
-                            size="small"
-                            showText={false}
-                          />
-                          {usage.capacityError && (
-                            <Typography.Text type="warning" style={{ fontSize: 12 }}>
-                              {usage.capacityError}
-                            </Typography.Text>
-                          )}
-                          {!hasDiskCapacity && (
-                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                              按备份记录大小与设置配额计算，不代表存储物理容量。
-                            </Typography.Text>
-                          )}
-                        </div>
-                      )
-                    }
-                    return (
-                      <Space direction="vertical" size="mini">
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          备份记录大小：{formatBytes(usage.totalSize)}
-                        </Typography.Text>
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          {usage.capacityError ??
-                            '未获取到存储总容量，无法计算物理空间使用率；可设置备份配额。'}
-                        </Typography.Text>
-                      </Space>
-                    )
-                  })()}
-                  <Typography.Text type="secondary">更新时间：{target.updatedAt}</Typography.Text>
-
-                  <Space wrap size="mini">
-                    <Button
-                      size="small"
-                      type="text"
-                      onClick={() => void handleToggleStar(target.id)}
-                    >
-                      {target.starred ? '取消收藏' : '收藏'}
-                    </Button>
-                    <Button
-                      size="small"
-                      type="text"
-                      onClick={() => void openEdit(target.id)}
-                      loading={submitting && editingTarget?.id === target.id}
-                    >
-                      编辑
-                    </Button>
-                    <Button
-                      size="small"
-                      type="text"
-                      onClick={() => void handleSavedTest(target.id)}
-                    >
-                      测试连接
-                    </Button>
-                    <Button
-                      size="small"
-                      type="text"
-                      status="danger"
-                      onClick={() => void handleDelete(target.id)}
-                    >
-                      删除
-                    </Button>
-                  </Space>
-                </Space>
-              </Card>
-            </Grid.Col>
-          ))}
-        </Grid.Row>
+        )}
+      </PageHeading>
+      {error && (
+        <Alert
+          type="error"
+          content={error}
+          action={<Button onClick={() => void refresh()}>{t('common.retry')}</Button>}
+        />
       )}
-
-      <StorageTargetFormDrawer
-        visible={drawerVisible}
-        loading={submitting}
-        testing={testing}
-        initialValue={editingTarget}
-        onCancel={() => {
-          setDrawerVisible(false)
-          setEditingTarget(null)
-        }}
-        onSubmit={handleSubmit}
-        onTest={handleDraftTest}
-        onGoogleDriveAuth={handleGoogleDriveAuth}
-      />
-    </Space>
+      <section className="bx-panel">
+        <FilterTabs
+          label={t('common.status')}
+          value={view}
+          onChange={(value) => filter('view', value)}
+          options={targetViews.map((value) => ({
+            value,
+            label: t('storage.' + value),
+            count:
+              loading || error
+                ? undefined
+                : scope.filter((target) => matchesTarget(target, usage[target.id], value)).length,
+          }))}
+        />
+        <div className="bx-tools">
+          <div className="bx-search-field">
+            <Input
+              allowClear
+              aria-label={t('storage.filter')}
+              placeholder={t('storage.filter')}
+              prefix={<IconSearch />}
+              value={params.get('q') ?? ''}
+              onChange={(value) => filter('q', value)}
+            />
+          </div>
+          <Select
+            allowClear
+            style={{ width: 166 }}
+            aria-label={t('storage.types')}
+            placeholder={t('storage.types')}
+            options={Array.from(new Set(targets.map((target) => target.type)), (value) => ({
+              value,
+              label: typeLabel(value),
+            }))}
+            value={params.get('type') || undefined}
+            onChange={(value) => filter('type', value)}
+          />
+          {params.has('storageTargetId') && (
+            <Tag closable onClose={() => filter('storageTargetId')}>
+              {t('menu.storageTargets')} #{params.get('storageTargetId')}
+            </Tag>
+          )}
+          {params.toString() && (
+            <Button type="text" onClick={() => setParams({}, { replace: true })}>
+              {t('common.reset')}
+            </Button>
+          )}
+          {pending > 0 && (
+            <span role="status" className="bx-muted">
+              {t('storage.querying', { count: pending })}
+            </span>
+          )}
+        </div>
+        {view === 'attention' && <div className="bx-target-hint bx-muted">{t('storage.hint')}</div>}
+        {!error && (
+          <Table<StorageTargetSummary>
+            className="bx-data-table"
+            rowKey="id"
+            border={false}
+            loading={loading}
+            columns={columns}
+            data={filtered}
+            pagination={filtered.length > 10 ? { pageSize: 10 } : false}
+            noDataElement={
+              <Empty
+                description={
+                  view === 'attention' && pending
+                    ? t('storage.usageLoading')
+                    : t(params.toString() ? 'storage.noMatch' : 'storage.empty')
+                }
+              />
+            }
+          />
+        )}
+      </section>
+      {writable && removal != null && (
+        <StorageRemovalDialog
+          key={removal}
+          id={removal}
+          onClose={() => setRemoval(undefined)}
+          onDeleted={onStorageDeleted}
+        />
+      )}
+      {writable && (
+        <StorageTargetFormDrawer
+          visible={drawerVisible}
+          loading={submitting}
+          initialValue={editingTarget}
+          onCancel={closeDrawer}
+          onSubmit={handleSubmit}
+          onTest={handleDraftTest}
+          onDriveSaved={async () => {
+            Message.success(t('drive.success'))
+            await refreshAfterDrive()
+          }}
+          onDriveRefresh={refreshAfterDrive}
+        />
+      )}
+    </div>
   )
 }

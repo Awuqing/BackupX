@@ -46,8 +46,8 @@ For Agent-routed tasks, encryption must stay off because the Agent never receive
 
 Save, then click **Run Now** to trigger a test. Live logs stream on the **Backup Records** page.
 
-:::note
-Deleting a task also removes remote backup files to prevent orphans, but records are kept for audit.
+:::warning
+Disable the task to keep its history. Deleting it also removes its backup records and managed artifacts. Review [retention and deletion](/docs/features/backup-types) before confirming.
 :::
 
 ## 4. Configure notifications (optional)

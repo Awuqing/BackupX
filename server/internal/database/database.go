@@ -17,6 +17,9 @@ import (
 )
 
 func Open(cfg config.DatabaseConfig, logger *zap.Logger) (*gorm.DB, error) {
+	if logger == nil {
+		logger = zap.NewNop()
+	}
 	if err := os.MkdirAll(filepath.Dir(cfg.Path), 0o755); err != nil {
 		return nil, fmt.Errorf("create database dir: %w", err)
 	}
@@ -39,18 +42,20 @@ func Open(cfg config.DatabaseConfig, logger *zap.Logger) (*gorm.DB, error) {
 		}
 		sqlDB, dbErr := db.DB()
 		if dbErr != nil {
-			if logger != nil {
-				logger.Warn("get database handle after initialization failure", zap.Error(dbErr))
-			}
+			logger.Warn("get database handle after initialization failure", zap.Error(dbErr))
 			return
 		}
-		if closeErr := sqlDB.Close(); closeErr != nil && logger != nil {
+		if closeErr := sqlDB.Close(); closeErr != nil {
 			logger.Warn("close database after initialization failure", zap.Error(closeErr))
 		}
 	}()
 
 	if err := db.AutoMigrate(&model.User{}, &model.SystemConfig{}, &model.StorageTarget{}, &model.OAuthSession{}, &model.BackupTask{}, &model.BackupRecord{}, &model.Notification{}, &model.Node{}, &model.BackupTaskStorageTarget{}, &model.AuditLog{}, &model.AgentCommand{}, &model.AgentInstallToken{}, &model.RestoreRecord{}, &model.VerificationRecord{}, &model.ApiKey{}, &model.ReplicationRecord{}, &model.TaskTemplate{}); err != nil {
 		return nil, fmt.Errorf("migrate schema: %w", err)
+	}
+
+	if err := normalizeUnassignedTaskNodes(db); err != nil {
+		return nil, fmt.Errorf("normalize unassigned task nodes: %w", err)
 	}
 
 	// 一次性数据迁移：从 backup_tasks.storage_target_id 回填到多对多中间表
@@ -69,12 +74,33 @@ func Open(cfg config.DatabaseConfig, logger *zap.Logger) (*gorm.DB, error) {
 		return nil, fmt.Errorf("reconcile interrupted operations: %w", err)
 	}
 	if reconciled > 0 {
-		logger.Warn("interrupted operations marked as failed", zap.Int64("records", reconciled))
+		logger.Warn("reconciled interrupted operations and task summaries", zap.Int64("records", reconciled))
 	}
 
 	logger.Info("database initialized", zap.String("path", cfg.Path))
 	initialized = true
 	return db, nil
+}
+
+// Master 和动态节点池在 API 中都用 0 表示未绑定；SQLite 的可空外键需要 NULL。
+// 保留旧表、默认值和真实节点绑定，兼容 GORM 新建任务和编辑时显式写入的 0。
+func normalizeUnassignedTaskNodes(db *gorm.DB) error {
+	const unset = ` WHEN NEW.node_id = 0 AND NOT EXISTS (SELECT 1 FROM nodes WHERE id = 0)
+		BEGIN
+			UPDATE backup_tasks SET node_id = NULL WHERE id = NEW.id;
+		END`
+	return db.Transaction(func(tx *gorm.DB) error {
+		for _, stmt := range []string{
+			"CREATE TRIGGER IF NOT EXISTS backup_tasks_unbound_insert AFTER INSERT ON backup_tasks" + unset,
+			"CREATE TRIGGER IF NOT EXISTS backup_tasks_unbound_update AFTER UPDATE OF node_id ON backup_tasks" + unset,
+			"UPDATE backup_tasks SET node_id = NULL WHERE node_id = 0 AND NOT EXISTS (SELECT 1 FROM nodes WHERE id = 0)",
+		} {
+			if err := tx.Exec(stmt).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func reconcileInterruptedOperations(db *gorm.DB, completedAt time.Time) (int64, error) {
@@ -145,9 +171,15 @@ func reconcileInterruptedOperations(db *gorm.DB, completedAt time.Time) (int64, 
 			return fmt.Errorf("replication records: %w", err)
 		}
 
+		// 终态记录可能已提交，只有任务摘要未写回。仅采信同次运行的最新记录，
+		// 避免当前记录缺失时沿用更早一次备份的成功状态。
+		lastStatus := gorm.Expr(`CASE WHEN (
+			SELECT b.status = ? AND b.started_at = backup_tasks.last_run_at
+			FROM backup_records b WHERE b.task_id = backup_tasks.id ORDER BY b.id DESC LIMIT 1
+		) THEN ? ELSE ? END`, model.BackupRecordStatusSuccess, model.BackupTaskStatusSuccess, model.BackupTaskStatusFailed)
 		result := tx.Model(&model.BackupTask{}).
 			Where("last_status = ? AND NOT EXISTS (SELECT 1 FROM backup_records WHERE backup_records.task_id = backup_tasks.id AND backup_records.status = ?)", model.BackupTaskStatusRunning, model.BackupRecordStatusRunning).
-			Update("last_status", model.BackupTaskStatusFailed)
+			UpdateColumn("last_status", lastStatus)
 		if result.Error != nil {
 			return fmt.Errorf("backup tasks: %w", result.Error)
 		}

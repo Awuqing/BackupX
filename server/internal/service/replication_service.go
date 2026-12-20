@@ -2,11 +2,14 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"backupx/server/internal/apperror"
@@ -35,17 +38,29 @@ type ReplicationService struct {
 	storageRegistry *storage.Registry
 	cipher          *codec.ConfigCipher
 	eventDispatcher EventDispatcher
+	events          *EventBroadcaster
 	tempDir         string
 	semaphore       chan struct{}
+	activeUploads   sync.Map // replicationDestination → struct{}，包含等待并发槽的任务
 	async           func(func(context.Context)) bool
 	now             func() time.Time
 	metrics         *metrics.Metrics
 	logger          *zap.Logger
 }
 
+type replicationDestination struct {
+	targetID uint
+	path     string
+}
+
 // SetMetrics 注入 Prometheus 采集器。
 func (s *ReplicationService) SetMetrics(m *metrics.Metrics) {
 	s.metrics = m
+}
+
+// SetBroadcaster 复制成功只通知在线控制台。
+func (s *ReplicationService) SetBroadcaster(events *EventBroadcaster) {
+	s.events = events
 }
 
 func (s *ReplicationService) SetLogger(logger *zap.Logger) {
@@ -116,16 +131,7 @@ type ReplicationRecordSummary struct {
 	CompletedAt      *time.Time `json:"completedAt,omitempty"`
 }
 
-type ReplicationRecordListInput struct {
-	TaskID         *uint
-	BackupRecordID *uint
-	DestTargetID   *uint
-	Status         string
-	DateFrom       *time.Time
-	DateTo         *time.Time
-	Limit          int
-	Offset         int
-}
+type ReplicationRecordListInput repository.ReplicationRecordListOptions
 
 // TriggerAutoReplication 备份成功钩子：根据 task.ReplicationTargetIDs 自动派发复制。
 // best-effort：单个目标失败不影响其他。
@@ -133,7 +139,7 @@ func (s *ReplicationService) TriggerAutoReplication(ctx context.Context, task *m
 	if task == nil || record == nil {
 		return
 	}
-	destIDs := parseUintCSV(task.ReplicationTargetIDs)
+	destIDs := model.ParseTaskIDs(task.ReplicationTargetIDs)
 	if len(destIDs) == 0 {
 		return
 	}
@@ -154,6 +160,11 @@ func (s *ReplicationService) TriggerAutoReplication(ctx context.Context, task *m
 
 // Start 开始一次复制。同步创建 ReplicationRecord → 异步执行。
 func (s *ReplicationService) Start(ctx context.Context, backupRecordID, destTargetID uint, triggeredBy string) (*ReplicationRecordSummary, error) {
+	release, err := acquireBackupUse(s.records, backupRecordID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	record, err := s.records.FindByID(ctx, backupRecordID)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_RECORD_GET_FAILED", "无法获取备份记录", err)
@@ -164,8 +175,25 @@ func (s *ReplicationService) Start(ctx context.Context, backupRecordID, destTarg
 	if record.Status != model.BackupRecordStatusSuccess {
 		return nil, apperror.BadRequest("REPLICATION_SOURCE_INVALID", "只能复制成功的备份记录", nil)
 	}
+	if record.BackupKind == model.BackupKindRepository {
+		return nil, apperror.BadRequest("REPLICATION_REPOSITORY_UNSUPPORTED", "CDC 快照依赖完整仓库，请在备份任务中选择多个存储目标", nil)
+	}
+	if strings.TrimSpace(record.StoragePath) == "" {
+		return nil, apperror.BadRequest("REPLICATION_SOURCE_INVALID", "备份记录缺少源对象路径", nil)
+	}
 	if destTargetID == 0 || destTargetID == record.StorageTargetID {
 		return nil, apperror.BadRequest("REPLICATION_DEST_INVALID", "目标存储无效或与源相同", nil)
+	}
+	if strings.TrimSpace(record.StorageUploadResults) != "" {
+		var copies []StorageUploadResultItem
+		if err := json.Unmarshal([]byte(record.StorageUploadResults), &copies); err != nil {
+			return nil, apperror.Internal("REPLICATION_SOURCE_INVALID", "无法确认已有备份副本", err)
+		}
+		for _, copy := range copies {
+			if copy.StorageTargetID == destTargetID && copy.Status == model.BackupRecordStatusSuccess {
+				return nil, apperror.Conflict("REPLICATION_DEST_HAS_BACKUP", "该存储已在备份时写入成功，不能覆盖原始副本", nil)
+			}
+		}
 	}
 	if err := s.validateClusterAccessible(ctx, record); err != nil {
 		return nil, err
@@ -188,15 +216,29 @@ func (s *ReplicationService) Start(ctx context.Context, backupRecordID, destTarg
 		TriggeredBy:    strings.TrimSpace(triggeredBy),
 		StartedAt:      startedAt,
 	}
+	key := replicationDestination{targetID: destTargetID, path: record.StoragePath}
+	if _, busy := s.activeUploads.LoadOrStore(key, struct{}{}); busy {
+		return nil, apperror.Conflict("REPLICATION_IN_PROGRESS", "此目标路径已有复制任务，请等待任务结束", nil)
+	}
+	if err := s.checkDestinationOwner(ctx, rep); err != nil {
+		s.activeUploads.Delete(key)
+		return nil, err
+	}
 	if err := s.replications.Create(ctx, rep); err != nil {
+		s.activeUploads.Delete(key)
 		return nil, apperror.Internal("REPLICATION_CREATE_FAILED", "无法创建复制记录", err)
 	}
 	repForRun := *rep
+	expectedSize, expectedChecksum := record.FileSize, strings.TrimSpace(record.Checksum)
 	if !s.async(func(runCtx context.Context) {
-		s.executeReplication(runCtx, &repForRun)
+		defer s.activeUploads.Delete(key)
+		s.executeReplication(runCtx, &repForRun, dest, expectedSize, expectedChecksum)
 	}) {
+		s.activeUploads.Delete(key)
 		message := "服务正在关闭，复制任务未启动"
-		if finalizeErr := s.finalizeReplication(ctx, rep, model.ReplicationStatusFailed, message, 0); finalizeErr != nil {
+		persistCtx, cancel := finalizationContext(ctx)
+		defer cancel()
+		if finalizeErr := s.finalizeReplication(persistCtx, rep, model.ReplicationStatusFailed, message, 0); finalizeErr != nil {
 			return nil, apperror.Internal("REPLICATION_FINALIZE_FAILED", "无法写回复制失败状态", finalizeErr)
 		}
 		return nil, backgroundTaskUnavailable("REPLICATION_SERVICE_SHUTTING_DOWN")
@@ -206,7 +248,7 @@ func (s *ReplicationService) Start(ctx context.Context, backupRecordID, destTarg
 }
 
 // executeReplication 实际执行：下载源对象到本地临时文件 → 上传到目标存储。
-func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.ReplicationRecord) {
+func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.ReplicationRecord, dest *model.StorageTarget, expectedSize int64, expectedChecksum string) {
 	if rep == nil {
 		s.logger.Error("replication record is nil")
 		return
@@ -220,8 +262,17 @@ func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.
 		defer cancel()
 		if finalizeErr := s.finalizeReplication(persistCtx, rep, status, errMessage, fileSize); finalizeErr != nil {
 			s.logger.Error("finalize replication record failed", zap.Uint("replication_id", rep.ID), zap.Error(finalizeErr))
+			return
 		}
 		s.metrics.ObserveReplication(status)
+		if status == model.ReplicationStatusSuccess && s.events != nil {
+			if err := s.events.Publish(persistCtx, "replication_success", "", "", map[string]any{
+				"replicationId": rep.ID, "backupRecordId": rep.BackupRecordID, "taskId": rep.TaskID,
+				"sourceTargetId": rep.SourceTargetID, "destTargetId": rep.DestTargetID,
+			}); err != nil {
+				s.logger.Warn("publish replication result failed", zap.Uint("replication_id", rep.ID), zap.Error(err))
+			}
+		}
 		if status == model.ReplicationStatusFailed {
 			if dispatchErr := s.dispatchFailed(persistCtx, rep, errMessage); dispatchErr != nil {
 				s.logger.Warn("dispatch replication failure event failed", zap.Uint("replication_id", rep.ID), zap.Error(dispatchErr))
@@ -235,59 +286,105 @@ func (s *ReplicationService) executeReplication(ctx context.Context, rep *model.
 	}
 	defer func() { <-s.semaphore }()
 
-	sourceProvider, err := s.resolveProvider(ctx, rep.SourceTargetID)
-	if err != nil {
-		errMessage = err.Error()
-		return
-	}
-	destProvider, err := s.resolveProvider(ctx, rep.DestTargetID)
-	if err != nil {
-		errMessage = err.Error()
+	if err := s.checkReplicationWrite(ctx, dest, rep.BackupRecordID, expectedSize); err != nil {
+		errMessage = appErrorMessage(err)
 		return
 	}
 	if err := os.MkdirAll(s.tempDir, 0o755); err != nil {
 		errMessage = err.Error()
 		return
 	}
-	tempDir, err := os.MkdirTemp(s.tempDir, "replicate-*")
+	file, err := os.CreateTemp(s.tempDir, "replicate-*")
+	if err != nil {
+		errMessage = fmt.Sprintf("创建复制临时文件失败: %v", err)
+		return
+	}
+	defer func() {
+		if cleanupErr := errors.Join(file.Close(), os.Remove(file.Name())); cleanupErr != nil {
+			s.logger.Warn("clean up replication file failed", zap.Uint("replication_id", rep.ID), zap.Error(cleanupErr))
+		}
+	}()
+
+	sourceProvider, err := s.resolveProvider(ctx, rep.SourceTargetID)
 	if err != nil {
 		errMessage = err.Error()
 		return
 	}
-	defer os.RemoveAll(tempDir)
-
-	reader, err := sourceProvider.Download(ctx, rep.StoragePath)
+	reader, err := storage.OpenDownload(ctx, sourceProvider, rep.StoragePath)
 	if err != nil {
 		errMessage = fmt.Sprintf("下载源对象失败: %v", err)
 		return
 	}
-	localPath := filepath.Join(tempDir, filepath.Base(rep.StoragePath))
-	if err := writeReaderToFile(localPath, reader); err != nil {
-		errMessage = fmt.Sprintf("写入临时文件失败: %v", err)
+	// 下载时就校验，避免将已损坏的源文件覆盖到可用的副本上。
+	source := newHashingReader(reader)
+	size, copyErr := io.Copy(file, source)
+	if err := errors.Join(copyErr, reader.Close()); err != nil {
+		errMessage = fmt.Sprintf("下载源对象失败: %v", err)
 		return
 	}
-	info, err := os.Stat(localPath)
+	if expectedSize > 0 && size != expectedSize {
+		errMessage = fmt.Sprintf("复制源大小不匹配，预期 %d bytes，实际 %d bytes", expectedSize, size)
+		return
+	}
+	checksum := source.Sum()
+	if expectedChecksum != "" && !strings.EqualFold(checksum, expectedChecksum) {
+		errMessage = "复制源 SHA-256 不匹配，已停止上传"
+		return
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		errMessage = fmt.Sprintf("读取复制临时文件失败: %v", err)
+		return
+	}
+	// 排队、下载期间其他任务可能写入同一目标。旧记录的大小也可能缺失。
+	if err := s.checkReplicationWrite(ctx, dest, rep.BackupRecordID, size); err != nil {
+		errMessage = appErrorMessage(err)
+		return
+	}
+	if err := s.checkDestinationOwner(ctx, rep); err != nil {
+		errMessage = appErrorMessage(err)
+		return
+	}
+	destProvider, err := storageProviderFromTarget(ctx, s.storageRegistry, s.cipher, dest)
 	if err != nil {
 		errMessage = err.Error()
 		return
 	}
-	fileSize = info.Size()
-	file, err := os.Open(localPath)
-	if err != nil {
-		errMessage = err.Error()
-		return
-	}
-	defer file.Close()
+	defer closeStorage(ctx, destProvider, s.logger)
+	transmitted := newHashingReader(file)
 	meta := map[string]string{
 		"replicationId": strconv.FormatUint(uint64(rep.ID), 10),
 		"sourceRecord":  strconv.FormatUint(uint64(rep.BackupRecordID), 10),
 	}
-	if err := destProvider.Upload(ctx, rep.StoragePath, file, fileSize, meta); err != nil {
+	if err := destProvider.Upload(ctx, rep.StoragePath, transmitted, size, meta); err != nil {
 		errMessage = fmt.Sprintf("上传到目标存储失败: %v", err)
 		return
 	}
-	rep.Checksum = "" // 可选：调用方可按需复算 SHA-256
+	if transmitted.n != size || transmitted.Sum() != checksum {
+		errMessage = "复制上传流与源文件不一致"
+		return
+	}
+	fileSize = size
+	rep.Checksum = checksum
 	status = model.ReplicationStatusSuccess
+}
+
+func (s *ReplicationService) checkDestinationOwner(ctx context.Context, rep *model.ReplicationRecord) error {
+	taken, err := s.records.ReplicationDestinationTaken(ctx, rep.BackupRecordID, rep.DestTargetID, rep.StoragePath)
+	if err != nil {
+		return apperror.Internal("REPLICATION_DEST_CHECK_FAILED", "无法确认目标路径归属，已停止复制", err)
+	}
+	if taken {
+		return apperror.Conflict("REPLICATION_DEST_OCCUPIED", "目标路径已有其他归档或副本，请选择其他存储目标", nil)
+	}
+	return nil
+}
+
+func (s *ReplicationService) checkReplicationWrite(ctx context.Context, dest *model.StorageTarget, recordID uint, size int64) error {
+	if err := recheckWriteTarget(ctx, s.targets, dest); err != nil {
+		return err
+	}
+	// 相同备份重试时覆盖原副本，不重复扣减其额度。
+	return checkTargetQuota(ctx, s.records, dest, recordID, size)
 }
 
 func (s *ReplicationService) resolveProvider(ctx context.Context, targetID uint) (storage.StorageProvider, error) {
@@ -328,12 +425,21 @@ func (s *ReplicationService) dispatchFailed(ctx context.Context, rep *model.Repl
 }
 
 // List / Get / toSummary
-func (s *ReplicationService) List(ctx context.Context, input ReplicationRecordListInput) ([]ReplicationRecordSummary, error) {
-	items, err := s.replications.List(ctx, repository.ReplicationRecordListOptions{
-		TaskID: input.TaskID, BackupRecordID: input.BackupRecordID, DestTargetID: input.DestTargetID,
-		Status: strings.TrimSpace(input.Status), DateFrom: input.DateFrom, DateTo: input.DateTo,
-		Limit: input.Limit, Offset: input.Offset,
+func (s *ReplicationService) Page(ctx context.Context, input ReplicationRecordListInput, page, size int) (*RecordPage[ReplicationRecordSummary], error) {
+	input.Status = strings.TrimSpace(input.Status)
+	return loadRecordPage(input.Status, page, size, func() (map[string]int64, error) {
+		scope := repository.ReplicationRecordListOptions(input)
+		scope.Status = ""
+		return s.replications.CountByStatus(ctx, scope)
+	}, func(limit, offset int) ([]ReplicationRecordSummary, error) {
+		input.Limit, input.Offset = limit, offset
+		return s.List(ctx, input)
 	})
+}
+
+func (s *ReplicationService) List(ctx context.Context, input ReplicationRecordListInput) ([]ReplicationRecordSummary, error) {
+	input.Status = strings.TrimSpace(input.Status)
+	items, err := s.replications.List(ctx, repository.ReplicationRecordListOptions(input))
 	if err != nil {
 		return nil, apperror.Internal("REPLICATION_LIST_FAILED", "无法获取复制记录", err)
 	}
@@ -366,31 +472,4 @@ func (s *ReplicationService) toSummary(rep *model.ReplicationRecord, sourceName,
 		Checksum: rep.Checksum, ErrorMessage: rep.ErrorMessage, DurationSeconds: rep.DurationSeconds,
 		TriggeredBy: rep.TriggeredBy, StartedAt: rep.StartedAt, CompletedAt: rep.CompletedAt,
 	}
-}
-
-// parseUintCSV 解析逗号分隔的 uint 列表，跳过非法项。
-func parseUintCSV(value string) []uint {
-	if strings.TrimSpace(value) == "" {
-		return nil
-	}
-	parts := strings.Split(value, ",")
-	out := make([]uint, 0, len(parts))
-	seen := map[uint]bool{}
-	for _, p := range parts {
-		trimmed := strings.TrimSpace(p)
-		if trimmed == "" {
-			continue
-		}
-		parsed, err := strconv.ParseUint(trimmed, 10, 32)
-		if err != nil {
-			continue
-		}
-		id := uint(parsed)
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		out = append(out, id)
-	}
-	return out
 }

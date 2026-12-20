@@ -5,6 +5,7 @@ export interface RcloneBackendOption {
   label: string
   required: boolean
   isPassword: boolean
+  sensitive?: boolean
 }
 
 export interface RcloneBackendInfo {
@@ -13,7 +14,10 @@ export interface RcloneBackendInfo {
   options: RcloneBackendOption[]
 }
 
-export async function listRcloneBackends(): Promise<RcloneBackendInfo[]> {
-  const { data } = await http.get<{ data: RcloneBackendInfo[] }>('/storage-targets/rclone/backends')
-  return data.data
+export async function listRcloneBackends(signal?: AbortSignal): Promise<RcloneBackendInfo[]> {
+  const { data } = await http.get<{ data: RcloneBackendInfo[] }>(
+    '/storage-targets/rclone/backends',
+    { signal },
+  )
+  return data.data.map((item) => ({ ...item, options: item.options ?? [] }))
 }

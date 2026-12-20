@@ -30,7 +30,11 @@ export interface BackupTaskSummary {
   backupMode: BackupMode
   diffFullIntervalDays: number
   lastRunAt?: string
+  nextBackupAt?: string
+  nextVerifyAt?: string
+  nextBackupOutsideWindow?: boolean
   lastStatus: BackupTaskStatus
+  verificationSupported?: boolean
   verifyEnabled: boolean
   verifyCronExpr: string
   verifyMode: 'quick' | 'deep'

@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -22,10 +23,122 @@ func newTestDB(t *testing.T) *gorm.DB {
 		t.Fatalf("get sql database: %v", err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := db.AutoMigrate(&model.AgentCommand{}); err != nil {
+	if err := db.AutoMigrate(&model.Node{}, &model.AgentCommand{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
+	if err := db.Create(&[]model.Node{
+		{ID: 1, Name: "one", Token: "a"}, {ID: 2, Name: "two", Token: "b"},
+		{ID: 5, Name: "five", Token: "c"}, {ID: 99, Name: "other", Token: "d"},
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 	return db
+}
+
+func TestPrivateAgentPayloadSurvivesOnlyUntilClaimOrTimeout(t *testing.T) {
+	repo := NewAgentCommandRepository(newTestDB(t))
+	ctx := t.Context()
+	for _, kind := range []string{model.AgentCommandTypeDiscoverDB, model.AgentCommandTypeDeleteStorageObject, model.AgentCommandTypeRunTask, model.AgentCommandTypeRestoreRecord} {
+		for _, timeout := range []bool{false, true} {
+			cmd := &model.AgentCommand{NodeID: 2, Type: kind, Payload: "fixture"}
+			if err := repo.Create(ctx, cmd); err != nil {
+				t.Fatal(err)
+			}
+			if timeout {
+				ok, err := repo.TimeoutActive(ctx, cmd)
+				if err != nil || !ok {
+					t.Fatalf("timeout: %v", err)
+				}
+			} else {
+				claimed, err := repo.ClaimPending(ctx, cmd.NodeID)
+				if err != nil || claimed == nil || claimed.Payload != "fixture" {
+					t.Fatalf("claim: %v", err)
+				}
+			}
+			row, err := repo.FindByID(ctx, cmd.ID)
+			if err != nil || row == nil {
+				t.Fatalf("readback: %v", err)
+			}
+			private := kind == model.AgentCommandTypeDiscoverDB || kind == model.AgentCommandTypeDeleteStorageObject
+			if private && row.Payload != "" || !private && row.Payload != "fixture" {
+				t.Errorf("payload retention for %s, timeout=%t", kind, timeout)
+			}
+		}
+	}
+}
+
+func TestPrivateAgentLegacyDispatchedPayloadClearedOnCompletion(t *testing.T) {
+	repo := NewAgentCommandRepository(newTestDB(t))
+	ctx := t.Context()
+	past := time.Now().UTC().Add(-time.Hour)
+	for _, kind := range []string{model.AgentCommandTypeDiscoverDB, model.AgentCommandTypeDeleteStorageObject, model.AgentCommandTypeRestoreRecord} {
+		for _, finish := range []string{"complete", "single-timeout", "bulk-timeout"} {
+			cmd := &model.AgentCommand{NodeID: 2, Type: kind, Payload: "fixture", Status: model.AgentCommandStatusDispatched, DispatchedAt: &past}
+			if err := repo.Create(ctx, cmd); err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now().UTC()
+			report := &model.AgentCommand{ID: cmd.ID, NodeID: cmd.NodeID, Status: model.AgentCommandStatusSucceeded, CompletedAt: &now}
+			switch finish {
+			case "complete":
+				if ok, err := repo.CompleteDispatched(ctx, report); err != nil || !ok {
+					t.Fatalf("complete: %v", err)
+				}
+			case "single-timeout":
+				if ok, err := repo.TimeoutActive(ctx, report); err != nil || !ok {
+					t.Fatalf("timeout: %v", err)
+				}
+			case "bulk-timeout":
+				if n, err := repo.MarkStaleTimeout(ctx, now); err != nil || n != 1 {
+					t.Fatalf("bulk timeout: %v", err)
+				}
+			}
+			row, err := repo.FindByID(ctx, cmd.ID)
+			want := ""
+			if kind == model.AgentCommandTypeRestoreRecord {
+				want = "fixture"
+			}
+			if err != nil || row == nil || row.Payload != want || row.CompletedAt == nil {
+				t.Fatalf("%s %s: %v", kind, finish, err)
+			}
+		}
+	}
+}
+
+func TestAgentCommandEndReadOnlyAffectsActiveRequests(t *testing.T) {
+	repo := NewAgentCommandRepository(newTestDB(t))
+	ctx := t.Context()
+	active := []string{model.AgentCommandStatusPending, model.AgentCommandStatusDispatched}
+	for _, kind := range []string{model.AgentCommandTypeDiscoverDB, model.AgentCommandTypeListDir, model.AgentCommandTypeRunTask, model.AgentCommandTypeRestoreRecord, model.AgentCommandTypeDeleteStorageObject} {
+		for _, status := range append(active, model.AgentCommandStatusSucceeded) {
+			cmd := &model.AgentCommand{Type: kind, Status: status, NodeID: 1, Payload: "fixture"}
+			if err := repo.Create(ctx, cmd); err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.EndRead(ctx, cmd.ID, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.EndRead(ctx, cmd.ID, true); err != nil {
+				t.Fatal(err)
+			}
+			got, err := repo.FindByID(ctx, cmd.ID)
+			if err != nil || got == nil {
+				t.Fatalf("readback: %v", err)
+			}
+			read := kind == model.AgentCommandTypeDiscoverDB || kind == model.AgentCommandTypeListDir
+			if read && status != model.AgentCommandStatusSucceeded {
+				if got.Status != model.AgentCommandStatusCanceled || got.CompletedAt == nil || got.Payload != "" {
+					t.Errorf("did not cancel %s %s", kind, status)
+				}
+			} else if got.Status != status || got.Payload != "fixture" {
+				t.Errorf("unexpected change to %s %s", kind, status)
+			}
+		}
+	}
+	summaries, err := repo.NodeQueueSummaries(ctx)
+	if err != nil || summaries[1].RecentFailures != 0 || summaries[1].Timeouts != 0 {
+		t.Errorf("cancellation counted as node failure: %v", err)
+	}
 }
 
 func TestAgentCommandQueueIndexes(t *testing.T) {
@@ -275,5 +388,18 @@ func TestAgentCommandRepository_NodeQueueSummaries(t *testing.T) {
 	}
 	if nodeTwo := summaries[2]; nodeTwo.Pending != 1 || nodeTwo.Depth != 1 || nodeTwo.Timeouts != 0 || nodeTwo.LastError != "" {
 		t.Fatalf("unexpected node 2 summary: %#v", nodeTwo)
+	}
+}
+
+func TestAgentCommandRefusesRemovedNode(t *testing.T) {
+	db := newTestDB(t)
+	repo := NewAgentCommandRepository(db)
+	cmd := &model.AgentCommand{NodeID: 17, Type: model.AgentCommandTypeListDir, Status: model.AgentCommandStatusPending}
+	if err := repo.Create(t.Context(), cmd); !errors.Is(err, ErrNodeMissing) {
+		t.Fatalf("enqueued command for removed node: %v", err)
+	}
+	var count int64
+	if err := db.Model(&model.AgentCommand{}).Count(&count).Error; err != nil || count != 0 {
+		t.Fatalf("command not rolled back: %d, %v", count, err)
 	}
 }

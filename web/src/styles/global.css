@@ -1,10 +1,8 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-
 :root {
   color: #1d2129;
-  background: #f2f3f5;
+  background: #f4f6fa;
   font-family:
-    'Inter',
+    system-ui,
     -apple-system,
     BlinkMacSystemFont,
     'Segoe UI',
@@ -24,79 +22,93 @@ body,
 }
 
 body {
-  min-width: 1280px;
+  --color-primary-6: rgb(var(--primary-6));
+  --color-success-6: rgb(var(--success-6));
+  --color-warning-6: rgb(var(--warning-6));
+  --color-danger-6: rgb(var(--danger-6));
+  --bx-line: #e1e6ef;
+  --bx-muted: #5f6c80;
+  --bx-navy: #122139;
+  font-family: inherit;
 }
 
-/* ---- Card Overrides ---- */
-.arco-card {
-  border: none !important;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.03) !important;
+/* Arco 输入控件在外层绘制聚焦边框，内部输入框无需叠加第二圈。 */
+:focus-visible:not(:where(.arco-input, .arco-textarea, .arco-select-view-input)) {
+  outline: 2px solid var(--color-primary-6);
+  outline-offset: 2px;
 }
 
 /* ---- Login ---- */
 .login-shell {
   min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  position: relative;
-  overflow: hidden;
-}
-
-.login-bg {
-  position: fixed;
-  inset: 0;
-  background: #111a2c;
-  z-index: 0;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 32px;
+  background: #edf2f8;
 }
 
 .login-container {
-  display: flex;
-  width: 1000px;
-  max-width: 90vw;
-  min-height: 560px;
-  background: var(--color-bg-2);
+  display: grid;
+  grid-template-columns: 1fr minmax(400px, 46%);
+  width: min(100%, 976px);
+  min-height: 580px;
+  border: 1px solid var(--bx-line);
   border-radius: 4px;
   overflow: hidden;
-  z-index: 1;
-  animation: slideUp 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+  background: var(--color-bg-2);
 }
 
-.login-banner {
-  flex: 1;
-  background: var(--color-primary-6, #165dff);
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
-
-.login-banner-inner {
-  position: relative;
-  z-index: 2;
-  text-align: center;
-  padding: 40px;
-}
-
+.login-banner,
 .login-form-wrapper {
-  width: 440px;
-  padding: 64px 48px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  background: var(--color-bg-2);
+  min-width: 0;
 }
 
-@keyframes slideUp {
-  from {
-    opacity: 0;
-    transform: translateY(30px);
+.login-banner {
+  align-items: center;
+  background: var(--bx-navy);
+  padding: 40px;
+  text-align: center;
+}
+
+.login-banner svg {
+  display: block;
+  width: 100%;
+  max-width: 360px;
+  height: auto;
+  margin: 0 auto 36px;
+}
+
+.login-banner h2,
+.login-form-wrapper h3,
+.login-form-wrapper h4 {
+  font-weight: 500;
+}
+
+.login-form-wrapper {
+  padding: 40px 48px;
+}
+
+@media (max-width: 800px) {
+  .login-shell {
+    padding: 16px;
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+
+  .login-container {
+    display: block;
+    width: min(100%, 448px);
+    min-height: 0;
+  }
+
+  .login-banner {
+    display: none;
+  }
+
+  .login-form-wrapper {
+    padding: clamp(20px, 6vw, 36px);
   }
 }
 
@@ -114,21 +126,23 @@ body {
   max-height: 420px;
   overflow: auto;
   padding: 12px;
-  border-radius: 8px;
+  border-radius: 4px;
   border: 1px solid var(--color-border-2);
   background: var(--color-bg-2); /* adapted for theme */
   color: var(--color-text-1);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
   line-height: 1.6;
 }
 
 .code-block {
   padding: 16px;
-  border-radius: 8px;
+  border-radius: 4px;
   background: var(--color-bg-2);
   border: 1px solid var(--color-border-2);
   color: var(--color-text-1);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
 }

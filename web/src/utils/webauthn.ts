@@ -1,3 +1,4 @@
+import i18n from '../i18n'
 import type {
   WebAuthnAssertion,
   WebAuthnAttestation,
@@ -29,7 +30,7 @@ function bufferToBase64Url(buffer: ArrayBuffer) {
 
 function assertWebAuthnAvailable() {
   if (!window.PublicKeyCredential || !navigator.credentials) {
-    throw new Error('当前浏览器不支持通行密钥')
+    throw new Error(i18n.t('securityCenter.unsupportedKey'))
   }
 }
 
@@ -52,7 +53,7 @@ export async function createWebAuthnCredential(
     },
   })) as PublicKeyCredential | null
   if (!credential) {
-    throw new Error('通行密钥创建已取消')
+    throw new Error(i18n.t('securityCenter.creationCancelled'))
   }
   const response = credential.response as AuthenticatorAttestationResponse
   return {
@@ -83,7 +84,7 @@ export async function getWebAuthnAssertion(
     },
   })) as PublicKeyCredential | null
   if (!credential) {
-    throw new Error('通行密钥验证已取消')
+    throw new Error(i18n.t('securityCenter.useCancelled'))
   }
   const response = credential.response as AuthenticatorAssertionResponse
   return {

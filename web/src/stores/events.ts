@@ -35,7 +35,7 @@ export const useEventStore = create<EventState>((set) => ({
         read: false,
       }
       const events = [stored, ...state.events].slice(0, MAX_EVENTS)
-      return { events, unreadCount: state.unreadCount + 1 }
+      return { events, unreadCount: events.filter((item) => !item.read).length }
     }),
   markAllRead: () =>
     set((state) => ({

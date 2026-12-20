@@ -31,8 +31,8 @@ export interface UserUpsertPayload {
   disabled: boolean
 }
 
-export async function listUsers() {
-  const response = await http.get<ApiEnvelope<UserSummary[]>>('/users')
+export async function listUsers(signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<UserSummary[]>>('/users', { signal })
   return unwrapApiEnvelope(response.data)
 }
 
@@ -53,5 +53,10 @@ export async function deleteUser(id: number) {
 
 export async function resetUserTwoFactor(id: number) {
   const response = await http.post<ApiEnvelope<UserSummary>>(`/users/${id}/2fa/reset`)
+  return unwrapApiEnvelope(response.data)
+}
+
+export async function revokeUserSessions(id: number) {
+  const response = await http.post<ApiEnvelope<UserSummary>>(`/users/${id}/revoke-sessions`)
   return unwrapApiEnvelope(response.data)
 }

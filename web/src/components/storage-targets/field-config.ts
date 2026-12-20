@@ -1,28 +1,29 @@
+import i18n from '../../i18n'
+import type { TFunction } from 'i18next'
 import type { StorageTargetFieldConfig, StorageTargetType } from '../../types/storage-targets'
 
 // ---------------------------------------------------------------------------
 // 内置类型的静态字段配置
 // ---------------------------------------------------------------------------
 
-const BUILTIN_FIELD_CONFIG: Record<string, StorageTargetFieldConfig[]> = {
-  local_disk: [
+const BUILTIN_FIELD_CONFIG: Record<string, (t: TFunction) => StorageTargetFieldConfig[]> = {
+  local_disk: (t) => [
     {
       key: 'basePath',
-      label: '基础目录',
+      label: t('storageFields.basePath'),
       type: 'input',
       required: true,
       placeholder: '/data/backups',
-      description: 'BackupX 将在该目录下创建和管理备份文件。',
+      description: t('storageFields.baseHint'),
     },
     {
       key: 'masterRelay',
-      label: '远程备份经 Master 中转',
+      label: t('storageFields.relay'),
       type: 'switch',
-      description:
-        '开启后，远程 Agent 会把产物流式传给 Master 并写入上述目录；关闭则沿用 Agent 本机目录。',
+      description: t('storageFields.relayHint'),
     },
   ],
-  s3: [
+  s3: (t) => [
     {
       key: 'endpoint',
       label: 'Endpoint',
@@ -30,7 +31,13 @@ const BUILTIN_FIELD_CONFIG: Record<string, StorageTargetFieldConfig[]> = {
       required: true,
       placeholder: 'https://s3.amazonaws.com',
     },
-    { key: 'region', label: '区域', type: 'input', required: true, placeholder: 'ap-east-1' },
+    {
+      key: 'region',
+      label: t('storageFields.region'),
+      type: 'input',
+      required: true,
+      placeholder: 'ap-east-1',
+    },
     { key: 'bucket', label: 'Bucket', type: 'input', required: true, placeholder: 'backupx-prod' },
     {
       key: 'accessKeyId',
@@ -49,38 +56,43 @@ const BUILTIN_FIELD_CONFIG: Record<string, StorageTargetFieldConfig[]> = {
     },
     {
       key: 'forcePathStyle',
-      label: '强制 Path Style',
+      label: t('storageFields.pathStyle'),
       type: 'switch',
-      description: 'MinIO 等兼容存储需要开启。',
+      description: t('storageFields.pathStyleHint'),
     },
     {
       key: 'minioCapacity',
-      label: '查询 MinIO 集群容量',
+      label: t('storageFields.metrics'),
       type: 'switch',
-      description: '使用 MinIO 监控接口查询整个集群的物理容量；普通 S3 存储无需开启。',
+      description: t('storageFields.metricsHint'),
     },
     {
       key: 'minioMetricsToken',
-      label: 'MinIO 监控 Token',
+      label: t('storageFields.token'),
       type: 'password',
       sensitive: true,
-      description:
-        '填写 mc admin prometheus generate 生成的 bearer_token；仅监控接口允许匿名访问时可留空。',
+      description: t('storageFields.tokenHint'),
     },
   ],
-  webdav: [
+  webdav: (t) => [
     {
       key: 'endpoint',
-      label: 'WebDAV 地址',
+      label: t('storageFields.webdav'),
       type: 'input',
       required: true,
       placeholder: 'https://dav.example.com/...',
     },
-    { key: 'username', label: '用户名', type: 'input', required: true },
-    { key: 'password', label: '密码', type: 'password', required: true, sensitive: true },
-    { key: 'basePath', label: '基础目录', type: 'input', placeholder: '/backupx' },
+    { key: 'username', label: t('auth.username'), type: 'input', required: true, sensitive: true },
+    {
+      key: 'password',
+      label: t('auth.password'),
+      type: 'password',
+      required: true,
+      sensitive: true,
+    },
+    { key: 'basePath', label: t('storageFields.basePath'), type: 'input', placeholder: '/backupx' },
   ],
-  google_drive: [
+  google_drive: (t) => [
     { key: 'clientId', label: 'Client ID', type: 'input', required: true, sensitive: true },
     {
       key: 'clientSecret',
@@ -89,10 +101,21 @@ const BUILTIN_FIELD_CONFIG: Record<string, StorageTargetFieldConfig[]> = {
       required: true,
       sensitive: true,
     },
-    { key: 'folderId', label: '目标文件夹 ID', type: 'input', placeholder: '留空则使用根目录' },
+    {
+      key: 'folderId',
+      label: t('storageFields.folder'),
+      type: 'input',
+      placeholder: t('storageFields.root'),
+    },
   ],
-  aliyun_oss: [
-    { key: 'region', label: '区域', type: 'input', required: true, placeholder: 'cn-hangzhou' },
+  aliyun_oss: (t) => [
+    {
+      key: 'region',
+      label: t('storageFields.region'),
+      type: 'input',
+      required: true,
+      placeholder: 'cn-hangzhou',
+    },
     { key: 'bucket', label: 'Bucket', type: 'input', required: true },
     { key: 'accessKeyId', label: 'AccessKey ID', type: 'input', required: true, sensitive: true },
     {
@@ -102,10 +125,16 @@ const BUILTIN_FIELD_CONFIG: Record<string, StorageTargetFieldConfig[]> = {
       required: true,
       sensitive: true,
     },
-    { key: 'internalNetwork', label: '使用内网', type: 'switch' },
+    { key: 'internalNetwork', label: t('storageFields.internal'), type: 'switch' },
   ],
-  tencent_cos: [
-    { key: 'region', label: '区域', type: 'input', required: true, placeholder: 'ap-guangzhou' },
+  tencent_cos: (t) => [
+    {
+      key: 'region',
+      label: t('storageFields.region'),
+      type: 'input',
+      required: true,
+      placeholder: 'ap-guangzhou',
+    },
     {
       key: 'bucket',
       label: 'Bucket',
@@ -122,8 +151,14 @@ const BUILTIN_FIELD_CONFIG: Record<string, StorageTargetFieldConfig[]> = {
       sensitive: true,
     },
   ],
-  qiniu_kodo: [
-    { key: 'region', label: '区域', type: 'input', required: true, placeholder: 'z0' },
+  qiniu_kodo: (t) => [
+    {
+      key: 'region',
+      label: t('storageFields.region'),
+      type: 'input',
+      required: true,
+      placeholder: 'z0',
+    },
     { key: 'bucket', label: 'Bucket', type: 'input', required: true },
     { key: 'accessKeyId', label: 'AccessKey', type: 'input', required: true, sensitive: true },
     {
@@ -134,19 +169,25 @@ const BUILTIN_FIELD_CONFIG: Record<string, StorageTargetFieldConfig[]> = {
       sensitive: true,
     },
   ],
-  ftp: [
+  ftp: (t) => [
     {
       key: 'host',
-      label: '主机地址',
+      label: t('storageFields.host'),
       type: 'input',
       required: true,
       placeholder: 'ftp.example.com',
     },
-    { key: 'port', label: '端口', type: 'input', placeholder: '21' },
-    { key: 'username', label: '用户名', type: 'input', required: true },
-    { key: 'password', label: '密码', type: 'password', required: true, sensitive: true },
-    { key: 'basePath', label: '基础目录', type: 'input', placeholder: '/backups' },
-    { key: 'useTLS', label: 'TLS (FTPS)', type: 'switch' },
+    { key: 'port', label: t('storageFields.port'), type: 'input', placeholder: '21' },
+    { key: 'username', label: t('auth.username'), type: 'input', required: true, sensitive: true },
+    {
+      key: 'password',
+      label: t('auth.password'),
+      type: 'password',
+      required: true,
+      sensitive: true,
+    },
+    { key: 'basePath', label: t('storageFields.basePath'), type: 'input', placeholder: '/backups' },
+    { key: 'useTLS', label: t('storageFields.tls'), type: 'switch' },
   ],
 }
 
@@ -156,8 +197,11 @@ export function isBuiltinType(type: StorageTargetType): boolean {
   return BUILTIN_TYPES.has(type)
 }
 
-export function getStorageTargetFieldConfigs(type: StorageTargetType): StorageTargetFieldConfig[] {
-  return BUILTIN_FIELD_CONFIG[type] ?? []
+export function getStorageTargetFieldConfigs(
+  type: StorageTargetType,
+  t: TFunction,
+): StorageTargetFieldConfig[] {
+  return isBuiltinType(type) ? BUILTIN_FIELD_CONFIG[type](t) : []
 }
 
 // ---------------------------------------------------------------------------
@@ -189,73 +233,79 @@ const EXCLUDED_BACKENDS = new Set([
 ])
 
 // 内置类型（带中文标签的定制化类型，优先展示）
-const BUILTIN_OPTIONS: TypeOption[] = [
-  { label: '本地磁盘', value: 'local_disk', group: '常用' },
-  { label: 'S3 兼容存储（AWS / MinIO / 阿里云 / 腾讯云等）', value: 's3', group: '常用' },
-  { label: '阿里云 OSS', value: 'aliyun_oss', group: '常用' },
-  { label: '腾讯云 COS', value: 'tencent_cos', group: '常用' },
-  { label: '七牛云 Kodo', value: 'qiniu_kodo', group: '常用' },
-  { label: 'Google Drive', value: 'google_drive', group: '常用' },
-  { label: 'WebDAV（Nextcloud / 坚果云等）', value: 'webdav', group: '常用' },
-  { label: 'FTP / FTPS', value: 'ftp', group: '常用' },
-]
+function builtinOptions(t: TFunction): TypeOption[] {
+  return [
+    { label: t('storage.typeLocalDisk'), value: 'local_disk', group: t('storageTypes.popular') },
+    { label: t('storageTypes.s3'), value: 's3', group: t('storageTypes.popular') },
+    { label: t('storageTypes.aliyun'), value: 'aliyun_oss', group: t('storageTypes.popular') },
+    { label: t('storageTypes.cos'), value: 'tencent_cos', group: t('storageTypes.popular') },
+    { label: t('storageTypes.kodo'), value: 'qiniu_kodo', group: t('storageTypes.popular') },
+    { label: 'Google Drive', value: 'google_drive', group: t('storageTypes.popular') },
+    { label: t('storageTypes.dav'), value: 'webdav', group: t('storageTypes.popular') },
+    { label: 'FTP / FTPS', value: 'ftp', group: t('storageTypes.popular') },
+  ]
+}
 
-// rclone 后端的中文标注（仅标注常见的，其余用原始描述）
-const RCLONE_LABELS: Record<string, { label: string; group: string }> = {
-  sftp: { label: 'SFTP（SSH 文件传输）', group: '文件传输' },
-  smb: { label: 'SMB / CIFS（Windows 共享）', group: '文件传输' },
-  azureblob: { label: 'Azure Blob 存储', group: '云存储' },
-  azurefiles: { label: 'Azure Files 存储', group: '云存储' },
-  'google cloud storage': { label: 'Google Cloud Storage（GCS）', group: '云存储' },
-  b2: { label: 'Backblaze B2', group: '云存储' },
-  swift: { label: 'OpenStack Swift', group: '云存储' },
-  dropbox: { label: 'Dropbox', group: '网盘' },
-  onedrive: { label: 'Microsoft OneDrive', group: '网盘' },
-  box: { label: 'Box', group: '网盘' },
-  pcloud: { label: 'pCloud', group: '网盘' },
-  mega: { label: 'MEGA', group: '网盘' },
-  'google photos': { label: 'Google Photos', group: '网盘' },
-  yandex: { label: 'Yandex Disk', group: '网盘' },
-  pikpak: { label: 'PikPak', group: '网盘' },
-  iclouddrive: { label: 'iCloud Drive', group: '网盘' },
-  jottacloud: { label: 'Jottacloud', group: '网盘' },
-  hidrive: { label: 'HiDrive', group: '网盘' },
-  protondrive: { label: 'Proton Drive', group: '网盘' },
-  mailru: { label: 'Mail.ru Cloud', group: '网盘' },
-  sugarsync: { label: 'SugarSync', group: '网盘' },
-  putio: { label: 'Put.io', group: '网盘' },
-  zoho: { label: 'Zoho WorkDrive', group: '网盘' },
-  internxt: { label: 'Internxt Drive', group: '网盘' },
-  seafile: { label: 'Seafile', group: '自建存储' },
-  storj: { label: 'Storj 去中心化存储', group: '云存储' },
-  hdfs: { label: 'Hadoop HDFS', group: '企业存储' },
-  oracleobjectstorage: { label: 'Oracle 对象存储', group: '云存储' },
-  qingstor: { label: '青云 QingStor', group: '云存储' },
-  sharefile: { label: 'Citrix ShareFile', group: '企业存储' },
-  filefabric: { label: 'Enterprise File Fabric', group: '企业存储' },
-  netstorage: { label: 'Akamai NetStorage', group: '企业存储' },
-  sia: { label: 'Sia 去中心化存储', group: '云存储' },
-  koofr: { label: 'Koofr / Digi Storage', group: '网盘' },
-  opendrive: { label: 'OpenDrive', group: '网盘' },
+// 常用后端提供本地化标注，其余沿用后端描述。
+function remoteLabels(t: TFunction): Record<string, { label: string; group: string }> {
+  return {
+    sftp: { label: t('storageTypes.sftp'), group: t('storageTypes.transfer') },
+    smb: { label: t('storageTypes.smb'), group: t('storageTypes.transfer') },
+    azureblob: { label: t('storageTypes.azureBlob'), group: t('storageTypes.cloud') },
+    azurefiles: { label: t('storageTypes.azureFiles'), group: t('storageTypes.cloud') },
+    'google cloud storage': { label: t('storageTypes.gcs'), group: t('storageTypes.cloud') },
+    b2: { label: 'Backblaze B2', group: t('storageTypes.cloud') },
+    swift: { label: 'OpenStack Swift', group: t('storageTypes.cloud') },
+    dropbox: { label: 'Dropbox', group: t('storageTypes.drives') },
+    onedrive: { label: 'Microsoft OneDrive', group: t('storageTypes.drives') },
+    box: { label: 'Box', group: t('storageTypes.drives') },
+    pcloud: { label: 'pCloud', group: t('storageTypes.drives') },
+    mega: { label: 'MEGA', group: t('storageTypes.drives') },
+    'google photos': { label: 'Google Photos', group: t('storageTypes.drives') },
+    yandex: { label: 'Yandex Disk', group: t('storageTypes.drives') },
+    pikpak: { label: 'PikPak', group: t('storageTypes.drives') },
+    iclouddrive: { label: 'iCloud Drive', group: t('storageTypes.drives') },
+    jottacloud: { label: 'Jottacloud', group: t('storageTypes.drives') },
+    hidrive: { label: 'HiDrive', group: t('storageTypes.drives') },
+    protondrive: { label: 'Proton Drive', group: t('storageTypes.drives') },
+    mailru: { label: 'Mail.ru Cloud', group: t('storageTypes.drives') },
+    sugarsync: { label: 'SugarSync', group: t('storageTypes.drives') },
+    putio: { label: 'Put.io', group: t('storageTypes.drives') },
+    zoho: { label: 'Zoho WorkDrive', group: t('storageTypes.drives') },
+    internxt: { label: 'Internxt Drive', group: t('storageTypes.drives') },
+    seafile: { label: 'Seafile', group: t('storageTypes.hosted') },
+    storj: { label: t('storageTypes.storj'), group: t('storageTypes.cloud') },
+    hdfs: { label: 'Hadoop HDFS', group: t('storageTypes.enterprise') },
+    oracleobjectstorage: { label: t('storageTypes.oracle'), group: t('storageTypes.cloud') },
+    qingstor: { label: t('storageTypes.qingstor'), group: t('storageTypes.cloud') },
+    sharefile: { label: 'Citrix ShareFile', group: t('storageTypes.enterprise') },
+    filefabric: { label: 'Enterprise File Fabric', group: t('storageTypes.enterprise') },
+    netstorage: { label: 'Akamai NetStorage', group: t('storageTypes.enterprise') },
+    sia: { label: t('storageTypes.sia'), group: t('storageTypes.cloud') },
+    koofr: { label: 'Koofr / Digi Storage', group: t('storageTypes.drives') },
+    opendrive: { label: 'OpenDrive', group: t('storageTypes.drives') },
+  }
 }
 
 /** 构建完整类型选项列表（内置 + rclone，去重+分类） */
 export function buildAllTypeOptions(
   rcloneBackends: { name: string; description: string }[],
+  t: TFunction,
 ): TypeOption[] {
-  const result = [...BUILTIN_OPTIONS]
-  const existingValues = new Set(BUILTIN_OPTIONS.map((o) => o.value))
+  const result = builtinOptions(t)
+  const labels = remoteLabels(t)
+  const existingValues = new Set(result.map((o) => o.value))
 
   for (const backend of rcloneBackends) {
     if (EXCLUDED_BACKENDS.has(backend.name) || existingValues.has(backend.name)) continue
     // 也排除和内置类型实际是同一后端的（如 rclone 的 s3, ftp, webdav 已被内置覆盖）
     existingValues.add(backend.name)
 
-    const meta = RCLONE_LABELS[backend.name]
+    const meta = labels[backend.name]
     result.push({
       label: meta?.label ?? `${backend.name} — ${backend.description}`,
       value: backend.name,
-      group: meta?.group ?? '其他',
+      group: meta?.group ?? t('storageTypes.other'),
     })
   }
 
@@ -267,13 +317,9 @@ export function buildAllTypeOptions(
 // ---------------------------------------------------------------------------
 
 const TYPE_LABELS: Record<string, string> = {
-  local_disk: '本地磁盘',
   google_drive: 'Google Drive',
   s3: 'S3 Compatible',
   webdav: 'WebDAV',
-  aliyun_oss: '阿里云 OSS',
-  tencent_cos: '腾讯云 COS',
-  qiniu_kodo: '七牛云 Kodo',
   ftp: 'FTP',
   sftp: 'SFTP',
   smb: 'SMB',
@@ -288,6 +334,17 @@ const TYPE_LABELS: Record<string, string> = {
   pikpak: 'PikPak',
 }
 
-export function getStorageTargetTypeLabel(type: StorageTargetType): string {
-  return TYPE_LABELS[type] || type.toUpperCase()
+export function getStorageTargetTypeLabel(type: StorageTargetType, t: TFunction = i18n.t): string {
+  switch (type) {
+    case 'local_disk':
+      return t('storage.typeLocalDisk')
+    case 'aliyun_oss':
+      return t('storageTypes.aliyun')
+    case 'tencent_cos':
+      return t('storageTypes.cos')
+    case 'qiniu_kodo':
+      return t('storageTypes.kodo')
+    default:
+      return typeof TYPE_LABELS[type] === 'string' ? TYPE_LABELS[type] : type.toUpperCase()
+  }
 }

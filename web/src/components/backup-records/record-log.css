@@ -1,0 +1,45 @@
+.bx-upload-progress {
+  background: var(--color-fill-1);
+  border: 1px solid var(--bx-line);
+  border-radius: 4px;
+  padding: 10px 12px;
+  margin-top: 8px;
+}
+.bx-upload-progress strong {
+  font-weight: 500;
+}
+.bx-upload-progress .bx-panel-heading {
+  padding: 0;
+}
+.bx-record-log .bx-log-search {
+  margin: 12px 0;
+}
+.bx-log-search .arco-input-group-wrapper,
+.bx-log-search .arco-input-inner-wrapper {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.bx-record-log .bx-log-tools {
+  padding: 8px 10px;
+  background: var(--color-fill-1);
+  border: 1px solid var(--bx-line);
+  border-radius: 4px 4px 0 0;
+  border-bottom: 0;
+}
+.bx-record-log .log-viewer {
+  border-radius: 0 0 4px 4px;
+  margin: 0 0 8px;
+  max-height: min(45vh, 420px);
+  min-height: 76px;
+  font-size: 13px;
+  line-height: 1.75;
+  color: #253956;
+  border-color: var(--bx-line);
+  overscroll-behavior: contain;
+}
+@media (max-width: 440px) {
+  .bx-log-search .arco-input-group-wrapper,
+  .bx-log-search .arco-input-inner-wrapper {
+    flex-basis: 100%;
+  }
+}

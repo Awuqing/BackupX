@@ -1,7 +1,7 @@
+import type { TFunction } from 'i18next'
 import type { BackupCompression, BackupTaskStatus, BackupTaskType } from '../../types/backup-tasks'
 
-export const backupTaskTypeOptions = [
-  { label: '文件目录', value: 'file' },
+const databaseOptions = [
   { label: 'MySQL', value: 'mysql' },
   { label: 'SQLite', value: 'sqlite' },
   { label: 'PostgreSQL', value: 'postgresql' },
@@ -10,43 +10,33 @@ export const backupTaskTypeOptions = [
   { label: 'SQL Server (VDI)', value: 'sqlserver' },
 ] as const
 
-export const backupCompressionOptions = [
-  { label: 'Gzip 压缩', value: 'gzip' },
-  { label: 'Zstd 压缩（更快/更小）', value: 'zstd' },
-  { label: '不压缩', value: 'none' },
-] as const
-
-export function getBackupTaskTypeLabel(type: BackupTaskType) {
-  switch (type) {
-    case 'file':
-      return '文件目录'
-    case 'mysql':
-      return 'MySQL'
-    case 'sqlite':
-      return 'SQLite'
-    case 'postgresql':
-      return 'PostgreSQL'
-    case 'saphana':
-      return 'SAP HANA'
-    case 'mongodb':
-      return 'MongoDB'
-    case 'sqlserver':
-      return 'SQL Server (VDI)'
-    default:
-      return type
-  }
+export function backupTaskTypeOptions(t: TFunction) {
+  return [{ label: t('backup.typeFile'), value: 'file' as const }, ...databaseOptions]
 }
 
-export function getBackupTaskStatusLabel(status: BackupTaskStatus) {
+export function backupCompressionOptions(t: TFunction) {
+  return (['gzip', 'zstd', 'none'] as const).map((value) => ({
+    label: getCompressionLabel(value, t),
+    value,
+  }))
+}
+
+export function getBackupTaskTypeLabel(type: string, t: TFunction) {
+  return type === 'file'
+    ? t('backup.typeFile')
+    : (databaseOptions.find((item) => item.value === type)?.label ?? type)
+}
+
+export function getBackupTaskStatusLabel(status: BackupTaskStatus, t: TFunction) {
   switch (status) {
     case 'idle':
-      return '空闲'
+      return t('backup.idle')
     case 'running':
-      return '执行中'
+      return t('records.statusRunning')
     case 'success':
-      return '成功'
+      return t('records.statusSuccess')
     case 'failed':
-      return '失败'
+      return t('records.statusFailed')
     default:
       return status
   }
@@ -100,32 +90,37 @@ export function getDefaultPort(type: BackupTaskType) {
   }
 }
 
-export function getCompressionLabel(compression: BackupCompression) {
+export function getCompressionLabel(compression: BackupCompression, t: TFunction) {
   switch (compression) {
     case 'gzip':
       return 'Gzip'
     case 'zstd':
       return 'Zstd'
     default:
-      return '无'
+      return t('backup.noCompression')
   }
 }
 
 /** SAP HANA 备份级别选项 */
-export const sapHanaBackupLevelOptions = [
-  { label: '完整备份 (Full)', value: 'full' },
-  { label: '增量备份 (Incremental)', value: 'incremental' },
-  { label: '差异备份 (Differential)', value: 'differential' },
-] as const
+export function sapHanaBackupLevelOptions(t: TFunction) {
+  return [
+    { label: t('taskForm.hanaFull'), value: 'full' },
+    { label: t('taskForm.hanaIncremental'), value: 'incremental' },
+    { label: t('taskForm.hanaDifferential'), value: 'differential' },
+  ]
+}
 
 /** SAP HANA 备份类型选项 */
-export const sapHanaBackupTypeOptions = [
-  { label: '数据备份 (Data)', value: 'data' },
-  { label: '日志备份 (Log)', value: 'log' },
-] as const
+export function sapHanaBackupTypeOptions(t: TFunction) {
+  return [
+    { label: t('taskForm.hanaData'), value: 'data' },
+    { label: t('taskForm.hanaLog'), value: 'log' },
+  ]
+}
 
 /** SAP HANA 扩展配置默认值 */
 export interface SapHanaExtraConfig {
+  viaSystemDB?: boolean
   backupType?: 'data' | 'log'
   backupLevel?: 'full' | 'incremental' | 'differential'
   backupChannels?: number

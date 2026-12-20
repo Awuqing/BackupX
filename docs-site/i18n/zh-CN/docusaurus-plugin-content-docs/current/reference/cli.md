@@ -1,7 +1,7 @@
 ---
 sidebar_position: 2
 title: CLI 参考
-description: backupx 子命令 — server / agent / backint / reset-password。
+description: backupx 子命令 — server / agent / backint / archive-conflicts / otp-channels / reset-password。
 ---
 
 # CLI 参考
@@ -63,18 +63,49 @@ backupx backint -f <function> -i <input> -o <output> -p <params>
 
 `-p` 参数文件必须定义 `STORAGE_TYPE`，并提供 `STORAGE_CONFIG_JSON` 或 `STORAGE_CONFIG`。可选项包括 `PARALLEL_FACTOR`、`COMPRESS`、`LOG_FILE`、`CATALOG_DB` 和 `KEY_PREFIX`。
 
-## `backupx reset-password`
+## `backupx archive-conflicts`
 
-直接在 SQLite 中重置管理员密码，无需重启服务。
+使用新版程序，将配置中的数据库路径指向受保护的 v2.6.0 或当前版本快照。命令以只读方式打开已有数据库，不执行迁移。
 
 ```bash
-backupx reset-password --username admin --password 'newpass123' [--config /path/to/config.yaml]
+backupx archive-conflicts --config /etc/backupx/config.yaml --check
+```
+
+报告列出存储目标和备份编号，并区分直写和副本。命令不下载文件，也不输出对象路径。指定 `--check` 后，发现冲突或检查出错都会返回非零退出码。省略该参数时，检查顺利结束就返回零，即使有冲突。删除对象前请按[升级核对清单](../operations/upgrade-recovery)逐项确认。
+
+## `backupx otp-channels`
+
+用**新版**二进制和 Master 配置检查已有数据库。首次升级前也能运行只读检查。命令按验证方式统计启用账号数，列出邮件和 Webhook 的渠道 ID、名称、启用状态和登录投递绑定情况，不发送验证码。
+
+```bash
+backupx otp-channels --config /etc/backupx/config.yaml --check
+```
+
+不加 `--check` 时，缺少绑定会显示警告。加上后，如有启用账号依赖未指定的投递渠道，命令会返回非零状态。检查只覆盖绑定关系，实际收件仍需单独验证。升级前请确认管理员有其他可用登录方式。
+
+新版 Master 首次启动并完成表结构升级后，具备服务器权限的管理员也可离线指定已有的启用渠道。先停止 Master，将示例 ID 换成目标渠道 ID，从受保护的文件读取一行接收地址。邮件填写 `主机:端口`，IPv6 主机加方括号。短信填写可信网关的完整 HTTPS 地址，注意保护其中可能包含的凭据。
+
+```bash
+backupx otp-channels --config /etc/backupx/config.yaml \
+  --assign 7 --endpoint-stdin < /run/secrets/backupx-otp-endpoint
+```
+
+如需替换同类绑定，追加 `--previous-id` 和当前渠道 ID。输入地址必须与已保存配置一致。命令会同时写入新绑定和 CLI 审计记录。再次运行检查，重启 Master，验证登录成功后再关闭备用会话。
+
+## `backupx reset-password`
+
+使用与实例配套的 Master 程序和配置重置本地账号密码。示例从密钥管理工具提供的受保护文件读取一行密码，请按实际路径替换。命令仅打开已有数据库，不启动服务或执行迁移。
+
+```bash
+backupx reset-password --username admin --password-stdin \
+  --config /etc/backupx/config.yaml < /run/secrets/backupx-new-password
 ```
 
 | 参数 | 说明 |
 |------|------|
 | `--username` | 目标用户名（默认 `admin`） |
-| `--password` | 新密码（最少 8 字符，必填） |
+| `--password-stdin` | 从标准输入读取一行密码，移除末尾的 LF 或 CRLF。 |
+| `--password` | 兼容原有参数，进程列表或命令历史可能暴露其值。 |
 | `--config` | 配置文件路径（用于定位数据库文件） |
 
-该命令应在可访问配置中 SQLite 路径的 Master 主机执行。不要把新密码直接写入长期保留的 shell 历史。
+两种密码输入方式任选一种。新密码至少 8 个字符，不能全为空白，UTF-8 编码最长 72 字节。重置会结束该账号原有登录并清除可信设备授权，保留角色、启停状态、MFA 配置和独立 API Key。完成后请用新密码重新登录。

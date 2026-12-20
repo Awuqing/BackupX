@@ -12,7 +12,7 @@
     <a href="https://github.com/Awuqing/BackupX/releases"><img src="https://img.shields.io/github/v/release/Awuqing/BackupX?style=flat-square&color=brightgreen" alt="Release"></a>
     <a href="https://github.com/Awuqing/BackupX/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Awuqing/BackupX/ci.yml?branch=main&style=flat-square" alt="CI"></a>
     <a href="https://github.com/Awuqing/BackupX/actions/workflows/docs.yml"><img src="https://img.shields.io/github/actions/workflow/status/Awuqing/BackupX/docs.yml?branch=main&style=flat-square&label=docs" alt="Docs"></a>
-    <img src="https://img.shields.io/badge/Go-1.25+-00ADD8?style=flat-square&logo=go" alt="Go">
+    <img src="https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat-square&logo=go" alt="Go">
     <img src="https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react" alt="React">
     <img src="https://img.shields.io/badge/SQLite-embedded-003B57?style=flat-square&logo=sqlite" alt="SQLite">
     <a href="LICENSE"><img src="https://img.shields.io/github/license/Awuqing/BackupX?style=flat-square" alt="License"></a>
@@ -26,34 +26,46 @@
 
 ---
 
+以下截图使用演示数据，点击图片可查看原图。
+
 <table>
 <tr>
-<td width="50%"><img src="screenshots/dashboard.png" alt="BackupX 仪表盘，展示 30 天备份趋势、存储分布和任务健康度"><br><sub><strong>仪表盘</strong> — 30 天成功/失败趋势、存储分布、任务规模与集群健康度。</sub></td>
-<td width="50%"><img src="screenshots/backup-tasks.png" alt="BackupX 备份任务列表，展示调度、存储目标、保留策略、标签、RPO 和验证状态"><br><sub><strong>备份任务</strong> — 调度、双目标策略、保留规则、标签、RPO 与定时验证。</sub></td>
+<td width="50%"><a href="screenshots/console/dashboard.png"><img src="screenshots/console/dashboard.png" alt="BackupX 仪表盘"></a><br><sub><strong>仪表盘</strong> · 按日查找失败备份，查看超过 RPO 的任务和下一次调度。</sub></td>
+<td width="50%"><a href="screenshots/console/backup-tasks.png"><img src="screenshots/console/backup-tasks.png" alt="BackupX 备份任务"></a><br><sub><strong>备份任务</strong> · 检查多目标存储、保留规则、维护窗口与下次验证时间。</sub></td>
 </tr>
 <tr>
-<td><img src="screenshots/storage-targets.png" alt="BackupX 存储目标，展示连接状态、容量使用和冗余角色"><br><sub><strong>存储目标</strong> — 连接状态、实时容量、收藏及冗余角色一目了然。</sub></td>
-<td><img src="screenshots/backup-records.png" alt="BackupX 备份历史，展示成功失败状态、校验和、存储位置及保留锁"><br><sub><strong>备份记录</strong> — 成功/失败状态、校验和、落盘位置、执行日志与保留锁定。</sub></td>
+<td><a href="screenshots/console/storage-targets.png"><img src="screenshots/console/storage-targets.png" alt="BackupX 存储目标"></a><br><sub><strong>存储目标</strong> · 区分实际磁盘容量与备份配额，查看连接状态和副本记录。</sub></td>
+<td><a href="screenshots/console/backup-records.png"><img src="screenshots/console/backup-records.png" alt="BackupX 备份记录"></a><br><sub><strong>备份记录</strong> · 按执行节点、时间、存储和保留锁筛选，打开记录查看文件、日志和恢复选项。</sub></td>
 </tr>
 </table>
+
+[登录页](screenshots/console/login.png) · [合规报表](screenshots/console/reports.png) · [手机概览](screenshots/console/mobile-dashboard.png) · [任务筛选](screenshots/console/mobile-tasks.png) · [勾选文件](screenshots/console/mobile-contents.png) · [确认恢复](screenshots/console/mobile-restore.png) · [副本恢复](screenshots/console/mobile-replica.png) · [维护窗口](screenshots/console/mobile-windows.png) · [保护策略](screenshots/console/mobile-policy.png)
 
 ## 功能亮点
 
 | 能力 | 说明 |
 |------|------|
-| **备份类型** | 文件/目录（多源路径）、MySQL、PostgreSQL、SQLite、SQL Server（VDI，需 Linux/Windows 原生组件）、SAP HANA（完整/增量/差异/日志备份 + 并行通道 + 失败重试） |
+| **备份类型** | 文件/目录（多源路径）、MySQL、PostgreSQL、MongoDB、SQLite、SQL Server（VDI，需 Linux/Windows 原生组件）、SAP HANA（hdbsql 或 Backint） |
 | **SAP HANA Backint 代理** | 内置 SAP HANA Backint 协议代理，HANA 原生备份接口可直接把数据路由到 BackupX 支持的任意存储后端 |
 | **70+ 存储后端** | 内置阿里云 OSS / 腾讯云 COS / 七牛云 / S3 / Google Drive / WebDAV / FTP + 通过 rclone 集成 SFTP、Azure Blob、Dropbox、OneDrive 等 70+ 后端 |
-| **自动调度** | Cron 定时 + 可视化编辑器 + 自动保留策略（按天数/份数清理，自动回收空目录） |
+| **自动调度** | Cron 编辑器预览未来 5 次触发，标出维护窗口外的计划。按天数、份数与周期保留历史，支持清理预览和保留锁。 |
+| **任务管理** | 按节点、存储与标签筛选。批量导入前可预检依赖关系，批量执行后可逐项追踪记录。 |
+| **恢复与验证** | 在文件清单中勾选路径并恢复到其他目录。深度验证会隔离恢复文件或检查 SQLite 快照完整性。 |
+| **运行报告** | 从 7、14 或 30 天趋势进入当日记录。按 RPO 风险与最新备份的验证结果筛选报表并导出 CSV。 |
 | **多节点集群** | Master-Agent 模式，基于 Agent 主动出站的 HTTP 轮询跨服务器管理备份，支持代理、私有 CA 与 SSH 堡垒机，无需反向连通性 |
 | **安全** | JWT + bcrypt + AES-256-GCM 加密配置 + 可选备份文件加密 + 完整审计日志 |
-| **通知** | 邮件 / Webhook / Telegram，备份成功或失败时自动推送 |
+| **通知** | 按事件订阅邮件、Webhook 或 Telegram 告警，单独指定登录验证码投递渠道。 |
 | **可观测性** | Prometheus `/metrics` 端点 + `/health` + `/ready` 探针 + SLA 违约监控 |
-| **审计外输** | HMAC-SHA256 签名 Webhook，对接 SIEM / WORM 存储满足 SOC2 / GDPR 合规 |
+| **审计推送** | 管理员可配置带签名的 Webhook，将新事件转发到可信接收端，接收地址和密钥加密保存。 |
 | **流控** | 节点级带宽限速 + 节点级并发控制，大小节点分别配置，避免小内存 Agent 被挤爆 |
 | **部署** | 单二进制 + 内嵌 SQLite，无需外部控制面数据库（数据库备份工具需安装在任务执行主机） |
 
 ## 快速开始
+
+> [!IMPORTANT]
+> **已有实例升级前**，请先备份完整数据目录、配置和加密密钥。使用邮件或短信验证码的实例需确保至少一名管理员有其他登录方式。请用新版 `backupx otp-channels --check` 检查受保护的数据库副本，升级后在「通知配置 → 登录投递」指定渠道并测试登录。[升级与恢复](docs-site/i18n/zh-CN/docusaurus-plugin-content-docs/current/operations/upgrade-recovery.md)包含离线指定步骤的链接。
+>
+> 升级后请重新保存旧数据库任务模板。如已启用审计推送，请核对接收方，重新填写地址和签名密钥并保存，以加密旧配置。妥善保管历史快照。详见[安全说明](docs-site/i18n/zh-CN/docusaurus-plugin-content-docs/current/operations/security.md)。
 
 Docker Compose（推荐）：
 

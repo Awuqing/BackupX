@@ -17,6 +17,7 @@ export {
   IconFolderAdd,
   IconHistory,
   IconInfoCircle,
+  IconLanguage,
   IconList,
   IconLock,
   IconMenuFold,
@@ -30,8 +31,10 @@ export {
   IconSave,
   IconSearch,
   IconSettings,
+  IconStar,
   IconStarFill,
   IconStorage,
+  IconUpload,
   IconUser,
 } from '@arco-design/web-react/icon'
 

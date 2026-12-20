@@ -8,6 +8,7 @@ import (
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
+	"backupx/server/internal/repository"
 )
 
 // nodeRepoStub 返回预设节点切片；仅关注 List/FindByID。
@@ -29,8 +30,17 @@ func (s *nodeRepoStub) FindByToken(context.Context, string) (*model.Node, error)
 func (s *nodeRepoStub) FindLocal(context.Context) (*model.Node, error)           { return nil, nil }
 func (s *nodeRepoStub) Create(context.Context, *model.Node) error                { return nil }
 func (s *nodeRepoStub) BatchCreate(context.Context, []*model.Node) error         { return nil }
-func (s *nodeRepoStub) Update(context.Context, *model.Node) error                { return nil }
-func (s *nodeRepoStub) Delete(context.Context, uint) error                       { return nil }
+func (s *nodeRepoStub) UpdateSettings(context.Context, *model.Node) error        { return nil }
+func (s *nodeRepoStub) UpdateHeartbeat(context.Context, *model.Node) error       { return nil }
+func (s *nodeRepoStub) RotateToken(context.Context, uint, string, string, time.Time) (bool, error) {
+	return true, nil
+}
+func (s *nodeRepoStub) References(context.Context, uint) (*repository.NodeReferences, error) {
+	return nil, nil
+}
+func (s *nodeRepoStub) DeleteIfUnused(context.Context, uint, string) (bool, error) {
+	return false, nil
+}
 func (s *nodeRepoStub) MarkStaleOffline(context.Context, time.Time) (int64, error) {
 	return 0, nil
 }
@@ -44,7 +54,7 @@ func TestSelectPoolNode_PicksLeastLoaded(t *testing.T) {
 	}
 	svc := &BackupExecutionService{
 		nodeRepo: &nodeRepoStub{nodes: nodes},
-		records:  nil, // 触发 countRunningOnNode 返回 0，节点并列时按 ID 升序
+		records:  nil, // 节点负载并列时按 ID 升序
 	}
 	chosen, err := svc.selectPoolNode(context.Background(), "db")
 	if err != nil {
@@ -52,6 +62,24 @@ func TestSelectPoolNode_PicksLeastLoaded(t *testing.T) {
 	}
 	if chosen == nil || chosen.ID != 1 {
 		t.Fatalf("expected node-a (ID=1), got %#v", chosen)
+	}
+}
+
+func TestSelectPoolNodeIncludesImplicitMasterLoad(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, _, records, _, _ := newExecutionTestServices(t)
+	svc.nodeRepo = &nodeRepoStub{nodes: []model.Node{
+		{ID: 1, IsLocal: true, Status: model.NodeStatusOnline, Labels: "db"},
+		{ID: 2, Status: model.NodeStatusOnline, Labels: "db"},
+	}}
+	for nodeID, status := range map[uint]string{0: "running", 2: "success"} {
+		if err := records.Create(ctx, &model.BackupRecord{NodeID: nodeID, TaskID: 1, StorageTargetID: 1, Status: status}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chosen, err := svc.selectPoolNode(ctx, "db")
+	if err != nil || chosen == nil || chosen.ID != 2 {
+		t.Fatalf("expected idle remote node, got %+v, %v", chosen, err)
 	}
 }
 

@@ -25,6 +25,7 @@ type VerificationRecordRepository interface {
 	Update(ctx context.Context, item *model.VerificationRecord) error
 	Delete(ctx context.Context, id uint) error
 	FindByID(ctx context.Context, id uint) (*model.VerificationRecord, error)
+	CountByStatus(ctx context.Context, options VerificationRecordListOptions) (map[string]int64, error)
 	List(ctx context.Context, options VerificationRecordListOptions) ([]model.VerificationRecord, error)
 	FindLatestByTask(ctx context.Context, taskID uint) (*model.VerificationRecord, error)
 	Count(ctx context.Context) (int64, error)
@@ -43,7 +44,7 @@ func (r *GormVerificationRecordRepository) Create(ctx context.Context, item *mod
 }
 
 func (r *GormVerificationRecordRepository) Update(ctx context.Context, item *model.VerificationRecord) error {
-	return r.db.WithContext(ctx).Save(item).Error
+	return updateOperationResult(r.db.WithContext(ctx), item.ID, item, "Summary", "LogContent")
 }
 
 func (r *GormVerificationRecordRepository) Delete(ctx context.Context, id uint) error {
@@ -64,27 +65,22 @@ func (r *GormVerificationRecordRepository) FindByID(ctx context.Context, id uint
 	return &item, nil
 }
 
+func (r *GormVerificationRecordRepository) filteredRecords(ctx context.Context, options VerificationRecordListOptions) *gorm.DB {
+	query := r.db.WithContext(ctx).Model(&model.VerificationRecord{})
+
+	return filterOperationRecords(query, options.TaskID, options.BackupRecordID, options.Status, options.DateFrom, options.DateTo)
+}
+
+func (r *GormVerificationRecordRepository) CountByStatus(ctx context.Context, options VerificationRecordListOptions) (map[string]int64, error) {
+	return countRecordStatuses(r.filteredRecords(ctx, options))
+}
+
 func (r *GormVerificationRecordRepository) List(ctx context.Context, options VerificationRecordListOptions) ([]model.VerificationRecord, error) {
-	query := r.db.WithContext(ctx).
-		Model(&model.VerificationRecord{}).
-		Preload("Task").
-		Preload("BackupRecord").
-		Order("started_at desc")
-	if options.TaskID != nil {
-		query = query.Where("task_id = ?", *options.TaskID)
-	}
-	if options.BackupRecordID != nil {
-		query = query.Where("backup_record_id = ?", *options.BackupRecordID)
-	}
-	if options.Status != "" {
-		query = query.Where("status = ?", options.Status)
-	}
-	if options.DateFrom != nil {
-		query = query.Where("started_at >= ?", options.DateFrom.UTC())
-	}
-	if options.DateTo != nil {
-		query = query.Where("started_at <= ?", options.DateTo.UTC())
-	}
+	query := r.filteredRecords(ctx, options).
+		Omit("LogContent").
+		Preload("Task", selectRecordName).
+		Preload("BackupRecord", selectBackupFile).
+		Order("started_at desc, id desc")
 	if options.Limit > 0 {
 		query = query.Limit(options.Limit)
 	}

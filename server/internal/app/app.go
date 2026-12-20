@@ -78,16 +78,16 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	storageRegistry := storageRclone.NewDefaultRegistry()
 	storageTargetService := service.NewStorageTargetService(storageTargetRepo, oauthSessionRepo, storageRegistry, configCipher)
 	storageTargetService.SetBackgroundRunner(background)
-	storageTargetService.SetBackupTaskRepository(backupTaskRepo)
 	storageTargetService.SetBackupRecordRepository(backupRecordRepo)
 	backupTaskService := service.NewBackupTaskService(backupTaskRepo, storageTargetRepo, configCipher)
-	backupTaskService.SetRecordsAndStorage(backupRecordRepo, storageRegistry)
 	// nodeRepo 在下方 Cluster 节点管理区块才实例化，这里延后注入
 	backupRunnerRegistry := backup.NewDefaultRegistry()
 	logHub := backup.NewLogHub()
 	retentionService := backupretention.NewService(backupRecordRepo, configCipher.Key())
 	notifyRegistry := notify.NewRegistry(notify.NewEmailNotifier(), notify.NewWebhookNotifier(), notify.NewTelegramNotifier())
 	notificationService := service.NewNotificationService(notificationRepo, notifyRegistry, configCipher)
+	eventBroadcaster := service.NewEventBroadcaster()
+	notificationService.SetBroadcaster(eventBroadcaster)
 	authService.SetNotificationService(notificationService)
 	// 初始化 rclone 传输配置（重试 + 带宽限制）
 	rcloneCtx := storageRclone.ConfiguredContext(ctx, storageRclone.TransferConfig{
@@ -98,6 +98,9 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 
 	backupExecutionService := service.NewBackupExecutionService(backupTaskRepo, backupRecordRepo, storageTargetRepo, storageRegistry, backupRunnerRegistry, logHub, retentionService, configCipher, notificationService, cfg.Backup.TempDir, cfg.Backup.MaxConcurrent, cfg.Backup.Retries, cfg.Backup.BandwidthLimit)
 	backupExecutionService.SetBackgroundRunner(background)
+	backupTaskService.SetExecutionService(backupExecutionService)
+	backupExecutionService.SetLogger(appLogger)
+	backupExecutionService.SetBroadcaster(eventBroadcaster)
 	schedulerService := scheduler.NewService(backupTaskRepo, backupExecutionService, appLogger)
 	backupTaskService.SetScheduler(schedulerService)
 	// 审计日志注入延迟到 auditService 创建后（见下方）
@@ -107,8 +110,8 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	restoreLogHub := backup.NewLogHub()
 	dashboardService := service.NewDashboardService(backupTaskRepo, backupRecordRepo, storageTargetRepo)
 	dashboardService.SetBackgroundRunner(background)
-	reportService := service.NewReportService(backupTaskRepo, backupRecordRepo)
-	settingsService := service.NewSettingsService(systemConfigRepo)
+	reportService := service.NewReportService(backupTaskRepo)
+	settingsService := service.NewSettingsService(systemConfigRepo, configCipher)
 
 	// Audit
 	auditLogRepo := repository.NewAuditLogRepository(db)
@@ -118,7 +121,9 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	authService.SetAuditService(auditService)
 	schedulerService.SetAuditRecorder(auditService)
 	// 审计日志外输：启动时用当前 settings 初始化 webhook，后续前端修改立即生效
-	settingsService.SetAuditWebhookConfigurer(ctx, auditService)
+	if err := settingsService.SetAuditWebhookConfigurer(ctx, auditService); err != nil {
+		appLogger.Warn("failed to load audit webhook settings", zap.Error(err))
+	}
 	// 审计日志保留期清理：每 6h 读取 audit_retention_days 设置并清理超期日志（0/缺省=永久保留）
 	auditService.StartRetentionMonitor(ctx, systemConfigRepo, 6*time.Hour)
 
@@ -131,7 +136,6 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	schedulerService.SetNodeRepository(nodeRepo)
 	nodeService := service.NewNodeService(nodeRepo, version)
 	nodeService.SetBackgroundRunner(background)
-	nodeService.SetTaskRepository(backupTaskRepo)
 	if err := nodeService.EnsureLocalNode(ctx); err != nil {
 		appLogger.Warn("failed to ensure local node", zap.Error(err))
 	}
@@ -145,7 +149,8 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	agentService.SetLogger(appLogger)
 	agentService.SetBackgroundRunner(background)
 	agentService.SetRestoreRepository(restoreRecordRepo)
-	agentService.StartCommandTimeoutMonitor(ctx, 30*time.Second, 10*time.Minute)
+	agentService.SetBroadcaster(eventBroadcaster)
+	agentService.SetBackupLogHub(logHub)
 
 	// 一键部署：install token service + 后台 GC
 	installTokenRepo := repository.NewAgentInstallTokenRepository(db)
@@ -161,9 +166,11 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	databaseDiscoveryService.SetClusterDependencies(nodeRepo, agentService)
 
 	// 恢复服务：集群感知（本地/远程路由），依赖 agentService 入队
+	replicationRecordRepo := repository.NewReplicationRecordRepository(db)
 	restoreService := service.NewRestoreService(
 		restoreRecordRepo,
 		backupRecordRepo,
+		replicationRecordRepo,
 		backupTaskRepo,
 		storageTargetRepo,
 		nodeRepo,
@@ -193,6 +200,7 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 		cfg.Backup.MaxConcurrent,
 	)
 	verificationService.SetBackgroundRunner(background)
+	verificationService.SetBroadcaster(eventBroadcaster)
 	// 验证失败通知：通过 NotificationService 的事件总线派发 verify_failed
 	verificationService.SetNotifier(service.NewVerificationEventNotifier(notificationService))
 	// 恢复完成/失败事件派发（restore_success / restore_failed）
@@ -211,7 +219,6 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	storageTargetService.StartHealthMonitor(ctx, notificationService, 5*time.Minute)
 
 	// 备份复制服务（3-2-1 规则核心）
-	replicationRecordRepo := repository.NewReplicationRecordRepository(db)
 	replicationService := service.NewReplicationService(
 		replicationRecordRepo, backupRecordRepo, storageTargetRepo,
 		nodeRepo, storageRegistry, configCipher,
@@ -219,10 +226,12 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	)
 	replicationService.SetLogger(appLogger)
 	replicationService.SetBackgroundRunner(background)
+	replicationService.SetBroadcaster(eventBroadcaster)
 	replicationService.SetEventDispatcher(notificationService)
 	backupExecutionService.SetReplicationTrigger(replicationService)
 	// 备份成功后触发下游依赖任务（任务依赖链工作流）
 	backupExecutionService.SetDependentsResolver(backupTaskService)
+	agentService.SetBackupSuccessHandler(backupExecutionService.AfterBackupSuccess)
 
 	// 任务模板（批量创建）
 	taskTemplateRepo := repository.NewTaskTemplateRepository(db)
@@ -233,11 +242,6 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 
 	// 全局搜索（跨任务/存储/节点/最近记录）
 	searchService := service.NewSearchService(backupTaskRepo, backupRecordRepo, storageTargetRepo, nodeRepo)
-
-	// 实时事件广播器（SSE 推送给前端 Dashboard）
-	// 注入 notification 后，每次 DispatchEvent 同时 broadcast 到所有 SSE 订阅者
-	eventBroadcaster := service.NewEventBroadcaster()
-	notificationService.SetBroadcaster(eventBroadcaster)
 
 	// 集群版本监控：每 30 分钟扫描，节点 24 小时内只告警一次
 	clusterVersionMonitor := service.NewClusterVersionMonitor(nodeRepo, version)
@@ -256,6 +260,8 @@ func New(ctx context.Context, cfg config.Config, version string) (*Application, 
 	restoreService.SetMetrics(appMetrics)
 	verificationService.SetMetrics(appMetrics)
 	replicationService.SetMetrics(appMetrics)
+	agentService.SetRestoreCompletionHandler(restoreService.FinishAgentRestore)
+	agentService.StartCommandTimeoutMonitor(ctx, 30*time.Second, 10*time.Minute)
 	metricsCollector := metrics.NewCollector(
 		appMetrics,
 		metrics.NewRepoSource(storageTargetRepo, backupRecordRepo, nodeRepo, backupTaskRepo, agentCmdRepo),

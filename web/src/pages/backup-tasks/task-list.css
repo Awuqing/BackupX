@@ -1,0 +1,44 @@
+.bx-task-short,
+.bx-task-filter-toggle {
+  display: none;
+}
+
+.bx-task-refinements {
+  display: contents;
+}
+
+@media (max-width: 1120px) {
+  .bx-task-page-check {
+    display: flex;
+    box-sizing: border-box;
+    padding-inline-end: 6px;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .bx-task-long {
+    display: none;
+  }
+
+  .bx-task-short {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .bx-task-filters .bx-search-field {
+    display: flex;
+    gap: 8px;
+  }
+
+  .bx-task-filter-toggle {
+    display: block;
+    flex: none;
+  }
+
+  .bx-task-refinements[data-expanded='false'] {
+    display: none;
+  }
+}

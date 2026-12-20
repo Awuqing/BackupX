@@ -2,8 +2,11 @@ package service
 
 import (
 	"context"
+	"maps"
 	"sync"
 	"time"
+
+	"backupx/server/internal/model"
 )
 
 // EventBroadcaster 企业级事件总线的实时订阅中心。
@@ -16,7 +19,7 @@ import (
 // 设计决策：
 //   - 非阻塞发布：订阅者 channel 满则丢弃该条，不阻塞生产者
 //   - 无持久化：订阅者掉线后重连不回放（业务不需要，事件重要性由 Notification 保证）
-//   - 轻量：sync.Map + 缓冲 channel
+//   - 轻量：读写锁 + 缓冲 channel
 type EventBroadcaster struct {
 	mu          sync.RWMutex
 	subscribers map[int]chan EventEnvelope
@@ -64,10 +67,11 @@ func (b *EventBroadcaster) Subscribe(buffer int) (<-chan EventEnvelope, func()) 
 // 实现 EventDispatcher 接口，可直接接入 NotificationService 的分发链。
 func (b *EventBroadcaster) Publish(ctx context.Context, eventType, title, body string, fields map[string]any) error {
 	envelope := EventEnvelope{
-		Type:      eventType,
-		Title:     title,
-		Body:      body,
-		Fields:    fields,
+		Type:  eventType,
+		Title: title,
+		Body:  body,
+		// 通知渠道随后会补充 eventType 和 timestamp，避免与 SSE 序列化并发读写。
+		Fields:    maps.Clone(fields),
 		Timestamp: time.Now().UTC(),
 	}
 	b.mu.RLock()
@@ -80,6 +84,26 @@ func (b *EventBroadcaster) Publish(ctx context.Context, eventType, title, body s
 		}
 	}
 	return nil
+}
+
+// 页面需要知道每次执行的最终状态，独立于外部通知的订阅和连续失败阈值。
+// 仅推送任务名称和定位记录所需的编号，文件路径、日志和错误详情留在记录页。
+func (b *EventBroadcaster) backupFinished(ctx context.Context, record *model.BackupRecord) error {
+	if b == nil {
+		return nil
+	}
+	var eventType string
+	switch record.Status {
+	case model.BackupRecordStatusSuccess:
+		eventType = model.NotificationEventBackupSuccess
+	case model.BackupRecordStatusFailed:
+		eventType = model.NotificationEventBackupFailed
+	default:
+		return nil
+	}
+	return b.Publish(ctx, eventType, "", record.Task.Name, map[string]any{
+		"taskId": record.TaskID, "recordId": record.ID,
+	})
 }
 
 // DispatchEvent 实现 EventDispatcher 接口（与 NotificationService 相同）。

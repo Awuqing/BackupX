@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -23,7 +22,7 @@ import (
 //   - 下载备份对象到临时沙箱（local_disk 跨节点场景因 Master 取不到远程文件而失败；
 //     返回明确错误告知用户）
 //   - 解密 + 解压
-//   - 按任务类型调用 backup.Verify* 家族的 quick 校验
+//   - 快速模式按类型检查格式，深度模式在隔离目录恢复并核对文件
 //   - 不触碰任务源数据
 //
 // Agent 侧执行（远程节点直接验证本地备份）作为未来扩展点。
@@ -37,6 +36,7 @@ type VerificationService struct {
 	logHub          *backup.LogHub
 	cipher          *codec.ConfigCipher
 	notifier        VerificationNotifier
+	events          *EventBroadcaster
 	tempDir         string
 	semaphore       chan struct{}
 	async           func(func(context.Context)) bool
@@ -47,6 +47,11 @@ type VerificationService struct {
 // SetMetrics 注入 Prometheus 采集器。
 func (s *VerificationService) SetMetrics(m *metrics.Metrics) {
 	s.metrics = m
+}
+
+// SetBroadcaster 单独推送验证通过事件，保持外部通知只在失败时发送。
+func (s *VerificationService) SetBroadcaster(events *EventBroadcaster) {
+	s.events = events
 }
 
 // SetBackgroundRunner binds local verification work to the application lifecycle.
@@ -172,31 +177,43 @@ type VerificationRecordDetail struct {
 	LogEvents  []backup.LogEvent `json:"logEvents,omitempty"`
 }
 
-type VerificationRecordListInput struct {
-	TaskID         *uint
-	BackupRecordID *uint
-	Status         string
-	DateFrom       *time.Time
-	DateTo         *time.Time
-	Limit          int
-	Offset         int
-}
+type VerificationRecordListInput repository.VerificationRecordListOptions
 
 // StartByTask 从指定任务的"最新成功备份"触发一次验证。
 // 常用于调度器或手动 UI 按钮。
 func (s *VerificationService) StartByTask(ctx context.Context, taskID uint, mode, triggeredBy string) (*VerificationRecordDetail, error) {
-	records, err := s.records.ListSuccessfulByTask(ctx, taskID)
+	recordID, err := s.records.LatestSuccessID(ctx, taskID, s.now())
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_RECORD_LIST_FAILED", "无法获取备份记录", err)
 	}
-	if len(records) == 0 {
+	if recordID == 0 {
 		return nil, apperror.BadRequest("VERIFY_NO_SOURCE", "该任务尚无成功的备份记录可验证", nil)
 	}
-	return s.Start(ctx, records[0].ID, mode, triggeredBy)
+	return s.Start(ctx, recordID, mode, triggeredBy)
+}
+
+func verificationSupported(taskType string, pitr bool) bool {
+	return !pitr && taskType != "sqlserver" && taskType != model.BackupTaskTypeMongoDB
+}
+
+// validateVerificationMode 供定时策略和手动请求复用，避免将仅检查文件头的结果标为深度验证。
+func validateVerificationMode(taskType, mode string, pitr bool) error {
+	if !verificationSupported(taskType, pitr) {
+		return apperror.BadRequest("VERIFY_TYPE_UNSUPPORTED", "该归档格式暂不支持内置验证，请在隔离实例演练恢复", nil)
+	}
+	if mode == model.VerificationModeDeep && taskType != model.BackupTaskTypeFile && taskType != model.BackupTaskTypeSQLite {
+		return apperror.BadRequest("VERIFY_DEEP_UNSUPPORTED", "深度验证仅支持文件和 SQLite 备份，请选择快速验证", nil)
+	}
+	return nil
 }
 
 // Start 触发一次验证。创建 VerificationRecord → 异步本地执行。
 func (s *VerificationService) Start(ctx context.Context, backupRecordID uint, mode, triggeredBy string) (*VerificationRecordDetail, error) {
+	release, err := acquireBackupUse(s.records, backupRecordID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	record, err := s.records.FindByID(ctx, backupRecordID)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_RECORD_GET_FAILED", "无法获取备份记录", err)
@@ -214,16 +231,29 @@ func (s *VerificationService) Start(ctx context.Context, backupRecordID uint, mo
 	if task == nil {
 		return nil, apperror.New(404, "BACKUP_TASK_NOT_FOUND", "关联的备份任务不存在", nil)
 	}
+	source, err := readBackupSource(record)
+	if err != nil {
+		return nil, err
+	}
+	if kind := recordedType(record, source); kind != "" {
+		// 隔离验证读取归档本身，任务改过类型后仍应使用备份当时的验证器。
+		original := *task
+		original.Type = kind
+		task = &original
+	}
 	// 集群场景保护：跨节点 local_disk 备份 Master 取不到 → 拒绝并提示
 	if err := s.validateClusterAccessible(ctx, record); err != nil {
 		return nil, err
 	}
+	mode = strings.ToLower(strings.TrimSpace(mode))
 	if mode == "" {
 		mode = model.VerificationModeQuick
 	}
-	mode = strings.ToLower(strings.TrimSpace(mode))
 	if mode != model.VerificationModeQuick && mode != model.VerificationModeDeep {
 		return nil, apperror.BadRequest("VERIFY_MODE_INVALID", "不支持的验证模式", nil)
+	}
+	if err := validateVerificationMode(task.Type, mode, record.MySQLCheckpoint != "" || record.BackupKind == model.BackupKindBinlog); err != nil {
+		return nil, err
 	}
 	startedAt := s.now()
 	verification := &model.VerificationRecord{
@@ -239,11 +269,13 @@ func (s *VerificationService) Start(ctx context.Context, backupRecordID uint, mo
 		return nil, apperror.Internal("VERIFY_RECORD_CREATE_FAILED", "无法创建验证记录", err)
 	}
 	run := func(runCtx context.Context) {
-		s.executeLocally(runCtx, verification.ID, task, record)
+		s.executeLocally(runCtx, verification.ID, task, record, mode)
 	}
 	if !s.async(run) {
 		message := "服务正在关闭，验证任务未启动"
-		if finalizeErr := s.finalize(ctx, verification.ID, model.VerificationRecordStatusFailed, message, "", ""); finalizeErr != nil {
+		persistCtx, cancel := finalizationContext(ctx)
+		defer cancel()
+		if finalizeErr := s.finalize(persistCtx, verification.ID, model.VerificationRecordStatusFailed, message, "", ""); finalizeErr != nil {
 			return nil, apperror.Internal("VERIFY_FINALIZE_FAILED", "无法写回验证失败状态", finalizeErr)
 		}
 		return nil, backgroundTaskUnavailable("VERIFY_SERVICE_SHUTTING_DOWN")
@@ -259,7 +291,7 @@ func (s *VerificationService) validateClusterAccessible(ctx context.Context, rec
 }
 
 // executeLocally 异步执行验证：下载 → 解密 → 解压 → 按类型校验。
-func (s *VerificationService) executeLocally(ctx context.Context, verID uint, task *model.BackupTask, backupRecord *model.BackupRecord) {
+func (s *VerificationService) executeLocally(ctx context.Context, verID uint, task *model.BackupTask, backupRecord *model.BackupRecord, mode string) {
 	logger := backup.NewExecutionLogger(verID, s.logHub)
 	status := model.VerificationRecordStatusFailed
 	errMessage := ""
@@ -270,8 +302,17 @@ func (s *VerificationService) executeLocally(ctx context.Context, verID uint, ta
 		defer cancel()
 		if finalizeErr := s.finalize(persistCtx, verID, status, errMessage, summary, logger.String()); finalizeErr != nil {
 			logger.Errorf("写回验证记录失败：%v", finalizeErr)
+			s.logHub.Complete(verID, model.VerificationRecordStatusFailed)
+			return
 		}
-		s.logHub.Complete(verID, status)
+		defer s.logHub.Complete(verID, status)
+		if status == model.VerificationRecordStatusSuccess && s.events != nil {
+			if err := s.events.Publish(persistCtx, "verify_success", "", task.Name, map[string]any{
+				"taskId": task.ID, "backupRecordId": backupRecord.ID, "verifyId": verID,
+			}); err != nil {
+				logger.Warnf("推送验证结果失败：%v", err)
+			}
+		}
 		// 失败时推送通知（best-effort）
 		if status == model.VerificationRecordStatusFailed && s.notifier != nil {
 			if record, findErr := s.verifications.FindByID(persistCtx, verID); findErr != nil {
@@ -291,7 +332,7 @@ func (s *VerificationService) executeLocally(ctx context.Context, verID uint, ta
 	}
 	defer func() { <-s.semaphore }()
 
-	logger.Infof("开始验证备份记录 #%d（模式：%s）", backupRecord.ID, model.VerificationModeQuick)
+	logger.Infof("开始验证备份记录 #%d（模式：%s）", backupRecord.ID, mode)
 
 	if err := os.MkdirAll(s.tempDir, 0o755); err != nil {
 		errMessage = err.Error()
@@ -306,24 +347,25 @@ func (s *VerificationService) executeLocally(ctx context.Context, verID uint, ta
 	}
 	defer os.RemoveAll(sandbox)
 
-	target, err := s.targets.FindByID(ctx, backupRecord.StorageTargetID)
-	if err != nil || target == nil {
-		errMessage = "存储目标不可用"
+	if mode == model.VerificationModeDeep && task.Type == model.BackupTaskTypeFile {
+		summary, err = s.verifyFiles(ctx, backupRecord, sandbox, logger)
+		if err != nil {
+			errMessage = err.Error()
+			summary = "隔离恢复演练失败"
+			logger.Errorf("演练失败：%v", err)
+			return
+		}
+		status = model.VerificationRecordStatusSuccess
+		logger.Infof("%s", summary)
+		return
+	}
+	provider, err := resolveStorageProvider(ctx, s.targets, s.storageRegistry, s.cipher, backupRecord.StorageTargetID)
+	if err != nil {
+		errMessage = err.Error()
 		logger.Errorf("获取存储目标失败：%v", err)
 		return
 	}
-	configMap := map[string]any{}
-	if err := s.cipher.DecryptJSON(target.ConfigCiphertext, &configMap); err != nil {
-		errMessage = err.Error()
-		logger.Errorf("解密存储配置失败：%v", err)
-		return
-	}
-	provider, err := s.storageRegistry.Create(ctx, target.Type, configMap)
-	if err != nil {
-		errMessage = err.Error()
-		logger.Errorf("创建存储客户端失败：%v", err)
-		return
-	}
+	defer closeExecutionStorage(ctx, provider, logger)
 	if backupRecord.BackupKind == model.BackupKindRepository {
 		logger.Infof("验证 CDC 仓库快照及全部引用块：%s", backupRecord.StoragePath)
 		report, verifyErr := backup.NewRepositoryStore(s.cipher.Key()).Verify(ctx, provider, backupRecord.StoragePath, backupRecord.Checksum)
@@ -338,43 +380,22 @@ func (s *VerificationService) executeLocally(ctx context.Context, verID uint, ta
 		logger.Infof("%s", summary)
 		return
 	}
-	fileName := backupRecord.FileName
-	if strings.TrimSpace(fileName) == "" {
-		fileName = filepath.Base(backupRecord.StoragePath)
-	}
-	artifactPath := filepath.Join(sandbox, filepath.Base(fileName))
-	logger.Infof("下载备份：%s", backupRecord.StoragePath)
-	reader, err := provider.Download(ctx, backupRecord.StoragePath)
+	preparedPath, err := downloadPreparedArtifact(ctx, provider, s.cipher, backupRecord, sandbox, logger)
 	if err != nil {
 		errMessage = err.Error()
-		logger.Errorf("下载备份失败：%v", err)
-		return
-	}
-	if err := writeReaderToFile(artifactPath, reader); err != nil {
-		errMessage = err.Error()
-		logger.Errorf("写入沙箱失败：%v", err)
-		return
-	}
-	// 完整性校验：先比对下载对象的 SHA-256（外层对象，与备份记录一致），再做结构校验。
-	// 与恢复路径保持一致的强度；早期无 checksum 的备份跳过（向后兼容）。
-	if backupRecord.Checksum != "" {
-		logger.Infof("校验备份完整性（SHA-256）")
-		if csErr := verifyArtifactChecksum(artifactPath, backupRecord.Checksum); csErr != nil {
-			errMessage = csErr.Error()
-			summary = "完整性校验失败"
-			logger.Errorf("完整性校验失败：%v", csErr)
-			return
-		}
-		logger.Infof("完整性校验通过")
-	}
-	preparedPath, err := s.prepareArtifact(artifactPath, logger)
-	if err != nil {
-		errMessage = err.Error()
+		summary = "归档预检失败"
 		logger.Errorf("准备归档失败：%v", err)
 		return
 	}
 	// 按任务类型做结构校验（外层 SHA-256 已在上方单独校验）。
-	report, verifyErr := s.verifyByType(task.Type, preparedPath, logger)
+	var report *backup.VerifyReport
+	var verifyErr error
+	if mode == model.VerificationModeDeep && task.Type == model.BackupTaskTypeSQLite {
+		logger.Infof("对隔离副本执行 SQLite integrity_check")
+		report, verifyErr = backup.VerifySQLiteIntegrity(ctx, preparedPath)
+	} else {
+		report, verifyErr = s.verifyByType(ctx, task.Type, preparedPath, logger)
+	}
 	if verifyErr != nil {
 		errMessage = verifyErr.Error()
 		if report != nil && report.Detail != "" {
@@ -390,13 +411,8 @@ func (s *VerificationService) executeLocally(ctx context.Context, verID uint, ta
 	logger.Infof("验证通过：%s", summary)
 }
 
-// prepareArtifact 按后缀解密/解压，返回可读路径。
-func (s *VerificationService) prepareArtifact(artifactPath string, logger *backup.ExecutionLogger) (string, error) {
-	return prepareBackupArtifact(s.cipher, artifactPath, logger)
-}
-
 // verifyByType 按任务类型分派到对应 Verify* 结构校验策略（不含 SHA-256 比对）。
-func (s *VerificationService) verifyByType(taskType, artifactPath string, logger *backup.ExecutionLogger) (*backup.VerifyReport, error) {
+func (s *VerificationService) verifyByType(ctx context.Context, taskType, artifactPath string, logger *backup.ExecutionLogger) (*backup.VerifyReport, error) {
 	switch strings.ToLower(strings.TrimSpace(taskType)) {
 	case "file":
 		logger.Infof("执行文件归档校验")
@@ -412,7 +428,7 @@ func (s *VerificationService) verifyByType(taskType, artifactPath string, logger
 		return backup.VerifyPostgreSQLDump(artifactPath)
 	case "saphana":
 		logger.Infof("执行 SAP HANA 归档校验")
-		return backup.VerifySAPHANAArchive(artifactPath)
+		return backup.VerifySAPHANAArchive(ctx, artifactPath)
 	default:
 		return nil, fmt.Errorf("unsupported task type for verification: %s", taskType)
 	}
@@ -437,24 +453,32 @@ func (s *VerificationService) finalize(ctx context.Context, verID uint, status, 
 	}
 	record.DurationSeconds = int(completedAt.Sub(record.StartedAt).Seconds())
 	record.CompletedAt = &completedAt
+	if err := s.verifications.Update(ctx, record); err != nil {
+		return err
+	}
 	s.metrics.ObserveVerify(status)
-	return s.verifications.Update(ctx, record)
+	return nil
 }
 
 func (s *VerificationService) Get(ctx context.Context, id uint) (*VerificationRecordDetail, error) {
 	return s.getDetail(ctx, id)
 }
 
-func (s *VerificationService) List(ctx context.Context, input VerificationRecordListInput) ([]VerificationRecordSummary, error) {
-	items, err := s.verifications.List(ctx, repository.VerificationRecordListOptions{
-		TaskID:         input.TaskID,
-		BackupRecordID: input.BackupRecordID,
-		Status:         strings.TrimSpace(input.Status),
-		DateFrom:       input.DateFrom,
-		DateTo:         input.DateTo,
-		Limit:          input.Limit,
-		Offset:         input.Offset,
+func (s *VerificationService) Page(ctx context.Context, input VerificationRecordListInput, page, size int) (*RecordPage[VerificationRecordSummary], error) {
+	input.Status = strings.TrimSpace(input.Status)
+	return loadRecordPage(input.Status, page, size, func() (map[string]int64, error) {
+		scope := repository.VerificationRecordListOptions(input)
+		scope.Status = ""
+		return s.verifications.CountByStatus(ctx, scope)
+	}, func(limit, offset int) ([]VerificationRecordSummary, error) {
+		input.Limit, input.Offset = limit, offset
+		return s.List(ctx, input)
 	})
+}
+
+func (s *VerificationService) List(ctx context.Context, input VerificationRecordListInput) ([]VerificationRecordSummary, error) {
+	input.Status = strings.TrimSpace(input.Status)
+	items, err := s.verifications.List(ctx, repository.VerificationRecordListOptions(input))
 	if err != nil {
 		return nil, apperror.Internal("VERIFY_RECORD_LIST_FAILED", "无法获取验证记录列表", err)
 	}
@@ -480,15 +504,16 @@ func (s *VerificationService) LatestByTask(ctx context.Context, taskID uint) (*V
 }
 
 func (s *VerificationService) SubscribeLogs(ctx context.Context, id uint, buffer int) (<-chan backup.LogEvent, func(), error) {
-	record, err := s.verifications.FindByID(ctx, id)
-	if err != nil {
-		return nil, nil, apperror.Internal("VERIFY_RECORD_GET_FAILED", "无法获取验证记录", err)
-	}
-	if record == nil {
-		return nil, nil, apperror.New(404, "VERIFY_RECORD_NOT_FOUND", "验证记录不存在", nil)
-	}
-	channel, cancel := s.logHub.Subscribe(id, buffer)
-	return channel, cancel, nil
+	return subscribeRecordLogs(s.logHub, id, buffer, func() (string, error) {
+		record, err := s.verifications.FindByID(ctx, id)
+		if err != nil {
+			return "", apperror.Internal("VERIFY_RECORD_GET_FAILED", "无法获取验证记录", err)
+		}
+		if record == nil {
+			return "", apperror.New(404, "VERIFY_RECORD_NOT_FOUND", "验证记录不存在", nil)
+		}
+		return record.Status, nil
+	})
 }
 
 func (s *VerificationService) getDetail(ctx context.Context, id uint) (*VerificationRecordDetail, error) {

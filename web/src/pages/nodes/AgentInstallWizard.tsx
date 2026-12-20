@@ -1,13 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react'
-import { Modal, Steps, Button, Space, Message, Spin } from '@arco-design/web-react'
+import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { resolveErrorMessage } from '../../utils/error'
+import { reviewNodeNames } from './node-names'
+import { Modal, Steps, Button, Message, Spin } from '@arco-design/web-react'
 import { Step1NodeName, type Mode } from './wizard/Step1NodeName'
 import {
   Step2DeployOptions,
+  isAgentTag,
   isReleaseVersion,
   type DeployOptions,
 } from './wizard/Step2DeployOptions'
 import { Step3CommandPreview } from './wizard/Step3CommandPreview'
-import { BatchCommandTable, type BatchCommandRow } from './BatchCommandTable'
+import { BatchCommandTable } from './BatchCommandTable'
+import type { BatchCommandRow } from './batch-export'
 import type { InstallTokenInput, InstallTokenResult } from '../../types/nodes'
 import { useAgentDeployFlow, type AgentDeployRow } from './useAgentDeployFlow'
 import { validateAgentConnection } from './wizard/AgentConnectionOptions'
@@ -31,11 +36,13 @@ export function AgentInstallWizard({
   masterVersion,
   fixedNode,
 }: Props) {
+  const { t } = useTranslation()
   const [step, setStep] = useState(fixedNode ? 1 : 0)
   const [mode, setMode] = useState<Mode>('single')
   const [singleName, setSingleName] = useState('')
   const [batchText, setBatchText] = useState('')
   const deployFlow = useAgentDeployFlow()
+  const [includeEmbedded, setIncludeEmbedded] = useState(false)
 
   const [deploy, setDeploy] = useState<DeployOptions>({
     mode: 'systemd',
@@ -51,10 +58,10 @@ export function AgentInstallWizard({
 
   // 当父组件异步拿到 masterVersion 后，同步到 deploy.agentVersion（仅初始为空时）
   useEffect(() => {
-    if (isReleaseVersion(masterVersion) && !deploy.agentVersion) {
-      setDeploy((prev) => ({ ...prev, agentVersion: masterVersion as string }))
+    if (masterVersion && isReleaseVersion(masterVersion)) {
+      setDeploy((prev) => (prev.agentVersion ? prev : { ...prev, agentVersion: masterVersion }))
     }
-  }, [masterVersion]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [masterVersion])
 
   // unmount 保护：用户关 Modal / 切页时，已发出的请求完成后不再更新 state
   const mountedRef = useRef(true)
@@ -69,51 +76,26 @@ export function AgentInstallWizard({
   const [singleNodeInfo, setSingleNodeInfo] = useState<{ id: number; name: string } | null>(null)
   const [batchRows, setBatchRows] = useState<BatchCommandRow[]>([])
   const [submitting, setSubmitting] = useState(false)
+  const [retrying, setRetrying] = useState<number>()
+  const busy = submitting || retrying !== undefined
+  const start = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const body = start.current?.closest('.arco-modal-content')
+    if (body) body.scrollTop = 0
+  }, [step])
 
-  const reset = () => {
-    setStep(fixedNode ? 1 : 0)
-    setMode('single')
-    setSingleName('')
-    setBatchText('')
-    setSingleToken(null)
-    setSingleNodeInfo(null)
-    setBatchRows([])
+  function handleClose() {
+    if (!busy) onClose()
   }
 
-  const handleClose = () => {
-    reset()
-    onClose()
-  }
-
-  const parseBatchNames = (): string[] =>
-    batchText
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean)
-
-  const handleNextFromStep1 = () => {
-    if (mode === 'single') {
-      if (!singleName.trim()) {
-        Message.warning('请输入节点名称')
-        return
-      }
-    } else {
-      const names = parseBatchNames()
-      if (names.length === 0) {
-        Message.warning('请至少输入一个节点名称')
-        return
-      }
-      if (names.length > 50) {
-        Message.warning('单次最多创建 50 个节点')
-        return
-      }
-    }
-    setStep(1)
-  }
+  const review = reviewNodeNames(mode === 'single' ? [singleName] : batchText.split(/\r\n?|\n/))
 
   const handleGenerate = async () => {
-    if (!deploy.agentVersion.trim()) {
-      Message.warning('请填写 Agent 版本号（形如 v1.7.0）')
+    if (submitting) return
+    if (!isAgentTag(deploy.agentVersion.trim(), deploy.mode)) {
+      Message.warning(
+        t(deploy.mode === 'docker' ? 'deploy.invalidDocker' : 'deploy.invalidVersion'),
+      )
       return
     }
     const connectionError = validateAgentConnection(deploy)
@@ -121,7 +103,10 @@ export function AgentInstallWizard({
       Message.warning(connectionError)
       return
     }
-    const installInput = toInstallTokenInput(deploy)
+    const installInput = {
+      ...toInstallTokenInput(deploy),
+      includeEmbedded: mode === 'single' && includeEmbedded,
+    }
     setSubmitting(true)
     try {
       if (fixedNode) {
@@ -131,89 +116,144 @@ export function AgentInstallWizard({
         const result = await deployFlow.submitNewNodes([singleName.trim()], installInput)
         applySingleOrTableResult(result.rows)
       } else {
-        const names = parseBatchNames()
-        const result = await deployFlow.submitNewNodes(names, installInput)
-        if (mountedRef.current) setBatchRows(toBatchRows(result.rows))
-        if (result.status === 'partialFailed') {
-          Message.warning('部分节点安装命令生成失败，可在结果表中查看')
-        }
+        const result = await deployFlow.submitNewNodes(review.names, installInput)
+        if (!mountedRef.current) return
+        setBatchRows(toBatchRows(result.rows))
       }
+      if (!mountedRef.current) return
       setStep(2)
       onSuccess()
-    } catch (e: any) {
-      Message.error(e?.message || '操作失败')
+    } catch (e) {
+      if (mountedRef.current) Message.error(resolveErrorMessage(e, t('deploy.linkFailed')))
     } finally {
-      setSubmitting(false)
+      if (mountedRef.current) setSubmitting(false)
     }
   }
 
   const regenerateSingle = async () => {
-    if (!singleNodeInfo) return
+    if (!singleNodeInfo || busy) return
     setSubmitting(true)
     try {
-      const row = await deployFlow.regenerateNode(singleNodeInfo, toInstallTokenInput(deploy))
+      const row = await deployFlow.regenerateNode(singleNodeInfo, {
+        ...toInstallTokenInput(deploy),
+        includeEmbedded,
+      })
+      if (!mountedRef.current) return
       if (row.status === 'ready' && row.installToken) {
         setSingleToken(row.installToken)
       } else {
-        Message.error(row.errorMessage || '重新生成失败')
       }
-    } catch (e: any) {
-      Message.error(e?.message || '重新生成失败')
+    } catch (e) {
+      if (mountedRef.current) Message.error(resolveErrorMessage(e, t('deploy.linkFailed')))
     } finally {
-      setSubmitting(false)
+      if (mountedRef.current) setSubmitting(false)
     }
   }
 
   const retryBatchNode = async (row: BatchCommandRow) => {
-    setSubmitting(true)
+    if (busy) return
+    setRetrying(row.nodeId)
     try {
       const next = await deployFlow.regenerateNode(
         { id: row.nodeId, name: row.nodeName },
-        toInstallTokenInput(deploy),
+        { ...toInstallTokenInput(deploy), includeEmbedded: mode === 'single' && includeEmbedded },
       )
+      if (!mountedRef.current) return
+      if (mode === 'single') {
+        applySingleOrTableResult([next])
+        return
+      }
       setBatchRows((rows) =>
         rows.map((item) => (item.nodeId === row.nodeId ? toBatchRows([next])[0] : item)),
       )
-      if (next.status === 'ready') {
-        Message.success(`节点「${row.nodeName}」安装命令已重新生成`)
-      } else {
-        Message.error(next.errorMessage || '重试失败')
-      }
-    } catch (e: any) {
-      Message.error(e?.message || '重试失败')
+    } catch (e) {
+      if (mountedRef.current) Message.error(resolveErrorMessage(e, t('deploy.linkFailed')))
     } finally {
-      setSubmitting(false)
+      if (mountedRef.current) setRetrying(undefined)
     }
   }
 
   const previewParams = {
     mode: deploy.mode,
-    arch: deploy.arch,
-    agentVersion: deploy.agentVersion,
-    downloadSrc: deploy.downloadSrc,
+    arch: deploy.mode === 'docker' ? 'auto' : deploy.arch,
+    agentVersion: deploy.agentVersion.trim(),
+    downloadSrc: deploy.mode === 'docker' ? 'github' : deploy.downloadSrc,
     agentMasterUrl: deploy.connectionMode === 'restricted' ? deploy.agentMasterUrl.trim() : '',
     proxyUrl: deploy.connectionMode === 'restricted' ? deploy.proxyUrl.trim() : '',
     caCertFile: deploy.connectionMode === 'restricted' ? deploy.caCertFile.trim() : '',
   }
 
   // fixedNode 路径下步骤只有 2 步（部署参数 + 安装命令），step 值从 1 开始，
-  // 需要映射到 Steps current（0-based）
-  const stepsCurrent = fixedNode ? step - 1 : step
+  // Arco Steps.current 从 1 开始。
+  const stepsCurrent = fixedNode ? step : step + 1
+  const steps = [
+    ...(!fixedNode ? [t('deploy.stepNames')] : []),
+    t('deploy.stepOptions'),
+    t('deploy.stepResult'),
+  ]
 
   return (
     <Modal
-      title={fixedNode ? `为「${fixedNode.name}」生成安装命令` : '添加节点'}
+      title={fixedNode ? t('deploy.installAt', { name: fixedNode.name }) : t('nodes.add')}
       visible={visible}
       onCancel={handleClose}
-      footer={null}
-      style={{ width: 760 }}
+      footer={
+        <div className="bx-node-wizard-actions">
+          {step < 2 ? (
+            <>
+              <Button disabled={submitting} onClick={handleClose}>
+                {t('common.cancel')}
+              </Button>
+              {step === 1 && !fixedNode && (
+                <Button disabled={submitting} onClick={() => setStep(0)}>
+                  {t('deploy.back')}
+                </Button>
+              )}
+              {step === 0 ? (
+                <Button type="primary" disabled={!!review.error} onClick={() => setStep(1)}>
+                  {t('deploy.next')}
+                </Button>
+              ) : (
+                <Button type="primary" onClick={handleGenerate} loading={submitting}>
+                  {t('deploy.generate')}
+                </Button>
+              )}
+            </>
+          ) : (
+            <Button type="primary" onClick={handleClose} disabled={busy}>
+              {t('deploy.done')}
+            </Button>
+          )}
+        </div>
+      }
+      className="bx-node-wizard"
+      style={{ width: 'min(760px, calc(100vw - 24px))' }}
+      maskClosable={false}
+      closable={!busy}
       unmountOnExit
     >
-      <Steps current={stepsCurrent} size="small" style={{ marginBottom: 24 }}>
-        {!fixedNode && <Step title="节点信息" />}
-        <Step title="部署参数" />
-        <Step title="安装命令" />
-      </Steps>
+      <div ref={start}>
+        <div className="bx-install-steps">
+          <Steps current={stepsCurrent} size="small">
+            {steps.map((title) => (
+              <Step key={title} title={title} />
+            ))}
+          </Steps>
+        </div>
+        <div className="bx-install-stage" aria-live="polite">
+          <span aria-current="step">
+            {stepsCurrent} / {steps.length} · {steps[stepsCurrent - 1]}
+          </span>
+          <progress aria-label={steps[stepsCurrent - 1]} value={stepsCurrent} max={steps.length} />
+        </div>
+        {step === 1 && !fixedNode && (
+          <div className="bx-install-selection">
+            {mode === 'single'
+              ? review.names[0]
+              : t('deploy.batchCount', { count: review.names.length })}
+          </div>
+        )}
+      </div>
 
       {submitting && (
         <div style={{ textAlign: 'center', padding: 32 }}>
@@ -229,31 +269,22 @@ export function AgentInstallWizard({
             singleName={singleName}
             onSingleNameChange={setSingleName}
             batchText={batchText}
+            count={review.names.length}
+            error={review.error}
             onBatchTextChange={setBatchText}
           />
-          <div style={{ marginTop: 24, textAlign: 'right' }}>
-            <Space>
-              <Button onClick={handleClose}>取消</Button>
-              <Button type="primary" onClick={handleNextFromStep1}>
-                下一步
-              </Button>
-            </Space>
-          </div>
         </>
       )}
 
       {!submitting && step === 1 && (
         <>
-          <Step2DeployOptions masterVersion={masterVersion} value={deploy} onChange={setDeploy} />
-          <div style={{ marginTop: 24, textAlign: 'right' }}>
-            <Space>
-              {!fixedNode && <Button onClick={() => setStep(0)}>上一步</Button>}
-              <Button onClick={handleClose}>取消</Button>
-              <Button type="primary" onClick={handleGenerate} loading={submitting}>
-                生成安装命令
-              </Button>
-            </Space>
-          </div>
+          <Step2DeployOptions
+            masterVersion={masterVersion}
+            value={deploy}
+            onChange={setDeploy}
+            includeEmbedded={includeEmbedded}
+            onEmbeddedChange={mode === 'single' ? setIncludeEmbedded : undefined}
+          />
         </>
       )}
 
@@ -269,13 +300,8 @@ export function AgentInstallWizard({
             />
           )}
           {batchRows.length > 0 && (
-            <BatchCommandTable rows={batchRows} onRetryNode={retryBatchNode} />
+            <BatchCommandTable rows={batchRows} onRetryNode={retryBatchNode} retrying={retrying} />
           )}
-          <div style={{ marginTop: 24, textAlign: 'right' }}>
-            <Button type="primary" onClick={handleClose}>
-              完成
-            </Button>
-          </div>
         </>
       )}
     </Modal>
@@ -286,7 +312,7 @@ export function AgentInstallWizard({
     fallbackNode?: { id: number; name: string },
   ) {
     const row = rows[0]
-    if (!row) return
+    if (!row || !mountedRef.current) return
     if (row.status === 'ready' && row.installToken) {
       setSingleNodeInfo({
         id: row.nodeId || fallbackNode?.id || 0,
@@ -299,16 +325,15 @@ export function AgentInstallWizard({
     setSingleNodeInfo(null)
     setSingleToken(null)
     setBatchRows(toBatchRows(rows))
-    Message.error(row.errorMessage || '安装命令生成失败')
   }
 }
 
 function toInstallTokenInput(deploy: DeployOptions): InstallTokenInput {
   return {
     mode: deploy.mode,
-    arch: deploy.arch,
+    arch: deploy.mode === 'docker' ? 'auto' : deploy.arch,
     agentVersion: deploy.agentVersion.trim(),
-    downloadSrc: deploy.downloadSrc,
+    downloadSrc: deploy.mode === 'docker' ? 'github' : deploy.downloadSrc,
     ttlSeconds: deploy.ttlSeconds,
     agentMasterUrl:
       deploy.connectionMode === 'restricted' ? deploy.agentMasterUrl.trim() : undefined,
@@ -325,6 +350,5 @@ function toBatchRows(rows: AgentDeployRow[]): BatchCommandRow[] {
     command: row.command,
     expiresAt: row.expiresAt,
     errorMessage: row.errorMessage,
-    embeddedCommand: row.embeddedCommand,
   }))
 }

@@ -224,12 +224,7 @@ func (a *Agent) handleDeleteStorageObject(ctx context.Context, cmd *CommandPaylo
 		a.submitCommandResult(ctx, cmd.ID, false, "storagePath is required", nil)
 		return
 	}
-	provider, err := a.executor.storageRegistry.Create(ctx, payload.TargetType, payload.TargetConfig)
-	if err != nil {
-		a.submitCommandResult(ctx, cmd.ID, false, "create provider: "+err.Error(), nil)
-		return
-	}
-	if err := provider.Delete(ctx, payload.StoragePath); err != nil {
+	if err := a.executor.DeleteStorageObject(ctx, payload.TargetType, payload.TargetConfig, payload.StoragePath); err != nil {
 		a.submitCommandResult(ctx, cmd.ID, false, "delete object: "+err.Error(), nil)
 		return
 	}

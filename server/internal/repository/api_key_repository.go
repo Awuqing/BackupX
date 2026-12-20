@@ -32,7 +32,15 @@ func (r *GormApiKeyRepository) Create(ctx context.Context, key *model.ApiKey) er
 }
 
 func (r *GormApiKeyRepository) Update(ctx context.Context, key *model.ApiKey) error {
-	return r.db.WithContext(ctx).Save(key).Error
+	// 不回写并发认证更新的最近使用时间，撤销后的旧编辑也不能新增凭据。
+	result := r.db.WithContext(ctx).Model(key).Select("Disabled", "ExpiresAt").Updates(key)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 func (r *GormApiKeyRepository) Delete(ctx context.Context, id uint) error {
@@ -63,16 +71,16 @@ func (r *GormApiKeyRepository) FindByHash(ctx context.Context, hash string) (*mo
 
 func (r *GormApiKeyRepository) List(ctx context.Context) ([]model.ApiKey, error) {
 	var items []model.ApiKey
-	if err := r.db.WithContext(ctx).Order("created_at desc").Find(&items).Error; err != nil {
+	if err := r.db.WithContext(ctx).Omit("KeyHash").Order("created_at desc, id desc").Find(&items).Error; err != nil {
 		return nil, err
 	}
 	return items, nil
 }
 
-// MarkUsed 更新最近使用时间。写入失败不应阻断认证主流程，调用方需忽略错误。
+// MarkUsed 更新最近使用时间。并发调用不能让时间倒退。
 func (r *GormApiKeyRepository) MarkUsed(ctx context.Context, id uint, at time.Time) error {
 	return r.db.WithContext(ctx).
 		Model(&model.ApiKey{}).
-		Where("id = ?", id).
-		Update("last_used_at", at).Error
+		Where("id = ? AND (last_used_at IS NULL OR last_used_at < ?)", id, at).
+		UpdateColumn("last_used_at", at).Error
 }

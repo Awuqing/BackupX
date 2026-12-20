@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react'
+import { lazy, type ReactElement, type ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
 import {
   IconBook,
@@ -16,26 +16,75 @@ import {
   IconStorage,
   IconUser,
 } from '../components/icons'
-import { AdminLayout } from '../pages/admin/AdminLayout'
-import { ApiKeysPage } from '../pages/admin/ApiKeysPage'
-import { UsersPage } from '../pages/admin/UsersPage'
-import { AuditLogsPage } from '../pages/audit/AuditLogsPage'
-import { BackupRecordsPage } from '../pages/backup-records/BackupRecordsPage'
-import { BackupTasksPage } from '../pages/backup-tasks/BackupTasksPage'
-import { DashboardPage } from '../pages/dashboard/DashboardPage'
-import NodesPage from '../pages/nodes/NodesPage'
-import { NotificationsPage } from '../pages/notifications/NotificationsPage'
-import { ReplicationRecordsPage } from '../pages/replication-records/ReplicationRecordsPage'
-import { ReportsPage } from '../pages/reports/ReportsPage'
-import { RestoreRecordsPage } from '../pages/restore-records/RestoreRecordsPage'
-import { SettingsPage } from '../pages/settings/SettingsPage'
-import { GoogleDriveCallbackPage } from '../pages/storage-targets/GoogleDriveCallbackPage'
-import { StorageTargetsPage } from '../pages/storage-targets/StorageTargetsPage'
-import { TaskTemplatesPage } from '../pages/task-templates/TaskTemplatesPage'
-import { VerificationRecordsPage } from '../pages/verification-records/VerificationRecordsPage'
+
+const AdminLayout = lazy(() =>
+  import('../pages/admin/AdminLayout').then((module) => ({ default: module.AdminLayout })),
+)
+const ApiKeysPage = lazy(() =>
+  import('../pages/admin/ApiKeysPage').then((module) => ({ default: module.ApiKeysPage })),
+)
+const UsersPage = lazy(() =>
+  import('../pages/admin/UsersPage').then((module) => ({ default: module.UsersPage })),
+)
+const AuditLogsPage = lazy(() =>
+  import('../pages/audit/AuditLogsPage').then((module) => ({ default: module.AuditLogsPage })),
+)
+const BackupRecordsPage = lazy(() =>
+  import('../pages/backup-records/BackupRecordsPage').then((module) => ({
+    default: module.BackupRecordsPage,
+  })),
+)
+const BackupTasksPage = lazy(() =>
+  import('../pages/backup-tasks/BackupTasksPage').then((module) => ({
+    default: module.BackupTasksPage,
+  })),
+)
+const DashboardPage = lazy(() =>
+  import('../pages/dashboard/DashboardPage').then((module) => ({ default: module.DashboardPage })),
+)
+const NodesPage = lazy(() => import('../pages/nodes/NodesPage'))
+const NotificationsPage = lazy(() =>
+  import('../pages/notifications/NotificationsPage').then((module) => ({
+    default: module.NotificationsPage,
+  })),
+)
+const ReplicationRecordsPage = lazy(() =>
+  import('../pages/replication-records/ReplicationRecordsPage').then((module) => ({
+    default: module.ReplicationRecordsPage,
+  })),
+)
+const ReportsPage = lazy(() =>
+  import('../pages/reports/ReportsPage').then((module) => ({ default: module.ReportsPage })),
+)
+const RestoreRecordsPage = lazy(() =>
+  import('../pages/restore-records/RestoreRecordsPage').then((module) => ({
+    default: module.RestoreRecordsPage,
+  })),
+)
+const SettingsPage = lazy(() =>
+  import('../pages/settings/SettingsPage').then((module) => ({ default: module.SettingsPage })),
+)
+const StorageTargetsPage = lazy(() =>
+  import('../pages/storage-targets/StorageTargetsPage').then((module) => ({
+    default: module.StorageTargetsPage,
+  })),
+)
+const TaskTemplatesPage = lazy(() =>
+  import('../pages/task-templates/TaskTemplatesPage').then((module) => ({
+    default: module.TaskTemplatesPage,
+  })),
+)
+const VerificationRecordsPage = lazy(() =>
+  import('../pages/verification-records/VerificationRecordsPage').then((module) => ({
+    default: module.VerificationRecordsPage,
+  })),
+)
+
+export const menuGroups = ['overview', 'protection', 'resources', 'management'] as const
 
 interface MenuMetadata {
-  label: string
+  group: (typeof menuGroups)[number]
+  labelKey: string
   icon: ReactNode
   adminOnly?: boolean
   matchAliases?: readonly string[]
@@ -53,67 +102,63 @@ export const appRoutes: readonly AppRouteDefinition[] = [
   {
     path: 'dashboard',
     element: <DashboardPage />,
-    menu: { label: '仪表盘', icon: <IconDashboard /> },
+    menu: { group: 'overview', labelKey: 'dashboard', icon: <IconDashboard /> },
   },
   {
     path: 'reports',
     element: <ReportsPage />,
-    menu: { label: '合规报表', icon: <IconFilePdf /> },
+    menu: { group: 'overview', labelKey: 'reports', icon: <IconFilePdf /> },
   },
   {
     path: 'backup/tasks',
     element: <BackupTasksPage />,
-    menu: { label: '备份任务', icon: <IconFile /> },
+    menu: { group: 'protection', labelKey: 'backupTasks', icon: <IconFile /> },
   },
   {
     path: 'backup/records',
     element: <BackupRecordsPage />,
-    menu: { label: '备份记录', icon: <IconHistory /> },
+    menu: { group: 'protection', labelKey: 'backupRecords', icon: <IconHistory /> },
   },
   {
     path: 'restore/records',
     element: <RestoreRecordsPage />,
-    menu: { label: '恢复记录', icon: <IconRefresh /> },
+    menu: { group: 'protection', labelKey: 'restoreRecords', icon: <IconRefresh /> },
   },
   {
     path: 'verify/records',
     element: <VerificationRecordsPage />,
-    menu: { label: '验证演练', icon: <IconSafe /> },
+    menu: { group: 'protection', labelKey: 'verification', icon: <IconSafe /> },
   },
   {
     path: 'replication/records',
     element: <ReplicationRecordsPage />,
-    menu: { label: '备份复制', icon: <IconCopy /> },
+    menu: { group: 'protection', labelKey: 'replication', icon: <IconCopy /> },
   },
   {
     path: 'task-templates',
     element: <TaskTemplatesPage />,
-    menu: { label: '任务模板', icon: <IconBook /> },
+    menu: { group: 'protection', labelKey: 'templates', icon: <IconBook /> },
   },
   {
     path: 'storage-targets',
     element: <StorageTargetsPage />,
-    menu: { label: '存储目标', icon: <IconStorage /> },
-  },
-  {
-    path: 'storage-targets/google-drive/callback',
-    element: <GoogleDriveCallbackPage />,
+    menu: { group: 'resources', labelKey: 'storageTargets', icon: <IconStorage /> },
   },
   {
     path: 'nodes',
     element: <NodesPage />,
-    menu: { label: '节点管理', icon: <IconDesktop /> },
+    menu: { group: 'resources', labelKey: 'nodes', icon: <IconDesktop /> },
   },
   {
     path: 'settings/notifications',
     element: <NotificationsPage />,
-    menu: { label: '通知配置', icon: <IconNotification /> },
+    menu: { group: 'management', labelKey: 'notifications', icon: <IconNotification /> },
   },
   {
     path: 'admin',
     element: <AdminLayout />,
     indexRedirect: 'users',
-    menu: { label: '访问管理', icon: <IconUser />, adminOnly: true },
+    menu: { group: 'management', labelKey: 'admin', icon: <IconUser />, adminOnly: true },
     children: [
       { path: 'users', element: <UsersPage /> },
       { path: 'api-keys', element: <ApiKeysPage /> },
@@ -122,13 +167,14 @@ export const appRoutes: readonly AppRouteDefinition[] = [
   {
     path: 'audit',
     element: <AuditLogsPage />,
-    menu: { label: '审计日志', icon: <IconList /> },
+    menu: { group: 'management', labelKey: 'audit', icon: <IconList /> },
   },
   {
     path: 'settings',
     element: <SettingsPage />,
     menu: {
-      label: '系统设置',
+      group: 'management',
+      labelKey: 'settings',
       icon: <IconSettings />,
       matchAliases: ['/system-info'],
     },

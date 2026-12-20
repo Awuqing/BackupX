@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"backupx/server/internal/repository"
@@ -9,7 +10,7 @@ import (
 
 // SearchService 跨任务/存储目标/最近备份记录的全局搜索。
 // 设计权衡：
-//   - 只搜最近 100 条备份记录，避免全表扫描
+//   - 关键词只搜最近 100 条备份记录，#数字 走主键精确查找
 //   - 所有 Name / Description / Tags / 文件名字段都做 Contains 匹配
 //   - 返回结果按类型分组，前端分栏展示
 type SearchService struct {
@@ -41,12 +42,13 @@ type SearchResultItem struct {
 
 // SearchResult 全局搜索总结果。
 type SearchResult struct {
-	Query      string             `json:"query"`
-	Tasks      []SearchResultItem `json:"tasks"`
-	Records    []SearchResultItem `json:"records"`
-	Storage    []SearchResultItem `json:"storage"`
-	Nodes      []SearchResultItem `json:"nodes"`
-	TotalCount int                `json:"totalCount"`
+	Query       string             `json:"query"`
+	Tasks       []SearchResultItem `json:"tasks"`
+	Records     []SearchResultItem `json:"records"`
+	Storage     []SearchResultItem `json:"storage"`
+	Nodes       []SearchResultItem `json:"nodes"`
+	TotalCount  int                `json:"totalCount"`
+	Unavailable []string           `json:"unavailable,omitempty"`
 }
 
 // Search 执行全局搜索。空 query 返回空结果。
@@ -58,12 +60,24 @@ func (s *SearchService) Search(ctx context.Context, query string) (*SearchResult
 		return result, nil
 	}
 	lowerQ := strings.ToLower(q)
+	var exactID uint
+	if digits, found := strings.CutPrefix(q, "#"); found {
+		if id, err := strconv.ParseUint(digits, 10, strconv.IntSize); err == nil {
+			exactID = uint(id)
+		}
+	}
+	matches := func(id uint, fields ...string) bool {
+		if exactID > 0 {
+			return id == exactID
+		}
+		return matchesAny(lowerQ, fields...)
+	}
 
 	// 搜任务
 	if s.tasks != nil {
-		if items, err := s.tasks.List(ctx, repository.BackupTaskListOptions{}); err == nil {
+		if items, err := s.tasks.List(ctx, repository.BackupTaskListOptions{SearchOnly: true}); err == nil {
 			for _, item := range items {
-				if !matchesAny(lowerQ, item.Name, item.Type, item.Tags, item.SourcePath, item.DBHost, item.DBName) {
+				if !matches(item.ID, item.Name, item.Type, item.Tags, item.SourcePath, item.DBHost, item.DBName, item.NodePoolTag) {
 					continue
 				}
 				hl := firstMatch(lowerQ, item.Name, item.Tags)
@@ -73,12 +87,14 @@ func (s *SearchService) Search(ctx context.Context, query string) (*SearchResult
 					Title:     item.Name,
 					Subtitle:  item.Type,
 					Highlight: hl,
-					URL:       "/backup/tasks",
+					URL:       "/backup/tasks?taskId=" + itoaUint(item.ID),
 				})
 				if len(result.Tasks) >= 10 {
 					break
 				}
 			}
+		} else {
+			result.Unavailable = append(result.Unavailable, "task")
 		}
 	}
 
@@ -86,7 +102,7 @@ func (s *SearchService) Search(ctx context.Context, query string) (*SearchResult
 	if s.targets != nil {
 		if items, err := s.targets.List(ctx); err == nil {
 			for _, item := range items {
-				if !matchesAny(lowerQ, item.Name, item.Description, item.Type) {
+				if !matches(item.ID, item.Name, item.Description, item.Type) {
 					continue
 				}
 				hl := firstMatch(lowerQ, item.Name, item.Type)
@@ -96,12 +112,14 @@ func (s *SearchService) Search(ctx context.Context, query string) (*SearchResult
 					Title:     item.Name,
 					Subtitle:  item.Type,
 					Highlight: hl,
-					URL:       "/storage-targets",
+					URL:       "/storage-targets?storageTargetId=" + itoaUint(item.ID),
 				})
 				if len(result.Storage) >= 10 {
 					break
 				}
 			}
+		} else {
+			result.Unavailable = append(result.Unavailable, "storage")
 		}
 	}
 
@@ -109,37 +127,47 @@ func (s *SearchService) Search(ctx context.Context, query string) (*SearchResult
 	if s.nodes != nil {
 		if items, err := s.nodes.List(ctx); err == nil {
 			for _, item := range items {
-				if !matchesAny(lowerQ, item.Name, item.Hostname, item.IPAddress) {
+				if !matches(item.ID, item.Name, item.Hostname, item.IPAddress, item.Labels, item.AgentVer) {
 					continue
 				}
-				hl := firstMatch(lowerQ, item.Name, item.Hostname, item.IPAddress)
+				hl := firstMatch(lowerQ, item.Name, item.Hostname, item.IPAddress, item.Labels, item.AgentVer)
 				result.Nodes = append(result.Nodes, SearchResultItem{
 					Kind:      "node",
 					ID:        item.ID,
 					Title:     item.Name,
 					Subtitle:  item.Hostname,
 					Highlight: hl,
-					URL:       "/nodes",
+					URL:       "/nodes?nodeId=" + itoaUint(item.ID),
 				})
 				if len(result.Nodes) >= 10 {
 					break
 				}
 			}
+		} else {
+			result.Unavailable = append(result.Unavailable, "node")
 		}
 	}
 
-	// 搜最近 100 条备份记录（文件名）
+	// 关键词查询有范围限制，记录编号可定位更早的备份。
 	if s.records != nil {
-		if items, err := s.records.ListRecent(ctx, 100); err == nil {
+		options := repository.BackupRecordListOptions{Limit: 100, SummaryOnly: true}
+		if exactID > 0 {
+			options.RecordID = &exactID
+		}
+		if items, err := s.records.List(ctx, options); err == nil {
 			for _, item := range items {
-				if !matchesAny(lowerQ, item.FileName, item.StoragePath, item.Task.Name) {
+				if !matches(item.ID, item.FileName, item.StoragePath, item.Task.Name, item.Checksum) {
 					continue
 				}
 				hl := firstMatch(lowerQ, item.FileName, item.StoragePath)
+				title := strings.TrimSpace(item.FileName)
+				if title == "" {
+					title = "#" + itoaUint(item.ID)
+				}
 				result.Records = append(result.Records, SearchResultItem{
 					Kind:      "record",
 					ID:        item.ID,
-					Title:     item.FileName,
+					Title:     title,
 					Subtitle:  item.Task.Name,
 					Highlight: hl,
 					URL:       "/backup/records?recordId=" + itoaUint(item.ID),
@@ -148,9 +176,14 @@ func (s *SearchService) Search(ctx context.Context, query string) (*SearchResult
 					break
 				}
 			}
+		} else {
+			result.Unavailable = append(result.Unavailable, "record")
 		}
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	result.TotalCount = len(result.Tasks) + len(result.Records) + len(result.Storage) + len(result.Nodes)
 	return result, nil
 }
@@ -182,14 +215,5 @@ func firstMatch(lowerQ string, fields ...string) string {
 }
 
 func itoaUint(v uint) string {
-	if v == 0 {
-		return "0"
-	}
-	buf := make([]byte, 0, 12)
-	n := v
-	for n > 0 {
-		buf = append([]byte{byte('0' + n%10)}, buf...)
-		n /= 10
-	}
-	return string(buf)
+	return strconv.FormatUint(uint64(v), 10)
 }

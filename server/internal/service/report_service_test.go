@@ -5,11 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"backupx/server/internal/backup"
-	"backupx/server/internal/config"
-	"backupx/server/internal/database"
-	"backupx/server/internal/logger"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
@@ -28,15 +26,7 @@ func newReportTestHarness(t *testing.T) (*ReportService, *BackupExecutionService
 	if err := os.WriteFile(filepath.Join(sourceDir, "f.txt"), []byte("report-data"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	log, err := logger.New(config.LogConfig{Level: "error"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := database.Open(config.DatabaseConfig{Path: filepath.Join(baseDir, "backupx.db")}, log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	closeTestDatabase(t, db)
+	db := newServiceTestDatabase(t)
 	cipher := codec.NewConfigCipher("report-secret")
 	targets := repository.NewStorageTargetRepository(db)
 	tasks := repository.NewBackupTaskRepository(db)
@@ -55,7 +45,7 @@ func newReportTestHarness(t *testing.T) (*ReportService, *BackupExecutionService
 	runnerRegistry := backup.NewRegistry(backup.NewFileRunner(), backup.NewSQLiteRunner(), backup.NewMySQLRunner(nil), backup.NewPostgreSQLRunner(nil))
 	storageRegistry := storage.NewRegistry(storageRclone.NewLocalDiskFactory())
 	execution := NewBackupExecutionService(tasks, records, targets, storageRegistry, runnerRegistry, backup.NewLogHub(), nil, cipher, nil, baseDir, 2, 10, "")
-	return NewReportService(tasks, records), execution
+	return NewReportService(tasks), execution
 }
 
 func findRow(rows []ComplianceTaskRow, taskID uint) *ComplianceTaskRow {
@@ -133,5 +123,48 @@ func TestComplianceReport_RejectsInvalidRange(t *testing.T) {
 	}
 	if _, err := report.ComplianceReport(ctx, 9999); err == nil {
 		t.Fatal("expected error for days>365")
+	}
+}
+
+func TestComplianceRiskAndEvidenceAreIndependent(t *testing.T) {
+	now := time.Now().UTC()
+	exact := now.Add(-24 * time.Hour)
+	late := exact.Add(-time.Second)
+	for _, tc := range []struct {
+		enabled      bool
+		at           *time.Time
+		hours        int
+		risk, reason string
+	}{
+		{false, nil, 1, "not_applicable", ""}, {true, nil, 0, "at_risk", "never_succeeded"},
+		{true, &exact, 24, "ok", ""}, {true, &late, 24, "at_risk", "rpo_exceeded"}, {true, &late, 0, "ok", ""},
+	} {
+		row := buildComplianceRow(repository.ComplianceSnapshot{Enabled: tc.enabled, LastSuccessAt: tc.at, SLAHoursRPO: tc.hours, TotalRuns: 4, Successes: 2, Failures: 1, VerificationStatus: "failed"}, now)
+		if row.Risk != tc.risk || row.RiskReason != tc.reason || row.Compliant != (tc.risk == "ok") || row.SuccessRate != 0.6667 {
+			t.Fatalf("unexpected compliance: %+v", row)
+		}
+	}
+}
+
+type reportSnapshots []repository.ComplianceSnapshot
+
+func (rows reportSnapshots) ListComplianceSnapshots(context.Context, time.Time, time.Time) ([]repository.ComplianceSnapshot, error) {
+	return rows, nil
+}
+
+func TestComplianceRateExcludesInProgressBackups(t *testing.T) {
+	report, err := NewReportService(reportSnapshots{
+		{TotalRuns: 3, Successes: 2},
+		{TotalRuns: 1},
+		{TotalRuns: 2, Failures: 2},
+	}).ComplianceReport(context.Background(), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Summary.OverallSuccessRate != .5 || report.Tasks[0].SuccessRate != 1 || report.Tasks[1].SuccessRate != 0 {
+		t.Fatalf("unexpected completion rates: %+v", report)
+	}
+	if completedRate(1, 30000) == 0 || completedRate(29999, 30000) == 1 {
+		t.Fatal("rounded a partial success rate to an extreme")
 	}
 }

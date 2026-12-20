@@ -3,23 +3,26 @@ package service
 import (
 	"context"
 	"errors"
-	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"backupx/server/internal/apperror"
-	"backupx/server/internal/config"
-	"backupx/server/internal/database"
-	"backupx/server/internal/logger"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 	"backupx/server/internal/storage/codec"
 )
 
 type backupTaskSchedulerStub struct {
+	triggers    map[uint]TaskTriggers
 	removeErr   error
 	syncErr     error
 	removedIDs  []uint
 	syncedTasks []model.BackupTask
+}
+
+func (s *backupTaskSchedulerStub) NextTriggers() map[uint]TaskTriggers {
+	return s.triggers
 }
 
 func (s *backupTaskSchedulerStub) SyncTask(_ context.Context, task *model.BackupTask) error {
@@ -43,30 +46,26 @@ func (r *failingDeleteBackupTaskRepository) Delete(context.Context, uint) error 
 	return r.deleteErr
 }
 
-func newBackupTaskServiceForTest(t *testing.T) (*BackupTaskService, repository.StorageTargetRepository, repository.BackupTaskRepository) {
+func newBackupTaskServiceForTest(t *testing.T, fixtures ...*model.Node) (*BackupTaskService, repository.StorageTargetRepository, repository.BackupTaskRepository) {
 	t.Helper()
-	log, err := logger.New(config.LogConfig{Level: "error"})
-	if err != nil {
-		t.Fatalf("logger.New returned error: %v", err)
-	}
-	db, err := database.Open(config.DatabaseConfig{Path: filepath.Join(t.TempDir(), "backupx.db")}, log)
-	if err != nil {
-		t.Fatalf("database.Open returned error: %v", err)
-	}
-	closeTestDatabase(t, db)
+	db := newServiceTestDatabase(t)
 	targets := repository.NewStorageTargetRepository(db)
 	tasks := repository.NewBackupTaskRepository(db)
 	service := NewBackupTaskService(tasks, targets, codec.NewConfigCipher("task-service-secret"))
+	nodes := repository.NewNodeRepository(db)
+	if err := nodes.BatchCreate(t.Context(), fixtures); err != nil {
+		t.Fatal(err)
+	}
+	service.SetNodeRepository(nodes)
 	return service, targets, tasks
 }
 
 func TestBackupTaskServiceAcceptsEncryptedRemoteTasks(t *testing.T) {
 	ctx := context.Background()
-	service, targets, _ := newBackupTaskServiceForTest(t)
-	service.SetNodeRepository(&nodeRepoStub{nodes: []model.Node{
-		{ID: 41, Name: "master", Token: "master-token", Status: model.NodeStatusOnline, IsLocal: true},
-		{ID: 42, Name: "edge", Token: "edge-token", Status: model.NodeStatusOnline, IsLocal: false},
-	}})
+	service, targets, _ := newBackupTaskServiceForTest(t,
+		&model.Node{ID: 41, Name: "master", Token: "master-token", Status: model.NodeStatusOnline, IsLocal: true},
+		&model.Node{ID: 42, Name: "edge", Token: "edge-token", Status: model.NodeStatusOnline},
+	)
 	if err := targets.Create(ctx, &model.StorageTarget{Name: "local", Type: "local_disk", Enabled: true, ConfigCiphertext: "ciphertext", ConfigVersion: 1, LastTestStatus: "unknown"}); err != nil {
 		t.Fatalf("seed storage target error: %v", err)
 	}
@@ -133,6 +132,47 @@ func TestBackupTaskServiceAcceptsEncryptedRemoteTasks(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("expected encrypted fixed-node update to be accepted, got %v", err)
+	}
+}
+
+func TestBackupTaskServiceValidatesReplicaDestinations(t *testing.T) {
+	ctx := context.Background()
+	service, targets, _ := newBackupTaskServiceForTest(t)
+	for _, name := range []string{"primary", "secondary", "offline", "replica"} {
+		if err := targets.Create(ctx, &model.StorageTarget{Name: name, Type: "local_disk", Enabled: name != "offline"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	input := BackupTaskUpsertInput{Name: "copy", Type: "file", SourcePath: "/srv/site", StorageTargetIDs: []uint{1, 2}}
+	for _, ids := range [][]uint{{0}, {1}, {2}, {3}, {4, 4}, {99}} {
+		input.ReplicationTargetIDs = ids
+		var problem *apperror.AppError
+		if err := service.validateInput(ctx, nil, input); !errors.As(err, &problem) || problem.Code != "BACKUP_REPLICA_TARGET_INVALID" {
+			t.Fatalf("invalid destinations %v: %v", ids, err)
+		}
+	}
+	input.ReplicationTargetIDs = []uint{4}
+	if err := service.validateInput(ctx, nil, input); err != nil {
+		t.Fatalf("valid replica rejected: %v", err)
+	}
+	input.StorageTargetIDs = []uint{1, 1}
+	if err := service.validateInput(ctx, nil, input); err == nil {
+		t.Fatal("accepted repeated primary storage")
+	}
+}
+
+func TestBackupTaskKeepsPrimaryTargetWhenAssociationsAreReordered(t *testing.T) {
+	task := &model.BackupTask{
+		StorageTargetID: 12,
+		StorageTargets:  []model.StorageTarget{{ID: 2, Name: "Secondary"}, {ID: 12, Name: "Primary"}},
+	}
+	summary := toBackupTaskSummary(task, TaskTriggers{})
+	if summary.StorageTargetID != 12 || summary.StorageTargetName != "Primary" ||
+		len(summary.StorageTargetIDs) != 2 || summary.StorageTargetIDs[1] != 2 || summary.StorageTargetNames[1] != "Secondary" {
+		t.Fatalf("unstable target order: %+v", summary)
+	}
+	if ids := collectTargetIDs(task); ids[0] != 12 || task.StorageTargets[0].ID != 2 {
+		t.Fatal("execution order should prefer the primary without mutating the caller")
 	}
 }
 
@@ -295,6 +335,81 @@ func TestBackupTaskServiceKeepsMaskedPasswordOnUpdate(t *testing.T) {
 	}
 }
 
+func TestDatabasePasswordPlaceholderRequiresMatchingTask(t *testing.T) {
+	svc, targets, _ := newBackupTaskServiceForTest(t)
+	ctx := t.Context()
+	if err := targets.Create(ctx, &model.StorageTarget{Name: "local", Type: "local_disk", Enabled: true, ConfigCiphertext: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	input := BackupTaskUpsertInput{Name: "db", Type: "mysql", DBHost: "localhost", DBPort: 3306, DBUser: "backup", DBName: "app", DBPassword: " " + backupTaskMaskedValue + " ", StorageTargetID: 1}
+	if _, err := svc.Create(ctx, input); err == nil {
+		t.Fatal("mask cannot supply the initial password")
+	}
+	input.DBPassword = "fixture"
+	task, err := svc.Create(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.DBPassword = backupTaskMaskedValue
+	input.Type = "postgresql"
+	if _, err := svc.Update(ctx, task.ID, input); err == nil {
+		t.Fatal("another database type must not inherit a password")
+	}
+	input.Type = "file"
+	input.SourcePath = "/srv/site"
+	input.DBPassword = "irrelevant"
+	switched, err := svc.Update(ctx, task.ID, input)
+	if err != nil || len(switched.MaskedFields) != 0 {
+		t.Fatalf("file task must not keep credentials: %v", err)
+	}
+}
+
+func TestDatabaseTaskScopeValidation(t *testing.T) {
+	input := BackupTaskUpsertInput{DBHost: "db", DBPort: 3306, DBUser: "fixture", DBPassword: "fixture"}
+	for _, kind := range []string{"mysql", "postgresql", "mongodb", "saphana"} {
+		input.Type = kind
+		for _, name := range []string{"app,logs", "app", " , , ", strings.Repeat("名", 255), strings.Repeat("名", 256)} {
+			input.DBName = name
+			wantErr := name == " , , " || len([]rune(name)) > 255 || (kind == "mongodb" || kind == "saphana") && name == "app,logs"
+			if err := validateTaskTypeSpecificFields(input, true); (err != nil) != wantErr {
+				t.Errorf("scope %s: %v", kind, err)
+			}
+		}
+	}
+}
+
+func TestDatabaseTaskPortValidation(t *testing.T) {
+	input := BackupTaskUpsertInput{Type: "mysql", DBHost: "db", DBName: "app", DBUser: "fixture", DBPassword: "fixture"}
+	for _, port := range []int{-1, 0, 1, 65535, 65536} {
+		input.DBPort = port
+		err := validateTaskTypeSpecificFields(input, true)
+		if (err == nil) != (port >= 1 && port <= 65535) {
+			t.Errorf("port %d: %v", port, err)
+		}
+	}
+}
+
+func TestSAPHANATaskValidation(t *testing.T) {
+	input := BackupTaskUpsertInput{Type: "saphana", DBHost: "db", DBPort: 30015, DBName: "SYSTEMDB", DBUser: "operator", DBPassword: "fixture"}
+	invalid := input
+	invalid.DBPassword = "fixture\noption"
+	if err := validateTaskTypeSpecificFields(invalid, true); err == nil || strings.Contains(err.Error(), "fixture") {
+		t.Fatal("multi-line password was accepted or exposed")
+	}
+	for _, extra := range []map[string]any{nil, {"backupLevel": "full", "backupChannels": 1, "maxRetries": 10}, {"backupType": "log", "maxRetries": 1}} {
+		input.ExtraConfig = extra
+		if err := validateTaskTypeSpecificFields(input, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, extra := range []map[string]any{{"backupChannels": 2}, {"backupChannels": 33}, {"backupChannels": 1.5}, {"maxRetries": 0}, {"backupType": "other"}} {
+		input.ExtraConfig = extra
+		if err := validateTaskTypeSpecificFields(input, true); err == nil {
+			t.Errorf("invalid settings accepted: %v", extra)
+		}
+	}
+}
+
 func TestSQLServerTaskValidation(t *testing.T) {
 	input := BackupTaskUpsertInput{Type: "sqlserver", DBHost: "localhost", DBPort: 1433, DBUser: "backup", DBPassword: "secret", DBName: "app", ExtraConfig: map[string]any{"instanceName": "SQLEXPRESS", "trustServerCertificate": true}}
 	if err := validateTaskTypeSpecificFields(input, true); err != nil {
@@ -340,5 +455,105 @@ func TestMySQLPITRTaskValidation(t *testing.T) {
 		if (err == nil) != tc.valid {
 			t.Fatalf("%s: valid=%v err=%v", tc.name, tc.valid, err)
 		}
+	}
+}
+
+func TestBackupTaskSummaryVerificationSupport(t *testing.T) {
+	for _, tc := range []struct {
+		kind, extra string
+		want        bool
+	}{
+		{"mysql", `{"mysqlPitr":true}`, false},
+		{"mysql", `{"mysqlPitr":false}`, true},
+		{"mongodb", "", false},
+		{"sqlserver", "", false},
+		{"pgsql", "", true},
+		{"file", "", true},
+		{"sqlite", "", true},
+	} {
+		task := &model.BackupTask{Type: tc.kind, ExtraConfig: tc.extra, Enabled: true, VerifyEnabled: true, VerifyCronExpr: "@daily"}
+		summary := toBackupTaskSummary(task, TaskTriggers{Verify: time.Now()})
+		if summary.VerificationSupported != tc.want || (summary.NextVerifyAt != nil) != tc.want {
+			t.Errorf("%s %s: support=%t next=%v", tc.kind, tc.extra, summary.VerificationSupported, summary.NextVerifyAt)
+		}
+	}
+}
+
+func TestBackupTaskListNextTriggersAndMaintenanceWindow(t *testing.T) {
+	ctx := context.Background()
+	svc, targets, tasks := newBackupTaskServiceForTest(t)
+	if err := targets.Create(ctx, &model.StorageTarget{Name: "local", Type: "local_disk", Enabled: true, ConfigCiphertext: "ciphertext", ConfigVersion: 1}); err != nil {
+		t.Fatal(err)
+	}
+	task := &model.BackupTask{Name: "orders", Type: "file", Enabled: true, StorageTargetID: 1, CronExpr: "0 12 * * *", MaintenanceWindows: "time=22:00-06:00", VerifyEnabled: true, VerifyCronExpr: "0 14 * * *"}
+	if err := tasks.Create(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	list := func() BackupTaskSummary {
+		t.Helper()
+		items, err := svc.List(ctx)
+		if err != nil || len(items) != 1 {
+			t.Fatalf("list: %v, %v", items, err)
+		}
+		return items[0]
+	}
+	if got := list(); got.NextBackupAt != nil || got.NextVerifyAt != nil || got.NextBackupOutsideWindow {
+		t.Fatal("schedule should be absent without a scheduler")
+	}
+	at := time.Date(2026, 12, 18, 12, 0, 0, 0, time.Local)
+	times := map[uint]TaskTriggers{task.ID: {Backup: at.UTC(), Verify: at.Add(2 * time.Hour)}}
+	svc.SetScheduler(&backupTaskSchedulerStub{triggers: times})
+	if got := list(); got.NextBackupAt == nil || !got.NextBackupAt.Equal(at) || !got.NextBackupOutsideWindow || got.NextVerifyAt == nil || !got.NextVerifyAt.Equal(at.Add(2*time.Hour)) {
+		t.Fatalf("missing trigger or maintenance warning: %#v", got)
+	}
+	detail, err := svc.Get(ctx, task.ID)
+	if err != nil || detail.NextBackupAt == nil || !detail.NextBackupAt.Equal(at) || !detail.NextBackupOutsideWindow || detail.NextVerifyAt == nil {
+		t.Fatalf("task detail and list disagree about schedule: %v", err)
+	}
+	toggled, err := svc.Toggle(ctx, task.ID, true)
+	if err != nil || toggled.NextBackupAt == nil || !toggled.NextBackupAt.Equal(at) {
+		t.Fatalf("missing trigger in toggle response: %v", err)
+	}
+	times[task.ID] = TaskTriggers{Backup: at.Add(12 * time.Hour)}
+	if got := list(); got.NextBackupOutsideWindow || got.NextVerifyAt != nil {
+		t.Fatalf("unexpected warning or verification: %#v", got)
+	}
+	task.Enabled = false
+	if err := tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(); got.NextBackupAt != nil || got.NextVerifyAt != nil {
+		t.Fatal("disabled task leaked a stale schedule")
+	}
+}
+
+func TestBackupTaskRechecksDisabledStorageBeforeEnabling(t *testing.T) {
+	ctx := context.Background()
+	s, targets, _ := newBackupTaskServiceForTest(t)
+	for _, name := range []string{"primary", "replica"} {
+		if err := targets.Create(ctx, &model.StorageTarget{Name: name, Type: "local_disk", Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	input := BackupTaskUpsertInput{Name: "files", Type: "file", SourcePath: "/srv", StorageTargetIDs: []uint{1}, ReplicationTargetIDs: []uint{2}}
+	task, err := s.Create(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []uint{1, 2} {
+		setWriteTargetEnabled(t, targets, id, false)
+		if err := s.validateInput(ctx, nil, input); err == nil {
+			t.Fatalf("accepted disabled storage %d", id)
+		}
+		if _, err := s.Toggle(ctx, task.ID, true); err == nil {
+			t.Fatalf("enabled task with disabled storage %d", id)
+		}
+		if paused, err := s.Toggle(ctx, task.ID, false); err != nil || paused.Enabled {
+			t.Fatalf("could not pause: %v", err)
+		}
+		setWriteTargetEnabled(t, targets, id, true)
+	}
+	if active, err := s.Toggle(ctx, task.ID, true); err != nil || !active.Enabled {
+		t.Fatalf("could not reactivate: %v", err)
 	}
 }

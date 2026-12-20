@@ -10,8 +10,9 @@ import (
 )
 
 type Claims struct {
-	Username string `json:"username"`
-	Role     string `json:"role"`
+	Username       string `json:"username"`
+	Role           string `json:"role"`
+	SessionVersion uint64 `json:"sessionVersion,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -27,8 +28,9 @@ func NewJWTManager(secret string, expiry time.Duration) *JWTManager {
 func (m *JWTManager) Generate(user *model.User) (string, error) {
 	now := time.Now().UTC()
 	claims := Claims{
-		Username: user.Username,
-		Role:     user.Role,
+		Username:       user.Username,
+		Role:           user.Role,
+		SessionVersion: user.SessionVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   strconv.FormatUint(uint64(user.ID), 10),
 			IssuedAt:  jwt.NewNumericDate(now),
@@ -45,7 +47,7 @@ func (m *JWTManager) Parse(tokenString string) (*Claims, error) {
 			return nil, fmt.Errorf("unexpected signing method: %s", token.Method.Alg())
 		}
 		return m.secret, nil
-	})
+	}, jwt.WithExpirationRequired())
 	if err != nil {
 		return nil, err
 	}

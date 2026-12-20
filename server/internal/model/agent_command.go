@@ -1,6 +1,9 @@
 package model
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // AgentCommand 状态常量
 const (
@@ -9,6 +12,7 @@ const (
 	AgentCommandStatusSucceeded  = "succeeded"  // 执行成功
 	AgentCommandStatusFailed     = "failed"     // 执行失败
 	AgentCommandStatusTimeout    = "timeout"    // 超时未完成
+	AgentCommandStatusCanceled   = "canceled"   // 请求方不再等待读取结果
 )
 
 // AgentCommand 类型常量
@@ -43,7 +47,7 @@ type AgentCommand struct {
 	NodeID       uint       `gorm:"column:node_id;not null;index:idx_agent_commands_node_status,priority:1" json:"nodeId"`
 	Type         string     `gorm:"size:32;index;not null" json:"type"`
 	Status       string     `gorm:"size:20;not null;default:'pending';index:idx_agent_commands_node_status,priority:2;index:idx_agent_commands_status_dispatched,priority:1;index:idx_agent_commands_status_created,priority:1" json:"status"`
-	Payload      string     `gorm:"type:text" json:"payload"` // JSON
+	Payload      string     `gorm:"type:text" json:"payload"` // 普通命令为 JSON，私密命令入队时加密
 	Result       string     `gorm:"type:text" json:"result"`  // JSON（成功结果）
 	ErrorMessage string     `gorm:"column:error_message;type:text" json:"errorMessage"`
 	DispatchedAt *time.Time `gorm:"column:dispatched_at;index:idx_agent_commands_status_dispatched,priority:2" json:"dispatchedAt,omitempty"`
@@ -54,4 +58,13 @@ type AgentCommand struct {
 
 func (AgentCommand) TableName() string {
 	return "agent_commands"
+}
+
+// PrivateAgentCommandTypes 这些命令可能包含数据库密码或存储配置，只有待领取阶段需要保留参数。
+func PrivateAgentCommandTypes() []string {
+	return []string{AgentCommandTypeDiscoverDB, AgentCommandTypeDeleteStorageObject}
+}
+
+func (c AgentCommand) HasPrivatePayload() bool {
+	return slices.Contains(PrivateAgentCommandTypes(), c.Type)
 }

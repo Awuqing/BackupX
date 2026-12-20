@@ -69,25 +69,37 @@ Configure the Agent with the final API URL, not an HTTP-to-HTTPS redirect. The A
 
 Open **Node Management → Add Node**:
 
-1. Enter one node name, or up to 50 names in batch mode.
-2. Select systemd, Docker, or foreground mode; architecture; Agent release; command TTL; and download source.
-3. Select **Direct** or **Proxy or bastion**. For the restricted path, set an Agent-specific Master URL, proxy URL, or private CA path.
+1. Enter a name of up to 128 characters, or up to 50 unique names, one per line. Review the count and correct duplicates before continuing.
+2. Choose systemd, Docker, or foreground (Debug). Set the link lifetime and a published Agent release or image tag. For binary installs, select the architecture and download source. A local `git describe` build string usually has no corresponding release.
+3. Select **Direct** or **Proxy or tunnel**. For the restricted path, set an Agent-specific Master URL, proxy URL, or private CA path.
 4. Copy the generated command to the target host and run it with root privileges.
 
 Systemd is recommended for host-file backup and restore because the Agent needs access to arbitrary local paths. A Docker Agent sees only explicitly mounted paths; recreate it with read-only backup-source mounts and separately scoped writable restore destinations before assigning file tasks.
 
-The URL-based command downloads a one-time installer and verifies its marker before execution. The wizard binds the selected Agent URL, explicit proxy, and private CA to that download command as well as to the installed Agent configuration. If the install endpoint is still unreachable, use the separately displayed embedded command. The embedded command contains the long-lived node Token and must be handled as a secret.
+The URL-based command downloads a one-time installer and verifies its marker before execution. The wizard binds the selected Agent URL, explicit proxy, and private CA to that download command as well as to the installed Agent configuration. If the endpoint is unreachable, explicitly request an embedded fallback in the single-node wizard. It contains the long-lived Agent token, so the one-time link expiry does not protect this command. Keep the command, browser downloads and shell history private.
+
+In a batch, retry a failed or expired link in its row. The node ID stays the same. You can copy each command separately. The exported bundle contains all unexpired links, including those outside the current filter. Store it only on the management host. The file never installs an Agent by itself. It requires exactly one node ID and writes one script to standard output.
+
+For example, rename the downloaded bundle to `bundle.sh`. For node ID 7, extract the script in a private directory.
+
+```bash
+(umask 077 && sh bundle.sh 7 > agent-7.sh)
+```
+
+Transfer only `agent-7.sh` to the corresponding host, inspect it, then run `sudo sh agent-7.sh` there. A link can only be consumed once. If it has expired or was already consumed, generate a new one.
 
 The installer:
 
 1. Detects `linux/amd64` or `linux/arm64`.
-2. Downloads the selected Release archive through the explicit proxy when configured, otherwise using the host's normal direct/environment-proxy route, and verifies its SHA-256 sidecar when the release provides one.
+2. For a binary installation, downloads the selected release and its `.sha256` file through the chosen route and checks the exact archive name and digest. In Docker mode it checks for an existing `backupx-agent` container, then pulls the image through the Docker daemon.
 3. Writes `/etc/backupx-agent/config.yaml` and `/etc/backupx-agent/agent.token` with mode `0600`.
 4. Keeps the Token out of the systemd unit and Docker environment metadata.
 5. Starts the Agent and checks `/api/v1/agent/self` for up to 30 seconds.
 6. Returns non-zero with systemd or Docker diagnostics when the node does not become online.
 
-Older releases without checksum sidecars remain installable with a warning. New releases should always publish and verify the sidecar.
+Automatic binary installation stops if the checksum is unavailable or does not match. Use a trusted release source and `sha256sum` or `shasum`. For an older release without a checksum file, verify the package independently and install it manually. The status check sends the token through standard input using curl with `-H @-` support or GNU Wget with `--config=/dev/stdin`. A proxy or a private CA requires curl.
+
+A running or stopped `backupx-agent` container blocks one-click installation. Use its original deployment method to upgrade and preserve custom mounts. If the image pull, binary download or checksum verification fails, the installer stops before writing the Agent credentials.
 
 ### Installed systemd configuration
 
@@ -196,7 +208,9 @@ sudo journalctl -u backupx-agent -n 100 --no-pager
 sudo /opt/backupx-agent/backupx agent --config /etc/backupx-agent/config.yaml
 ```
 
-Rotate a node Token from its action menu. Update `/etc/backupx-agent/agent.token` on the node and restart the service during the 24-hour overlap window.
+Rotate the token from the node menu. Save the new token before closing the dialog, update `/etc/backupx-agent/agent.token` (mode `0600`) and restart the Agent. By default the previous token works for 24 hours. Both modes invalidate earlier installation links immediately.
+
+Choose **Revoke previous tokens now** if the previous credentials must stop working immediately. Check that Master confirms the revocation. Earlier tokens will fail on the next authentication, which may interrupt running jobs. Requests already authenticated can still finish.
 
 Monitor these Prometheus metrics:
 
@@ -204,6 +218,12 @@ Monitor these Prometheus metrics:
 - `backupx_agent_command_running`
 - `backupx_agent_command_timeout_total`
 - `backupx_node_online`
+
+### Retire a remote node
+
+As an administrator, open the node menu and select **Delete** to check dependencies. This first step only shows a preview. Follow the links to review fixed assignments (including disabled tasks), successful backups and active backups or restores. Pending or dispatched commands also block removal.
+
+Moving a task or changing its pool does not move historical backups. Keep the original node and its storage access while those archives are retained. To isolate a compromised agent, rotate its token with immediate revocation. When the preview is clear, check the node name and ID before confirming. Removing a node leaves the Agent software on the host. The local Master cannot be removed.
 
 ## CLI reference
 

@@ -71,21 +71,16 @@ func (s *repoSource) AgentQueueSummaries(ctx context.Context) (map[uint]reposito
 
 // CountSLABreach 统计当前违反 RPO 的任务：
 //   - 任务启用且配置了 SLAHoursRPO > 0
-//   - 最近一次成功备份距今超出 SLA 时间窗，或从未成功过
+//   - 最近一次成功备份（从未成功则以创建时间为准）距今超出 SLA 时间窗
 func (s *repoSource) CountSLABreach(ctx context.Context) (int, error) {
-	tasks, err := s.tasks.List(ctx, repository.BackupTaskListOptions{})
+	tasks, err := s.tasks.ListSLASnapshots(ctx)
 	if err != nil {
 		return 0, err
 	}
 	now := s.now()
 	count := 0
-	for i := range tasks {
-		task := &tasks[i]
-		if task.SLAHoursRPO <= 0 || !task.Enabled {
-			continue
-		}
-		threshold := now.Add(-time.Duration(task.SLAHoursRPO) * time.Hour)
-		if task.LastRunAt == nil || task.LastRunAt.Before(threshold) {
+	for _, task := range tasks {
+		if _, overdue := task.RPOStatus(now); overdue {
 			count++
 		}
 	}

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -104,6 +105,9 @@ func (s *InstallTokenService) Create(ctx context.Context, in InstallTokenInput) 
 	if node == nil {
 		return nil, apperror.New(404, "NODE_NOT_FOUND", "节点不存在", nil)
 	}
+	if node.IsLocal || node.Token == "" {
+		return nil, apperror.BadRequest("INSTALL_NODE_INVALID", "仅可为已配置令牌的远程节点签发安装链接", nil)
+	}
 
 	since := time.Now().UTC().Add(-InstallTokenRateWindow)
 	count, err := s.repo.CountCreatedSince(ctx, in.NodeID, since)
@@ -123,6 +127,7 @@ func (s *InstallTokenService) Create(ctx context.Context, in InstallTokenInput) 
 	record := &model.AgentInstallToken{
 		Token:          token,
 		NodeID:         in.NodeID,
+		NodeTokenHash:  installNodeTokenHash(node.Token),
 		Mode:           in.Mode,
 		Arch:           in.Arch,
 		AgentVer:       in.AgentVersion,
@@ -227,14 +232,31 @@ func (s *InstallTokenService) Consume(ctx context.Context, token string) (*Consu
 	if record == nil {
 		return nil, nil
 	}
-	node, err := s.nodeRepo.FindByID(ctx, record.NodeID)
-	if err != nil {
+	node, err := s.boundNode(ctx, record)
+	if err != nil || node == nil {
 		return nil, err
 	}
-	if node == nil {
-		return nil, apperror.New(404, "NODE_NOT_FOUND", "节点已被删除", nil)
-	}
 	return &ConsumedInstallToken{Record: record, Node: node}, nil
+}
+
+func installNodeTokenHash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// 消费之后再取凭据，并用同一份节点快照渲染脚本。轮换期间也不会把新令牌交给旧链接。
+func (s *InstallTokenService) boundNode(ctx context.Context, record *model.AgentInstallToken) (*model.Node, error) {
+	if record.NodeTokenHash == "" {
+		return nil, nil
+	}
+	node, err := s.nodeRepo.FindByID(ctx, record.NodeID)
+	if err != nil || node == nil {
+		return nil, err
+	}
+	if node.IsLocal || node.Token == "" || record.NodeTokenHash != installNodeTokenHash(node.Token) {
+		return nil, nil
+	}
+	return node, nil
 }
 
 // Peek 只读查询（不消费）且仅返回有效 token（未消费、未过期），供 compose 端点预检 Mode。
@@ -244,7 +266,14 @@ func (s *InstallTokenService) Peek(ctx context.Context, token string) (*model.Ag
 	if strings.TrimSpace(token) == "" {
 		return nil, nil
 	}
-	return s.repo.FindValidByToken(ctx, token)
+	record, err := s.repo.FindValidByToken(ctx, token)
+	if err != nil || record == nil {
+		return nil, err
+	}
+	if node, err := s.boundNode(ctx, record); err != nil || node == nil {
+		return nil, err
+	}
+	return record, nil
 }
 
 // StartGC 启动后台 GC，按 interval 扫描并删 ExpiresAt < now-7d 的记录。

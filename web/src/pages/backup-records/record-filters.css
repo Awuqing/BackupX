@@ -1,0 +1,205 @@
+.bx-record-options {
+  container-type: inline-size;
+}
+
+.bx-record-identity,
+.bx-record-pair {
+  display: contents;
+}
+
+.bx-record-filters .bx-search-field {
+  flex: 1 1 210px;
+  min-width: 0;
+  max-width: 340px;
+  display: flex;
+  gap: 2px;
+}
+
+.bx-record-dates {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  flex: 1 0 100%;
+}
+
+.bx-record-filter-error,
+.bx-record-dates {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 641px) {
+  .bx-record-filters[data-backup='true'] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bx-record-filters[data-backup='true'] .bx-record-identity {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .bx-record-filters[data-backup='true'] .bx-search-field {
+    width: 100%;
+    max-width: none;
+  }
+
+  .bx-record-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+
+@container (min-width: 968px) {
+  .bx-record-filters[data-backup='true'] {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+
+  .bx-record-filters[data-backup='true'] .bx-record-identity {
+    grid-column: span 7;
+  }
+
+  .bx-record-targets {
+    grid-column: span 5;
+  }
+
+  .bx-record-attributes {
+    grid-column: span 4;
+  }
+
+  .bx-record-filters[data-backup='true'] .bx-record-dates {
+    grid-column: span 8;
+  }
+}
+
+.bx-record-dates input {
+  appearance: none;
+  min-width: 0;
+  flex: 1 1 126px;
+  max-width: 208px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  background: var(--color-fill-2);
+  color: var(--color-text-2);
+  border-radius: 2px;
+  font: inherit;
+}
+
+.bx-record-dates input:focus {
+  border-color: var(--color-primary-6);
+}
+
+.bx-record-pages {
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.bx-record-pages .bx-muted {
+  margin-right: auto;
+}
+
+.bx-record-error {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  color: #b52c39;
+  font-size: 13px;
+}
+
+.bx-record-filters .bx-filter-toggle {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .bx-record-filters .bx-filter-toggle {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 6px;
+  }
+  .bx-record-options[data-expanded='false'] .bx-record-identity > :not(form),
+  .bx-record-options[data-expanded='false'] .bx-record-pair,
+  .bx-record-options[data-expanded='false'] .bx-record-dates {
+    display: none;
+  }
+
+  .bx-record-filters .bx-search-field {
+    width: 100%;
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+
+  .bx-record-dates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bx-record-reset {
+    grid-column: 1 / -1;
+  }
+
+  .bx-data-table .bx-artifact {
+    grid-column: 1 / -1;
+  }
+  .bx-record-pages .arco-pagination {
+    max-width: 100%;
+  }
+
+  .bx-record-dates input {
+    max-width: none;
+  }
+  .bx-record-pages .arco-pagination {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+}
+.bx-record-empty {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+}
+
+.bx-record-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 16px 12px;
+}
+.bx-record-scope button {
+  display: inline-flex;
+  align-items: center;
+  text-align: left;
+  gap: 10px;
+  border: 1px solid var(--bx-line);
+  border-radius: 3px;
+  background: var(--color-fill-1);
+  color: var(--bx-navy);
+  padding: 4px 9px;
+  font: inherit;
+  font-size: 13px;
+  max-width: 100%;
+  min-height: 30px;
+  cursor: pointer;
+}
+.bx-record-scope button:hover {
+  border-color: var(--color-primary-6);
+  color: var(--color-primary-6);
+}
+.bx-record-scope button span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.bx-record-scope button span:last-child {
+  font-size: 16px;
+  line-height: 1;
+}

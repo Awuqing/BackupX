@@ -13,9 +13,11 @@ type NotificationRepository interface {
 	ListEnabledForEvent(context.Context, bool) ([]model.Notification, error)
 	FindByID(context.Context, uint) (*model.Notification, error)
 	FindByName(context.Context, string) (*model.Notification, error)
+	FindLoginOTP(context.Context, string) (*model.Notification, error)
 	Create(context.Context, *model.Notification) error
 	Update(context.Context, *model.Notification) error
 	Delete(context.Context, uint) error
+	SetLoginOTP(context.Context, *model.Notification, uint, bool) error
 }
 
 type GormNotificationRepository struct {
@@ -71,13 +73,37 @@ func (r *GormNotificationRepository) FindByName(ctx context.Context, name string
 }
 
 func (r *GormNotificationRepository) Create(ctx context.Context, item *model.Notification) error {
-	return r.db.WithContext(ctx).Create(item).Error
+	item.LoginOTP = false
+	// 两个字段的数据库默认值均为 true。显式关闭时避免 GORM 在插入时将其改回默认值。
+	enabled, failure := item.Enabled, item.OnFailure
+	if enabled && failure {
+		return r.db.WithContext(ctx).Create(item).Error
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(item).Error; err != nil {
+			return err
+		}
+		item.Enabled, item.OnFailure = enabled, failure
+		return tx.Model(item).UpdateColumns(map[string]any{"enabled": enabled, "on_failure": failure}).Error
+	})
 }
 
 func (r *GormNotificationRepository) Update(ctx context.Context, item *model.Notification) error {
-	return r.db.WithContext(ctx).Save(item).Error
+	result := r.db.WithContext(ctx).Model(item).Where("login_otp = ?", false).
+		Select("*").Omit("ID", "CreatedAt", "LoginOTP").Updates(item)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 func (r *GormNotificationRepository) Delete(ctx context.Context, id uint) error {
-	return r.db.WithContext(ctx).Delete(&model.Notification{}, id).Error
+	result := r.db.WithContext(ctx).Where("login_otp = ?", false).Delete(&model.Notification{}, id)
+	if result.Error == nil && result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return result.Error
 }

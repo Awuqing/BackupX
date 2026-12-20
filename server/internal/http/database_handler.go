@@ -16,6 +16,7 @@ func NewDatabaseHandler(service *service.DatabaseDiscoveryService) *DatabaseHand
 }
 
 func (h *DatabaseHandler) Discover(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	var input service.DatabaseDiscoverInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.Error(c, apperror.BadRequest("DATABASE_DISCOVER_INVALID", "数据库发现参数不合法", err))

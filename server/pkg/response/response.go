@@ -2,6 +2,7 @@ package response
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 
 	"backupx/server/internal/apperror"
@@ -40,6 +41,12 @@ func Error(c *gin.Context, err error) {
 	c.JSON(http.StatusInternalServerError, Envelope{Code: "INTERNAL_ERROR", Message: "服务器内部错误"})
 }
 
+// StreamError 响应已开始时只记录故障，避免在二进制内容后拼接 JSON。
+func StreamError(c *gin.Context, code string, err error) {
+	c.Error(err)
+	logError(c, c.Writer.Status(), code, err)
+}
+
 func logError(c *gin.Context, status int, code string, err error) {
 	value, exists := c.Get(loggerContextKey)
 	if !exists {
@@ -53,14 +60,15 @@ func logError(c *gin.Context, status int, code string, err error) {
 	path := ""
 	if c.Request != nil {
 		method = c.Request.Method
-		path = c.Request.URL.Path
+		path = c.FullPath()
 	}
 	fields := []zap.Field{
 		zap.Int("status", status),
 		zap.String("code", code),
 		zap.String("method", method),
 		zap.String("path", path),
-		zap.Error(err),
+		// 原始错误可能包含数据库连接串、Webhook 地址等，仅记录诊断类型。
+		zap.String("error_type", fmt.Sprintf("%T", err)),
 	}
 	if status >= http.StatusInternalServerError {
 		logger.Error("http request failed", fields...)

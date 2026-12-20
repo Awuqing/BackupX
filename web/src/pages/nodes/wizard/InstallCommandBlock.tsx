@@ -1,55 +1,68 @@
-import React, { type ReactNode } from 'react'
-import { Button, Space, Typography } from '@arco-design/web-react'
+import { useState } from 'react'
+import { Button, Message } from '@arco-design/web-react'
+import { useTranslation } from 'react-i18next'
 import { IconCopy } from '../../../components/icons'
-
-const { Text } = Typography
+import { secondsLeft } from '../command-lifetime'
 
 interface Props {
-  label?: string
+  label: string
   command: string
-  disabled?: boolean
-  action?: ReactNode
-  onCopy: (command: string) => void
+  expiresAt?: string
+  warning?: string
+  status?: React.ReactNode
 }
 
-export function InstallCommandBlock({ label, command, disabled, action, onCopy }: Props) {
+export function InstallCommandBlock({ label, command, expiresAt, warning, status }: Props) {
+  const { t } = useTranslation()
+  const [visible, setVisible] = useState(false)
+  function canUse() {
+    if (expiresAt === undefined || secondsLeft(expiresAt) > 0) return true
+    setVisible(false)
+    Message.warning(t('deploy.expired'))
+    return false
+  }
+  async function copy() {
+    if (!canUse()) return
+    try {
+      await navigator.clipboard.writeText(command)
+      Message.success(t('access.copied'))
+    } catch {
+      Message.info(t('deploy.manualCopy'))
+    }
+  }
   return (
-    <div
-      style={{
-        background: 'var(--color-fill-2)',
-        padding: '12px 14px',
-        borderRadius: 4,
-        marginBottom: 12,
-      }}
-    >
-      {label && (
-        <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
-          {label}
-        </Text>
-      )}
-      <Text
-        style={{
-          fontSize: 13,
-          wordBreak: 'break-all',
-          opacity: disabled ? 0.4 : 1,
-          userSelect: 'all',
-        }}
-      >
-        {command}
-      </Text>
-      <div style={{ marginTop: 8 }}>
-        <Space>
+    <div className="bx-install-block" role="group" aria-label={label}>
+      <div className="bx-install-row">
+        <span>{label}</span>
+        <div className="bx-install-buttons">
+          {status}
           <Button
             size="small"
-            icon={<IconCopy />}
-            disabled={disabled}
-            onClick={() => onCopy(command)}
+            type="text"
+            aria-expanded={visible}
+            onClick={() => {
+              if (visible || canUse()) setVisible(!visible)
+            }}
           >
-            复制
+            {t(visible ? 'deploy.hide' : 'deploy.reveal')}
           </Button>
-          {action}
-        </Space>
+          <Button size="small" icon={<IconCopy />} onClick={copy}>
+            {t('deploy.copy')}
+          </Button>
+        </div>
       </div>
+      {warning && <div className="bx-install-warning">{warning}</div>}
+      {visible && (
+        <textarea
+          className="bx-install-text"
+          aria-label={label}
+          rows={5}
+          readOnly
+          spellCheck={false}
+          value={command}
+          onFocus={(event) => event.currentTarget.select()}
+        />
+      )}
     </div>
   )
 }

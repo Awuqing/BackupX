@@ -1,14 +1,15 @@
 import { http, type ApiEnvelope, unwrapApiEnvelope } from './http'
 import type {
   NodeSummary,
+  NodeRemovalPreview,
   DirEntry,
   BatchCreateResult,
   InstallTokenInput,
   InstallTokenResult,
 } from '../types/nodes'
 
-export async function listNodes() {
-  const response = await http.get<ApiEnvelope<NodeSummary[]>>('/nodes')
+export async function listNodes(signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<NodeSummary[]>>('/nodes', { signal })
   return unwrapApiEnvelope(response.data)
 }
 
@@ -34,16 +35,27 @@ export async function updateNode(id: number, data: NodeUpdateInput) {
   return unwrapApiEnvelope(response.data)
 }
 
-export async function deleteNode(id: number) {
-  const response = await http.delete<ApiEnvelope<null>>(`/nodes/${id}`)
+export async function previewNodeRemoval(id: number, signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<NodeRemovalPreview>>(`/nodes/${id}/delete-preview`, {
+    signal,
+  })
   return unwrapApiEnvelope(response.data)
 }
 
-export async function listNodeDirectory(nodeId: number, path: string) {
-  const response = await http.get<ApiEnvelope<DirEntry[]>>(`/nodes/${nodeId}/fs/list`, {
-    params: { path },
+export async function deleteNode(id: number, expectedName: string) {
+  const response = await http.delete<ApiEnvelope<null>>(`/nodes/${id}`, {
+    params: { expectedName },
   })
   return unwrapApiEnvelope(response.data)
+}
+
+export async function listNodeDirectory(nodeId: number, path: string, signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<DirEntry[]>>(`/nodes/${nodeId}/fs/list`, {
+    params: { path },
+    signal,
+    timeout: 20000,
+  })
+  return unwrapApiEnvelope(response.data) ?? []
 }
 
 export async function batchCreateNodes(names: string[]) {
@@ -59,9 +71,11 @@ export async function createInstallToken(nodeId: number, input: InstallTokenInpu
   return unwrapApiEnvelope(response.data)
 }
 
-export async function rotateNodeToken(nodeId: number) {
-  const response = await http.post<ApiEnvelope<{ newToken: string }>>(
+export async function rotateNodeToken(nodeId: number, revokePrevious: boolean) {
+  const response = await http.post<ApiEnvelope<{ newToken: string; previousRevoked?: boolean }>>(
     `/nodes/${nodeId}/rotate-token`,
+    undefined,
+    { params: { revokePrevious } },
   )
   return unwrapApiEnvelope(response.data)
 }

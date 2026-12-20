@@ -13,9 +13,6 @@ import (
 	"time"
 
 	"backupx/server/internal/backup"
-	"backupx/server/internal/config"
-	"backupx/server/internal/database"
-	"backupx/server/internal/logger"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
@@ -29,21 +26,13 @@ type failingUpdateBackupRecordRepository struct {
 	updateErr error
 }
 
-func (r *failingUpdateBackupRecordRepository) Update(context.Context, *model.BackupRecord) error {
-	return r.updateErr
+func (r *failingUpdateBackupRecordRepository) UpdateRunning(context.Context, *model.BackupRecord, string) (bool, error) {
+	return false, r.updateErr
 }
 
 func newAgentServicePoolTestHarness(t *testing.T) (*AgentService, *gorm.DB, repository.BackupRecordRepository, repository.AgentCommandRepository, *model.Node, *model.Node) {
 	t.Helper()
-	log, err := logger.New(config.LogConfig{Level: "error"})
-	if err != nil {
-		t.Fatalf("logger.New returned error: %v", err)
-	}
-	db, err := database.Open(config.DatabaseConfig{Path: filepath.Join(t.TempDir(), "backupx.db")}, log)
-	if err != nil {
-		t.Fatalf("database.Open returned error: %v", err)
-	}
-	closeTestDatabase(t, db)
+	db := newServiceTestDatabase(t)
 	cipher := codec.NewConfigCipher("agent-service-secret")
 	nodeRepo := repository.NewNodeRepository(db)
 	taskRepo := repository.NewBackupTaskRepository(db)
@@ -51,7 +40,7 @@ func newAgentServicePoolTestHarness(t *testing.T) (*AgentService, *gorm.DB, repo
 	storageRepo := repository.NewStorageTargetRepository(db)
 	cmdRepo := repository.NewAgentCommandRepository(db)
 
-	owner := &model.Node{Name: "edge-owner", Token: "owner-token", Status: model.NodeStatusOnline, IsLocal: false, LastSeen: time.Now().UTC()}
+	owner := &model.Node{Name: "edge-owner", Labels: "db", Token: "owner-token", Status: model.NodeStatusOnline, IsLocal: false, LastSeen: time.Now().UTC()}
 	other := &model.Node{Name: "edge-other", Token: "other-token", Status: model.NodeStatusOnline, IsLocal: false, LastSeen: time.Now().UTC()}
 	if err := nodeRepo.Create(context.Background(), owner); err != nil {
 		t.Fatalf("create owner node: %v", err)
@@ -114,6 +103,52 @@ func TestAgentServiceFailLinkedRecordPropagatesTerminalUpdateError(t *testing.T)
 	}
 }
 
+func TestAgentServiceRechecksAssignmentBeforeReturningSpec(t *testing.T) {
+	svc, db, _, _, owner, other := newAgentServicePoolTestHarness(t)
+	ctx := t.Context()
+	reject := func(n *model.Node) {
+		t.Helper()
+		for _, ids := range [][]uint{nil, {1}} {
+			if spec, err := svc.GetTaskSpec(ctx, n, 1, ids...); err == nil || spec != nil {
+				t.Fatal("unexpected specification")
+			}
+		}
+	}
+	owner.Labels = "retired"
+	reject(owner)
+	owner.Labels = "db"
+	if err := db.Model(&model.BackupTask{}).Where("id = ?", 1).Updates(map[string]any{"node_pool_tag": "", "node_id": other.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
+	reject(owner)
+	reject(other)
+	if err := db.Model(&model.BackupTask{}).Where("id = ?", 1).Update("node_id", owner.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.GetTaskSpec(ctx, owner, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.BackupRecord{}).Where("id = ?", 1).Update("node_id", 0).Error; err != nil {
+		t.Fatal(err)
+	}
+	reject(owner)
+	if err := svc.UpdateRecord(ctx, owner, 1, AgentRecordUpdate{LogAppend: "foreign"}); err == nil {
+		t.Fatal("agent changed a Master record")
+	}
+}
+
+func TestAgentServiceRejectsAmbiguousDatabaseScopeBeforeDispatch(t *testing.T) {
+	svc, db, _, _, owner, _ := newAgentServicePoolTestHarness(t)
+	for _, kind := range []string{"mongodb", "saphana"} {
+		if err := db.Model(&model.BackupTask{}).Where("id = ?", 1).Updates(map[string]any{"type": kind, "db_name": "one,two"}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if spec, err := svc.GetTaskSpec(t.Context(), owner, 1, 1); err == nil || spec != nil {
+			t.Errorf("invalid %s spec delivered", kind)
+		}
+	}
+}
+
 func TestAgentServicePooledTaskUsesRecordNodeForSpecAndRecordUpdates(t *testing.T) {
 	svc, _, records, _, owner, other := newAgentServicePoolTestHarness(t)
 	ctx := context.Background()
@@ -171,6 +206,66 @@ func TestAgentServicePooledTaskUsesRecordNodeForSpecAndRecordUpdates(t *testing.
 	}
 }
 
+func TestAgentSuccessReplicatesRelayedObjectExactlyOnce(t *testing.T) {
+	svc, db, records, _, owner, _ := newAgentServicePoolTestHarness(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	cfg, err := svc.cipher.EncryptJSON(map[string]any{"basePath": dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.storageRepo.Create(ctx, &model.StorageTarget{Name: "replica", Type: "local_disk", Enabled: true, ConfigCiphertext: cfg}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := svc.taskRepo.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.ReplicationTargetIDs = "2"
+	if err := svc.taskRepo.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	repl := NewReplicationService(repository.NewReplicationRecordRepository(db), records, svc.storageRepo, svc.nodeRepo, svc.registry, svc.cipher, t.TempDir(), 1)
+	repl.async = func(job func(context.Context)) bool { job(ctx); return true }
+	execution := &BackupExecutionService{replicationHook: repl, logger: svc.logger, async: repl.async}
+	dependents := 0
+	execution.SetDependentsResolver(dependentProbe(func(context.Context, uint) ([]uint, error) {
+		dependents++
+		return nil, nil
+	}))
+	svc.SetBackupSuccessHandler(execution.AfterBackupSuccess)
+	record, err := records.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("remote file")
+	spec, err := svc.GetTaskSpec(ctx, owner, task.ID, record.ID)
+	if err != nil || spec.RecordStartedAt == nil || !spec.RecordStartedAt.Equal(record.StartedAt) {
+		t.Fatalf("record date not returned to the Agent: %v", err)
+	}
+	if _, err := svc.GetTaskSpec(ctx, owner, task.ID, record.ID+1); err == nil {
+		t.Fatal("accepted a non-existent record")
+	}
+	key := backup.BuildRecordStorageKey(task.Type, record.StartedAt, record.ID, "archive.tar")
+	checksum := fmt.Sprintf("%x", sha256.Sum256(payload))
+	if err := svc.UploadArtifact(ctx, owner, record.ID, 1, key, int64(len(payload)), checksum, bytes.NewReader(payload)); err != nil {
+		t.Fatal(err)
+	}
+	update := AgentRecordUpdate{Status: "success", StorageTargetID: 1, FileName: "archive.tar", StoragePath: key, FileSize: int64(len(payload)), Checksum: checksum}
+	for range 2 {
+		if err := svc.UpdateRecord(ctx, owner, record.ID, update); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copies, err := repl.List(ctx, ReplicationRecordListInput{})
+	if err != nil || len(copies) != 1 || copies[0].Status != "success" || copies[0].Checksum != checksum || dependents != 1 {
+		t.Fatalf("copies: %+v, downstream calls: %d, error: %v", copies, dependents, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(key))); err != nil || !bytes.Equal(data, payload) {
+		t.Fatalf("unexpected replica content %q, error: %v", data, err)
+	}
+}
+
 func TestAgentServiceRelaysRemoteArtifactToMasterLocalDisk(t *testing.T) {
 	svc, _, records, _, owner, other := newAgentServicePoolTestHarness(t)
 	ctx := context.Background()
@@ -183,9 +278,11 @@ func TestAgentServiceRelaysRemoteArtifactToMasterLocalDisk(t *testing.T) {
 	}
 	objectKey := backup.BuildRecordStorageKey("file", record.StartedAt, record.ID, "remote-source.tar")
 
+	clients := trackLocalProviders(svc.registry)
 	if err := svc.UploadArtifact(ctx, owner, 1, 1, objectKey, int64(len(payload)), checksum, bytes.NewReader(payload)); err != nil {
 		t.Fatalf("UploadArtifact returned error: %v", err)
 	}
+	clients.checkReleased(t, 1)
 	target, err := svc.storageRepo.FindByID(ctx, 1)
 	if err != nil || target == nil {
 		t.Fatalf("FindByID target: target=%#v err=%v", target, err)
@@ -326,6 +423,10 @@ func TestAgentServiceUpdateRecordRefreshesTaskSummaryOnTerminalStatus(t *testing
 	for _, status := range []string{model.BackupRecordStatusSuccess, model.BackupRecordStatusFailed} {
 		t.Run(status, func(t *testing.T) {
 			svc, _, records, _, owner, _ := newAgentServicePoolTestHarness(t)
+			bus := NewEventBroadcaster()
+			svc.SetBroadcaster(bus)
+			stream, cancel := bus.Subscribe(2)
+			defer cancel()
 			ctx := context.Background()
 			record, err := records.FindByID(ctx, 1)
 			if err != nil {
@@ -334,6 +435,15 @@ func TestAgentServiceUpdateRecordRefreshesTaskSummaryOnTerminalStatus(t *testing
 
 			if err := svc.UpdateRecord(ctx, owner, record.ID, AgentRecordUpdate{Status: status}); err != nil {
 				t.Fatalf("UpdateRecord returned error: %v", err)
+			}
+			if err := svc.UpdateRecord(ctx, owner, record.ID, AgentRecordUpdate{Status: status}); err != nil {
+				t.Fatalf("duplicate UpdateRecord returned error: %v", err)
+			}
+			if len(stream) != 1 {
+				t.Fatalf("expected exactly one event, got %d", len(stream))
+			}
+			if event := <-stream; event.Type != "backup_"+status || event.Fields["recordId"] != record.ID {
+				t.Fatalf("unexpected terminal event: %+v", event)
 			}
 
 			task, err := svc.taskRepo.FindByID(ctx, record.TaskID)
@@ -353,20 +463,39 @@ func TestAgentServiceUpdateRecordRefreshesTaskSummaryOnTerminalStatus(t *testing
 func TestAgentServiceUpdateRecordReturnsTaskSummaryUpdateError(t *testing.T) {
 	svc, _, _, _, owner, _ := newAgentServicePoolTestHarness(t)
 	ctx := context.Background()
+	bus := NewEventBroadcaster()
+	svc.SetBroadcaster(bus)
+	events, stop := bus.Subscribe(2)
+	defer stop()
+	calls := 0
+	svc.SetBackupSuccessHandler(func(context.Context, *model.BackupTask, *model.BackupRecord) {
+		calls++
+	})
 	expectedErr := errors.New("task update failed")
 	svc.taskRepo = &failingUpdateTaskRepo{
 		BackupTaskRepository: svc.taskRepo,
 		err:                  expectedErr,
 	}
 
-	err := svc.UpdateRecord(ctx, owner, 1, AgentRecordUpdate{Status: model.BackupRecordStatusSuccess})
+	update := AgentRecordUpdate{Status: model.BackupRecordStatusSuccess}
+	err := svc.UpdateRecord(ctx, owner, 1, update)
 	if !errors.Is(err, expectedErr) {
 		t.Fatalf("expected task update error %v, got %v", expectedErr, err)
+	}
+	if err := svc.UpdateRecord(ctx, owner, 1, update); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || len(events) != 1 || (<-events).Type != model.NotificationEventBackupSuccess {
+		t.Fatalf("success callbacks=%d events=%d", calls, len(events))
 	}
 }
 
 func TestAgentServiceProcessStaleCommandsFailsPendingRunTaskRecord(t *testing.T) {
 	svc, _, records, commands, owner, _ := newAgentServicePoolTestHarness(t)
+	bus := NewEventBroadcaster()
+	svc.SetBroadcaster(bus)
+	stream, cancel := bus.Subscribe(2)
+	defer cancel()
 	ctx := context.Background()
 	oldCommand := &model.AgentCommand{
 		NodeID:    owner.ID,
@@ -397,6 +526,16 @@ func TestAgentServiceProcessStaleCommandsFailsPendingRunTaskRecord(t *testing.T)
 	}
 	if updatedRecord.CompletedAt == nil {
 		t.Fatal("expected failed record completedAt to be set")
+	}
+	task, err := svc.taskRepo.FindByID(ctx, updatedRecord.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.LastStatus != model.BackupTaskStatusFailed || task.LastRunAt == nil || !task.LastRunAt.Equal(updatedRecord.StartedAt) {
+		t.Fatalf("task summary did not follow agent timeout: %s at %v", task.LastStatus, task.LastRunAt)
+	}
+	if len(stream) != 1 || (<-stream).Type != model.NotificationEventBackupFailed {
+		t.Fatal("expected one failure event on agent timeout")
 	}
 }
 
@@ -884,7 +1023,7 @@ type failingUpdateTaskRepo struct {
 	err error
 }
 
-func (r *failingUpdateTaskRepo) Update(context.Context, *model.BackupTask) error {
+func (r *failingUpdateTaskRepo) UpdateRunStatus(context.Context, *model.BackupRecord) error {
 	return r.err
 }
 
@@ -917,5 +1056,194 @@ func TestAgentEncryptionKeyIsRecordScopedAndOwnerOnly(t *testing.T) {
 	}
 	if _, err := svc.GetTaskSpec(ctx, owner, 1, 1); err == nil {
 		t.Fatal("completed record received backup key")
+	}
+}
+
+// 模拟超时检查和回执都已经读到 running，随后先后写回。
+type staleRunningRead struct {
+	repository.BackupRecordRepository
+	original model.BackupRecord
+}
+
+func (r *staleRunningRead) FindByID(ctx context.Context, id uint) (*model.BackupRecord, error) {
+	if id != r.original.ID {
+		return r.BackupRecordRepository.FindByID(ctx, id)
+	}
+	copy := r.original
+	return &copy, nil
+}
+
+func (r *staleRunningRead) FindExecution(ctx context.Context, id uint) (*model.BackupRecord, error) {
+	return r.FindByID(ctx, id)
+}
+
+func TestAgentProgressPreservesConcurrentLogsAndMetadata(t *testing.T) {
+	ctx := context.Background()
+	svc, _, records, _, owner, _ := newAgentServicePoolTestHarness(t)
+	before, err := records.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.recordRepo = &staleRunningRead{BackupRecordRepository: records, original: *before}
+	for _, update := range []AgentRecordUpdate{
+		{FileName: "archive.tar", LogAppend: "first\n"},
+		{LogAppend: "second\n"},
+		{Status: "success", LogAppend: "done"},
+		{LogAppend: "late"},
+	} {
+		if err := svc.UpdateRecord(ctx, owner, 1, update); err != nil {
+			t.Fatal(err)
+		}
+	}
+	final, err := records.FindByID(ctx, 1)
+	if err != nil || final.FileName != "archive.tar" || final.LogContent != "first\nsecond\ndone" || final.Status != "success" {
+		t.Fatalf("lost progress: %+v, %v", final, err)
+	}
+	execution, err := records.FindExecution(ctx, 1)
+	if err != nil || execution == nil || execution.Status != "success" || execution.LogContent != "" || execution.Task.ID != 0 || execution.StorageTarget.ID != 0 {
+		t.Fatalf("execution lookup loaded details: %+v, %v", execution, err)
+	}
+}
+
+func TestAgentServiceFirstTerminalUpdateWins(t *testing.T) {
+	for _, winner := range []string{"success", "failed"} {
+		t.Run(winner, func(t *testing.T) {
+			ctx := context.Background()
+			svc, _, records, _, owner, _ := newAgentServicePoolTestHarness(t)
+			initial, err := records.FindByID(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			svc.recordRepo = &staleRunningRead{BackupRecordRepository: records, original: *initial}
+			timeout := func() error {
+				return svc.failLinkedRecord(ctx, &model.AgentCommand{Type: model.AgentCommandTypeRunTask, Payload: `{"recordId":1}`})
+			}
+			report := func() error {
+				return svc.UpdateRecord(ctx, owner, 1, AgentRecordUpdate{Status: "success", FileName: "site.tar.gz"})
+			}
+			first, second := timeout, report
+			if winner == "success" {
+				first, second = report, timeout
+			}
+			if err := first(); err != nil {
+				t.Fatal(err)
+			}
+			if err := second(); err != nil {
+				t.Fatal(err)
+			}
+			if err := svc.UpdateRecord(ctx, owner, 1, AgentRecordUpdate{Status: "running", LogAppend: "late log"}); err != nil {
+				t.Fatal(err)
+			}
+			record, err := records.FindByID(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task, err := svc.taskRepo.FindByID(ctx, initial.TaskID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if record.Status != winner || record.CompletedAt == nil || task.LastStatus != winner || strings.Contains(record.LogContent, "late log") {
+				t.Fatalf("expected %q, got record=%q task=%q", winner, record.Status, task.LastStatus)
+			}
+		})
+	}
+}
+
+func TestAgentRecordStreamsCommittedLinesAndCompletion(t *testing.T) {
+	for _, result := range []string{"success", "failed", "timeout"} {
+		t.Run(result, func(t *testing.T) {
+			ctx := context.Background()
+			svc, _, _, _, owner, _ := newAgentServicePoolTestHarness(t)
+			hub := backup.NewLogHub()
+			svc.SetBackupLogHub(hub)
+			stream, cancel := hub.Subscribe(1, 10)
+			defer cancel()
+			if err := svc.UpdateRecord(ctx, owner, 1, AgentRecordUpdate{LogAppend: "preparing\r\n\nprogress\n"}); err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"preparing", "progress"} {
+				select {
+				case event := <-stream:
+					if event.Message != want || event.Completed {
+						t.Fatalf("bad event: %+v", event)
+					}
+				default:
+					t.Fatal("missing log event")
+				}
+			}
+			want := result
+			if result == "timeout" {
+				want = "failed"
+				if err := svc.failLinkedRecord(ctx, &model.AgentCommand{Type: model.AgentCommandTypeRunTask, Payload: `{"recordId":1}`}); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := svc.UpdateRecord(ctx, owner, 1, AgentRecordUpdate{Status: result}); err != nil {
+				t.Fatal(err)
+			}
+			if err := svc.UpdateRecord(ctx, owner, 1, AgentRecordUpdate{LogAppend: "late"}); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case event := <-stream:
+				if !event.Completed || event.Status != want || len(hub.Snapshot(1)) != 0 {
+					t.Fatalf("unexpected completion: %+v", event)
+				}
+			default:
+				t.Fatal("missing completion")
+			}
+		})
+	}
+}
+
+func TestAgentSpecRejectsQueuedTaskRevisionBeforeDecrypting(t *testing.T) {
+	s, db, records, _, node, _ := newAgentServicePoolTestHarness(t)
+	ctx := t.Context()
+	task, err := s.taskRepo.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := &model.BackupRecord{TaskID: task.ID, TaskUpdatedAt: &task.UpdatedAt, StorageTargetID: 1, StartedAt: time.Now().UTC(), Status: "running", NodeID: node.ID}
+	if err := records.Create(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.taskRepo.UpdateRunStatus(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	for _, ids := range [][]uint{nil, {record.ID}} {
+		if _, err := s.GetTaskSpec(ctx, node, task.ID, ids...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Model(&model.BackupTask{}).Where("id = ?", 1).Updates(map[string]any{"db_password_ciphertext": "invalid", "updated_at": task.UpdatedAt.Add(time.Minute)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, ids := range [][]uint{nil, {record.ID}} {
+		if spec, err := s.GetTaskSpec(ctx, node, task.ID, ids...); err == nil || spec != nil || !strings.Contains(err.Error(), "排队后已变更") {
+			t.Fatalf("changed task delivered or decrypted: %v", err)
+		}
+	}
+}
+
+func TestAgentCannotAuthenticateAsMaster(t *testing.T) {
+	ctx := context.Background()
+	nodes := repository.NewNodeRepository(openInstallTokenTestDB(t))
+	local := &model.Node{Name: "master", Token: "master-only", IsLocal: true, Hostname: "local"}
+	remote := &model.Node{Name: "worker", Token: "worker-only"}
+	if err := nodes.BatchCreate(ctx, []*model.Node{local, remote}); err != nil {
+		t.Fatal(err)
+	}
+	agent := &AgentService{nodeRepo: nodes}
+	if claimed, err := agent.AuthenticatedNode(ctx, local.Token); err == nil || claimed != nil {
+		t.Fatal("accepted local token for a remote Agent")
+	}
+	svc := NewNodeService(nodes, "test")
+	if err := svc.Heartbeat(ctx, local.Token, "remote", "", "", "", ""); err == nil {
+		t.Fatal("accepted a remote heartbeat for Master")
+	}
+	if current, err := nodes.FindLocal(ctx); err != nil || current == nil || current.Hostname != "local" {
+		t.Fatalf("local node changed: %v", err)
+	}
+	if claimed, err := agent.AuthenticatedNode(ctx, remote.Token); err != nil || claimed == nil || claimed.ID != remote.ID {
+		t.Fatalf("remote token refused: %v", err)
 	}
 }

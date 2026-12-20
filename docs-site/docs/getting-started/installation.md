@@ -51,7 +51,7 @@ The installer:
 
 ## From source
 
-Requires Go ≥ 1.25, Node.js 24 LTS, and npm 11 or later.
+Requires Go ≥ 1.26, Node.js 24 LTS, and npm 11 or later.
 
 ```bash
 git clone https://github.com/Awuqing/BackupX.git && cd BackupX

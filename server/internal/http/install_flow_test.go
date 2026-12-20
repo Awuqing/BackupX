@@ -451,7 +451,22 @@ func TestRotateTokenFlow(t *testing.T) {
 	}
 	_ = json.Unmarshal(rotRec.Body.Bytes(), &rotResp)
 	if len(rotResp.Data.NewToken) != 64 {
-		t.Fatalf("new token wrong length: %s", rotResp.Data.NewToken)
+		t.Fatal("new token wrong length")
+	}
+	for _, tc := range []struct {
+		query  string
+		status int
+	}{{"yes", http.StatusBadRequest}, {"true", http.StatusOK}} {
+		req := httptest.NewRequest(http.MethodPost, "/api/nodes/"+formatUint(nodeID)+"/rotate-token?revokePrevious="+tc.query, nil)
+		req.Header.Set("Authorization", "Bearer "+jwt)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != tc.status {
+			t.Fatalf("rotation status %d, want %d", rec.Code, tc.status)
+		}
+		if tc.status == http.StatusOK && (!strings.Contains(rec.Body.String(), `"previousRevoked":true`) || rec.Header().Get("Cache-Control") != "no-store") {
+			t.Fatal("immediate rotation did not confirm revocation privately")
+		}
 	}
 }
 
@@ -498,12 +513,18 @@ func TestInstallFlowComposeModeMismatch(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for mode mismatch, got %d: %s", rec.Code, rec.Body.String())
 	}
+	if rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Fatal("failed request must protect an unused link")
+	}
 	// systemd token 未被消费（Peek 不消费）→ 应仍可通过 /install/:token 消费成功
 	req2 := httptest.NewRequest(http.MethodGet, "/install/"+genResp.Data.InstallToken, nil)
 	rec2 := httptest.NewRecorder()
 	router.ServeHTTP(rec2, req2)
 	if rec2.Code != 200 {
 		t.Fatalf("original script fetch should still work: %d %s", rec2.Code, rec2.Body.String())
+	}
+	if rec2.Header().Get("Cache-Control") != "no-store" || rec2.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Fatal("script response must not disclose the installation URL")
 	}
 }
 
@@ -593,4 +614,50 @@ func formatUint(u uint) string {
 		u /= 10
 	}
 	return string(buf[i:])
+}
+
+func TestInstallLinksWithoutEmbeddedCredentials(t *testing.T) {
+	router, jwt := setupInstallFlowRouter(t)
+	request := func(method, path, body string, status int) []byte {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if method == http.MethodPost {
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+jwt)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != status {
+			t.Fatalf("request returned %d, expected %d", rec.Code, status)
+		}
+		if status == http.StatusOK && rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("cacheable credential response")
+		}
+		return rec.Body.Bytes()
+	}
+	request(http.MethodPost, "/api/nodes", `{"name":"manual"}`, http.StatusOK)
+	batch := httptest.NewRequest(http.MethodPost, "/api/nodes/batch", strings.NewReader(`{"names":["only-links"]}`))
+	batch.Header.Set("Content-Type", "application/json")
+	batch.Header.Set("Authorization", "Bearer "+jwt)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, batch)
+	var nodes struct{ Data []struct{ ID uint } }
+	if err := json.Unmarshal(rec.Body.Bytes(), &nodes); err != nil || len(nodes.Data) != 1 {
+		t.Fatalf("batch: %v", err)
+	}
+	endpoint := "/api/nodes/" + formatUint(nodes.Data[0].ID)
+	issue := func() string {
+		t.Helper()
+		data := request(http.MethodPost, endpoint+"/install-tokens", `{"mode":"docker","agentVersion":"v2.6.0","includeEmbedded":false}`, http.StatusOK)
+		var links struct{ Data struct{ InstallToken string } }
+		if err := json.Unmarshal(data, &links); err != nil || links.Data.InstallToken == "" || bytes.Contains(data, []byte("scriptBase64")) {
+			t.Fatalf("expected only one-time links, err=%v", err)
+		}
+		return links.Data.InstallToken
+	}
+	script, compose := issue(), issue()
+	request(http.MethodPost, endpoint+"/rotate-token", "", http.StatusOK)
+	request(http.MethodGet, "/api/install/"+script, "", http.StatusGone)
+	request(http.MethodGet, "/install/"+compose+"/compose.yml", "", http.StatusGone)
+	request(http.MethodGet, "/api/install/"+issue()+"/compose.yml", "", http.StatusOK)
 }

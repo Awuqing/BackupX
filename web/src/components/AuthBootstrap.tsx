@@ -20,7 +20,7 @@ export function AuthBootstrap({ children }: AuthBootstrapProps) {
   }, [bootstrap])
 
   if (!bootstrapped) {
-    return <FullPageLoading tip="正在初始化登录状态..." />
+    return <FullPageLoading />
   }
 
   return <>{children}</>

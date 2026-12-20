@@ -1,11 +1,12 @@
-import { Form, Input, Message, Modal } from '@arco-design/web-react'
+import { Input, Message, Modal } from '@arco-design/web-react'
+import axios from 'axios'
 import { useState } from 'react'
-import {
-  changePassword,
-  clearTrustedDeviceToken,
-  type ChangePasswordPayload,
-} from '../../services/auth'
+import { useTranslation } from 'react-i18next'
+import { changePassword } from '../../services/auth'
+import { useAuthStore } from '../../stores/auth'
 import { resolveErrorMessage } from '../../utils/error'
+import { newPasswordError } from './validation'
+import './account-security.css'
 
 interface ChangePasswordModalProps {
   username?: string
@@ -13,30 +14,36 @@ interface ChangePasswordModalProps {
 }
 
 export function ChangePasswordModal({ username, onClose }: ChangePasswordModalProps) {
+  const { t } = useTranslation()
   const [loading, setLoading] = useState(false)
-  const [form] = Form.useForm<ChangePasswordPayload & { confirmPassword: string }>()
+  const [oldPassword, setOldPassword] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [error, setError] = useState('')
 
-  function close() {
-    form.resetFields()
-    onClose()
-  }
-
-  async function handleChangePassword() {
+  async function save() {
+    if (loading) return
+    const session = useAuthStore.getState().token
+    if (!oldPassword) return setError(t('securityCenter.required'))
+    const problem = newPasswordError(password)
+    if (problem) return setError(t(problem))
+    if (password !== confirm) return setError(t('auth.mismatch'))
+    setLoading(true)
+    setError('')
     try {
-      const values = await form.validate()
-      if (values.newPassword !== values.confirmPassword) {
-        Message.error('两次输入的新密码不一致')
-        return
-      }
-      setLoading(true)
-      await changePassword({ oldPassword: values.oldPassword, newPassword: values.newPassword })
-      clearTrustedDeviceToken(username)
-      Message.success('密码修改成功')
-      close()
+      await changePassword({ oldPassword, newPassword: password })
+      if (useAuthStore.getState().token !== session) return
+      // 后端已清除可信设备 Cookie，并使既有登录会话全部失效。
+      Message.success(t('auth.passwordRenewed'))
+      onClose()
+      useAuthStore.getState().logout()
     } catch (error) {
-      if (error) {
-        Message.error(resolveErrorMessage(error, '密码修改失败'))
-      }
+      if (useAuthStore.getState().token !== session) return
+      const wrongPassword =
+        axios.isAxiosError(error) && error.response?.data?.code === 'AUTH_WRONG_PASSWORD'
+      setError(
+        wrongPassword ? t('auth.oldWrong') : resolveErrorMessage(error, t('auth.changeFailed')),
+      )
     } finally {
       setLoading(false)
     }
@@ -44,28 +51,70 @@ export function ChangePasswordModal({ username, onClose }: ChangePasswordModalPr
 
   return (
     <Modal
-      title="修改密码"
+      title={t('auth.changePassword')}
       visible
-      onCancel={close}
-      onOk={handleChangePassword}
+      style={{ width: 'min(460px, calc(100vw - 24px))' }}
+      maskClosable={false}
+      closable={!loading}
+      escToExit={!loading}
+      cancelButtonProps={{ disabled: loading }}
+      onCancel={onClose}
+      onOk={save}
       confirmLoading={loading}
+      okText={t('auth.changePassword')}
+      cancelText={t('common.cancel')}
       unmountOnExit
     >
-      <Form form={form} layout="vertical">
-        <Form.Item field="oldPassword" label="当前密码" rules={[{ required: true, minLength: 8 }]}>
-          <Input.Password placeholder="请输入当前密码" />
-        </Form.Item>
-        <Form.Item field="newPassword" label="新密码" rules={[{ required: true, minLength: 8 }]}>
-          <Input.Password placeholder="请输入新密码（至少 8 位）" />
-        </Form.Item>
-        <Form.Item
-          field="confirmPassword"
-          label="确认新密码"
-          rules={[{ required: true, minLength: 8 }]}
-        >
-          <Input.Password placeholder="请再次输入新密码" />
-        </Form.Item>
-      </Form>
+      <form
+        className="bx-security-section"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void save()
+        }}
+        onChange={() => setError('')}
+      >
+        <input hidden readOnly value={username ?? ''} autoComplete="username" name="username" />
+        <div className="bx-muted">{t('auth.passwordRenewHint')}</div>
+        <label className="bx-security-field">
+          <span>{t('securityCenter.password')}</span>
+          <Input.Password
+            aria-label={t('securityCenter.password')}
+            autoComplete="current-password"
+            value={oldPassword}
+            onChange={setOldPassword}
+            disabled={loading}
+          />
+        </label>
+        <label className="bx-security-field">
+          <span>{t('auth.newPassword')}</span>
+          <Input.Password
+            aria-label={t('auth.newPassword')}
+            autoComplete="new-password"
+            value={password}
+            onChange={setPassword}
+            disabled={loading}
+          />
+          <span className="bx-muted">{t('access.passwordHint')}</span>
+        </label>
+        <label className="bx-security-field">
+          <span>{t('auth.confirmNew')}</span>
+          <Input.Password
+            aria-label={t('auth.confirmNew')}
+            autoComplete="new-password"
+            value={confirm}
+            onChange={setConfirm}
+            disabled={loading}
+          />
+        </label>
+        {error && (
+          <div className="bx-form-error" role="alert">
+            {error}
+          </div>
+        )}
+        <button type="submit" hidden disabled={loading}>
+          {t('common.save')}
+        </button>
+      </form>
     </Modal>
   )
 }

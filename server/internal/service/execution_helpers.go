@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -68,6 +69,14 @@ func verifyArtifactChecksum(path, expected string) error {
 
 // resolveStorageProvider 查询存储目标、解密其配置并创建 provider。
 func resolveStorageProvider(ctx context.Context, targets repository.StorageTargetRepository, registry *storage.Registry, cipher *codec.ConfigCipher, targetID uint) (storage.StorageProvider, error) {
+	target, err := loadStorageTarget(ctx, targets, targetID)
+	if err != nil {
+		return nil, err
+	}
+	return storageProviderFromTarget(ctx, registry, cipher, target)
+}
+
+func loadStorageTarget(ctx context.Context, targets repository.StorageTargetRepository, targetID uint) (*model.StorageTarget, error) {
 	target, err := targets.FindByID(ctx, targetID)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
@@ -75,6 +84,36 @@ func resolveStorageProvider(ctx context.Context, targets repository.StorageTarge
 	if target == nil {
 		return nil, apperror.BadRequest("BACKUP_STORAGE_TARGET_INVALID", "关联的存储目标不存在", nil)
 	}
+	return target, nil
+}
+
+// 停用目标禁止接收新备份，历史归档仍可按原路径读取和恢复。
+func checkWriteTarget(target *model.StorageTarget) error {
+	if target == nil {
+		return apperror.BadRequest("BACKUP_STORAGE_TARGET_INVALID", "关联的存储目标不存在", nil)
+	}
+	if !target.Enabled {
+		return apperror.BadRequest("BACKUP_STORAGE_TARGET_DISABLED", fmt.Sprintf("存储目标 %d 已停用", target.ID), nil)
+	}
+	return nil
+}
+
+// 入队或退避后重新检查，防止配置改变时将同一份归档送往另一位置。
+func recheckWriteTarget(ctx context.Context, targets repository.StorageTargetRepository, expected *model.StorageTarget) error {
+	current, err := loadStorageTarget(ctx, targets, expected.ID)
+	if err != nil {
+		return err
+	}
+	if err := checkWriteTarget(current); err != nil {
+		return err
+	}
+	if current.Type != expected.Type || current.ConfigCiphertext != expected.ConfigCiphertext || current.QuotaBytes != expected.QuotaBytes {
+		return apperror.Conflict("BACKUP_STORAGE_TARGET_CHANGED", "存储配置已变更，请核对目标后重新执行", nil)
+	}
+	return nil
+}
+
+func storageProviderFromTarget(ctx context.Context, registry *storage.Registry, cipher *codec.ConfigCipher, target *model.StorageTarget) (storage.StorageProvider, error) {
 	configMap := map[string]any{}
 	if err := cipher.DecryptJSON(target.ConfigCiphertext, &configMap); err != nil {
 		return nil, apperror.Internal("BACKUP_STORAGE_TARGET_DECRYPT_FAILED", "无法解密存储目标配置", err)
@@ -119,56 +158,73 @@ func prepareBackupArtifact(cipher *codec.ConfigCipher, artifactPath string, logg
 	return current, nil
 }
 
-// resolveRemoteExecutionNode 返回远程（非本机）节点指针，用于判定任务应下发给
-// Agent 还是在 Master 本地执行。clusterEnabled 通常为「该服务是否注入了 Agent
-// 下发能力」。本机 / 未启用集群 / nodeID=0 / 未找到时返回 nil（走本地执行）。
-func resolveRemoteExecutionNode(ctx context.Context, nodeRepo repository.NodeRepository, clusterEnabled bool, nodeID uint) *model.Node {
-	if nodeRepo == nil || !clusterEnabled || nodeID == 0 {
-		return nil
+// 单机模式未接入节点仓储。集群模式中，已指定的执行节点必须能被确认，
+// 不能因为节点被移除或查询失败而改在 Master 执行。
+func resolveRemoteExecutionNode(ctx context.Context, nodeRepo repository.NodeRepository, nodeID uint) (*model.Node, error) {
+	if nodeRepo == nil || nodeID == 0 {
+		return nil, nil
 	}
 	node, err := nodeRepo.FindByID(ctx, nodeID)
-	if err != nil || node == nil || node.IsLocal {
-		return nil
+	if err != nil {
+		return nil, apperror.Internal("EXECUTION_NODE_LOOKUP_FAILED", "无法检查执行节点", err)
 	}
-	return node
+	if node == nil {
+		return nil, apperror.Conflict("EXECUTION_NODE_NOT_FOUND", fmt.Sprintf("执行节点 #%d 不存在，已停止调度", nodeID), nil)
+	}
+	if node.IsLocal {
+		return nil, nil
+	}
+	return node, nil
 }
 
-// validateCrossNodeLocalDisk 跨节点 local_disk 保护：若备份记录归属某远程节点，
-// 且其存储目标是 local_disk（数据位于该节点本地磁盘），Master 无法跨节点访问，
-// 直接返回错误。errCode/opName 由各服务定制，以给出贴合场景的提示文案。
-func validateCrossNodeLocalDisk(ctx context.Context, nodeRepo repository.NodeRepository, targets repository.StorageTargetRepository, record *model.BackupRecord, errCode, opName string) error {
-	if record == nil || record.NodeID == 0 || nodeRepo == nil {
-		return nil
-	}
-	// 中转模式的对象实际落在 Master 配置的本地磁盘，Master 可以安全访问。
-	// 空值和 direct 均按旧版 Agent 本地落盘处理，保持升级兼容。
-	if record.StorageTransferMode == storage.TransferModeMasterRelay {
-		return nil
-	}
-	node, err := nodeRepo.FindByID(ctx, record.NodeID)
-	if err != nil || node == nil || node.IsLocal {
-		return nil
+// remoteDiskOwner 仅对 Agent 直写的本地磁盘返回远端节点。归属不明时，
+// 禁止把远端路径当成 Master 本地同名文件继续读写。
+func remoteDiskOwner(ctx context.Context, nodes repository.NodeRepository, targets repository.StorageTargetRepository, record *model.BackupRecord) (*model.Node, *model.StorageTarget, error) {
+	if record == nil || record.NodeID == 0 || record.StorageTransferMode == storage.TransferModeMasterRelay {
+		return nil, nil, nil
 	}
 	target, err := targets.FindByID(ctx, record.StorageTargetID)
-	if err != nil || target == nil {
-		return nil
+	if err != nil {
+		return nil, nil, apperror.Internal("BACKUP_STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
 	}
-	if strings.EqualFold(target.Type, "local_disk") {
-		return apperror.BadRequest(errCode,
-			fmt.Sprintf("备份位于节点 %s 的本地磁盘（local_disk），Master 无法跨节点%s。", node.Name, opName),
-			nil)
+	if target == nil {
+		return nil, nil, apperror.BadRequest("BACKUP_STORAGE_TARGET_INVALID", "备份存储目标不存在", nil)
 	}
-	return nil
+	if !strings.EqualFold(target.Type, storage.TypeLocalDisk) {
+		return nil, nil, nil
+	}
+	if nodes != nil {
+		node, err := nodes.FindByID(ctx, record.NodeID)
+		if err != nil {
+			return nil, nil, apperror.Internal("BACKUP_RECORD_NODE_GET_FAILED", "无法确认本地磁盘所属节点", err)
+		}
+		if node != nil {
+			if node.IsLocal {
+				return nil, nil, nil
+			}
+			return node, target, nil
+		}
+	}
+	return nil, nil, apperror.Conflict("BACKUP_RECORD_NODE_UNKNOWN", fmt.Sprintf("无法确认本地磁盘所属节点 #%d，已停止访问", record.NodeID), nil)
+}
+
+func validateCrossNodeLocalDisk(ctx context.Context, nodeRepo repository.NodeRepository, targets repository.StorageTargetRepository, record *model.BackupRecord, errCode, opName string) error {
+	node, _, err := remoteDiskOwner(ctx, nodeRepo, targets, record)
+	if err != nil || node == nil {
+		return err
+	}
+	return apperror.BadRequest(errCode,
+		fmt.Sprintf("备份位于节点 %s 的本地磁盘（local_disk），Master 无法跨节点%s。", node.Name, opName),
+		nil)
 }
 
 // buildBackupTaskSpec 由备份任务构建执行规格：解析排除规则/源路径、解密 DB 密码、
-// 套用 ExtraConfig（SAP HANA 等类型特有字段）。被备份执行与恢复服务共享。
+// 保留 ExtraConfig 给相应执行器解析。被备份执行与恢复服务共享。
 func buildBackupTaskSpec(cipher *codec.ConfigCipher, task *model.BackupTask, startedAt time.Time, tempDir string) (backup.TaskSpec, error) {
 	excludePatterns := []string{}
 	if strings.TrimSpace(task.ExcludePatterns) != "" {
 		if err := json.Unmarshal([]byte(task.ExcludePatterns), &excludePatterns); err != nil {
-			return backup.TaskSpec{
-				MySQLPITR: task.Type == model.BackupTaskTypeMySQL && backup.MySQLPITREnabled(task.ExtraConfig)}, apperror.Internal("BACKUP_TASK_DECODE_FAILED", "无法解析排除规则", err)
+			return backup.TaskSpec{}, apperror.Internal("BACKUP_TASK_DECODE_FAILED", "无法解析排除规则", err)
 		}
 	}
 	password := ""
@@ -194,13 +250,8 @@ func buildBackupTaskSpec(cipher *codec.ConfigCipher, task *model.BackupTask, sta
 		Path:        task.DBPath,
 		ExtraConfig: task.ExtraConfig,
 	}
-	// 解析 ExtraConfig 填充类型特有字段（目前主要用于 SAP HANA）
-	if strings.TrimSpace(task.ExtraConfig) != "" {
-		extra := map[string]any{}
-		if err := json.Unmarshal([]byte(task.ExtraConfig), &extra); err != nil {
-			return backup.TaskSpec{}, apperror.Internal("BACKUP_TASK_DECODE_FAILED", "无法解析扩展配置", err)
-		}
-		applyHANAExtraConfig(&dbSpec, extra)
+	if raw := strings.TrimSpace(task.ExtraConfig); raw != "" && !json.Valid([]byte(raw)) {
+		return backup.TaskSpec{}, apperror.Internal("BACKUP_TASK_DECODE_FAILED", "无法解析扩展配置", nil)
 	}
 	return backup.TaskSpec{
 		ID:              task.ID,
@@ -217,5 +268,39 @@ func buildBackupTaskSpec(cipher *codec.ConfigCipher, task *model.BackupTask, sta
 		StartedAt:       startedAt,
 		TempDir:         tempDir,
 		Database:        dbSpec,
+		MySQLPITR:       task.Type == model.BackupTaskTypeMySQL && backup.MySQLPITREnabled(task.ExtraConfig),
 	}, nil
+}
+
+// downloadPreparedArtifact 为每个记录单独分配子目录，恢复与验证共用下载、校验及解压路径。
+func downloadPreparedArtifact(ctx context.Context, provider storage.StorageProvider, cipher *codec.ConfigCipher, record *model.BackupRecord, parentTempDir string, logger *backup.ExecutionLogger) (string, error) {
+	recDir, err := os.MkdirTemp(parentTempDir, fmt.Sprintf("rec-%d-*", record.ID))
+	if err != nil {
+		return "", fmt.Errorf("创建恢复子目录失败：%w", err)
+	}
+	fileName := record.FileName
+	if strings.TrimSpace(fileName) == "" {
+		fileName = filepath.Base(record.StoragePath)
+	}
+	artifactPath := filepath.Join(recDir, filepath.Base(fileName))
+	logger.Infof("开始下载备份文件：%s", record.StoragePath)
+	reader, err := provider.Download(ctx, record.StoragePath)
+	if err != nil {
+		return "", fmt.Errorf("下载备份文件失败：%w", err)
+	}
+	if err := writeReaderToFile(artifactPath, reader); err != nil {
+		return "", fmt.Errorf("写入恢复文件失败：%w", err)
+	}
+	// 完整性校验：解密/解压前比对 SHA-256；早期无 checksum 的备份跳过（向后兼容）。
+	if record.Checksum != "" {
+		logger.Infof("校验备份完整性（SHA-256）")
+		if err := verifyArtifactChecksum(artifactPath, record.Checksum); err != nil {
+			return "", fmt.Errorf("完整性校验失败：%w", err)
+		}
+	}
+	preparedPath, err := prepareBackupArtifact(cipher, artifactPath, logger)
+	if err != nil {
+		return "", fmt.Errorf("准备恢复文件失败：%w", err)
+	}
+	return preparedPath, nil
 }

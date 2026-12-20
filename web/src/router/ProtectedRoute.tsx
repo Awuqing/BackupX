@@ -13,11 +13,12 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
   const location = useLocation()
 
   if (!bootstrapped || status === 'loading') {
-    return <FullPageLoading tip="正在验证登录状态..." />
+    return <FullPageLoading />
   }
 
   if (status !== 'authenticated') {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    const from = location.pathname + location.search + location.hash
+    return <Navigate to="/login" replace state={{ from }} />
   }
 
   return <>{children}</>

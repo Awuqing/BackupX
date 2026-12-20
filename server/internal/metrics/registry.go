@@ -78,7 +78,7 @@ func New(version string) *Metrics {
 		}),
 		StorageUsedBytes: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "backupx_storage_used_bytes",
-			Help: "存储目标已用字节数",
+			Help: "按目标统计的备份和副本记录字节数，CDC 快照按逻辑大小计算",
 		}, []string{"target_name", "target_type"}),
 		NodeOnline: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "backupx_node_online",

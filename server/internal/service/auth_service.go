@@ -106,14 +106,9 @@ func (s *AuthService) Setup(ctx context.Context, input SetupInput) (*AuthPayload
 		return nil, apperror.Conflict("AUTH_SETUP_DISABLED", "系统已初始化，请直接登录", nil)
 	}
 
-	existing, err := s.users.FindByUsername(ctx, strings.TrimSpace(input.Username))
-	if err != nil {
-		return nil, apperror.Internal("AUTH_LOOKUP_FAILED", "无法检查账户状态", err)
+	if err := validateAccountInput(input.Username, input.DisplayName, input.Password, true); err != nil {
+		return nil, err
 	}
-	if existing != nil {
-		return nil, apperror.Conflict("AUTH_USERNAME_EXISTS", "用户名已存在", nil)
-	}
-
 	hash, err := security.HashPassword(input.Password)
 	if err != nil {
 		return nil, apperror.Internal("AUTH_HASH_FAILED", "无法处理密码", err)
@@ -123,10 +118,14 @@ func (s *AuthService) Setup(ctx context.Context, input SetupInput) (*AuthPayload
 		Username:     strings.TrimSpace(input.Username),
 		PasswordHash: hash,
 		DisplayName:  strings.TrimSpace(input.DisplayName),
-		Role:         "admin",
+		Role:         model.UserRoleAdmin,
 	}
-	if err := s.users.Create(ctx, user); err != nil {
+	created, err := s.users.CreateInitialAdmin(ctx, user)
+	if err != nil {
 		return nil, apperror.Internal("AUTH_CREATE_USER_FAILED", "无法创建管理员账户", err)
+	}
+	if !created {
+		return nil, apperror.Conflict("AUTH_SETUP_DISABLED", "系统已初始化，请直接登录", nil)
 	}
 
 	token, err := s.jwtManager.Generate(user)
@@ -253,7 +252,7 @@ func (s *AuthService) verifyLoginMFA(ctx context.Context, user *model.User, inpu
 				Detail: "登录需要多因素验证", ClientIP: clientKey,
 			})
 		}
-		return apperror.Unauthorized("AUTH_2FA_REQUIRED", "请输入验证码、恢复码或使用通行密钥", nil)
+		return apperror.Unauthorized("AUTH_2FA_REQUIRED", "请完成第二步验证", s.loginChallenge(ctx, user))
 	}
 	if user.TwoFactorEnabled {
 		secret, err := s.decryptTwoFactorSecret(user.TwoFactorSecretCiphertext)
@@ -289,7 +288,7 @@ func (s *AuthService) verifyLoginMFA(ctx context.Context, user *model.User, inpu
 			Detail: "多因素验证码错误", ClientIP: clientKey,
 		})
 	}
-	return apperror.Unauthorized("AUTH_2FA_INVALID", "验证码、恢复码或通行密钥错误", nil)
+	return apperror.Unauthorized("AUTH_2FA_INVALID", "验证码、恢复码或通行密钥错误", s.loginChallenge(ctx, user))
 }
 
 func (s *AuthService) userBySubject(ctx context.Context, subject string) (*model.User, error) {
@@ -328,11 +327,15 @@ func (s *AuthService) ChangePassword(ctx context.Context, subject string, input 
 	if err := security.ComparePassword(user.PasswordHash, input.OldPassword); err != nil {
 		return apperror.BadRequest("AUTH_WRONG_PASSWORD", "旧密码不正确", err)
 	}
+	if err := validateAccountPassword(input.NewPassword); err != nil {
+		return err
+	}
 	hash, err := security.HashPassword(input.NewPassword)
 	if err != nil {
 		return apperror.Internal("AUTH_HASH_FAILED", "无法处理密码", err)
 	}
 	user.PasswordHash = hash
+	user.SessionVersion++
 	user.TrustedDevices = ""
 	user.OutOfBandOTPCiphertext = ""
 	user.WebAuthnChallengeCiphertext = ""

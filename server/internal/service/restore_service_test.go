@@ -3,7 +3,9 @@ package service
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,14 +15,12 @@ import (
 	"time"
 
 	"backupx/server/internal/backup"
-	"backupx/server/internal/config"
-	"backupx/server/internal/database"
-	"backupx/server/internal/logger"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
 	"backupx/server/internal/storage/codec"
 	storageRclone "backupx/server/internal/storage/rclone"
+	"github.com/glebarez/sqlite"
 )
 
 // fakeDispatcher 捕获入队调用，用于验证远程路由。
@@ -76,19 +76,7 @@ func newRestoreTestHarness(t *testing.T, remoteNode bool) *restoreTestHarness {
 	if err := os.WriteFile(filepath.Join(sourceDir, "index.html"), []byte("hello-restore"), 0o644); err != nil {
 		t.Fatalf("write source file: %v", err)
 	}
-	log, err := logger.New(config.LogConfig{Level: "error"})
-	if err != nil {
-		t.Fatalf("logger.New: %v", err)
-	}
-	db, err := database.Open(config.DatabaseConfig{Path: filepath.Join(baseDir, "backupx.db")}, log)
-	if err != nil {
-		t.Fatalf("database.Open: %v", err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatalf("db.DB: %v", err)
-	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
+	db := newServiceTestDatabase(t)
 	cipher := codec.NewConfigCipher("restore-secret")
 	targets := repository.NewStorageTargetRepository(db)
 	tasks := repository.NewBackupTaskRepository(db)
@@ -129,7 +117,7 @@ func newRestoreTestHarness(t *testing.T, remoteNode bool) *restoreTestHarness {
 	execution := NewBackupExecutionService(tasks, records, targets, storageRegistry, runnerRegistry, logHub, nil, cipher, nil, baseDir, 2, 10, "")
 	dispatcher := &fakeDispatcher{}
 	restoreLogHub := backup.NewLogHub()
-	restoreService := NewRestoreService(restores, records, tasks, targets, nodes, storageRegistry, runnerRegistry, restoreLogHub, cipher, dispatcher, baseDir, 2)
+	restoreService := NewRestoreService(restores, records, repository.NewReplicationRecordRepository(db), tasks, targets, nodes, storageRegistry, runnerRegistry, restoreLogHub, cipher, dispatcher, baseDir, 2)
 
 	return &restoreTestHarness{
 		service:    restoreService,
@@ -163,6 +151,7 @@ func TestRestoreServiceStart_LocalNodeExecutesInline(t *testing.T) {
 	}
 
 	// 用同步 async 让测试可等待
+	clients := trackLocalProviders(h.service.storageRegistry)
 	done := make(chan struct{})
 	h.service.async = func(job func(context.Context)) bool {
 		go func() {
@@ -183,6 +172,7 @@ func TestRestoreServiceStart_LocalNodeExecutesInline(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatalf("restore did not complete in time")
 	}
+	clients.checkReleased(t, 1)
 
 	final, err := h.service.Get(ctx, detail.ID)
 	if err != nil {
@@ -380,6 +370,9 @@ func TestRestoreServiceStart_RestoresToAlternatePath(t *testing.T) {
 	if final.Status != model.RestoreRecordStatusSuccess {
 		t.Fatalf("expected success, got %s (err=%s)", final.Status, final.ErrorMessage)
 	}
+	if detail.TargetPath != altDir || final.TargetPath != altDir {
+		t.Fatalf("restore target missing from initial or completed detail: %q / %q", detail.TargetPath, final.TargetPath)
+	}
 	// 源目录 basename 为 "source"，归档解压到 altDir/source/index.html。
 	got, err := os.ReadFile(filepath.Join(altDir, "source", "index.html"))
 	if err != nil {
@@ -390,13 +383,32 @@ func TestRestoreServiceStart_RestoresToAlternatePath(t *testing.T) {
 	}
 }
 
+func TestMissingClusterNodeNeverFallsBackToMaster(t *testing.T) {
+	h := newRestoreTestHarness(t, true)
+	ctx := context.Background()
+	original, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing := &nodeRepoStub{}
+	h.execution.SetClusterDependencies(missing, h.dispatcher)
+	h.service.nodeRepo = missing
+	if _, err := h.execution.RunTaskByIDSync(ctx, 1); err == nil || !strings.Contains(err.Error(), "已停止调度") {
+		t.Fatalf("missing node did not stop backup: %v", err)
+	}
+	if _, err := h.service.Start(ctx, original.ID, "test"); err == nil || !strings.Contains(err.Error(), "已停止调度") {
+		t.Fatalf("missing node did not stop restore: %v", err)
+	}
+	if calls := h.dispatcher.snapshot(); len(calls) != 0 {
+		t.Fatalf("unexpected commands: %+v", calls)
+	}
+}
+
 func TestRestoreServiceStart_RemoteNodeEnqueuesCommand(t *testing.T) {
 	h := newRestoreTestHarness(t, true)
 	ctx := context.Background()
 
-	// 先在本地执行一次备份（备份路由对 RestoreService 无影响，仅用来生成源记录）
-	// 备份执行服务的 isRemoteNode 同样走 nodeRepo，但因为 execution.SetClusterDependencies 未注入，
-	// 会被判定为本地执行 → 测试保持纯粹。
+	// 备份服务按单机模式生成测试记录，恢复服务按集群模式路由。
 	backupDetail, err := h.execution.RunTaskByIDSync(ctx, 1)
 	if err != nil {
 		t.Fatalf("RunTaskByIDSync: %v", err)
@@ -418,6 +430,44 @@ func TestRestoreServiceStart_RemoteNodeEnqueuesCommand(t *testing.T) {
 	}
 	if rid, ok := calls[0].Payload["restoreRecordId"].(float64); !ok || uint(rid) != detail.ID {
 		t.Fatalf("expected restoreRecordId=%d in payload, got %#v", detail.ID, calls[0].Payload)
+	}
+}
+
+func TestRestoreServiceStart_KeepsMasterBackupLocalAfterTaskMoves(t *testing.T) {
+	h := newRestoreTestHarness(t, true)
+	ctx := context.Background()
+	task, err := h.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := task.NodeID
+	task.NodeID = 0
+	if err := h.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	source, err := h.execution.RunTaskByIDSync(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.NodeID = remote
+	if err := h.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	h.service.async = func(job func(context.Context)) bool {
+		job(ctx)
+		return true
+	}
+	dest := t.TempDir()
+	detail, err := h.service.StartSelective(ctx, source.ID, nil, dest, "operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Status != model.RestoreRecordStatusSuccess || detail.NodeID != 0 || len(h.dispatcher.snapshot()) != 0 {
+		t.Fatalf("restore did not stay on Master: %+v", detail)
+	}
+	got, err := os.ReadFile(filepath.Join(dest, "source", "index.html"))
+	if err != nil || string(got) != "hello-restore" {
+		t.Fatalf("unexpected restored file %q: %v", got, err)
 	}
 }
 
@@ -645,5 +695,257 @@ func TestRestoreServiceStart_FailsOnNonSuccessBackup(t *testing.T) {
 
 	if _, err := h.service.Start(ctx, failed.ID, "tester"); err == nil {
 		t.Fatalf("expected error when restoring from failed backup, got nil")
+	}
+}
+
+func TestRestoreSelectionUsesSnapshotAndAlternateDirectory(t *testing.T) {
+	h := newRestoreTestHarness(t, false)
+	ctx := context.Background()
+	if err := os.WriteFile(filepath.Join(h.sourceDir, "other"), []byte("skip"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	source, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest := t.TempDir()
+	h.service.async = func(job func(context.Context)) bool { job(ctx); return true }
+	for _, name := range []string{"", ".", "/absolute", "../relative", "source/./index.html", "source/missing", "source/not-present/child"} {
+		if _, err := h.service.StartSelective(ctx, source.ID, []string{"source/index.html", name}, dest, "test"); err == nil {
+			t.Fatalf("accepted invalid selection: %q", name)
+		}
+	}
+	if records, err := h.service.List(ctx, RestoreRecordListInput{}); err != nil || len(records) != 0 {
+		t.Fatalf("invalid selection created records: %+v %v", records, err)
+	}
+	detail, err := h.service.StartSelective(ctx, source.ID, []string{"source/index.html"}, dest, "test")
+	if err != nil || detail.Status != "success" {
+		t.Fatalf("restore: %+v %v", detail, err)
+	}
+	files, err := os.ReadDir(filepath.Join(dest, "source"))
+	if err != nil || len(files) != 1 || files[0].Name() != "index.html" {
+		t.Fatalf("restored %v: %v", files, err)
+	}
+}
+
+func TestRestoreDoesNotApplyBaselineWhenDifferentialIsCorrupt(t *testing.T) {
+	h := newRestoreTestHarness(t, false)
+	ctx := context.Background()
+	task, err := h.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.BackupMode = model.BackupModeDifferential
+	if err := h.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	if full, err := h.execution.RunTaskByIDSync(ctx, 1); err != nil || full.Status != "success" {
+		t.Fatalf("full: %+v %v", full, err)
+	}
+	name := filepath.Join(h.sourceDir, "index.html")
+	if err := os.WriteFile(name, []byte("next"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	diff, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil || diff.BackupKind != model.BackupKindDifferential || diff.Status != "success" {
+		t.Fatalf("diff: %+v %v", diff, err)
+	}
+	if err := os.WriteFile(filepath.Join(h.storageDir, filepath.FromSlash(diff.StoragePath)), []byte("incomplete"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte("active"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h.service.async = func(job func(context.Context)) bool { job(ctx); return true }
+	detail, err := h.service.Start(ctx, diff.ID, "test")
+	if err != nil || detail.Status != "failed" || !strings.Contains(detail.ErrorMessage, "完整性校验失败") {
+		t.Fatalf("restore: %+v %v", detail, err)
+	}
+	got, err := os.ReadFile(name)
+	if err != nil || string(got) != "active" {
+		t.Fatalf("baseline overwrote current data: %q %v", got, err)
+	}
+}
+
+type staleRestoreRead struct {
+	repository.RestoreRecordRepository
+	original model.RestoreRecord
+}
+
+func (r *staleRestoreRead) FindByID(context.Context, uint) (*model.RestoreRecord, error) {
+	copy := r.original
+	return &copy, nil
+}
+
+func TestRestoreFirstTerminalUpdateWins(t *testing.T) {
+	for _, winner := range []string{"failed", "success"} {
+		t.Run(winner, func(t *testing.T) {
+			ctx := context.Background()
+			h := newRestoreTestHarness(t, true)
+			task, err := h.tasks.FindByID(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner, err := h.nodes.FindByID(ctx, task.NodeID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			item := createAgentServiceRestoreRecord(t, h.restores, owner.ID)
+			stale := &staleRestoreRead{RestoreRecordRepository: h.restores, original: *item}
+			h.service.restores = stale
+			agent := &AgentService{restoreRepo: stale, afterRestore: h.service.FinishAgentRestore}
+			timeout := func() error {
+				return agent.failLinkedRecord(ctx, &model.AgentCommand{Type: model.AgentCommandTypeRestoreRecord, Payload: `{"restoreRecordId":1}`})
+			}
+			update := func(status, log string) error {
+				return h.service.UpdateAgentRestore(ctx, owner, item.ID, AgentRestoreUpdate{Status: status, LogAppend: log})
+			}
+			logs, cancel, err := h.service.SubscribeLogs(ctx, item.ID, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cancel()
+			if err := update("unexpected", "invalid"); err == nil {
+				t.Fatal("accepted invalid status")
+			}
+			if err := update("running", "first\n"); err != nil {
+				t.Fatal(err)
+			}
+			report := func() error { return update("success", "done") }
+			first, second := timeout, report
+			if winner == "success" {
+				first, second = report, timeout
+			}
+			if err := first(); err != nil {
+				t.Fatal(err)
+			}
+			if err := second(); err != nil {
+				t.Fatal(err)
+			}
+			if err := update("running", "late"); err != nil {
+				t.Fatal(err)
+			}
+			got, err := h.restores.FindByID(ctx, item.ID)
+			if err != nil || got.Status != winner || got.CompletedAt == nil || !strings.Contains(got.LogContent, "first") || strings.Contains(got.LogContent, "late") || strings.Contains(got.LogContent, "done") != (winner == "success") {
+				t.Fatalf("wrong result: %+v %v", got, err)
+			}
+			var last backup.LogEvent
+			for {
+				select {
+				case event, ok := <-logs:
+					if !ok {
+						if !last.Completed || last.Status != winner || len(h.service.logHub.Snapshot(item.ID)) > 0 {
+							t.Fatalf("unexpected terminal event: %+v", last)
+						}
+						return
+					}
+					last = event
+				default:
+					t.Fatal("stream did not close")
+				}
+			}
+		})
+	}
+}
+
+func TestRestoreSQLiteToNewFileOnly(t *testing.T) {
+	h := newRestoreTestHarness(t, false)
+	ctx := t.Context()
+	h.service.async = func(job func(context.Context)) bool { job(ctx); return true }
+	task, err := h.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.Type = model.BackupTaskTypeSQLite
+	task.DBPath = filepath.Join(h.sourceDir, "ledger.db")
+	if err := h.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open(sqlite.DriverName, task.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := db.ExecContext(ctx, "CREATE TABLE items(v TEXT); INSERT INTO items VALUES('before')"); err != nil {
+		t.Fatal(err)
+	}
+	record, err := h.execution.RunTaskByIDSync(ctx, task.ID)
+	if err != nil || record.Status != "success" {
+		t.Fatalf("source: %+v %v", record, err)
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE items SET v='after'"); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "new", "副本.db")
+	for _, path := range []string{"relative.db", task.DBPath, task.DBPath + "-wal", h.sourceDir, dst + "/", dst + "/../copy.db"} {
+		if _, err := h.service.StartSelective(ctx, record.ID, nil, path, "tester"); err == nil {
+			t.Fatalf("accepted %q", path)
+		}
+	}
+	got, err := h.service.StartSelective(ctx, record.ID, nil, dst, "tester")
+	if err != nil || got.Status != "success" || got.TargetPath != dst {
+		t.Fatalf("restore: %+v %v", got, err)
+	}
+	if _, err := h.service.StartSelective(ctx, record.ID, nil, dst, "tester"); err == nil {
+		t.Fatal("alternate file overwritten")
+	}
+	copyDB, err := sql.Open(sqlite.DriverName, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var current, restored string
+	queryErr := copyDB.QueryRowContext(ctx, "SELECT v FROM items").Scan(&restored)
+	if err := errors.Join(queryErr, copyDB.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, "SELECT v FROM items").Scan(&current); err != nil {
+		t.Fatal(err)
+	}
+	if current != "after" || restored != "before" {
+		t.Fatalf("source=%q copy=%q", current, restored)
+	}
+}
+
+func TestQueuedLocalRestoreRejectsTaskEditBeforeReadingStorage(t *testing.T) {
+	h := newRestoreTestHarness(t, false)
+	ctx := t.Context()
+	source, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil || source.Status != "success" {
+		t.Fatalf("backup: %+v, %v", source, err)
+	}
+	var pending func(context.Context)
+	h.service.async = func(job func(context.Context)) bool { pending = job; return true }
+	queued, err := h.service.Start(ctx, source.ID, "tester")
+	if err != nil || pending == nil {
+		t.Fatalf("queue: %v", err)
+	}
+	task, err := h.tasks.FindByID(ctx, 1)
+	if err != nil || task == nil {
+		t.Fatalf("find task: %v", err)
+	}
+	task.SourcePath = filepath.Join(t.TempDir(), "changed")
+	if err := h.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	original := filepath.Join(h.sourceDir, "index.html")
+	if err := os.WriteFile(original, []byte("active"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	clients := trackLocalProviders(h.service.storageRegistry)
+	pending(ctx)
+	result, err := h.service.Get(ctx, queued.ID)
+	if err != nil || result.Status != model.RestoreRecordStatusFailed || !strings.Contains(result.ErrorMessage, "任务配置已变更") {
+		t.Fatalf("unexpected restore: %+v, %v", result, err)
+	}
+	clients.checkReleased(t, 0)
+	if data, err := os.ReadFile(original); err != nil || string(data) != "active" {
+		t.Fatalf("original file was touched: %q, %v", data, err)
+	}
+	if _, err := os.Stat(task.SourcePath); !os.IsNotExist(err) {
+		t.Fatalf("unexpected new path: %v", err)
 	}
 }

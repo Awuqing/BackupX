@@ -1,0 +1,119 @@
+.bx-storage-form {
+  display: grid;
+  gap: 18px;
+  color: var(--color-text-1);
+  word-break: normal;
+  overflow-wrap: anywhere;
+  line-height: 20px;
+}
+.bx-storage-form section {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+}
+.bx-storage-form section + section {
+  padding-top: 16px;
+  border-top: 1px solid var(--bx-line);
+}
+.bx-storage-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  color: var(--bx-navy);
+  font-size: 15px;
+}
+.bx-storage-form .bx-storage-enabled {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-text-2);
+  font-size: 14px;
+}
+.bx-storage-grid {
+  display: grid;
+  min-width: 0;
+  gap: 14px 16px;
+  align-items: start;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.bx-storage-input {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.bx-storage-input small,
+.bx-storage-test-note {
+  color: var(--bx-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.bx-storage-test-note {
+  margin: 0;
+}
+.bx-storage-settings .bx-storage-option {
+  grid-column: 1/-1;
+}
+.bx-storage-settings
+  .bx-storage-option:is(
+    [data-field='host'],
+    [data-field='port'],
+    [data-field='region'],
+    [data-field='bucket'],
+    [data-field='username'],
+    [data-field='password'],
+    [data-field='accessKeyId'],
+    [data-field='secretAccessKey'],
+    [data-field='clientId'],
+    [data-field='clientSecret']
+  ) {
+  grid-column: auto;
+}
+@media (max-width: 480px) {
+  .bx-storage-form {
+    gap: 14px;
+  }
+  .bx-storage-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .bx-storage-form section {
+    gap: 12px;
+  }
+  .bx-storage-form section + section {
+    padding-top: 14px;
+  }
+}
+
+.bx-storage-grid > .bx-storage-input:only-child {
+  grid-column: 1/-1;
+}
+
+.bx-storage-advanced-trigger {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 0;
+  color: var(--bx-navy);
+  background: transparent;
+  border: none;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.bx-storage-advanced-trigger[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+.bx-storage-advanced-options {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  margin-top: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.bx-storage-advanced {
+  min-width: 0;
+}

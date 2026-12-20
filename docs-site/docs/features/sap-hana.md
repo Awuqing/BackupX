@@ -12,15 +12,28 @@ BackupX provides two SAP HANA backup modes. Pick whichever fits your operations 
 
 Create a SAP HANA backup task in the Web console. The backend invokes `hdbsql` to execute the backup. Use this when BackupX should own the schedule.
 
-**Source configuration supports:**
+Use one tenant or `SYSTEMDB` per task, with letters, digits and underscores. Update the Agent and Master together. The new Master requires the Agent to recognize the connection and recovery options for HANA.
+
+### Connection and backup settings
 
 | Field | Options | Description |
 |-------|---------|-------------|
 | Backup type | `data` / `log` | Data or log backup |
 | Backup level | `full` / `incremental` / `differential` | Auto-disabled for log backups |
-| Parallel channels | `1 ~ 32` | Multi-path SQL (`BACKUP DATA USING FILE ('c1', 'c2', ...)`) |
-| Retry count | `1 ~ 10` | Exponential backoff (`5s × attempt²`) |
-| Instance number | Optional | Inferred from port or specified manually |
+| File prefix | `backupChannels: 1` | Use one file prefix. Use Backint for parallel transfers. |
+| Connect through SYSTEMDB | `viaSystemDB` | Off by default. Enable only with a system database account and port. |
+| Backup attempts | `1 ~ 10` | Includes the initial attempt. A retry waits `5s × attempt²`. |
+| Instance number | Optional | A log label inferred from the port when omitted. The host and TCP port determine the connection. |
+
+Direct connections use the database named in the task. Switching the login mode or changing a directly connected tenant requires a new password, including in templates. Install [SAP HANA Client 2.5 or later](https://help.sap.com/doc/d2e913b3fc5d4617bce67da49b2ae348/2.17/en-US/SAP_HANA_Client_Whats_New_Guide_en.pdf#page=29) on each execution host. Confirm that `hdbsql -h2` lists [both login options](https://help.sap.com/docs/r/f1b440ded6144a54ada97ff95dac7adf/2.10/en-US/c24d054bbb571014b253ac5d6943b5bd.html). The runner passes the password to `-stdin` or uses an owner-only temporary `-optionsfile` for whitespace, quotation marks, backslashes and leading hyphens. Passwords cannot contain line breaks or NUL. Protect the working directory, including after an unexpected shutdown. If the client lacks either option the operation stops.
+
+[BACKUP DATA](https://help.sap.com/docs/SAP_HANA_PLATFORM/4fe29514fd584807ac9f2a04f6754767/75a06c444e9a4b3287a46a6a40b4ee69.html) uses a single prefix or a directory and a prefix. For an older task with more than one channel, choose **Use one channel** and save. Check that the HANA service and BackupX can both access the backup directory at the same absolute path. Test access and available space with a small backup first.
+
+### Restoring a tenant
+
+1. Keep a separate copy of the current data. Review the original node, tenant and files. The quick check reads the archive structure. It cannot prove the database will start.
+2. For a full tenant backup, configure the SYSTEMDB connection, take the target tenant offline and confirm the log reset. BackupX checks the generated names for a single full set for this tenant and submits [RECOVER DATA](https://help.sap.com/docs/SAP_HANA_PLATFORM/4fe29514fd584807ac9f2a04f6754767/93637a07e3b544398aa02de1541b903c.html) with `CLEAR LOG` once. This clears the target log area. If the connection breaks, check progress in SAP HANA before attempting another restore.
+3. Use SAP HANA cockpit or `recoverSys.py` to recover SYSTEMDB offline. Use native recovery tools and the complete chain for delta or log backups. Keep all related files and catalogs until an isolated drill succeeds.
 
 ## Mode 2: Backint Protocol Agent (HANA native)
 

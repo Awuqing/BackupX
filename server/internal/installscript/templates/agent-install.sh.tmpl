@@ -37,18 +37,20 @@ download_file() {
 }
 
 agent_is_online() {
+    # 从标准输入传入认证头，避免长期令牌出现在进程参数里。探活不跟随重定向。
     if command -v curl >/dev/null 2>&1; then
-        if [ -n "$PROXY_URL" ] && [ -n "$CA_CERT_FILE" ]; then
-            response=$(curl -fsS --max-time 5 --proxy "$PROXY_URL" --cacert "$CA_CERT_FILE" -H "X-Agent-Token: ${AGENT_TOKEN}" "${MASTER_URL}/api/v1/agent/self" 2>/dev/null) || return 1
-        elif [ -n "$PROXY_URL" ]; then
-            response=$(curl -fsS --max-time 5 --proxy "$PROXY_URL" -H "X-Agent-Token: ${AGENT_TOKEN}" "${MASTER_URL}/api/v1/agent/self" 2>/dev/null) || return 1
-        elif [ -n "$CA_CERT_FILE" ]; then
-            response=$(curl -fsS --max-time 5 --cacert "$CA_CERT_FILE" -H "X-Agent-Token: ${AGENT_TOKEN}" "${MASTER_URL}/api/v1/agent/self" 2>/dev/null) || return 1
-        else
-            response=$(curl -fsS --max-time 5 -H "X-Agent-Token: ${AGENT_TOKEN}" "${MASTER_URL}/api/v1/agent/self" 2>/dev/null) || return 1
+        set -- -q -fsS --max-time 5
+        if [ -n "$PROXY_URL" ]; then
+            set -- "$@" --proxy "$PROXY_URL"
         fi
+        if [ -n "$CA_CERT_FILE" ]; then
+            set -- "$@" --cacert "$CA_CERT_FILE"
+        fi
+        response=$(printf '%s\n' "X-Agent-Token: ${AGENT_TOKEN}" |
+            curl "$@" -H @- "${MASTER_URL}/api/v1/agent/self" 2>/dev/null) || return 1
     else
-        response=$(wget -q -T 5 --max-redirect=0 -O - --header="X-Agent-Token: ${AGENT_TOKEN}" "${MASTER_URL}/api/v1/agent/self" 2>/dev/null) || return 1
+        response=$(printf 'header = %s\n' "X-Agent-Token: ${AGENT_TOKEN}" |
+            wget --config=/dev/stdin -q -T 5 --max-redirect=0 -O - "${MASTER_URL}/api/v1/agent/self" 2>/dev/null) || return 1
     fi
     printf '%s' "$response" | grep -q '"status":"online"'
 }
@@ -75,12 +77,69 @@ if [ "$ARCH" = "auto" ]; then
     esac
 fi
 
-# 3. 安全写入 Agent 配置。systemd unit 与容器元数据中不保存节点 Token。
+if [ -n "$CA_CERT_FILE" ] && { [ ! -f "$CA_CERT_FILE" ] || [ ! -r "$CA_CERT_FILE" ]; }; then
+    echo "无法读取 CA 证书: $CA_CERT_FILE" >&2
+    exit 1
+fi
+
+{{if eq .Mode "docker"}}# 同名容器可能来自 Compose 或已有自定义挂载，不能自动替换。
+existing_names=$(docker ps -a --format '{{"{{.Names}}"}}') || {
+    echo "无法检查已有容器，已停止安装" >&2
+    exit 1
+}
+if printf '%s\n' "$existing_names" | grep -Fxq 'backupx-agent'; then
+    echo "容器 backupx-agent 已存在，已保留原容器和配置。请通过原部署方式更新。" >&2
+    exit 1
+fi
+echo "[1/2] 拉取镜像 awuqing/backupx:${AGENT_VERSION}"
+docker pull "awuqing/backupx:${AGENT_VERSION}"
+{{end}}
+{{if ne .Mode "docker"}}
+# 3. 下载并安装二进制（systemd / foreground 模式）
+ARCHIVE="backupx-${AGENT_VERSION}-linux-${ARCH}.tar.gz"
+URL="${DOWNLOAD_BASE}/${AGENT_VERSION}/${ARCHIVE}"
+RELEASE_DIR="$(mktemp -d)"
+trap 'rm -rf "$RELEASE_DIR"' 0
+trap 'exit 1' HUP INT TERM
+echo "[1/4] 下载 ${URL}"
+download_file "$URL" "$RELEASE_DIR/$ARCHIVE"
+if ! download_file "${URL}.sha256" "$RELEASE_DIR/$ARCHIVE.sha256"; then
+    echo "无法下载 SHA-256 校验文件，已停止安装。请检查版本及下载源。" >&2
+    exit 1
+fi
+# 仅校验本次选定的归档，不按下载文件中的任意路径读取其他文件。
+if ! read -r digest filename extra < "$RELEASE_DIR/$ARCHIVE.sha256" ||
+    [ "${#digest}" -ne 64 ] || [ -n "$extra" ] || [ "${filename#\*}" != "$ARCHIVE" ]; then
+    echo "校验文件与当前安装包不匹配，已停止安装" >&2
+    exit 1
+fi
+case "$digest" in
+    *[!0-9a-fA-F]*) echo "SHA-256 校验值格式无效" >&2; exit 1 ;;
+esac
+if command -v sha256sum >/dev/null 2>&1; then
+    (cd "$RELEASE_DIR" && printf '%s  %s\n' "$digest" "$ARCHIVE" | sha256sum -c -)
+elif command -v shasum >/dev/null 2>&1; then
+    (cd "$RELEASE_DIR" && printf '%s  %s\n' "$digest" "$ARCHIVE" | shasum -a 256 -c -)
+else
+    echo "系统缺少 sha256sum 或 shasum，拒绝未校验安装" >&2
+    exit 1
+fi
+tar xzf "$RELEASE_DIR/$ARCHIVE" -C "$RELEASE_DIR"
+
+echo "[2/4] 安装到 ${INSTALL_PREFIX}"
+install -d -m 0755 "$INSTALL_PREFIX"
+install -m 0755 "$RELEASE_DIR/backupx-${AGENT_VERSION}-linux-${ARCH}/backupx" "$INSTALL_PREFIX/backupx.new"
+mv -f "$INSTALL_PREFIX/backupx.new" "$INSTALL_PREFIX/backupx"
+# 前台模式通过 exec 交接进程，不会触发退出钩子。
+rm -rf "$RELEASE_DIR"
+trap - 0 HUP INT TERM
+{{end}}
+
+# 4. 安全写入 Agent 配置。systemd unit 与容器元数据中不保存节点 Token。
 install -d -m 0700 "$CONFIG_DIR" /var/lib/backupx-agent /var/lib/backupx-agent/tmp
 printf '%s\n' "$AGENT_TOKEN" > "$TOKEN_FILE"
 chmod 0600 "$TOKEN_FILE"
 if [ -n "$CA_CERT_FILE" ]; then
-    [ -r "$CA_CERT_FILE" ] || { echo "无法读取 CA 证书: $CA_CERT_FILE" >&2; exit 1; }
     if [ "$CA_CERT_FILE" != "$CONFIG_DIR/ca.pem" ]; then
         install -m 0644 "$CA_CERT_FILE" "$CONFIG_DIR/ca.pem"
     fi
@@ -96,34 +155,6 @@ proxyUrl: "${PROXY_URL}"
 caCertFile: "${CA_CERT_FILE}"
 CONFIG
 chmod 0600 "$CONFIG_FILE"
-
-{{if ne .Mode "docker"}}
-# 4. 下载并安装二进制（systemd / foreground 模式）
-ARCHIVE="backupx-${AGENT_VERSION}-linux-${ARCH}.tar.gz"
-URL="${DOWNLOAD_BASE}/${AGENT_VERSION}/${ARCHIVE}"
-TMPDIR="$(mktemp -d)"
-trap 'rm -rf "$TMPDIR"' EXIT HUP INT TERM
-echo "[1/4] 下载 ${URL}"
-download_file "$URL" "$TMPDIR/$ARCHIVE"
-if download_file "${URL}.sha256" "$TMPDIR/$ARCHIVE.sha256" 2>/dev/null; then
-    if command -v sha256sum >/dev/null 2>&1; then
-        (cd "$TMPDIR" && sha256sum -c "$ARCHIVE.sha256")
-    elif command -v shasum >/dev/null 2>&1; then
-        (cd "$TMPDIR" && shasum -a 256 -c "$ARCHIVE.sha256")
-    else
-        echo "已下载校验文件，但系统缺少 sha256sum 或 shasum，拒绝未校验安装" >&2
-        exit 1
-    fi
-else
-    echo "[WARN] 当前版本未提供 SHA-256 校验文件，继续兼容安装" >&2
-fi
-tar xzf "$TMPDIR/$ARCHIVE" -C "$TMPDIR"
-
-echo "[2/4] 安装到 ${INSTALL_PREFIX}"
-install -d -m 0755 "$INSTALL_PREFIX"
-install -m 0755 "$TMPDIR/backupx-${AGENT_VERSION}-linux-${ARCH}/backupx" "$INSTALL_PREFIX/backupx.new"
-mv -f "$INSTALL_PREFIX/backupx.new" "$INSTALL_PREFIX/backupx"
-{{end}}
 
 {{if eq .Mode "systemd"}}
 # 5. systemd unit
@@ -183,10 +214,7 @@ exec "${INSTALL_PREFIX}/backupx" agent --config "$CONFIG_FILE"
 
 {{if eq .Mode "docker"}}
 # Docker 模式：配置文件只读挂载，避免 Token 出现在 docker inspect 环境变量中。
-echo "[1/2] 拉取镜像 awuqing/backupx:${AGENT_VERSION}"
-docker pull "awuqing/backupx:${AGENT_VERSION}"
 echo "[2/2] 启动容器 backupx-agent"
-docker rm -f backupx-agent >/dev/null 2>&1 || true
 docker run -d --name backupx-agent --restart=unless-stopped --user 0:0 \
     --security-opt no-new-privileges:true \
     -v /etc/backupx-agent:/etc/backupx-agent:ro \

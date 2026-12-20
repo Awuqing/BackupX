@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { ProtectedRoute } from './ProtectedRoute'
 import { useAuthStore } from '../stores/auth'
+import { setApplicationLanguage } from '../i18n'
 
 describe('ProtectedRoute', () => {
   beforeEach(() => {
@@ -11,6 +12,23 @@ describe('ProtectedRoute', () => {
       status: 'anonymous',
       bootstrapped: true,
     })
+  })
+
+  it('announces the session check in the selected language', async () => {
+    useAuthStore.setState({ status: 'loading' })
+    await setApplicationLanguage('en-US')
+    const view = render(
+      <MemoryRouter>
+        <ProtectedRoute>dashboard page</ProtectedRoute>
+      </MemoryRouter>,
+    )
+    try {
+      expect(screen.getByRole('status')).toHaveTextContent('Checking your session…')
+      expect(screen.queryByText('dashboard page')).toBeNull()
+    } finally {
+      view.unmount()
+      await setApplicationLanguage('zh-CN')
+    }
   })
 
   it('redirects anonymous users to login', () => {

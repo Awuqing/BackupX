@@ -59,7 +59,7 @@ Viewers can use read endpoints except node filesystem browsing. Operators can ru
 | `POST` | `/api/auth/login` | Public | Complete password or MFA login and obtain a JWT |
 | `POST` | `/api/auth/otp/send` | Public | Send a configured login OTP |
 | `POST` | `/api/auth/webauthn/login/options` | Public | Begin passkey login |
-| `POST` | `/api/auth/logout` | Auth | Acknowledge logout; the client must discard its stateless JWT |
+| `POST` | `/api/auth/logout` | Auth | Acknowledge local logout. The client must discard its JWT |
 | `GET` | `/api/auth/profile` | Auth | Read the current account |
 | `PUT` | `/api/auth/password` | Auth | Change the current account password |
 | `POST` | `/api/auth/2fa/setup` | Auth | Prepare TOTP enrollment |
@@ -74,7 +74,7 @@ Viewers can use read endpoints except node filesystem browsing. Operators can ru
 | `GET` | `/api/auth/trusted-devices` | Auth | List trusted devices |
 | `DELETE` | `/api/auth/trusted-devices/:id` | Auth | Revoke a trusted device |
 
-Use an interactive JWT, not an automation API key, for account-security endpoints.
+Use an interactive JWT for account security. Once the password is accepted, `AUTH_2FA_REQUIRED` and `AUTH_2FA_INVALID` responses can include the booleans `totp`, `passkey`, `email`, `sms` and `deliveryUnavailable` in `data`. No contact details are included. The trusted-device list marks a matching browser with `current: true`. Removing trust does not revoke an active session. Send an explicit `enabled` boolean for OTP configuration. Disabling a method leaves its contact address in place.
 
 ## System and storage targets
 
@@ -88,14 +88,34 @@ Use an interactive JWT, not an automation API key, for account-security endpoint
 | `GET` | `/api/storage-targets/rclone/backends` | Auth | List available rclone backends |
 | `POST` | `/api/storage-targets/google-drive/auth-url` | Operator | Start Google Drive authorization |
 | `POST` | `/api/storage-targets/google-drive/complete` | Operator | Complete Google Drive authorization |
-| `GET` | `/api/storage-targets/google-drive/callback` | Auth | Handle the OAuth callback |
+| `POST` | `/api/storage-targets/google-drive/cancel` | Operator | Revoke an unused link |
+| `GET` | `/api/storage-targets/google-drive/callback` | Operator | Legacy signed-in callback. Prefer `POST /complete` |
 | `GET` | `/api/storage-targets/:id` | Auth | Read a target |
 | `PUT` | `/api/storage-targets/:id` | Operator | Update a target |
+| `GET` | `/api/storage-targets/:id/delete-preview` | Operator | Check dependencies before removing a target |
 | `DELETE` | `/api/storage-targets/:id` | Operator | Delete a target |
 | `PUT` | `/api/storage-targets/:id/star` | Operator | Toggle favorite state |
 | `POST` | `/api/storage-targets/:id/test` | Operator | Test a saved target |
-| `GET` | `/api/storage-targets/:id/usage` | Auth | Read recorded usage |
+| `POST` | `/api/storage-targets/:id/test-draft` | Operator | Test edits without saving the settings or test result |
+| `GET` | `/api/storage-targets/:id/capacity` | Auth | Query physical capacity only |
+| `GET` | `/api/storage-targets/:id/usage` | Auth | Read recorded usage and capacity |
 | `GET` | `/api/storage-targets/:id/google-drive/profile` | Auth | Read the connected Google Drive profile |
+
+### Usage and removal
+
+Use `GET /api/storage-targets?includeUsage=true` for all local totals in a single request. Each target includes `recorded` with `recordCount` (all primary records), `additionalCount`, `replicaCount`, `primaryBytes`, `additionalBytes`, `replicaBytes` and `totalSize`. Each backup counts once per target. The single-target `/usage` response returns these fields at the top level. The optional `diskUsage` and `capacityError` fields come from the capacity probe. Disabled targets skip that probe.
+
+Before deletion, read `/:id/delete-preview`. Inspect `canDelete`, `taskCount`, `primaryCount`, `additionalCount`, `replicaCount` and `runningCount`. Check `detachedCount` separately for historical copies whose original backup records have been removed. Pass the URL-encoded `updatedAt` from the preview as `expectedUpdatedAt` on `DELETE /api/storage-targets/:id`. A configuration change or new dependency returns HTTP 409. Refresh the preview before retrying. Deletion only removes the local configuration.
+
+### Storage credentials and authorization
+
+For updates and draft tests, send the full target payload with `expectedUpdatedAt` copied from the detail response. Preserve the original timestamp precision. On `409 STORAGE_TARGET_CHANGED`, load the latest detail before retrying. A saved test updates connection status. A draft test still contacts the destination and may create a test directory.
+
+For WebDAV, FTP and rclone password options, set `passwordFormat` to `plain` when supplying newly typed passwords over HTTPS. Omitting this field or setting it to `rclone` retains the existing rclone representation. Never submit the mask as a replacement secret. When the connection identity changes, supply fresh credentials or clear optional ones with JSON `null`.
+
+To connect Google Drive, post the draft with `config.clientId`, `config.clientSecret` and optional `config.folderId` to `/api/storage-targets/google-drive/auth-url`. Include `targetId` and `expectedUpdatedAt` for renewals. Omitting `enabled`, `quotaBytes`, `description` or the folder during renewal preserves its saved value. An empty folder selects the root. The response contains `authUrl`, `flowId` and `expiresAt`.
+
+Use the initiating account or API key for both steps. Post only `state` and `code` to `/api/storage-targets/google-drive/complete`, or `state` to `/api/storage-targets/google-drive/cancel`. The link is single-use for ten minutes. Completion returns the masked target and the same `flowId`. This identifier correlates browser tabs and cannot replace `state`. After an uncertain result, check the target list before restarting.
 
 ## Backup tasks
 
@@ -104,8 +124,12 @@ Use an interactive JWT, not an automation API key, for account-security endpoint
 | `GET` | `/api/backup/tasks` | Auth | List tasks |
 | `GET` | `/api/backup/tasks/tags` | Auth | List task tags |
 | `GET` | `/api/backup/tasks/export` | Auth | Download all task definitions, or select them with `?ids=1,2` |
+| `POST` | `/api/backup/tasks/schedule-preview` | Operator | Check the next five triggers against maintenance windows |
+| `POST` | `/api/backup/tasks/:id/retention-preview` | Operator | Estimate retention against existing backups |
+| `POST` | `/api/backup/tasks/import-preview` | Operator | Validate task definitions and references without creating tasks |
 | `POST` | `/api/backup/tasks/import` | Operator | Import task definitions, up to 1 MiB |
 | `POST` | `/api/backup/tasks/batch/toggle` | Operator | Enable or disable tasks in bulk |
+| `POST` | `/api/backup/tasks/batch/delete-preview` | Operator | Check dependencies, history and retention locks |
 | `POST` | `/api/backup/tasks/batch/delete` | Operator | Delete tasks in bulk |
 | `POST` | `/api/backup/tasks/batch/run` | Operator | Run tasks in bulk |
 | `GET` | `/api/backup/tasks/:id` | Auth | Read a task |
@@ -116,7 +140,25 @@ Use an interactive JWT, not an automation API key, for account-security endpoint
 | `POST` | `/api/backup/tasks/:id/run` | Operator | Trigger a backup |
 | `POST` | `/api/backup/tasks/:id/verify` | Operator | Trigger verification from a task |
 
-Task export intentionally excludes database passwords and storage credentials. It is useful for migration and review, not a complete control-plane backup.
+### Schedule and retention previews
+
+Send `{"cronExpr":"0 2 * * *","maintenanceWindows":"time=01:00-03:00"}` to the schedule preview. Each item includes an RFC 3339 `at` and an `outsideWindow` flag. An empty expression means manual execution. A task summary may include `nextBackupAt`, `nextBackupOutsideWindow`, `nextVerifyAt` and `verificationSupported`.
+
+Retention preview accepts the same nonnegative limits as task creation. Omitted `retentionDays` and `maxBackups` default to 30 and 10. Explicit zero disables that limit. Any positive `keepDaily`, `keepWeekly`, `keepMonthly` or `keepYearly` selects tiered retention. The result includes `total`, `candidates`, `candidateSize` in bytes, `locked`, `protectedBases`, `protectedShared` (otherwise eligible records held because of a path conflict) and up to three `oldestIds`. The preview examines successful records without touching stored files.
+
+### Task migration
+
+1. Export v2 JSON with an optional comma-separated list of positive `ids`. The file uses names for nodes, storage targets and dependencies. It omits database passwords and storage credentials. Back up the control plane separately.
+2. POST the `version` and `tasks` to `import-preview`. The server accepts v1, v2 and older unversioned files. Both requests are limited to 1 MiB. Results follow the input order and include a one-based `position`, `name`, `success` and optional `taskId`, `skipped`, `error` or `needsPassword`. Check each row. Existing names are skipped.
+3. Submit the reviewed tasks to `import`. Add `databasePasswords` keyed by task name only in this request. Send `pauseOnImport: true` to disable new tasks, as the console does by default. Omitting the flag preserves the imported enabled state. The server creates dependencies first. Individual rows can fail. Recheck before retrying.
+
+### Batch actions
+
+Submit distinct positive task IDs in `ids`. For `batch/toggle`, include an explicit boolean `enabled`. For `batch/run`, inspect every row in the response. A successful row means the run was accepted. Use its `recordId` to follow execution. If a row has `unconfirmed: true` or the request was interrupted, check backup history before retrying to avoid starting a duplicate.
+
+### Task deletion
+
+Send `{"ids":[7,9]}` to `batch/delete-preview` and inspect each task's `recordCount`, `totalSize`, `runningCount`, `lockedCount`, `sharedCount` (records with a conflicting direct write) and `blockedBy`. Keep the opaque `revision` for each ID. Supply it as `?expectedRevision=…` on single deletion or send `expectedRevisions` keyed by ID alongside `ids` for a batch. On conflict, refresh and review the selection. A batch reports results per task. See [retention and deletion](/docs/features/backup-types) for cleanup scope.
 
 ## Backup and restore records
 
@@ -124,23 +166,69 @@ Task export intentionally excludes database passwords and storage credentials. I
 | --- | --- | --- | --- |
 | `GET` | `/api/backup/records` | Auth | List and filter backup records |
 | `POST` | `/api/backup/records/batch-delete` | Operator | Delete records in bulk |
+| `GET` | `/api/backup/records/page` | Auth | Page through backup records with status counts |
+| `GET` | `/api/backup/records/conflicts` | Auth | Check for shared archive paths |
 | `GET` | `/api/backup/records/:id` | Auth | Read a backup record |
 | `GET` | `/api/backup/records/:id/logs/stream` | Auth | Stream logs with server-sent events |
 | `GET` | `/api/backup/records/:id/download` | Auth | Download an artifact |
 | `GET` | `/api/backup/records/:id/contents` | Auth | Browse artifact contents where supported |
+| `GET` | `/api/backup/records/:id/restore-sources` | Operator | Check alternative storage coverage for a restore |
 | `POST` | `/api/backup/records/:id/restore` | Operator | Start a restore |
 | `POST` | `/api/backup/records/:id/replicate` | Operator | Replicate an existing artifact |
 | `POST` | `/api/backup/records/:id/verify` | Operator | Verify an existing artifact |
 | `PUT` | `/api/backup/records/:id/lock` | Operator | Set retention lock state |
 | `DELETE` | `/api/backup/records/:id` | Operator | Delete a record and its managed artifact |
 | `GET` | `/api/restore/records` | Auth | List restore records |
+| `GET` | `/api/restore/records/page` | Auth | Page through restore records with status counts |
 | `GET` | `/api/restore/records/:id` | Auth | Read a restore record |
 | `GET` | `/api/restore/records/:id/logs/stream` | Auth | Stream restore logs |
 | `GET` | `/api/replication/records` | Auth | List replication records |
+| `GET` | `/api/replication/records/page` | Auth | Page through replication records with status counts |
 | `GET` | `/api/replication/records/:id` | Auth | Read a replication record |
 | `GET` | `/api/verify/records` | Auth | List verification records |
+| `GET` | `/api/verify/records/page` | Auth | Page through verification records with status counts |
 | `GET` | `/api/verify/records/:id` | Auth | Read a verification record |
 | `GET` | `/api/verify/records/:id/logs/stream` | Auth | Stream verification logs |
+
+### Paged records
+
+`GET /api/backup/records/conflicts` compares target IDs and stored paths across tasks, then optionally filters by a positive `taskId`. Omit it to include replicas whose original backup is gone. `page` starts at 1 and `pageSize` defaults to 20 (1–100). The result contains `items`, `page`, `pageSize` and `total`. Each reference lists `recordId`, `targetId`, `replica`, one example `otherId` and, when known, `taskId`. `total` counts references, so one shared path can yield multiple rows. See the [upgrade checklist](../operations/upgrade-recovery) for recovery steps.
+
+The four `/records/page` endpoints return `data.items`, `counts`, `total`, `page` and `pageSize` inside the normal envelope. The original list routes still return arrays. Records sort by start time, then ID, newest first. Use the returned page number if the requested page was past the end.
+
+- `page` starts at 1. `pageSize` defaults to 20 and accepts 1–100.
+- Filter by `taskId`, `status` (`running`, `success`, `failed`) and inclusive RFC 3339 start times `dateFrom` and `dateTo`. Counts ignore only the status filter.
+- Backups accept `locked`, `storageTargetId`, `backupKind` (`full`, `differential`, `repository`, `binlog`) and literal `q` up to 128 characters for filename, checksum or error text.
+- The backup list and its paginated endpoint accept `nodeId` for the node that ran the backup. A positive ID matches exactly. Zero matches runs stored with a zero or missing node ID on the Master. Moving the task does not change this filter.
+- On `/api/backup/records/page`, `storageTargetId` selects the primary destination. `additionalTargetId` selects successful direct writes to another destination. For asynchronous copies, use `/api/replication/records/page?destTargetId=2`.
+- Use `partial=true` on the backup page to find successful jobs with both successful and failed direct writes. Omit `status` or use `success`. List, dashboard and detail responses expose `uploadedTargets` and `failedTargets` when nonzero. Older records may lack this information. Open the detail for the errors in `storageUploadResults`. Asynchronous replicas have their own history.
+- The other three lists accept `backupRecordId`. Restores also accept `nodeId` (0 for Master). Replications accept `destTargetId`.
+
+### Archive download
+
+`GET /api/backup/records/:id/download` returns a private, non-cacheable attachment. Authenticate by header and read the response as binary. For ordinary archives the recorded byte count is sent when available. For CDC the length comes from the exported tar. Reject partial transfers. Check ordinary files against the record checksum. A transfer error after streaming starts does not append a JSON error to the payload.
+
+A queued local restore checks the task revision again after obtaining its execution slot. If the task has changed, the restore ends with a failed status before storage is opened. Refresh the task and confirm the destination again.
+
+### Recovery operations
+
+Send `{"mode":"quick"}` or `{"mode":"deep"}` for verification. Deep verification supports files and SQLite. Use `{"destTargetId":12}` to replicate an artifact.
+
+New backup details include `source.type` and, as applicable, `source.sourcePaths`, `source.dbPath`, `source.dbName` and `source.hanaKind`. They describe the archive at creation. Read the current task separately for the destination. Confirm its instance, credentials and original execution node. Older records may have only a format inferred from a standard object key or the current task type in `taskType`. If `source` is absent, independently check the original scope. If `sourceInvalid` is true, restore and verification stop.
+
+HTTP 409 can indicate a changed type, database or source path (`RESTORE_TYPE_CHANGED`, `RESTORE_DATABASE_CHANGED`, `RESTORE_PATH_CHANGED`). After a local file or SQLite path change, pass an explicit `targetPath` to restore separately. A database rename requires reviewing the original task scope before retrying. Direct HANA restore only accepts full data backups. Verification uses the recorded format even if the task has changed.
+
+When confirming a restore, pass the task's original `updatedAt` as `expectedTaskUpdatedAt`. Preserve the full timestamp including its fractional seconds. A configuration change after review returns HTTP 409 (`RESTORE_TASK_CHANGED`). Reload the task and review the destination again. The Agent also checks the configuration revision when fetching a queued restore. Normal backup runs leave that revision unchanged.
+
+For an [SAP HANA](../features/sap-hana) tenant, both `expectedTaskUpdatedAt` and `"confirmHanaClearLog":true` are required. Obtain explicit approval to clear the target log area and confirm that the tenant is offline. The restore record includes `hanaClearLogConfirmed`. Omit this option for other databases.
+
+For restores on the Master, `GET /api/backup/records/:id/restore-sources` lists alternative targets from multi-target uploads and successful replication records. A row includes `targetId`, `name`, `type`, `enabled`, `matched`, `required` and `selectable`. The lookup does not read the objects. Submit a selectable ID in the restore body, for example `{"sourceTargetId":12,"targetPath":"/srv/recovery"}` for a file restore. The server checks coverage again and downloads the entire chain from that one storage target. A disabled or incomplete source returns HTTP 409. A later integrity failure stops the job before application. Omit `sourceTargetId` to use each archive's original storage. Remote Agent restores and CDC repository snapshots do not accept a replacement source.
+
+For a file backup on the Master, review `contents` and use exact archive paths such as `{"selectedPaths":["site/index.html"],"targetPath":"/srv/recovery"}`. For local SQLite, use an unused absolute filename as `targetPath`. For a MySQL binlog backup, supply an RFC 3339 `restoreTime` from the baseline time up to, but excluding, the capture time.
+
+:::warning
+An empty body or `{}` requests a full restore to the configured location. Omit unused parameters. Unknown or repeated fields, nulls, empty selections and blank destinations are rejected.
+:::
 
 ## Templates, reports, and dashboard
 
@@ -161,6 +249,16 @@ Task export intentionally excludes database passwords and storage credentials. I
 | `GET` | `/api/dashboard/breakdown` | Auth | Task and record breakdown |
 | `GET` | `/api/dashboard/node-performance` | Auth | Per-node performance |
 
+### Template revisions and evidence
+
+For template updates and applications, send the detail response's `updatedAt` unchanged as `expectedUpdatedAt`. A stale revision returns HTTP 409. Applying a template takes 1–100 `variables` entries with unique task names and returns one result per entry. An explicit `sourcePath` replaces all template paths. A non-empty `sourcePaths` list takes priority. Use `dbPath` for SQLite and `nodeId: 0` to select the Master explicitly.
+
+When editing a database task or template, re-enter `dbPassword` if the engine, host, port, user, execution node or pool changes. The same rule applies to a change of SAP HANA instance number, `viaSystemDB` setting, directly connected tenant, SQL Server instance name or certificate trust. A schedule change can reuse the password.
+
+For each application row that changes `dbHost` or the execution location, supply `variables[].dbPassword` in the request body. This includes changing a node pool to `nodeId: 0`. A blank or masked password fails that row. A replacement applies only to its row and never updates the template. Check each result before retrying. The console accepts passwords separately from pasted columns and clears them after submission.
+
+Compliance requests accept `days` from 1 to 365 (default 30). Verification evidence belongs to the latest successful backup of each task. The CSV endpoint also accepts `q`, `risk` (`ok`, `at_risk`, `not_applicable`) and `verification` (`missing`, `no_backup`, `running`, `failed`, `success`). The dashboard timeline supports `?days=14&calendar=true` for UTC calendar days including today and days without runs.
+
 ## Notifications, settings, and administration
 
 | Method | Endpoint | Access | Description |
@@ -168,21 +266,47 @@ Task export intentionally excludes database passwords and storage credentials. I
 | `GET` | `/api/notifications` | Auth | List notification channels |
 | `GET` | `/api/notifications/:id` | Auth | Read a channel |
 | `POST` | `/api/notifications` | Operator | Create a channel |
-| `PUT` | `/api/notifications/:id` | Operator | Update a channel |
+| `PUT` | `/api/notifications/:id` | Operator | Update an unassigned channel |
+| `PUT` | `/api/notifications/:id/login-otp` | Admin | Assign or remove a sign-in delivery channel |
 | `DELETE` | `/api/notifications/:id` | Operator | Delete a channel |
 | `POST` | `/api/notifications/test` | Operator | Test an unsaved configuration |
 | `POST` | `/api/notifications/:id/test` | Operator | Test a saved channel |
 | `GET` | `/api/settings` | Auth | Read system settings |
 | `PUT` | `/api/settings` | Admin | Update system settings |
+| `GET` | `/api/settings/audit-webhook` | Admin | Read delivery status and revision |
+| `PUT` | `/api/settings/audit-webhook` | Admin | Replace or disable audit delivery |
 | `GET` | `/api/users` | Admin | List users |
 | `POST` | `/api/users` | Admin | Create a user |
 | `PUT` | `/api/users/:id` | Admin | Update a user |
+| `POST` | `/api/users/:id/revoke-sessions` | Admin | End interactive sessions and clear trusted devices |
 | `POST` | `/api/users/:id/2fa/reset` | Admin | Reset a user's second factor |
 | `DELETE` | `/api/users/:id` | Admin | Delete a user |
 | `GET` | `/api/api-keys` | Admin | List API keys without plaintext values |
 | `POST` | `/api/api-keys` | Admin | Create an API key and return its plaintext once |
 | `PUT` | `/api/api-keys/:id/toggle` | Admin | Enable or disable an API key |
 | `DELETE` | `/api/api-keys/:id` | Admin | Revoke an API key |
+
+The settings response exposes only public console fields (`site_name`, `language`, `timezone`, `backup_notification_enabled`, `bandwidth_limit`, `audit_retention_days`). Audit webhook URL and secret are write-only. API key creation accepts `ttlHours` from 0 to 87600. Zero or omission means no expiry. The console starts with a 30-day viewer key. Revoking a user's sessions leaves independent API keys, the password and MFA configuration in place.
+
+### Audit delivery
+
+`GET /api/settings/audit-webhook` returns `enabled`, `signed`, `encrypted`, `unavailable`, `revision` and an optional `updatedAt`. Both credentials stay private. If decryption fails, `unavailable` is true. Check the configured encryption key before clearing or replacing the stored values.
+
+Send `expectedRevision` from this response with every `PUT` to the same path. HTTP 409 means another change was saved. Refresh the status and review the destination again.
+
+| `mode` | Other fields | Effect |
+| --- | --- | --- |
+| `signed` | `url`, `secret` | Replace both values and sign new events |
+| `unsigned` | `url` | Replace the address and remove the secret |
+| `disabled` | None | Stop forwarding and clear both values |
+
+Use a direct HTTPS endpoint. HTTP is supported for local receivers. Never put credentials in the API query string. Settings updates reject null values and duplicate keys. With the legacy `PUT /api/settings`, changing a signed receiver's `audit_webhook_url` also requires `audit_webhook_secret` or an explicit empty string. An empty address disables delivery.
+
+### Sign-in delivery assignment
+
+The channel list includes `loginOtp`. For `PUT /api/notifications/:id/login-otp`, send `enabled` (boolean), `previousId` (the currently assigned ID of the same type, or 0) and `expectedUpdatedAt` (the exact timestamp from the target row). Assignment also requires `endpoint` matching the saved SMTP `host:port` or full HTTPS SMS gateway URL. Send it only in the JSON body. Unassignment uses the current channel ID for both the path and `previousId`.
+
+Changing an assigned channel through ordinary edit or delete, using a stale revision or unassigning a method in use returns HTTP 409. A replacement can switch the assignment directly. See [Notifications](../features/notifications).
 
 ## Audit, events, search, and discovery
 
@@ -192,7 +316,13 @@ Task export intentionally excludes database passwords and storage credentials. I
 | `GET` | `/api/audit-logs/export` | Auth | Export audit records |
 | `GET` | `/api/events/stream` | Auth | Stream real-time application events with SSE |
 | `GET` | `/api/search` | Auth | Search supported resources |
-| `POST` | `/api/database/discover` | Auth | Discover databases from supplied connection details |
+| `POST` | `/api/database/discover` | Operator | List MySQL or PostgreSQL databases on the chosen node |
+
+Use the same `category`, `action`, `username`, `clientIp`, `targetType`, `targetId`, `keyword`, `dateFrom` and `dateTo` filters for audit lists and exports. Times use RFC 3339. Lists support `limit` and `offset`. CSV export returns up to 10,000 matching entries. Narrow the time range to export longer histories.
+
+Database discovery takes `type` (`mysql` or `postgresql`), `host`, `port` (1–65535), `user`, a fresh `password` and optional `nodeId`. The Master runs the query locally when the node is omitted, zero or the local node. A missing or offline remote node fails the request. Sign in as an administrator or operator. Password masks are invalid.
+
+Remote discovery and directory listings wait up to 15 seconds. Canceling the request withdraws queued work and discards late results. A query already running on a node may finish. The Master encrypts database connection details in the queue and clears the parameters when claimed or expired.
 
 ## Nodes
 
@@ -204,10 +334,17 @@ Task export intentionally excludes database passwords and storage credentials. I
 | `POST` | `/api/nodes` | Admin | Create a node |
 | `POST` | `/api/nodes/batch` | Admin | Create up to 50 nodes |
 | `PUT` | `/api/nodes/:id` | Admin | Update a node |
+| `GET` | `/api/nodes/:id/delete-preview` | Admin | Check tasks, historical backups and pending work |
 | `DELETE` | `/api/nodes/:id` | Admin | Delete an unreferenced node |
 | `POST` | `/api/nodes/:id/install-tokens` | Admin | Create a one-time installer |
 | `GET` | `/api/nodes/:id/install-script-preview` | Admin | Preview generated install material |
 | `POST` | `/api/nodes/:id/rotate-token` | Admin | Rotate the long-lived node token |
+
+Read `/api/nodes/:id/delete-preview` and inspect `canDelete` before removing a remote node. Check `taskCount`, `backupCount`, `runningCount`, `restoreCount` and `commandCount` separately. Commands can overlap with running jobs. Send the URL-encoded preview name as `expectedName` on `DELETE /api/nodes/:id`. The server checks the name and dependencies again. Refresh the preview on conflict. See [retiring a node](/docs/features/multi-node).
+
+Use `includeEmbedded: false` in the JSON body of `POST /api/nodes/:id/install-tokens` to omit `scriptBase64`. Legacy callers that omit the option still receive this field containing a long-lived credential. A script download and the corresponding Docker Compose URL share one use. An expired, consumed or superseded link returns `410`. Installation and rotation apply to remote nodes only.
+
+`POST /api/nodes/:id/rotate-token` keeps the previous Agent credential valid for 24 hours. Append `?revokePrevious=true` for immediate revocation of both existing credentials. Save the returned `newToken` privately and require `previousRevoked: true` before assuming immediate revocation. Both modes invalidate earlier one-time links.
 
 ## Agent protocol
 

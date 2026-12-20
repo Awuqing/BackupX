@@ -3,12 +3,13 @@ package http
 import (
 	"encoding/csv"
 	"fmt"
-	stdhttp "net/http"
+	"io"
 	"strconv"
 	"strings"
 	"time"
 
 	"backupx/server/internal/apperror"
+	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 	"backupx/server/internal/service"
 	"backupx/server/pkg/response"
@@ -25,7 +26,7 @@ func NewAuditHandler(auditService *service.AuditService) *AuditHandler {
 }
 
 // List 多字段筛选分页查询审计日志。
-// 支持参数：category, action, username, targetId, keyword, dateFrom, dateTo, limit, offset。
+// 支持参数：category, action, username, clientIp, targetType, targetId, keyword, dateFrom, dateTo, limit, offset。
 // 向后兼容：若仅传 category + limit + offset，行为与旧版一致。
 func (h *AuditHandler) List(c *gin.Context) {
 	opts, err := parseAuditFilter(c)
@@ -60,47 +61,57 @@ func (h *AuditHandler) Export(c *gin.Context) {
 	filename := fmt.Sprintf("backupx-audit-%s.csv", time.Now().UTC().Format("20060102-150405"))
 	c.Header("Content-Type", "text/csv; charset=utf-8")
 	c.Header("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
-	// UTF-8 BOM 让 Excel 正确识别中文
-	_, _ = c.Writer.Write([]byte{0xEF, 0xBB, 0xBF})
-	writer := csv.NewWriter(c.Writer)
-	_ = writer.Write([]string{"时间", "用户", "类别", "动作", "目标类型", "目标 ID", "目标名", "详情", "客户端 IP"})
+	if err := writeAuditCSV(c.Writer, items); err != nil {
+		c.Error(err)
+	}
+}
+
+func writeAuditCSV(dst io.Writer, items []model.AuditLog) error {
+	if _, err := io.WriteString(dst, "\ufeff"); err != nil {
+		return err
+	}
+	writer := csv.NewWriter(dst)
+	if err := writer.Write([]string{"时间", "用户", "类别", "动作", "目标类型", "目标 ID", "目标名", "详情", "客户端 IP", "审计 ID"}); err != nil {
+		return err
+	}
 	for _, item := range items {
-		_ = writer.Write([]string{
+		if err := writer.Write([]string{
 			item.CreatedAt.UTC().Format(time.RFC3339),
-			item.Username,
-			item.Category,
-			item.Action,
-			item.TargetType,
-			item.TargetID,
-			item.TargetName,
-			item.Detail,
-			item.ClientIP,
-		})
+			csvText(item.Username), csvText(item.Category), csvText(item.Action),
+			csvText(item.TargetType), csvText(item.TargetID), csvText(item.TargetName),
+			csvText(item.Detail), csvText(item.ClientIP), strconv.FormatUint(uint64(item.ID), 10),
+		}); err != nil {
+			return err
+		}
 	}
 	writer.Flush()
-	if err := writer.Error(); err != nil {
-		c.Writer.WriteHeader(stdhttp.StatusInternalServerError)
-	}
+	return writer.Error()
 }
 
 // parseAuditFilter 解析查询参数为 repository 选项。
 func parseAuditFilter(c *gin.Context) (repository.AuditLogListOptions, error) {
 	opts := repository.AuditLogListOptions{
-		Category: strings.TrimSpace(c.Query("category")),
-		Action:   strings.TrimSpace(c.Query("action")),
-		Username: strings.TrimSpace(c.Query("username")),
-		TargetID: strings.TrimSpace(c.Query("targetId")),
-		Keyword:  strings.TrimSpace(c.Query("keyword")),
+		Category:   strings.TrimSpace(c.Query("category")),
+		Action:     strings.TrimSpace(c.Query("action")),
+		Username:   strings.TrimSpace(c.Query("username")),
+		ClientIP:   strings.TrimSpace(c.Query("clientIp")),
+		TargetType: strings.TrimSpace(c.Query("targetType")),
+		TargetID:   strings.TrimSpace(c.Query("targetId")),
+		Keyword:    strings.TrimSpace(c.Query("keyword")),
 	}
 	if v := strings.TrimSpace(c.Query("limit")); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			opts.Limit = n
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 10000 {
+			return opts, apperror.BadRequest("AUDIT_FILTER_INVALID", "limit 须为 1 到 10000 的整数", err)
 		}
+		opts.Limit = n
 	}
 	if v := strings.TrimSpace(c.Query("offset")); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
-			opts.Offset = n
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return opts, apperror.BadRequest("AUDIT_FILTER_INVALID", "offset 须为非负整数", err)
 		}
+		opts.Offset = n
 	}
 	if v := strings.TrimSpace(c.Query("dateFrom")); v != "" {
 		parsed, err := time.Parse(time.RFC3339, v)
@@ -115,6 +126,9 @@ func parseAuditFilter(c *gin.Context) (repository.AuditLogListOptions, error) {
 			return opts, apperror.BadRequest("AUDIT_FILTER_INVALID", "dateTo 必须为 RFC3339 时间格式", err)
 		}
 		opts.DateTo = &parsed
+	}
+	if opts.DateFrom != nil && opts.DateTo != nil && opts.DateTo.Before(*opts.DateFrom) {
+		return opts, apperror.BadRequest("AUDIT_FILTER_INVALID", "结束时间不能早于开始时间", nil)
 	}
 	return opts, nil
 }

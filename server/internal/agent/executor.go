@@ -121,7 +121,12 @@ func (e *Executor) ExecuteRunTask(ctx context.Context, taskID, recordID uint) er
 	}
 	fileName := filepath.Base(finalPath)
 	fileSize := info.Size()
-	storagePath := backup.BuildRecordStorageKey(spec.Type, startedAt, recordID, fileName)
+	// 入队与实际开跑可能跨 UTC 零点。对象归属按 Master 的记录日期校验。
+	recordTime := startedAt
+	if spec.RecordStartedAt != nil && !spec.RecordStartedAt.IsZero() {
+		recordTime = *spec.RecordStartedAt
+	}
+	storagePath := backup.BuildRecordStorageKey(spec.Type, recordTime, recordID, fileName)
 
 	// 5) 计算 checksum（一次读一次）并上传到所有目标
 	checksum, err := computeFileSHA256(finalPath)
@@ -195,6 +200,12 @@ func (e *Executor) ExecuteRunTask(ctx context.Context, taskID, recordID uint) er
 
 // uploadToTarget 上传单个目标。为保持简化不做上传级重试（rclone 本身已有 low-level 重试）。
 func (e *Executor) uploadToTarget(ctx context.Context, recordID uint, target StorageTargetConfig, filePath, objectKey string, fileSize int64, checksum string, taskID uint) error {
+	if target.Disabled {
+		return fmt.Errorf("存储目标 %d 已停用", target.ID)
+	}
+	if target.RemainingBytes != nil && fileSize > *target.RemainingBytes {
+		return fmt.Errorf("超出存储目标配额（剩余 %d，新增 %d）", *target.RemainingBytes, fileSize)
+	}
 	f, err := os.Open(filePath)
 	if err != nil {
 		return fmt.Errorf("open artifact: %w", err)
@@ -215,6 +226,7 @@ func (e *Executor) uploadToTarget(ctx context.Context, recordID uint, target Sto
 		closeErr := f.Close()
 		return errors.Join(fmt.Errorf("create provider: %w", err), closeErr)
 	}
+	defer e.closeStorage(ctx, provider)
 	meta := map[string]string{
 		"taskId":   fmt.Sprintf("%d", taskID),
 		"recordId": fmt.Sprintf("%d", recordID),
@@ -279,7 +291,7 @@ func buildBackupTaskSpec(spec *TaskSpec, startedAt time.Time, tempDir string) ba
 			User:        spec.DBUser,
 			Password:    spec.DBPassword,
 			Path:        spec.DBPath,
-			Names:       splitCommaOrNewline(spec.DBName),
+			Names:       []string{spec.DBName},
 			ExtraConfig: spec.ExtraConfig,
 		},
 		Compression: spec.Compression,
@@ -361,12 +373,19 @@ func (l *restoreLogger) WriteLine(message string) {
 	}
 }
 
+func (e *Executor) closeStorage(ctx context.Context, provider storage.StorageProvider) {
+	if err := storage.CloseProvider(ctx, provider); err != nil {
+		e.logger.Warn("close agent storage provider failed", zap.String("provider", provider.Type()), zap.Error(err))
+	}
+}
+
 // DeleteStorageObject 在 Agent 本机上删除指定存储对象（供跨节点清理调用）。
 func (e *Executor) DeleteStorageObject(ctx context.Context, targetType string, targetConfig map[string]any, storagePath string) error {
 	provider, err := e.storageRegistry.Create(ctx, targetType, targetConfig)
 	if err != nil {
 		return fmt.Errorf("create provider: %w", err)
 	}
+	defer e.closeStorage(ctx, provider)
 	return provider.Delete(ctx, storagePath)
 }
 
@@ -494,7 +513,7 @@ func buildRestoreBackupTaskSpec(spec *RestoreSpec, startedAt time.Time, tempDir 
 			User:        spec.DBUser,
 			Password:    spec.DBPassword,
 			Path:        spec.DBPath,
-			Names:       splitCommaOrNewline(spec.DBName),
+			Names:       []string{spec.DBName},
 			ExtraConfig: spec.ExtraConfig,
 		},
 		Compression: spec.Compression,
@@ -535,18 +554,6 @@ func computeFileSHA256(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func splitCommaOrNewline(s string) []string {
-	var result []string
-	for _, part := range strings.FieldsFunc(s, func(r rune) bool {
-		return r == ',' || r == '\n' || r == ';'
-	}) {
-		if p := strings.TrimSpace(part); p != "" {
-			result = append(result, p)
-		}
-	}
-	return result
-}
-
 func (e *Executor) prepareRestoreArtifact(ctx context.Context, restoreRecordID uint, spec *RestoreSpec, tmpDir string) (string, error) {
 	// 1) 下载
 	fileName := spec.FileName
@@ -572,7 +579,7 @@ func (e *Executor) prepareRestoreArtifact(ctx context.Context, restoreRecordID u
 			e.reportRestoreFailure(ctx, restoreRecordID, fmt.Sprintf("创建存储客户端失败: %v", providerErr))
 			return "", providerErr
 		}
-		reader, err = provider.Download(ctx, spec.StoragePath)
+		reader, err = storage.OpenDownload(ctx, provider, spec.StoragePath)
 	}
 	if err != nil {
 		e.reportRestoreFailure(ctx, restoreRecordID, fmt.Sprintf("下载备份失败: %v", err))

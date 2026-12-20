@@ -37,7 +37,7 @@ sudo cmake --install .build-tmp/sqlvdi --prefix /usr/local
 
 ## Windows 部署
 
-需要 SQL Server 安装并注册的 x64 VDI COM 组件、Visual Studio C++ 构建工具、Windows SDK、CMake 和 Go 1.25+。在项目根目录的 PowerShell 中执行：
+需要 SQL Server 安装并注册的 x64 VDI COM 组件、Visual Studio C++ 构建工具、Windows SDK、CMake 和 Go 1.26+。在项目根目录的 PowerShell 中执行：
 
 ```powershell
 cmake -S native/sqlvdi -B .build-tmp/sqlvdi-windows -A x64

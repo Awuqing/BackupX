@@ -9,16 +9,21 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/backup"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
-	"backupx/server/internal/storage"
 	"backupx/server/internal/storage/codec"
 )
 
 const backupTaskMaskedValue = "********"
+
+// DefaultBackupTaskInput 在解析请求前设置默认值。显式的 0 表示不按相应维度清理。
+func DefaultBackupTaskInput() BackupTaskUpsertInput {
+	return BackupTaskUpsertInput{RetentionDays: 30, MaxBackups: 10}
+}
 
 type BackupTaskUpsertInput struct {
 	Name             string   `json:"name" binding:"required,min=1,max=100"`
@@ -93,7 +98,12 @@ type BackupTaskSummary struct {
 	MaxBackups         int        `json:"maxBackups"`
 	LastRunAt          *time.Time `json:"lastRunAt,omitempty"`
 	LastStatus         string     `json:"lastStatus"`
+	// 列表从运行中的调度器读取下一次触发，维护窗口和节点状态仍可能使实际执行跳过。
+	NextBackupAt            *time.Time `json:"nextBackupAt,omitempty"`
+	NextVerifyAt            *time.Time `json:"nextVerifyAt,omitempty"`
+	NextBackupOutsideWindow bool       `json:"nextBackupOutsideWindow,omitempty"`
 	// 验证与 SLA 元信息
+	VerificationSupported   bool   `json:"verificationSupported"`
 	VerifyEnabled           bool   `json:"verifyEnabled"`
 	VerifyCronExpr          string `json:"verifyCronExpr"`
 	VerifyMode              string `json:"verifyMode"`
@@ -127,19 +137,24 @@ type BackupTaskDetail struct {
 	CreatedAt       time.Time      `json:"createdAt"`
 }
 
+type TaskTriggers struct {
+	Backup time.Time
+	Verify time.Time
+}
+
 type BackupTaskScheduler interface {
 	SyncTask(ctx context.Context, task *model.BackupTask) error
 	RemoveTask(ctx context.Context, taskID uint) error
+	NextTriggers() map[uint]TaskTriggers
 }
 
 type BackupTaskService struct {
-	tasks           repository.BackupTaskRepository
-	targets         repository.StorageTargetRepository
-	records         repository.BackupRecordRepository
-	nodes           repository.NodeRepository
-	storageRegistry *storage.Registry
-	cipher          *codec.ConfigCipher
-	scheduler       BackupTaskScheduler
+	tasks     repository.BackupTaskRepository
+	targets   repository.StorageTargetRepository
+	execution *BackupExecutionService
+	nodes     repository.NodeRepository
+	cipher    *codec.ConfigCipher
+	scheduler BackupTaskScheduler
 }
 
 func NewBackupTaskService(
@@ -150,10 +165,9 @@ func NewBackupTaskService(
 	return &BackupTaskService{tasks: tasks, targets: targets, cipher: cipher}
 }
 
-// SetRecordsAndStorage 注入备份记录仓库和存储注册表，用于任务删除时清理远端文件。
-func (s *BackupTaskService) SetRecordsAndStorage(records repository.BackupRecordRepository, registry *storage.Registry) {
-	s.records = records
-	s.storageRegistry = registry
+// SetExecutionService 让整项任务清理复用单条备份的存储路由和独占锁。
+func (s *BackupTaskService) SetExecutionService(execution *BackupExecutionService) {
+	s.execution = execution
 }
 
 // SetNodeRepository 注入节点仓库用于校验任务绑定的 NodeID 合法。
@@ -165,14 +179,22 @@ func (s *BackupTaskService) SetScheduler(scheduler BackupTaskScheduler) {
 	s.scheduler = scheduler
 }
 
+func (s *BackupTaskService) taskTriggers() map[uint]TaskTriggers {
+	if s.scheduler == nil {
+		return nil
+	}
+	return s.scheduler.NextTriggers()
+}
+
 func (s *BackupTaskService) List(ctx context.Context) ([]BackupTaskSummary, error) {
 	items, err := s.tasks.List(ctx, repository.BackupTaskListOptions{})
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_TASK_LIST_FAILED", "无法获取备份任务列表", err)
 	}
+	triggers := s.taskTriggers()
 	result := make([]BackupTaskSummary, 0, len(items))
-	for _, item := range items {
-		result = append(result, toBackupTaskSummary(&item))
+	for i := range items {
+		result = append(result, toBackupTaskSummary(&items[i], triggers[items[i].ID]))
 	}
 	return result, nil
 }
@@ -188,10 +210,12 @@ func (s *BackupTaskService) ListTags(ctx context.Context) ([]string, error) {
 
 // BatchResult 单条批量操作结果。best-effort：失败不中断其他。
 type BatchResult struct {
-	ID      uint   `json:"id"`
-	Name    string `json:"name,omitempty"`
-	Success bool   `json:"success"`
-	Error   string `json:"error,omitempty"`
+	ID          uint   `json:"id"`
+	Name        string `json:"name,omitempty"`
+	RecordID    uint   `json:"recordId,omitempty"`
+	Unconfirmed bool   `json:"unconfirmed,omitempty"`
+	Success     bool   `json:"success"`
+	Error       string `json:"error,omitempty"`
 }
 
 // BatchToggle 批量启停任务。
@@ -201,7 +225,7 @@ func (s *BackupTaskService) BatchToggle(ctx context.Context, ids []uint, enabled
 		if id == 0 {
 			continue
 		}
-		summary, err := s.Toggle(ctx, id, enabled)
+		summary, err := s.setEnabled(ctx, id, enabled)
 		item := BatchResult{ID: id, Success: err == nil}
 		if err != nil {
 			item.Error = appErrorMessage(err)
@@ -215,12 +239,21 @@ func (s *BackupTaskService) BatchToggle(ctx context.Context, ids []uint, enabled
 
 // BatchDeleteTasks 批量删除任务。
 func (s *BackupTaskService) BatchDeleteTasks(ctx context.Context, ids []uint) []BatchResult {
+	return s.BatchDeleteIfUnchanged(ctx, ids, nil)
+}
+
+func (s *BackupTaskService) BatchDeleteIfUnchanged(ctx context.Context, ids []uint, expected map[uint]string) []BatchResult {
 	results := make([]BatchResult, 0, len(ids))
 	for _, id := range ids {
 		if id == 0 {
 			continue
 		}
-		result, err := s.Delete(ctx, id)
+		var revision *string
+		if expected != nil {
+			value := expected[id]
+			revision = &value
+		}
+		result, err := s.DeleteIfUnchanged(ctx, id, revision)
 		item := BatchResult{ID: id, Success: err == nil}
 		if err != nil {
 			item.Error = appErrorMessage(err)
@@ -252,7 +285,7 @@ func (s *BackupTaskService) hasCyclicDependency(ctx context.Context, taskID uint
 		if err != nil || upstream == nil {
 			return false
 		}
-		for _, up := range parseUintCSV(upstream.DependsOnTaskIDs) {
+		for _, up := range model.ParseTaskIDs(upstream.DependsOnTaskIDs) {
 			if dfs(up, depth+1) {
 				return true
 			}
@@ -270,7 +303,7 @@ func (s *BackupTaskService) hasCyclicDependency(ctx context.Context, taskID uint
 // TriggerDependents 上游任务成功后找出所有 depends_on 中含有 upstreamID 的下游任务。
 // 供 BackupExecutionService 调用，避免后者直接触达 backup_task_repository。
 func (s *BackupTaskService) TriggerDependents(ctx context.Context, upstreamID uint) ([]uint, error) {
-	items, err := s.tasks.List(ctx, repository.BackupTaskListOptions{})
+	items, err := s.tasks.List(ctx, repository.BackupTaskListOptions{DependenciesOnly: true})
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +312,7 @@ func (s *BackupTaskService) TriggerDependents(ctx context.Context, upstreamID ui
 		if !item.Enabled {
 			continue
 		}
-		for _, dep := range parseUintCSV(item.DependsOnTaskIDs) {
+		for _, dep := range model.ParseTaskIDs(item.DependsOnTaskIDs) {
 			if dep == upstreamID {
 				triggers = append(triggers, item.ID)
 				break
@@ -311,7 +344,34 @@ func (s *BackupTaskService) Get(ctx context.Context, id uint) (*BackupTaskDetail
 	return s.toDetail(item)
 }
 
+// 删除任务期间禁止开始新备份、写入新配置或把该任务设为上游。
+func acquireTaskUse(tasks repository.BackupTaskRepository, ids ...uint) (func(), error) {
+	releases := make([]func(), 0, len(ids))
+	release := func() {
+		for _, done := range releases {
+			done()
+		}
+	}
+	for _, id := range ids {
+		if id == 0 {
+			continue
+		}
+		done := tasks.TryUse(id)
+		if done == nil {
+			release()
+			return nil, apperror.Conflict("BACKUP_TASK_REMOVING", fmt.Sprintf("任务 #%d 正在删除，请刷新任务列表", id), nil)
+		}
+		releases = append(releases, done)
+	}
+	return release, nil
+}
+
 func (s *BackupTaskService) Create(ctx context.Context, input BackupTaskUpsertInput) (*BackupTaskDetail, error) {
+	release, err := acquireTaskUse(s.tasks, input.DependsOnTaskIDs...)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	input.Type = normalizeBackupTaskType(input.Type)
 	if err := s.validateInput(ctx, nil, input); err != nil {
 		return nil, err
@@ -328,6 +388,12 @@ func (s *BackupTaskService) Create(ctx context.Context, input BackupTaskUpsertIn
 		return nil, err
 	}
 	if err := s.tasks.Create(ctx, item); err != nil {
+		if errors.Is(err, repository.ErrNodeMissing) {
+			return nil, apperror.Conflict("BACKUP_NODE_CHANGED", "执行节点已被移除，请刷新后重新选择", nil)
+		}
+		if errors.Is(err, repository.ErrTaskTargetMissing) {
+			return nil, apperror.Conflict("BACKUP_STORAGE_TARGET_CHANGED", "存储目标已被移除，请刷新后重新选择", err)
+		}
 		return nil, apperror.Internal("BACKUP_TASK_CREATE_FAILED", "无法创建备份任务", err)
 	}
 	if s.scheduler != nil {
@@ -339,6 +405,11 @@ func (s *BackupTaskService) Create(ctx context.Context, input BackupTaskUpsertIn
 }
 
 func (s *BackupTaskService) Update(ctx context.Context, id uint, input BackupTaskUpsertInput) (*BackupTaskDetail, error) {
+	release, err := acquireTaskUse(s.tasks, append([]uint{id}, input.DependsOnTaskIDs...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	input.Type = normalizeBackupTaskType(input.Type)
 	existing, err := s.tasks.FindByID(ctx, id)
 	if err != nil {
@@ -364,6 +435,12 @@ func (s *BackupTaskService) Update(ctx context.Context, id uint, input BackupTas
 	item.ID = existing.ID
 	item.CreatedAt = existing.CreatedAt
 	if err := s.tasks.Update(ctx, item); err != nil {
+		if errors.Is(err, repository.ErrNodeMissing) {
+			return nil, apperror.Conflict("BACKUP_NODE_CHANGED", "执行节点已被移除，请刷新后重新选择", nil)
+		}
+		if errors.Is(err, repository.ErrTaskTargetMissing) {
+			return nil, apperror.Conflict("BACKUP_STORAGE_TARGET_CHANGED", "存储目标已被移除，请刷新后重新选择", err)
+		}
 		return nil, apperror.Internal("BACKUP_TASK_UPDATE_FAILED", "无法更新备份任务", err)
 	}
 	if s.scheduler != nil {
@@ -374,128 +451,27 @@ func (s *BackupTaskService) Update(ctx context.Context, id uint, input BackupTas
 	return s.Get(ctx, item.ID)
 }
 
-// DeleteResult 描述任务删除的结果信息，用于审计日志。
-type DeleteResult struct {
-	TaskName     string
-	RecordCount  int
-	CleanedFiles int
-}
-
-func (s *BackupTaskService) Delete(ctx context.Context, id uint) (*DeleteResult, error) {
-	existing, err := s.tasks.FindByID(ctx, id)
+func (s *BackupTaskService) Toggle(ctx context.Context, id uint, enabled bool) (*BackupTaskSummary, error) {
+	if _, err := s.setEnabled(ctx, id, enabled); err != nil {
+		return nil, err
+	}
+	item, err := s.tasks.FindByID(ctx, id)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_TASK_GET_FAILED", "无法获取备份任务详情", err)
 	}
-	if existing == nil {
-		return nil, apperror.New(http.StatusNotFound, "BACKUP_TASK_NOT_FOUND", "备份任务不存在", fmt.Errorf("backup task %d not found", id))
+	if item == nil {
+		return nil, apperror.New(http.StatusNotFound, "BACKUP_TASK_NOT_FOUND", "备份任务不存在", nil)
 	}
-	if s.scheduler != nil {
-		if err := s.scheduler.RemoveTask(ctx, id); err != nil {
-			rollbackCtx, cancel := finalizationContext(ctx)
-			rollbackErr := s.scheduler.SyncTask(rollbackCtx, existing)
-			cancel()
-			if rollbackErr != nil {
-				err = errors.Join(err, fmt.Errorf("restore task schedule: %w", rollbackErr))
-			}
-			return nil, apperror.Internal("BACKUP_TASK_UNSCHEDULE_FAILED", "无法移除备份任务调度", err)
-		}
-	}
-
-	// 清理远端存储文件（尽力而为，不阻止删除）
-	result := &DeleteResult{TaskName: existing.Name}
-	result.RecordCount, result.CleanedFiles = s.cleanupRemoteFiles(ctx, id)
-
-	if err := s.tasks.Delete(ctx, id); err != nil {
-		if s.scheduler != nil {
-			rollbackCtx, cancel := finalizationContext(ctx)
-			rollbackErr := s.scheduler.SyncTask(rollbackCtx, existing)
-			cancel()
-			if rollbackErr != nil {
-				err = errors.Join(err, fmt.Errorf("restore task schedule: %w", rollbackErr))
-			}
-		}
-		return nil, apperror.Internal("BACKUP_TASK_DELETE_FAILED", "无法删除备份任务", err)
-	}
-	return result, nil
+	summary := toBackupTaskSummary(item, s.taskTriggers()[item.ID])
+	return &summary, nil
 }
 
-// cleanupRemoteFiles 尽力删除任务相关的远端备份文件，返回记录数和成功删除的文件数。
-func (s *BackupTaskService) cleanupRemoteFiles(ctx context.Context, taskID uint) (recordCount int, cleanedFiles int) {
-	if s.records == nil || s.storageRegistry == nil {
-		return 0, 0
-	}
-	records, err := s.records.ListByTask(ctx, taskID)
-	if err != nil {
-		return 0, 0
-	}
-	recordCount = len(records)
-	// 缓存 provider 避免同一存储目标重复创建连接
-	providerCache := make(map[uint]storage.StorageProvider)
-	repositoryProviders := make(map[uint]storage.StorageProvider)
-	for _, record := range records {
-		copies := []StorageUploadResultItem{{
-			StorageTargetID: record.StorageTargetID,
-			Status:          model.BackupRecordStatusSuccess,
-			StoragePath:     record.StoragePath,
-		}}
-		if strings.TrimSpace(record.StorageUploadResults) != "" {
-			var storedCopies []StorageUploadResultItem
-			if unmarshalErr := json.Unmarshal([]byte(record.StorageUploadResults), &storedCopies); unmarshalErr == nil {
-				copies = storedCopies
-			}
-		}
-		seenTargets := make(map[uint]struct{}, len(copies))
-		for _, copy := range copies {
-			if !strings.EqualFold(copy.Status, model.BackupRecordStatusSuccess) || strings.TrimSpace(copy.StoragePath) == "" {
-				continue
-			}
-			if _, seen := seenTargets[copy.StorageTargetID]; seen {
-				continue
-			}
-			seenTargets[copy.StorageTargetID] = struct{}{}
-			provider, ok := providerCache[copy.StorageTargetID]
-			if !ok {
-				provider, err = s.resolveStorageProvider(ctx, copy.StorageTargetID)
-				if err != nil {
-					continue
-				}
-				providerCache[copy.StorageTargetID] = provider
-			}
-			if err := provider.Delete(ctx, copy.StoragePath); err == nil {
-				cleanedFiles++
-				if record.BackupKind == model.BackupKindRepository {
-					repositoryProviders[copy.StorageTargetID] = provider
-				}
-			}
-		}
-	}
-	for _, provider := range repositoryProviders {
-		pruned, pruneErr := backup.NewRepositoryStore(s.cipher.Key()).Prune(ctx, provider)
-		if pruneErr != nil {
-			continue
-		}
-		cleanedFiles += pruned.DeletedIndexes + pruned.DeletedPacks
-	}
-	return recordCount, cleanedFiles
-}
-
-func (s *BackupTaskService) resolveStorageProvider(ctx context.Context, targetID uint) (storage.StorageProvider, error) {
-	target, err := s.targets.FindByID(ctx, targetID)
-	if err != nil || target == nil {
-		return nil, fmt.Errorf("target %d not found", targetID)
-	}
-	configMap := map[string]any{}
-	if err := s.cipher.DecryptJSON(target.ConfigCiphertext, &configMap); err != nil {
-		return nil, err
-	}
-	provider, err := s.storageRegistry.Create(ctx, target.Type, configMap)
+func (s *BackupTaskService) setEnabled(ctx context.Context, id uint, enabled bool) (*model.BackupTask, error) {
+	release, err := acquireTaskUse(s.tasks, id)
 	if err != nil {
 		return nil, err
 	}
-	return provider, nil
-}
-
-func (s *BackupTaskService) Toggle(ctx context.Context, id uint, enabled bool) (*BackupTaskSummary, error) {
+	defer release()
 	item, err := s.tasks.FindByID(ctx, id)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_TASK_GET_FAILED", "无法获取备份任务详情", err)
@@ -503,21 +479,28 @@ func (s *BackupTaskService) Toggle(ctx context.Context, id uint, enabled bool) (
 	if item == nil {
 		return nil, apperror.New(http.StatusNotFound, "BACKUP_TASK_NOT_FOUND", "备份任务不存在", fmt.Errorf("backup task %d not found", id))
 	}
-	item.Enabled = enabled
-	if err := s.tasks.Update(ctx, item); err != nil {
+	if enabled {
+		if err := validateTaskSchedule(item.CronExpr, item.VerifyEnabled, item.VerifyCronExpr, item.MaintenanceWindows); err != nil {
+			return nil, err
+		}
+		if err := s.validateStorageSelection(ctx, collectTargetIDs(item), model.ParseTaskIDs(item.ReplicationTargetIDs)); err != nil {
+			return nil, err
+		}
+	}
+	updated, err := s.tasks.SetEnabled(ctx, id, item.UpdatedAt, enabled)
+	if err != nil {
 		return nil, apperror.Internal("BACKUP_TASK_UPDATE_FAILED", "无法更新备份任务状态", err)
 	}
+	if !updated {
+		return nil, apperror.Conflict("BACKUP_TASK_CHANGED", "任务配置已更改，请刷新后重试", nil)
+	}
+	item.Enabled = enabled
 	if s.scheduler != nil {
 		if err := s.scheduler.SyncTask(ctx, item); err != nil {
 			return nil, apperror.Internal("BACKUP_TASK_SCHEDULE_FAILED", "无法同步备份任务调度", err)
 		}
 	}
-	returnPtr, err := s.tasks.FindByID(ctx, id)
-	if err != nil {
-		return nil, apperror.Internal("BACKUP_TASK_GET_FAILED", "无法获取备份任务详情", err)
-	}
-	returnValue := toBackupTaskSummary(returnPtr)
-	return &returnValue, nil
+	return item, nil
 }
 
 // resolveStorageTargetIDs 统一处理新旧字段，返回有效的存储目标 ID 列表
@@ -532,14 +515,20 @@ func resolveStorageTargetIDs(input BackupTaskUpsertInput) []uint {
 }
 
 func (s *BackupTaskService) validateInput(ctx context.Context, existing *model.BackupTask, input BackupTaskUpsertInput) error {
-	if strings.TrimSpace(input.Name) == "" {
-		return apperror.BadRequest("BACKUP_TASK_INVALID", "任务名称不能为空", nil)
-	}
-	targetIDs := resolveStorageTargetIDs(input)
+	passwordRequired := existing == nil || existing.DBPasswordCiphertext == "" || normalizeBackupTaskType(existing.Type) != normalizeBackupTaskType(input.Type)
+	return s.validateConfiguration(ctx, existing, input, passwordRequired)
+}
+
+func (s *BackupTaskService) validateStorageSelection(ctx context.Context, targetIDs, replicas []uint) error {
 	if len(targetIDs) == 0 {
 		return apperror.BadRequest("BACKUP_TASK_INVALID", "请选择至少一个存储目标", nil)
 	}
+	selected := make(map[uint]bool, len(targetIDs)+len(replicas))
 	for _, tid := range targetIDs {
+		if tid == 0 || selected[tid] {
+			return apperror.BadRequest("BACKUP_STORAGE_TARGET_INVALID", "存储目标无效或重复", nil)
+		}
+		selected[tid] = true
 		target, err := s.targets.FindByID(ctx, tid)
 		if err != nil {
 			return apperror.Internal("BACKUP_TASK_STORAGE_LOOKUP_FAILED", "无法检查存储目标", err)
@@ -547,6 +536,33 @@ func (s *BackupTaskService) validateInput(ctx context.Context, existing *model.B
 		if target == nil {
 			return apperror.BadRequest("BACKUP_STORAGE_TARGET_INVALID", fmt.Sprintf("关联的存储目标 %d 不存在", tid), nil)
 		}
+		if err := checkWriteTarget(target); err != nil {
+			return err
+		}
+	}
+	for _, tid := range replicas {
+		if tid == 0 || selected[tid] {
+			return apperror.BadRequest("BACKUP_REPLICA_TARGET_INVALID", "副本目标不能重复或与备份存储相同", nil)
+		}
+		selected[tid] = true
+		target, err := s.targets.FindByID(ctx, tid)
+		if err != nil {
+			return apperror.Internal("BACKUP_TASK_STORAGE_LOOKUP_FAILED", "无法检查副本目标", err)
+		}
+		if target == nil || !target.Enabled {
+			return apperror.BadRequest("BACKUP_REPLICA_TARGET_INVALID", fmt.Sprintf("副本目标 %d 不存在或已停用", tid), nil)
+		}
+	}
+	return nil
+}
+
+// 导入预览可以先校验配置，在用户确认时再收集数据库密码。写入始终通过 validateInput。
+func (s *BackupTaskService) validateConfiguration(ctx context.Context, existing *model.BackupTask, input BackupTaskUpsertInput, passwordRequired bool) error {
+	if strings.TrimSpace(input.Name) == "" {
+		return apperror.BadRequest("BACKUP_TASK_INVALID", "任务名称不能为空", nil)
+	}
+	if err := s.validateStorageSelection(ctx, resolveStorageTargetIDs(input), input.ReplicationTargetIDs); err != nil {
+		return err
 	}
 	var fixedNode *model.Node
 	if input.NodeID > 0 && s.nodes != nil {
@@ -611,24 +627,14 @@ func (s *BackupTaskService) validateInput(ctx context.Context, existing *model.B
 	if input.MaxBackups < 0 {
 		return apperror.BadRequest("BACKUP_TASK_INVALID", "最大保留份数不能小于 0", nil)
 	}
+	if min(input.KeepDaily, input.KeepWeekly, input.KeepMonthly, input.KeepYearly) < 0 {
+		return apperror.BadRequest("BACKUP_TASK_INVALID", "分层保留份数不能小于 0", nil)
+	}
 	if input.Compression == "" {
 		input.Compression = "gzip"
 	}
-	if strings.TrimSpace(input.CronExpr) != "" && len(strings.Fields(strings.TrimSpace(input.CronExpr))) < 5 {
-		return apperror.BadRequest("BACKUP_TASK_INVALID", "Cron 表达式格式不正确", nil)
-	}
-	if input.VerifyEnabled {
-		if strings.TrimSpace(input.VerifyCronExpr) == "" {
-			return apperror.BadRequest("BACKUP_TASK_INVALID", "启用验证演练时必须填写验证 Cron 表达式", nil)
-		}
-		if len(strings.Fields(strings.TrimSpace(input.VerifyCronExpr))) < 5 {
-			return apperror.BadRequest("BACKUP_TASK_INVALID", "验证 Cron 表达式格式不正确", nil)
-		}
-	}
-	if strings.TrimSpace(input.MaintenanceWindows) != "" {
-		if err := backup.ValidateMaintenanceWindows(input.MaintenanceWindows); err != nil {
-			return apperror.BadRequest("BACKUP_TASK_INVALID", err.Error(), err)
-		}
+	if err := validateTaskSchedule(input.CronExpr, input.VerifyEnabled, input.VerifyCronExpr, input.MaintenanceWindows); err != nil {
+		return err
 	}
 	// 依赖检查：每个上游任务必须存在 + 不能依赖自己 + 无循环
 	if len(input.DependsOnTaskIDs) > 0 {
@@ -655,11 +661,23 @@ func (s *BackupTaskService) validateInput(ctx context.Context, existing *model.B
 			return apperror.BadRequest("BACKUP_TASK_INVALID", "依赖关系会形成循环", nil)
 		}
 	}
-	passwordRequired := existing == nil || existing.DBPasswordCiphertext == ""
 	return validateTaskTypeSpecificFields(input, passwordRequired)
 }
 
+func validateDatabaseScope(kind, name string) error {
+	if err := backup.ValidateDatabaseScope(normalizeBackupTaskType(kind), name); err != nil {
+		return apperror.BadRequest("BACKUP_DATABASE_SCOPE_INVALID", err.Error(), nil)
+	}
+	return nil
+}
+
 func validateTaskTypeSpecificFields(input BackupTaskUpsertInput, passwordRequired bool) error {
+	if input.VerifyEnabled {
+		pitr, _ := input.ExtraConfig["mysqlPitr"].(bool)
+		if err := validateVerificationMode(normalizeBackupTaskType(input.Type), normalizeVerifyMode(input.VerifyMode), pitr); err != nil {
+			return err
+		}
+	}
 	switch normalizeBackupTaskType(input.Type) {
 	case "file":
 		hasSourcePaths := len(resolveSourcePaths(input)) > 0
@@ -670,17 +688,35 @@ func validateTaskTypeSpecificFields(input BackupTaskUpsertInput, passwordRequire
 		if strings.TrimSpace(input.DBHost) == "" {
 			return apperror.BadRequest("BACKUP_TASK_INVALID", "数据库主机不能为空", nil)
 		}
-		if input.DBPort <= 0 {
-			return apperror.BadRequest("BACKUP_TASK_INVALID", "数据库端口必须大于 0", nil)
+		if input.DBPort <= 0 || input.DBPort > 65535 {
+			return apperror.BadRequest("BACKUP_TASK_INVALID", "数据库端口应在 1 到 65535 之间", nil)
 		}
 		if strings.TrimSpace(input.DBUser) == "" {
 			return apperror.BadRequest("BACKUP_TASK_INVALID", "数据库用户名不能为空", nil)
 		}
-		if passwordRequired && strings.TrimSpace(input.DBPassword) == "" {
+		if password := strings.TrimSpace(input.DBPassword); passwordRequired && (password == "" || password == backupTaskMaskedValue) {
 			return apperror.BadRequest("BACKUP_TASK_INVALID", "数据库密码不能为空", nil)
 		}
 		if strings.TrimSpace(input.DBName) == "" {
 			return apperror.BadRequest("BACKUP_TASK_INVALID", "数据库名称不能为空", nil)
+		}
+		if utf8.RuneCountInString(input.DBName) > 255 {
+			return apperror.BadRequest("BACKUP_TASK_INVALID", "数据库名称总长度不能超过 255 个字符", nil)
+		}
+		if err := validateDatabaseScope(input.Type, input.DBName); err != nil {
+			return err
+		}
+		if normalizeBackupTaskType(input.Type) == model.BackupTaskTypeSAPHANA {
+			if err := backup.ValidateHANAPassword(input.DBPassword); err != nil {
+				return apperror.BadRequest("BACKUP_TASK_INVALID", err.Error(), err)
+			}
+			raw, err := encodeExtraConfig(input.ExtraConfig)
+			if err != nil {
+				return apperror.BadRequest("BACKUP_TASK_INVALID", "SAP HANA 配置不合法", err)
+			}
+			if _, err := backup.ValidateSAPHANAOptions(backup.DatabaseSpec{ExtraConfig: raw}); err != nil {
+				return apperror.BadRequest("BACKUP_TASK_INVALID", err.Error(), err)
+			}
 		}
 		if normalizeBackupTaskType(input.Type) == "sqlserver" {
 			extra, err := json.Marshal(input.ExtraConfig)
@@ -692,9 +728,6 @@ func validateTaskTypeSpecificFields(input BackupTaskUpsertInput, passwordRequire
 			}
 			if strings.TrimSpace(input.NodePoolTag) != "" {
 				return apperror.BadRequest("BACKUP_TASK_INVALID", "SQL Server VDI 必须绑定数据库所在的固定节点，不能使用节点池", nil)
-			}
-			if input.VerifyEnabled {
-				return apperror.BadRequest("BACKUP_TASK_INVALID", "SQL Server 暂不支持自动验证演练，请在隔离数据库中执行恢复验证", nil)
 			}
 		}
 	case "sqlite":
@@ -717,23 +750,23 @@ func (s *BackupTaskService) buildTask(existing *model.BackupTask, input BackupTa
 		return nil, apperror.BadRequest("BACKUP_TASK_INVALID", "源路径格式不合法", err)
 	}
 	passwordCiphertext := ""
-	if existing != nil {
-		passwordCiphertext = existing.DBPasswordCiphertext
-	}
-	if text := strings.TrimSpace(input.DBPassword); text != "" && text != backupTaskMaskedValue {
-		ciphertext, encryptErr := s.cipher.Encrypt([]byte(text))
-		if encryptErr != nil {
-			return nil, apperror.Internal("BACKUP_TASK_ENCRYPT_FAILED", "无法保存数据库密码", encryptErr)
+	kind := normalizeBackupTaskType(input.Type)
+	if kind != model.BackupTaskTypeFile && kind != model.BackupTaskTypeSQLite {
+		if text := strings.TrimSpace(input.DBPassword); text != "" && text != backupTaskMaskedValue {
+			ciphertext, encryptErr := s.cipher.Encrypt([]byte(input.DBPassword))
+			if encryptErr != nil {
+				return nil, apperror.Internal("BACKUP_TASK_ENCRYPT_FAILED", "无法保存数据库密码", encryptErr)
+			}
+			passwordCiphertext = ciphertext
+		} else if canReuseTaskPassword(existing, input) {
+			passwordCiphertext = existing.DBPasswordCiphertext
+		} else {
+			return nil, apperror.BadRequest("BACKUP_TASK_PASSWORD_REQUIRED", "数据库连接或执行位置变更，请重新填写数据库密码", nil)
 		}
-		passwordCiphertext = ciphertext
 	}
 	compression := strings.TrimSpace(input.Compression)
 	if compression == "" {
 		compression = "gzip"
-	}
-	maxBackups := input.MaxBackups
-	if maxBackups == 0 {
-		maxBackups = 10
 	}
 	targetIDs := resolveStorageTargetIDs(input)
 	// 保持旧字段兼容：取第一个
@@ -779,7 +812,7 @@ func (s *BackupTaskService) buildTask(existing *model.BackupTask, input BackupTa
 		RetentionDays:           input.RetentionDays,
 		Compression:             compression,
 		Encrypt:                 input.Encrypt,
-		MaxBackups:              maxBackups,
+		MaxBackups:              input.MaxBackups,
 		LastStatus:              "idle",
 		VerifyEnabled:           input.VerifyEnabled,
 		VerifyCronExpr:          strings.TrimSpace(input.VerifyCronExpr),
@@ -818,7 +851,7 @@ func (s *BackupTaskService) toDetail(item *model.BackupTask) (*BackupTaskDetail,
 		return nil, apperror.Internal("BACKUP_TASK_DECODE_FAILED", "无法解析扩展配置", err)
 	}
 	detail := &BackupTaskDetail{
-		BackupTaskSummary: toBackupTaskSummary(item),
+		BackupTaskSummary: toBackupTaskSummary(item, s.taskTriggers()[item.ID]),
 		SourcePath:        item.SourcePath,
 		SourcePaths:       sourcePaths,
 		ExcludePatterns:   excludePatterns,
@@ -836,19 +869,16 @@ func (s *BackupTaskService) toDetail(item *model.BackupTask) (*BackupTaskDetail,
 	return detail, nil
 }
 
-func toBackupTaskSummary(item *model.BackupTask) BackupTaskSummary {
-	// 从多对多关联提取 IDs 和 Names
-	var targetIDs []uint
+func toBackupTaskSummary(item *model.BackupTask, next TaskTriggers) BackupTaskSummary {
+	targetIDs := collectTargetIDs(item)
+	names := make(map[uint]string, len(item.StorageTargets)+1)
+	names[item.StorageTargetID] = item.StorageTarget.Name
+	for _, target := range item.StorageTargets {
+		names[target.ID] = target.Name
+	}
 	var targetNames []string
-	if len(item.StorageTargets) > 0 {
-		for _, t := range item.StorageTargets {
-			targetIDs = append(targetIDs, t.ID)
-			targetNames = append(targetNames, t.Name)
-		}
-	} else if item.StorageTargetID > 0 {
-		// 回退到旧字段
-		targetIDs = []uint{item.StorageTargetID}
-		targetNames = []string{item.StorageTarget.Name}
+	for _, id := range targetIDs {
+		targetNames = append(targetNames, names[id])
 	}
 	// 向后兼容：取第一个
 	primaryID := uint(0)
@@ -859,10 +889,12 @@ func toBackupTaskSummary(item *model.BackupTask) BackupTaskSummary {
 	if len(targetNames) > 0 {
 		primaryName = targetNames[0]
 	}
-	return BackupTaskSummary{
+	taskType := normalizeBackupTaskType(item.Type)
+	pitr := taskType == model.BackupTaskTypeMySQL && backup.MySQLPITREnabled(item.ExtraConfig)
+	summary := BackupTaskSummary{
 		ID:                      item.ID,
 		Name:                    item.Name,
-		Type:                    normalizeBackupTaskType(item.Type),
+		Type:                    taskType,
 		Enabled:                 item.Enabled,
 		CronExpr:                item.CronExpr,
 		StorageTargetID:         primaryID,
@@ -879,6 +911,7 @@ func toBackupTaskSummary(item *model.BackupTask) BackupTaskSummary {
 		MaxBackups:              item.MaxBackups,
 		LastRunAt:               item.LastRunAt,
 		LastStatus:              item.LastStatus,
+		VerificationSupported:   verificationSupported(taskType, pitr),
 		VerifyEnabled:           item.VerifyEnabled,
 		VerifyCronExpr:          item.VerifyCronExpr,
 		VerifyMode:              item.VerifyMode,
@@ -890,11 +923,19 @@ func toBackupTaskSummary(item *model.BackupTask) BackupTaskSummary {
 		KeepYearly:              item.KeepYearly,
 		BackupMode:              item.BackupMode,
 		DiffFullIntervalDays:    item.DiffFullIntervalDays,
-		ReplicationTargetIDs:    parseUintCSV(item.ReplicationTargetIDs),
+		ReplicationTargetIDs:    model.ParseTaskIDs(item.ReplicationTargetIDs),
 		MaintenanceWindows:      item.MaintenanceWindows,
-		DependsOnTaskIDs:        parseUintCSV(item.DependsOnTaskIDs),
+		DependsOnTaskIDs:        model.ParseTaskIDs(item.DependsOnTaskIDs),
 		UpdatedAt:               item.UpdatedAt,
 	}
+	if item.Enabled && item.CronExpr != "" && !next.Backup.IsZero() {
+		summary.NextBackupAt = &next.Backup
+		summary.NextBackupOutsideWindow = !backup.IsWithinWindow(next.Backup.Local(), backup.ParseMaintenanceWindows(item.MaintenanceWindows))
+	}
+	if item.Enabled && summary.VerificationSupported && item.VerifyEnabled && item.VerifyCronExpr != "" && !next.Verify.IsZero() {
+		summary.NextVerifyAt = &next.Verify
+	}
+	return summary
 }
 
 // encodeUintCSV 把 uint 切片编码为 CSV 字符串（去重保序）。

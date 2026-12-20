@@ -1,18 +1,19 @@
-import { Button, Checkbox, Form, Input, Space, Typography, Message } from '@arco-design/web-react'
-import {
-  BackupServerIllustration,
-  IconCloud,
-  IconLock,
-  IconSafe,
-  IconUser,
-} from '../../components/icons'
+import { Button, Form, Input, Space, Typography, Message } from '@arco-design/web-react'
+import { BackupServerIllustration, IconCloud, IconLock, IconUser } from '../../components/icons'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import { LanguageSwitcher } from '../../components/common/LanguageSwitcher'
-import { beginWebAuthnLogin, fetchSetupStatus, sendLoginOtp } from '../../services/auth'
+import { accountError, newPasswordError } from '../../components/account/validation'
+import {
+  beginWebAuthnLogin,
+  fetchSetupStatus,
+  sendLoginOtp,
+  type LoginChallenge,
+} from '../../services/auth'
 import { useAuthStore } from '../../stores/auth'
+import { LoginMethods, acceptsCode } from './LoginMethods'
 import { getWebAuthnAssertion } from '../../utils/webauthn'
 
 interface SetupFormValues {
@@ -28,9 +29,19 @@ interface LoginFormValues {
   rememberDevice?: boolean
 }
 
+function returnPath(state: unknown) {
+  const from = state && typeof state === 'object' && 'from' in state ? state.from : null
+  if (typeof from !== 'string') return '/dashboard'
+  // 仅接受站内控制台路径。保留查询和锚点，拒绝协议相对地址及登录页循环。
+  const path = from.split(/[?#]/, 1)[0]
+  if (!/^\/[\w-]+(?:\/[\w-]+)*\/?$/.test(path) || /^\/login\/?$/i.test(path)) return '/dashboard'
+  return from
+}
+
 export function LoginPage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
+  const destination = returnPath(useLocation().state)
   const authStatus = useAuthStore((state) => state.status)
   const doLogin = useAuthStore((state) => state.login)
   const doSetup = useAuthStore((state) => state.setup)
@@ -38,13 +49,17 @@ export function LoginPage() {
   const [initialized, setInitialized] = useState<boolean | null>(null)
   const [loading, setLoading] = useState(false)
   const [mfaActionLoading, setMfaActionLoading] = useState('')
-  const [twoFactorRequired, setTwoFactorRequired] = useState(false)
+  const [challenge, setChallenge] = useState<LoginChallenge>()
+  const busy = loading || !!mfaActionLoading
+  const passkeyOnly = challenge?.passkey && !acceptsCode(challenge)
   const [setupStatusFailed, setSetupStatusFailed] = useState(false)
+  const [setupError, setSetupError] = useState('')
   const setupStatusRequest = useRef(0)
 
   function resolveErrorMessage(error: unknown) {
     if (axios.isAxiosError(error)) {
       const code = error.response?.data?.code
+      if (code === 'AUTH_OTP_DELIVERY_FAILED') return t('auth.deliveryError')
       const translationKey = code ? `auth.errors.${code}` : ''
       if (translationKey && i18n.exists(translationKey)) {
         return t(translationKey)
@@ -60,19 +75,19 @@ export function LoginPage() {
   }
 
   function resetTwoFactorPrompt() {
-    if (!twoFactorRequired) {
+    if (!challenge) {
       return
     }
-    setTwoFactorRequired(false)
+    setChallenge(undefined)
     loginForm.setFieldValue('twoFactorCode', undefined)
     loginForm.setFieldValue('rememberDevice', false)
   }
 
   useEffect(() => {
     if (authStatus === 'authenticated') {
-      navigate('/dashboard', { replace: true })
+      navigate(destination, { replace: true })
     }
-  }, [authStatus, navigate])
+  }, [authStatus, navigate, destination])
 
   const loadSetupStatus = useCallback(async () => {
     const requestID = ++setupStatusRequest.current
@@ -102,12 +117,20 @@ export function LoginPage() {
   }, [invalidateSetupStatusRequest, loadSetupStatus])
 
   const handleSetup = async (values: SetupFormValues) => {
+    if (loading) return
+    const username = values.username.trim()
+    const displayName = values.displayName.trim()
+    const problem = accountError(username, displayName) || newPasswordError(values.password)
+    if (problem) return setSetupError(problem)
+    setSetupError('')
     setLoading(true)
     try {
-      await doSetup(values)
+      await doSetup({ username, displayName, password: values.password })
       Message.success(t('auth.setupSuccess'))
-      navigate('/dashboard', { replace: true })
     } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.data?.code === 'AUTH_SETUP_DISABLED') {
+        setInitialized(true)
+      }
       Message.error(resolveErrorMessage(error))
     } finally {
       setLoading(false)
@@ -115,21 +138,31 @@ export function LoginPage() {
   }
 
   const handleLogin = async (values: LoginFormValues) => {
+    if (busy) return
+    if (passkeyOnly) return handleWebAuthnLogin()
     setLoading(true)
     try {
       await doLogin({
         ...values,
         trustedDeviceName: values.rememberDevice ? navigator.userAgent.slice(0, 120) : undefined,
       })
-      setTwoFactorRequired(false)
+      setChallenge(undefined)
       Message.success(t('auth.loginSuccess'))
-      navigate('/dashboard', { replace: true })
     } catch (error) {
       if (axios.isAxiosError(error)) {
         const code = error.response?.data?.code
         if (code === 'AUTH_2FA_REQUIRED' || code === 'AUTH_2FA_INVALID') {
-          setTwoFactorRequired(true)
-          Message.error(resolveErrorMessage(error))
+          // 兼容只返回错误码、未提供可用方式的旧服务。
+          setChallenge(
+            error.response?.data?.data ?? {
+              totp: true,
+              passkey: true,
+              email: true,
+              sms: true,
+              deliveryUnavailable: false,
+            },
+          )
+          if (code === 'AUTH_2FA_INVALID') Message.error(resolveErrorMessage(error))
           return
         }
       }
@@ -154,6 +187,7 @@ export function LoginPage() {
   }
 
   async function handleSendOTP(channel: 'email' | 'sms') {
+    if (busy) return
     const values = readLoginCredentials()
     if (!values) return
     setMfaActionLoading(channel)
@@ -168,6 +202,7 @@ export function LoginPage() {
   }
 
   async function handleWebAuthnLogin() {
+    if (busy) return
     const values = readLoginCredentials()
     if (!values) return
     setMfaActionLoading('webauthn')
@@ -185,9 +220,8 @@ export function LoginPage() {
         rememberDevice: values.rememberDevice,
         trustedDeviceName: navigator.userAgent.slice(0, 120),
       })
-      setTwoFactorRequired(false)
+      setChallenge(undefined)
       Message.success(t('auth.loginSuccess'))
-      navigate('/dashboard', { replace: true })
     } catch (error) {
       Message.error(resolveErrorMessage(error))
     } finally {
@@ -212,11 +246,10 @@ export function LoginPage() {
 
   return (
     <div className="login-shell">
-      <div className="login-bg" />
       <div className="login-container">
         <div className="login-banner">
           <div className="login-banner-inner">
-            <BackupServerIllustration style={{ marginBottom: 16 }} />
+            <BackupServerIllustration />
 
             <Typography.Title
               heading={2}
@@ -277,7 +310,12 @@ export function LoginPage() {
                 <Typography.Text type="secondary">{t('auth.checkingStatus')}</Typography.Text>
               )
             ) : initialized === false ? (
-              <Form<SetupFormValues> layout="vertical" onSubmit={handleSetup}>
+              <Form<SetupFormValues>
+                key="setup"
+                layout="vertical"
+                onSubmit={handleSetup}
+                onValuesChange={() => setSetupError('')}
+              >
                 <Form.Item
                   field="displayName"
                   label={t('auth.displayName')}
@@ -321,11 +359,16 @@ export function LoginPage() {
                 >
                   <Input.Password
                     autoComplete="new-password"
-                    placeholder={t('auth.setupPasswordPlaceholder')}
+                    placeholder={t('access.passwordHint')}
                     prefix={<IconLock />}
                     size="large"
                   />
                 </Form.Item>
+                {setupError && (
+                  <div className="bx-form-error" role="alert">
+                    {t(setupError)}
+                  </div>
+                )}
                 <Button
                   long
                   type="primary"
@@ -338,7 +381,12 @@ export function LoginPage() {
                 </Button>
               </Form>
             ) : (
-              <Form<LoginFormValues> form={loginForm} layout="vertical" onSubmit={handleLogin}>
+              <Form<LoginFormValues>
+                key="login"
+                form={loginForm}
+                layout="vertical"
+                onSubmit={handleLogin}
+              >
                 <Form.Item
                   field="username"
                   label={t('auth.username')}
@@ -349,9 +397,10 @@ export function LoginPage() {
                 >
                   <Input
                     autoComplete="username"
-                    placeholder={t('auth.usernamePlaceholder')}
+                    placeholder={t('auth.loginNameHint')}
                     prefix={<IconUser />}
                     size="large"
+                    disabled={busy}
                     onChange={resetTwoFactorPrompt}
                   />
                 </Form.Item>
@@ -368,61 +417,37 @@ export function LoginPage() {
                     placeholder={t('auth.passwordPlaceholder')}
                     prefix={<IconLock />}
                     size="large"
+                    disabled={busy}
                     onChange={resetTwoFactorPrompt}
                   />
                 </Form.Item>
-                {twoFactorRequired && (
-                  <>
-                    <Form.Item
-                      field="twoFactorCode"
-                      label={t('auth.mfaCode')}
-                      rules={[
-                        { required: true, message: t('auth.validation.mfaRequired') },
-                        { minLength: 6, maxLength: 32, message: t('auth.validation.mfaLength') },
-                      ]}
-                    >
-                      <Input
-                        autoComplete="one-time-code"
-                        placeholder={t('auth.mfaCodePlaceholder')}
-                        prefix={<IconSafe />}
-                        size="large"
-                        maxLength={32}
-                      />
-                    </Form.Item>
-                    <Space wrap style={{ marginTop: -8, marginBottom: 8 }}>
-                      <Button
-                        loading={mfaActionLoading === 'email'}
-                        onClick={() => void handleSendOTP('email')}
-                      >
-                        {t('auth.sendEmailCode')}
-                      </Button>
-                      <Button
-                        loading={mfaActionLoading === 'sms'}
-                        onClick={() => void handleSendOTP('sms')}
-                      >
-                        {t('auth.sendSmsCode')}
-                      </Button>
-                      <Button
-                        loading={mfaActionLoading === 'webauthn'}
-                        onClick={() => void handleWebAuthnLogin()}
-                      >
-                        {t('auth.usePasskey')}
-                      </Button>
-                    </Space>
-                    <Form.Item field="rememberDevice" triggerPropName="checked">
-                      <Checkbox>{t('auth.trustDevice')}</Checkbox>
-                    </Form.Item>
-                  </>
+                {challenge && (
+                  <LoginMethods
+                    methods={challenge}
+                    busy={busy}
+                    action={mfaActionLoading}
+                    send={handleSendOTP}
+                    usePasskey={handleWebAuthnLogin}
+                  />
                 )}
                 <Button
                   long
                   type="primary"
                   htmlType="submit"
-                  loading={loading}
+                  loading={loading || (passkeyOnly && mfaActionLoading === 'webauthn')}
+                  disabled={!!mfaActionLoading}
                   size="large"
-                  style={{ borderRadius: 4, height: 44, marginTop: 16 }}
+                  style={{ borderRadius: 3, height: 44, marginTop: 16 }}
                 >
-                  {twoFactorRequired ? t('auth.verifyAndLogin') : t('auth.login')}
+                  {t(
+                    passkeyOnly
+                      ? 'auth.usePasskey'
+                      : challenge
+                        ? acceptsCode(challenge)
+                          ? 'auth.verifyAndLogin'
+                          : 'common.retry'
+                        : 'auth.login',
+                  )}
                 </Button>
               </Form>
             )}

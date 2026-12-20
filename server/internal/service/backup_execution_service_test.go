@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -15,15 +16,41 @@ import (
 
 	"backupx/server/internal/backup"
 	backupretention "backupx/server/internal/backup/retention"
-	"backupx/server/internal/config"
-	"backupx/server/internal/database"
-	"backupx/server/internal/logger"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
 	"backupx/server/internal/storage/codec"
 	storageRclone "backupx/server/internal/storage/rclone"
+	"github.com/glebarez/sqlite"
 )
+
+type captureBackupResult struct{ record *model.BackupRecord }
+
+func (c *captureBackupResult) NotifyBackupResult(_ context.Context, event BackupExecutionNotification) error {
+	c.record = event.Record
+	return nil
+}
+
+func TestBackupNoticeUsesPersistedDuration(t *testing.T) {
+	s, _, _, _, _, _, _ := newExecutionTestServices(t)
+	notice := &captureBackupResult{}
+	s.notifier = notice
+	now := time.Now().UTC()
+	s.now = func() time.Time {
+		now = now.Add(17*time.Second + 450*time.Millisecond)
+		return now
+	}
+	record, err := s.RunTaskByIDSync(t.Context(), 1)
+	if err != nil || record.DurationSeconds != 17 {
+		t.Fatalf("record: %+v %v", record, err)
+	}
+	got := notice.record
+	if got == nil || got.ID != record.ID || got.DurationSeconds != record.DurationSeconds ||
+		got.CompletedAt == nil || !got.CompletedAt.Equal(*record.CompletedAt) ||
+		got.LogContent != "" || got.Manifest != "" {
+		t.Fatalf("unexpected notification: %+v", got)
+	}
+}
 
 type testStorageFactory struct {
 	providers map[string]*testStorageProvider
@@ -49,7 +76,15 @@ type testStorageProvider struct {
 	failUpload  bool
 	blockUpload <-chan struct{}
 	onUpload    func()
+	onShutdown  func()
 	objects     map[string][]byte
+}
+
+func (p *testStorageProvider) Shutdown(context.Context) error {
+	if p.onShutdown != nil {
+		p.onShutdown()
+	}
+	return nil
 }
 
 func (p *testStorageProvider) Type() storage.ProviderType { return "test_storage" }
@@ -91,7 +126,7 @@ func (p *testStorageProvider) List(context.Context, string) ([]storage.ObjectInf
 	return nil, nil
 }
 
-func newExecutionTestServices(t *testing.T) (*BackupExecutionService, *BackupRecordService, repository.BackupTaskRepository, repository.StorageTargetRepository, repository.BackupRecordRepository, string, string) {
+func newExecutionTestServices(t *testing.T, nodes ...*model.Node) (*BackupExecutionService, *BackupRecordService, repository.BackupTaskRepository, repository.StorageTargetRepository, repository.BackupRecordRepository, string, string) {
 	t.Helper()
 	baseDir := t.TempDir()
 	storageDir := filepath.Join(baseDir, "storage")
@@ -102,19 +137,10 @@ func newExecutionTestServices(t *testing.T) (*BackupExecutionService, *BackupRec
 	if err := os.WriteFile(filepath.Join(sourceDir, "index.html"), []byte("hello"), 0o644); err != nil {
 		t.Fatalf("WriteFile returned error: %v", err)
 	}
-	log, err := logger.New(config.LogConfig{Level: "error"})
-	if err != nil {
-		t.Fatalf("logger.New returned error: %v", err)
+	db := newServiceTestDatabase(t)
+	if err := repository.NewNodeRepository(db).BatchCreate(t.Context(), nodes); err != nil {
+		t.Fatal(err)
 	}
-	db, err := database.Open(config.DatabaseConfig{Path: filepath.Join(baseDir, "backupx.db")}, log)
-	if err != nil {
-		t.Fatalf("database.Open returned error: %v", err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatalf("db.DB returned error: %v", err)
-	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
 	cipher := codec.NewConfigCipher("execution-secret")
 	tasks := repository.NewBackupTaskRepository(db)
 	targets := repository.NewStorageTargetRepository(db)
@@ -142,8 +168,40 @@ func newExecutionTestServices(t *testing.T) (*BackupExecutionService, *BackupRec
 	return executionService, recordService, tasks, targets, records, sourceDir, storageDir
 }
 
+func TestBackupExecutionServiceIsolatesArtifactsInSameSecond(t *testing.T) {
+	execution, _, _, _, _, sourceDir, storageDir := newExecutionTestServices(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	execution.now = func() time.Time { return now }
+	objects := make(map[string]string)
+	for i := 0; i < 2; i++ {
+		if err := os.WriteFile(filepath.Join(sourceDir, "sample.txt"), []byte{byte(i)}, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		record, err := execution.RunTaskByIDSync(context.Background(), 1)
+		if err != nil || record.Status != model.BackupRecordStatusSuccess {
+			t.Fatalf("backup #%d: %v", i, err)
+		}
+		if record.StoragePath != backup.BuildRecordStorageKey("file", now, record.ID, record.FileName) {
+			t.Fatalf("path is not scoped to record #%d: %s", record.ID, record.StoragePath)
+		}
+		objects[record.StoragePath] = record.Checksum
+	}
+	if len(objects) != 2 {
+		t.Fatal("same-second records reused an object path")
+	}
+	for key, want := range objects {
+		if sum, err := fileSHA256(filepath.Join(storageDir, filepath.FromSlash(key))); err != nil || sum != want {
+			t.Fatalf("stored bytes no longer match their record: %v", err)
+		}
+	}
+}
+
 func TestBackupExecutionServiceRunTaskByIDSync(t *testing.T) {
 	executionService, _, _, _, records, _, storageDir := newExecutionTestServices(t)
+	bus := NewEventBroadcaster()
+	executionService.SetBroadcaster(bus)
+	stream, cancel := bus.Subscribe(2)
+	defer cancel()
 	detail, err := executionService.RunTaskByIDSync(context.Background(), 1)
 	if err != nil {
 		t.Fatalf("RunTaskByIDSync returned error: %v", err)
@@ -161,13 +219,129 @@ func TestBackupExecutionServiceRunTaskByIDSync(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(storageDir, filepath.FromSlash(detail.StoragePath))); err != nil {
 		t.Fatalf("expected artifact in local storage: %v", err)
 	}
+	if len(stream) != 1 {
+		t.Fatalf("expected one completion event, got %d", len(stream))
+	}
+	event := <-stream
+	if event.Type != model.NotificationEventBackupSuccess || event.Body != stored.Task.Name ||
+		event.Fields["recordId"] != detail.ID || event.Fields["taskId"] != stored.TaskID || len(event.Fields) != 2 {
+		t.Fatalf("unexpected backup event: %+v", event)
+	}
+}
+
+type baselineProbe struct {
+	backup.BackupRunner
+	check func()
+}
+
+func (p baselineProbe) Run(ctx context.Context, spec backup.TaskSpec, writer backup.LogWriter) (*backup.RunResult, error) {
+	p.check()
+	return p.BackupRunner.Run(ctx, spec, writer)
+}
+
+func TestDifferentialProtectsBaselineBeforePackaging(t *testing.T) {
+	service, _, tasks, _, records, _, _ := newExecutionTestServices(t)
+	ctx := context.Background()
+	task, err := tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.BackupMode = model.BackupModeDifferential
+	if err := tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	full, err := service.RunTaskByIDSync(ctx, 1)
+	if err != nil || full.Status != "success" {
+		t.Fatalf("full: %+v, %v", full, err)
+	}
+	checked := false
+	service.runnerRegistry.Register(baselineProbe{backup.NewFileRunner(), func() {
+		checked = true
+		n, err := records.CountDependentDifferentials(ctx, full.ID)
+		if err != nil || n != 1 {
+			t.Fatalf("missing dependency at runner start: %d, %v", n, err)
+		}
+		if err := service.DeleteRecord(ctx, full.ID); err == nil {
+			t.Fatal("deleted active baseline")
+		}
+	}})
+	diff, err := service.RunTaskByIDSync(ctx, 1)
+	if err != nil || !checked || diff.Status != "success" || diff.BaseRecordID != full.ID || diff.BackupKind != "differential" {
+		t.Fatalf("diff: %+v, %v", diff, err)
+	}
+}
+
+type dependentProbe func(context.Context, uint) ([]uint, error)
+
+func (probe dependentProbe) TriggerDependents(ctx context.Context, id uint) ([]uint, error) {
+	return probe(ctx, id)
+}
+
+func TestBackupExecutionServiceDispatchesDependentsAfterCommit(t *testing.T) {
+	for _, mode := range []string{model.BackupKindFull, model.BackupKindRepository} {
+		t.Run(mode, func(t *testing.T) {
+			execution, _, tasks, _, records, _, _ := newExecutionTestServices(t)
+			ctx := context.Background()
+			task, err := tasks.FindByID(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task.BackupMode = mode
+			if err := tasks.Update(ctx, task); err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			execution.async = func(job func(context.Context)) bool { job(ctx); return true }
+			execution.SetDependentsResolver(dependentProbe(func(ctx context.Context, id uint) ([]uint, error) {
+				calls++
+				sources, err := records.ListByTask(ctx, id)
+				if err != nil || len(sources) != 1 || sources[0].Status != model.BackupRecordStatusSuccess || sources[0].StoragePath == "" {
+					t.Fatalf("dependent saw an unfinished source: %+v %v", sources, err)
+				}
+				return nil, nil
+			}))
+			if _, err := execution.RunTaskByIDSync(ctx, task.ID); err != nil || calls != 1 {
+				t.Fatalf("expected one dispatch, got %d: %v", calls, err)
+			}
+		})
+	}
+}
+
+func TestBackupExecutionServiceRespectsFailureThresholdFromFirstRun(t *testing.T) {
+	execution, _, _, _, records, _, _ := newExecutionTestServices(t)
+	ctx := context.Background()
+	task := &model.BackupTask{ID: 1, AlertOnConsecutiveFails: 2}
+	started := time.Now().UTC()
+	for index, step := range []struct {
+		status string
+		notify bool
+	}{
+		{"failed", false}, {"failed", true}, {"success", true},
+		{"failed", false}, {"failed", true},
+	} {
+		record := &model.BackupRecord{
+			TaskID: task.ID, StorageTargetID: 1, Status: step.status,
+			StartedAt: started.Add(time.Duration(index) * time.Minute),
+		}
+		if err := records.Create(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+		if got := execution.shouldNotify(ctx, task, step.status); got != step.notify {
+			t.Fatalf("run %d: shouldNotify = %v, want %v", index+1, got, step.notify)
+		}
+	}
 }
 
 func TestBackupExecutionServiceSQLiteBackupRemainsFull(t *testing.T) {
 	executionService, _, tasks, _, records, sourceDir, _ := newExecutionTestServices(t)
 	dbPath := filepath.Join(sourceDir, "finance.db")
-	if err := os.WriteFile(dbPath, []byte("sqlite-demo"), 0o644); err != nil {
-		t.Fatalf("WriteFile sqlite fixture returned error: %v", err)
+	db, err := sql.Open(sqlite.DriverName, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, execErr := db.ExecContext(t.Context(), "CREATE TABLE finance(amount INTEGER)")
+	if err := errors.Join(execErr, db.Close()); err != nil {
+		t.Fatal(err)
 	}
 	task := &model.BackupTask{
 		Name: "finance-db", Type: model.BackupTaskTypeSQLite, Enabled: true,
@@ -186,7 +360,7 @@ func TestBackupExecutionServiceSQLiteBackupRemainsFull(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FindByID sqlite record returned error: %v", err)
 	}
-	if stored == nil || stored.BackupKind != model.BackupKindFull {
+	if stored == nil || stored.Status != model.BackupRecordStatusSuccess || stored.BackupKind != model.BackupKindFull {
 		t.Fatalf("expected sqlite backup kind full, got %#v", stored)
 	}
 }
@@ -218,6 +392,7 @@ func TestBackupExecutionServiceRepositoryModeRoundTrip(t *testing.T) {
 		large[index] = byte((index * 31) % 251)
 	}
 	largePath := filepath.Join(sourceDir, "large.bin")
+	clients := trackLocalProviders(executionService.storageRegistry)
 	if err := os.WriteFile(largePath, large, 0o640); err != nil {
 		t.Fatalf("write large fixture: %v", err)
 	}
@@ -241,6 +416,7 @@ func TestBackupExecutionServiceRepositoryModeRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second repository backup returned error: %v", err)
 	}
+	clients.checkReleased(t, 2)
 	stored, err := records.FindByID(ctx, second.ID)
 	if err != nil {
 		t.Fatalf("FindByID repository record returned error: %v", err)
@@ -258,7 +434,7 @@ func TestBackupExecutionServiceRepositoryModeRoundTrip(t *testing.T) {
 	if readErr != nil || closeErr != nil {
 		t.Fatalf("read repository export: read=%v close=%v", readErr, closeErr)
 	}
-	if len(exported) == 0 || !strings.HasSuffix(download.FileName, ".tar") {
+	if len(exported) == 0 || int64(len(exported)) != download.Size || !strings.HasSuffix(download.FileName, ".tar") {
 		t.Fatalf("unexpected repository export: name=%s size=%d", download.FileName, len(exported))
 	}
 
@@ -294,19 +470,18 @@ type backupRecordUpdateObserver struct {
 	onUpdate func(*model.BackupRecord)
 }
 
-func (r *backupRecordUpdateObserver) Update(ctx context.Context, record *model.BackupRecord) error {
+func (r *backupRecordUpdateObserver) FinalizeRunning(ctx context.Context, record *model.BackupRecord) (bool, error) {
 	r.onUpdate(record)
-	return r.BackupRecordRepository.Update(ctx, record)
+	return r.BackupRecordRepository.FinalizeRunning(ctx, record)
 }
 
 func TestBackupExecutionServiceNodePoolSelectionDoesNotPersistTaskNodeID(t *testing.T) {
-	executionService, _, tasks, _, records, _, _ := newExecutionTestServices(t)
-	ctx := context.Background()
-
 	nodeRepo := &nodeRepoStub{nodes: []model.Node{
 		{ID: 10, Name: "edge-a", Token: "edge-a-token", Status: model.NodeStatusOnline, Labels: "prod,db"},
 		{ID: 11, Name: "edge-b", Token: "edge-b-token", Status: model.NodeStatusOnline, Labels: "prod,db"},
 	}}
+	executionService, _, tasks, _, records, _, _ := newExecutionTestServices(t, &nodeRepo.nodes[0], &nodeRepo.nodes[1])
+	ctx := t.Context()
 	dispatcher := &fakeDispatcher{}
 	executionService.SetClusterDependencies(nodeRepo, dispatcher)
 
@@ -377,6 +552,82 @@ func TestBackupExecutionServiceRejectsDuplicateRunningTask(t *testing.T) {
 	}
 	if len(items) != 1 || items[0].ID != running.ID {
 		t.Fatalf("expected only the original running record, got %#v", items)
+	}
+}
+
+func TestBackupExecutionServiceDoesNotAccessUnknownNodesDisk(t *testing.T) {
+	execution, _, _, _, records, _, storageDir := newExecutionTestServices(t)
+	ctx := context.Background()
+	execution.SetClusterDependencies(&nodeRepoStub{}, &fakeDispatcher{})
+	record := &model.BackupRecord{
+		TaskID: 1, StorageTargetID: 1, NodeID: 99, Status: model.BackupRecordStatusSuccess,
+		StoragePath: "same-name.tar", StartedAt: time.Now().UTC(),
+	}
+	if err := records.Create(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	local := filepath.Join(storageDir, record.StoragePath)
+	if err := os.MkdirAll(storageDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(local, []byte("not from node 99"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := execution.DownloadRecord(ctx, record.ID); err == nil || !strings.Contains(err.Error(), "#99") {
+		t.Fatalf("expected missing node to block local read: %v", err)
+	}
+	if err := execution.DeleteRecord(ctx, record.ID); err == nil || !strings.Contains(err.Error(), "#99") {
+		t.Fatalf("expected missing node to block local deletion: %v", err)
+	}
+	if data, err := os.ReadFile(local); err != nil || string(data) != "not from node 99" {
+		t.Fatalf("unrelated file was changed: %v", err)
+	}
+	if stored, err := records.FindByID(ctx, record.ID); err != nil || stored == nil {
+		t.Fatalf("record should have been retained: %v", err)
+	}
+}
+
+func TestBackupAccessKeepsDownloadsAndRetentionLocksSafe(t *testing.T) {
+	execution, records, _, _, repo, _, _ := newExecutionTestServices(t)
+	ctx := context.Background()
+	backup, err := execution.RunTaskByIDSync(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock := repo.TryRemove(backup.ID)
+	if unlock == nil {
+		t.Fatal("cannot reserve deletion")
+	}
+	if _, err := records.SetLock(ctx, backup.ID, true); err == nil {
+		t.Fatal("locked a record already being deleted")
+	}
+	if _, err := records.Download(ctx, backup.ID); err == nil {
+		t.Fatal("downloaded a record already being deleted")
+	}
+	unlock()
+	download, err := records.Download(ctx, backup.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := records.Delete(ctx, backup.ID); err == nil {
+		t.Fatal("deleted active download")
+	}
+	n, readErr := io.Copy(io.Discard, download.Reader)
+	if err := errors.Join(readErr, download.Reader.Close()); err != nil || n != backup.FileSize {
+		t.Fatalf("download: %d, %v", n, err)
+	}
+	clients := trackLocalProviders(execution.storageRegistry)
+	if err := records.Delete(ctx, backup.ID); err != nil {
+		t.Fatalf("delete after close: %v", err)
+	}
+	clients.checkReleased(t, 1)
+	if _, err := records.Download(ctx, backup.ID); err == nil {
+		t.Fatal("missing download returned data")
+	}
+	if release := repo.TryRemove(backup.ID); release == nil {
+		t.Fatal("failed download leaked claim")
+	} else {
+		release()
 	}
 }
 
@@ -541,9 +792,11 @@ func TestBackupExecutionServiceUploadRetryStopsWhenContextCancelled(t *testing.T
 	executionService, _, tasks, targets, records, _, _ := newExecutionTestServices(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	var cancelOnce sync.Once
+	closed := 0
 	failing := &testStorageProvider{
 		name:       "failing",
 		failUpload: true,
+		onShutdown: func() { closed++ },
 		onUpload: func() {
 			cancelOnce.Do(cancel)
 		},
@@ -584,7 +837,9 @@ func TestBackupExecutionServiceUploadRetryStopsWhenContextCancelled(t *testing.T
 
 	done := make(chan struct{})
 	go func() {
-		executionService.executeTask(ctx, task, record.ID, startedAt)
+		if err := executionService.executeTask(ctx, task, record.ID, startedAt); err != nil {
+			t.Errorf("persist cancelled execution: %v", err)
+		}
 		close(done)
 	}()
 
@@ -592,6 +847,9 @@ func TestBackupExecutionServiceUploadRetryStopsWhenContextCancelled(t *testing.T
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("expected cancelled upload retry to stop without waiting for backoff sleep")
+	}
+	if closed != 1 {
+		t.Fatalf("cancelled upload released client %d times", closed)
 	}
 }
 
@@ -709,3 +967,68 @@ func (r *storageUsageFailingRecordRepo) StorageUsage(context.Context) ([]reposit
 }
 
 var errStorageUsageFailed = errors.New("storage usage failed")
+
+func TestFinalizeRecordPreservesNewerTaskConfigAndPool(t *testing.T) {
+	ctx := context.Background()
+	execution, _, tasks, _, records, _, _ := newExecutionTestServices(t)
+	snapshot, err := tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 本次运行选中 10 号节点，在运行期间管理员修改配置并暂停任务。
+	snapshot.NodeID = 10
+	start := time.Now().UTC()
+	record := &model.BackupRecord{TaskID: 1, StorageTargetID: 1, NodeID: 10, Status: "running", StartedAt: start}
+	if err := records.Create(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	edited := *snapshot
+	edited.NodeID, edited.NodePoolTag = 0, "east"
+	edited.Enabled, edited.Name, edited.CronExpr = false, "paused", "0 5 * * *"
+	if err := tasks.Update(ctx, &edited); err != nil {
+		t.Fatal(err)
+	}
+	if err := execution.finalizeRecord(ctx, record.ID, start, model.BackupRecord{Status: model.BackupRecordStatusFailed}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.NodeID != 0 || task.NodePoolTag != "east" || task.Enabled || task.Name != edited.Name || task.CronExpr != edited.CronExpr {
+		t.Fatalf("execution overwrote edited task: node=%d pool=%q enabled=%v name=%q cron=%q", task.NodeID, task.NodePoolTag, task.Enabled, task.Name, task.CronExpr)
+	}
+	if task.LastStatus != model.BackupRecordStatusFailed || task.LastRunAt == nil || !task.LastRunAt.Equal(start) {
+		t.Fatalf("run summary not saved: %s at %v", task.LastStatus, task.LastRunAt)
+	}
+}
+
+func TestLateFinalizationKeepsNewerExecutionSummary(t *testing.T) {
+	ctx := context.Background()
+	svc, _, tasks, _, records, _, _ := newExecutionTestServices(t)
+	oldTime := time.Now().UTC().Add(-time.Hour)
+	old := &model.BackupRecord{TaskID: 1, StorageTargetID: 1, Status: "running", StartedAt: oldTime}
+	latest := &model.BackupRecord{TaskID: 1, StorageTargetID: 1, Status: "success", StartedAt: oldTime.Add(time.Minute)}
+	for _, record := range []*model.BackupRecord{old, latest} {
+		if err := records.Create(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tasks.UpdateRunStatus(ctx, latest); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.finalizeRecord(ctx, old.ID, oldTime, model.BackupRecord{Status: "failed"}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.LastRunAt == nil || !task.LastRunAt.Equal(latest.StartedAt) || task.LastStatus != "success" {
+		t.Fatalf("stale execution replaced latest status: %s at %v", task.LastStatus, task.LastRunAt)
+	}
+	finalized, err := records.FindByID(ctx, old.ID)
+	if err != nil || finalized.Status != "failed" {
+		t.Fatalf("old execution lost terminal status: %v", err)
+	}
+}

@@ -14,6 +14,12 @@ import (
 	"go.uber.org/zap"
 )
 
+// TaskSource 提供调度器启动时需要加载的备份和验证计划。
+type TaskSource interface {
+	ListSchedulable(context.Context) ([]model.BackupTask, error)
+	ListVerifySchedulable(context.Context) ([]model.BackupTask, error)
+}
+
 type TaskRunner interface {
 	RunTaskByID(context.Context, uint) (*servicepkg.BackupRecordDetail, error)
 }
@@ -32,7 +38,7 @@ type AuditRecorder interface {
 type Service struct {
 	mu            sync.Mutex
 	cron          *cron.Cron
-	tasks         repository.BackupTaskRepository
+	tasks         TaskSource
 	nodes         repository.NodeRepository
 	runner        TaskRunner
 	verifyRunner  VerifyRunner
@@ -43,10 +49,9 @@ type Service struct {
 	verifyEntries map[uint]cron.EntryID // 验证 cron 条目
 }
 
-func NewService(tasks repository.BackupTaskRepository, runner TaskRunner, logger *zap.Logger) *Service {
-	parser := cron.NewParser(cron.SecondOptional | cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
+func NewService(tasks TaskSource, runner TaskRunner, logger *zap.Logger) *Service {
 	return &Service{
-		cron:          cron.New(cron.WithParser(parser), cron.WithLocation(time.Local)),
+		cron:          cron.New(cron.WithParser(backup.TaskCronParser{}), cron.WithLocation(time.Local)),
 		tasks:         tasks,
 		runner:        runner,
 		logger:        logger,
@@ -130,6 +135,27 @@ func (s *Service) Reload(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// NextTriggers 一次读取全部条目，保留 @every 的真实起算点，不在每次查询时重算。
+func (s *Service) NextTriggers() map[uint]servicepkg.TaskTriggers {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entries := s.cron.Entries()
+	times := make(map[cron.EntryID]time.Time, len(entries))
+	for _, entry := range entries {
+		times[entry.ID] = entry.Next
+	}
+	result := make(map[uint]servicepkg.TaskTriggers, len(s.entries))
+	for taskID, id := range s.entries {
+		result[taskID] = servicepkg.TaskTriggers{Backup: times[id]}
+	}
+	for taskID, id := range s.verifyEntries {
+		next := result[taskID]
+		next.Verify = times[id]
+		result[taskID] = next
+	}
+	return result
 }
 
 func (s *Service) SyncTask(_ context.Context, task *model.BackupTask) error {

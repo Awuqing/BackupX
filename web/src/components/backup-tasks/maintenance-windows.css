@@ -1,0 +1,74 @@
+.bx-window-timeline {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--bx-navy);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.bx-window-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.bx-window-band {
+  position: relative;
+  height: 8px;
+  background: var(--bx-line);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.bx-window-band span {
+  position: absolute;
+  inset-block: 0;
+  min-width: 1px;
+  background: var(--color-primary-6);
+}
+
+.bx-window-scale {
+  font-size: 12px;
+  color: var(--bx-muted);
+}
+
+.bx-window-input {
+  display: grid;
+  gap: 6px;
+}
+.bx-window-input .bx-muted,
+.bx-window-editor .bx-schedule-result {
+  font-size: 12px;
+  line-height: 1.6;
+}
+.bx-window-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bx-window-editor .bx-schedule-pair {
+  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
+}
+
+.bx-window-index {
+  display: none;
+}
+@media (max-width: 480px) {
+  .bx-window-action {
+    display: none;
+  }
+  .bx-window-editor {
+    gap: 12px;
+  }
+}
+@media (max-width: 360px) {
+  .bx-window-label {
+    display: none;
+  }
+  .bx-window-index {
+    display: inline;
+  }
+}

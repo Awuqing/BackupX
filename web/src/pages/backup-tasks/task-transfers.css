@@ -1,0 +1,59 @@
+.bx-task-review {
+  display: grid;
+  gap: 14px;
+  max-height: 62vh;
+  max-height: 62dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.bx-task-review > * {
+  min-width: 0;
+}
+
+.bx-task-review-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-border-2);
+  border-radius: 3px;
+  max-height: 28vh;
+  overflow: auto;
+}
+
+.bx-task-review-list li {
+  padding: 10px 12px;
+}
+
+.bx-task-review-list li + li {
+  border-top: 1px solid var(--color-border-2);
+}
+
+.bx-task-error {
+  color: rgb(var(--danger-6));
+}
+
+.bx-task-actions {
+  justify-content: flex-end;
+}
+
+.bx-import-body {
+  display: grid;
+  gap: 14px;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.bx-import-body > * {
+  min-width: 0;
+}
+
+.bx-import-body .bx-task-review-list {
+  max-height: none;
+}
+
+.bx-import-body .bx-task-review-list li {
+  gap: 6px;
+  padding: 14px;
+}

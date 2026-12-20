@@ -2,19 +2,21 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
+	"backupx/server/internal/repository"
 	"backupx/server/internal/security"
 )
 
 type OTPConfigInput struct {
 	CurrentPassword string `json:"currentPassword" binding:"required,min=8,max=128"`
 	Channel         string `json:"channel" binding:"required,oneof=email sms"`
-	Enabled         bool   `json:"enabled"`
+	Enabled         *bool  `json:"enabled" binding:"required"`
 	Email           string `json:"email" binding:"omitempty,max=255"`
 	Phone           string `json:"phone" binding:"omitempty,max=64"`
 }
@@ -34,50 +36,70 @@ func (s *AuthService) ConfigureOutOfBandOTP(ctx context.Context, subject string,
 		return nil, apperror.BadRequest("AUTH_WRONG_PASSWORD", "当前密码不正确", err)
 	}
 	channel := strings.TrimSpace(input.Channel)
-	previousEmail := strings.TrimSpace(user.Email)
-	previousPhone := strings.TrimSpace(user.Phone)
+	if input.Enabled == nil || (channel != "email" && channel != "sms") {
+		return nil, apperror.BadRequest("AUTH_OTP_INVALID", "请明确指定验证方式及启用状态", nil)
+	}
+	enabled := *input.Enabled
 	contactChanged := false
-	switch channel {
-	case "email":
-		email := strings.TrimSpace(input.Email)
-		if email != "" {
-			user.Email = email
+	if enabled {
+		kind := "email"
+		if channel == "sms" {
+			kind = "webhook"
 		}
-		contactChanged = previousEmail != strings.TrimSpace(user.Email)
-		if input.Enabled && strings.TrimSpace(user.Email) == "" {
-			return nil, apperror.BadRequest("AUTH_EMAIL_REQUIRED", "请先在用户资料中设置邮箱", nil)
+		if s.notificationService == nil {
+			return nil, apperror.Conflict("AUTH_OTP_UNAVAILABLE", "请先让管理员配置登录验证码投递渠道", nil)
 		}
-		user.EmailOTPEnabled = input.Enabled
-	case "sms":
-		phone := strings.TrimSpace(input.Phone)
-		if phone != "" {
+		if _, err := s.notificationService.loginOTPConfig(ctx, kind); err != nil {
+			return nil, apperror.Conflict("AUTH_OTP_UNAVAILABLE", "请先让管理员检查登录验证码投递渠道", err)
+		}
+	}
+	if channel == "email" {
+		if enabled {
+			address := strings.TrimSpace(input.Email)
+			if address == "" {
+				address = strings.TrimSpace(user.Email)
+			}
+			if !validOTPEmail(address) {
+				return nil, apperror.BadRequest("AUTH_EMAIL_INVALID", "请输入单个有效邮箱地址", nil)
+			}
+			contactChanged = address != strings.TrimSpace(user.Email)
+			user.Email = address
+		}
+		user.EmailOTPEnabled = enabled
+	} else {
+		if enabled {
+			phone := strings.TrimSpace(input.Phone)
+			if phone == "" {
+				phone = strings.TrimSpace(user.Phone)
+			}
+			if !validOTPPhone(phone) {
+				return nil, apperror.BadRequest("AUTH_PHONE_INVALID", "请输入单个有效手机号", nil)
+			}
+			contactChanged = phone != strings.TrimSpace(user.Phone)
 			user.Phone = phone
 		}
-		contactChanged = previousPhone != strings.TrimSpace(user.Phone)
-		if input.Enabled && strings.TrimSpace(user.Phone) == "" {
-			return nil, apperror.BadRequest("AUTH_PHONE_REQUIRED", "请先设置手机号", nil)
-		}
-		user.SMSOTPEnabled = input.Enabled
-	default:
-		return nil, apperror.BadRequest("AUTH_OTP_CHANNEL_INVALID", "验证码渠道不支持", nil)
+		user.SMSOTPEnabled = enabled
 	}
 	if s.shouldClearPendingOTP(user, channel, contactChanged) {
 		user.OutOfBandOTPCiphertext = ""
 	}
 	clearTrustedDevicesIfMFAOff(user)
 	if err := s.users.Update(ctx, user); err != nil {
+		if errors.Is(err, repository.ErrUserChanged) {
+			return nil, apperror.Conflict("AUTH_OTP_CHANGED", "账号或登录投递配置已更新，请刷新后重试", err)
+		}
 		return nil, apperror.Internal("AUTH_OTP_CONFIG_FAILED", "无法更新 OTP 配置", err)
 	}
 	if s.auditService != nil {
 		action := "otp_disable"
-		if input.Enabled {
+		if enabled {
 			action = "otp_enable"
 		}
 		s.auditService.Record(AuditEntry{
 			UserID: user.ID, Username: user.Username,
 			Category: "auth", Action: action,
 			TargetType: "otp", TargetID: channel,
-			Detail: fmt.Sprintf("%s %s OTP", map[bool]string{true: "启用", false: "关闭"}[input.Enabled], channel),
+			Detail: fmt.Sprintf("%s %s OTP", map[bool]string{true: "启用", false: "关闭"}[enabled], channel),
 		})
 	}
 	return ToUserOutput(user), nil

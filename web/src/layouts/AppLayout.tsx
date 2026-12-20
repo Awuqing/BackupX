@@ -1,84 +1,128 @@
-import { Button, Layout, Menu, Space, Typography } from '@arco-design/web-react'
-import { useState } from 'react'
-import { Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Button, Drawer } from '@arco-design/web-react'
+import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, Outlet, useLocation } from 'react-router-dom'
 import { AccountControls } from '../components/account/AccountControls'
 import { EventCenter } from '../components/common/EventCenter'
 import { GlobalSearch } from '../components/common/GlobalSearch'
 import { IconCloud, IconMenuFold, IconMenuUnfold } from '../components/icons'
-import { appMenuItems, resolveSelectedMenuKey } from '../router/routes'
+import { appMenuItems, menuGroups, resolveSelectedMenuKey } from '../router/routes'
 import { useAuthStore } from '../stores/auth'
 import { isAdmin } from '../utils/permissions'
+import '../components/common/console.css'
+import './app-layout.css'
 
-const Header = Layout.Header
-const Sider = Layout.Sider
-const Content = Layout.Content
+const compactQuery = '(max-width: 900px)'
 
 export function AppLayout() {
+  const { t } = useTranslation()
   const [collapsed, setCollapsed] = useState(false)
-  const location = useLocation()
-  const navigate = useNavigate()
+  const [compact, setCompact] = useState(() => window.matchMedia(compactQuery).matches)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const { pathname } = useLocation()
   const user = useAuthStore((state) => state.user)
+  const content = useRef<HTMLElement>(null)
+  const selected = resolveSelectedMenuKey(pathname)
+  const expanded = compact ? drawerOpen : !collapsed
+  const items = appMenuItems.filter((item) => !item.adminOnly || isAdmin(user))
+
+  useEffect(() => {
+    const media = window.matchMedia(compactQuery)
+    const update = () => {
+      setCompact(media.matches)
+      setDrawerOpen(false)
+    }
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+
+  useEffect(() => {
+    setDrawerOpen(false)
+    if (content.current) content.current.scrollTop = 0
+  }, [pathname])
+
+  const navigation = (
+    <nav aria-label={t('menu.navigation')} className="bx-nav">
+      {menuGroups.map((group) => (
+        <div className="bx-nav-group" key={group}>
+          {expanded && <div className="bx-nav-heading">{t('menu.' + group)}</div>}
+          {items
+            .filter((item) => item.group === group)
+            .map((item) => {
+              const label = t('menu.' + item.labelKey)
+              return (
+                <Link
+                  key={item.key}
+                  to={item.key}
+                  aria-label={label}
+                  title={expanded ? undefined : label}
+                  aria-current={selected === item.key ? 'page' : undefined}
+                  onClick={() => setDrawerOpen(false)}
+                >
+                  {item.icon}
+                  {expanded && label}
+                </Link>
+              )
+            })}
+        </div>
+      ))}
+    </nav>
+  )
 
   return (
-    <Layout style={{ minHeight: '100vh' }}>
-      <Sider collapsible collapsed={collapsed} trigger={null} breakpoint="lg" width={220}>
-        <div style={{ padding: '20px 16px', display: 'flex', alignItems: 'center', gap: 10 }}>
-          <IconCloud style={{ fontSize: 28, color: 'var(--color-primary-6)' }} />
-          {!collapsed && (
-            <Typography.Title heading={5} style={{ margin: 0, fontWeight: 700 }}>
+    <div className="bx-app">
+      <a href="#bx-content" className="bx-skip">
+        {t('menu.skip')}
+      </a>
+      {compact ? (
+        <Drawer
+          visible={drawerOpen}
+          placement="left"
+          width="min(284px, 90vw)"
+          title="BackupX"
+          footer={null}
+          bodyStyle={{ padding: 0, background: 'var(--bx-navy)' }}
+          unmountOnExit
+          onCancel={() => setDrawerOpen(false)}
+        >
+          {navigation}
+        </Drawer>
+      ) : (
+        <aside className="bx-sidebar" data-collapsed={collapsed}>
+          <Link className="bx-brand" to="/dashboard" aria-label="BackupX">
+            <span>
+              <IconCloud />
+            </span>
+            {!collapsed && 'BackupX'}
+          </Link>
+          {navigation}
+        </aside>
+      )}
+
+      <div className="bx-workspace">
+        <header className="bx-topbar">
+          <Button
+            type="text"
+            aria-label={t(expanded ? 'menu.collapse' : 'menu.expand')}
+            aria-expanded={expanded}
+            icon={expanded ? <IconMenuFold /> : <IconMenuUnfold />}
+            onClick={() => (compact ? setDrawerOpen(!drawerOpen) : setCollapsed(!collapsed))}
+          />
+          {compact && (
+            <Link className="bx-topbar-brand" to="/dashboard">
               BackupX
-            </Typography.Title>
+            </Link>
           )}
-        </div>
-        <Menu
-          selectedKeys={[resolveSelectedMenuKey(location.pathname)]}
-          onClickMenuItem={(key) => navigate(key)}
-        >
-          {appMenuItems
-            .filter((item) => !item.adminOnly || isAdmin(user))
-            .map((item) => (
-              <Menu.Item key={item.key}>
-                {item.icon}
-                {item.label}
-              </Menu.Item>
-            ))}
-        </Menu>
-        {!collapsed && (
-          <div style={{ position: 'absolute', bottom: 16, left: 0, right: 0, textAlign: 'center' }}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              v1.0.0
-            </Typography.Text>
-          </div>
-        )}
-      </Sider>
-      <Layout>
-        <Header
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '0 20px',
-            background: 'var(--color-bg-2)',
-            borderBottom: '1px solid var(--color-border)',
-          }}
-        >
-          <Space>
-            <Button
-              type="text"
-              icon={collapsed ? <IconMenuUnfold /> : <IconMenuFold />}
-              onClick={() => setCollapsed((value) => !value)}
-            />
-            <GlobalSearch />
-          </Space>
-          <Space>
+          <GlobalSearch />
+          <div className="bx-account">
             <EventCenter />
             <AccountControls user={user} />
-          </Space>
-        </Header>
-        <Content style={{ padding: '24px', background: 'var(--color-fill-2)', overflow: 'auto' }}>
+          </div>
+        </header>
+        <main id="bx-content" tabIndex={-1} ref={content} className="bx-content">
           <Outlet />
-        </Content>
-      </Layout>
-    </Layout>
+        </main>
+      </div>
+    </div>
   )
 }

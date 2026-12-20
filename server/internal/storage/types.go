@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -69,6 +70,8 @@ type ProviderFactory interface {
 	SensitiveFields() []string
 	New(context.Context, map[string]any) (StorageProvider, error)
 }
+
+var ErrCapacityUnsupported = errors.New("storage backend does not support About")
 
 // StorageAbout 是可选能力接口，支持查询远端存储空间。
 // 并非所有后端都支持；MinIO 可通过专用监控接口查询集群容量。

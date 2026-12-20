@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -15,7 +16,7 @@ type TelegramNotifier struct {
 }
 
 func NewTelegramNotifier() *TelegramNotifier {
-	return &TelegramNotifier{client: &http.Client{Timeout: 10 * time.Second}}
+	return &TelegramNotifier{client: NewDeliveryClient(10 * time.Second)}
 }
 func (n *TelegramNotifier) Type() string              { return "telegram" }
 func (n *TelegramNotifier) SensitiveFields() []string { return []string{"botToken"} }
@@ -39,16 +40,8 @@ func (n *TelegramNotifier) Send(ctx context.Context, config map[string]any, mess
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.telegram.org/bot"+botToken+"/sendMessage", bytes.NewReader(payload))
 	if err != nil {
-		return fmt.Errorf("create telegram request: %w", err)
+		return errors.New("create telegram request failed")
 	}
 	request.Header.Set("Content-Type", "application/json")
-	response, err := n.client.Do(request)
-	if err != nil {
-		return fmt.Errorf("send telegram request: %w", err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode >= http.StatusBadRequest {
-		return fmt.Errorf("telegram response status: %s", response.Status)
-	}
-	return nil
+	return DeliverHTTP(n.client, request)
 }

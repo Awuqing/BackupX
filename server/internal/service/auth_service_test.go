@@ -20,6 +20,13 @@ func (r *fakeUserRepository) Count(context.Context) (int64, error) {
 	return int64(len(r.users)), nil
 }
 
+func (r *fakeUserRepository) CreateInitialAdmin(ctx context.Context, user *model.User) (bool, error) {
+	if len(r.users) > 0 {
+		return false, nil
+	}
+	return true, r.Create(ctx, user)
+}
+
 func (r *fakeUserRepository) Create(_ context.Context, user *model.User) error {
 	user.ID = uint(len(r.users) + 1)
 	r.users = append(r.users, user)
@@ -42,6 +49,11 @@ func (r *fakeUserRepository) FindByID(_ context.Context, id uint) (*model.User, 
 		}
 	}
 	return nil, nil
+}
+
+func (r *fakeUserRepository) SessionActive(ctx context.Context, id uint, username, role string, version uint64) (bool, error) {
+	user, err := r.FindByID(ctx, id)
+	return user != nil && !user.Disabled && user.Username == username && user.Role == role && user.SessionVersion == version, err
 }
 
 func (r *fakeUserRepository) Update(_ context.Context, user *model.User) error {
@@ -88,7 +100,7 @@ func (r *fakeSystemConfigRepository) GetByKey(context.Context, string) (*model.S
 	return nil, nil
 }
 
-func (r *fakeSystemConfigRepository) List(context.Context) ([]model.SystemConfig, error) {
+func (r *fakeSystemConfigRepository) ListByKeys(context.Context, []string) ([]model.SystemConfig, error) {
 	return nil, nil
 }
 
@@ -581,10 +593,21 @@ func TestAuthServiceChangingOTPRecipientClearsPendingCode(t *testing.T) {
 		t.Fatalf("Update: %v", err)
 	}
 
+	_, deliveries, _, _, _, _ := newDashboardNotificationTestDeps(t)
+	deliveries.registry.Register(&fakeNotifier{typeName: "email"})
+	mail, err := deliveries.Create(t.Context(), NotificationUpsertInput{Name: "mail", Type: "email", Enabled: true, Config: map[string]any{"host": "mail.invalid", "port": 465}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := deliveries.SetLoginOTP(t.Context(), mail.ID, assignLoginOTP(mail, "mail.invalid:465", 0)); err != nil {
+		t.Fatal(err)
+	}
+	svc.SetNotificationService(deliveries)
+	enabled := true
 	updated, err := svc.ConfigureOutOfBandOTP(context.Background(), "1", OTPConfigInput{
 		CurrentPassword: "password-123",
 		Channel:         "email",
-		Enabled:         true,
+		Enabled:         &enabled,
 		Email:           "new@example.com",
 	})
 	if err != nil {

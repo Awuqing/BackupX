@@ -1,0 +1,34 @@
+.bx-reports .bx-search-field {
+  width: 280px;
+}
+
+.bx-reports .bx-tools > time {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .bx-reports .bx-page-heading > .bx-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .bx-reports .bx-page-heading .arco-select {
+    min-width: 0;
+    width: 100% !important;
+  }
+  .bx-reports .bx-tools > time {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 380px) {
+  .bx-reports .bx-page-heading > .bx-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bx-reports .bx-page-heading .arco-select {
+    grid-column: 1 / -1;
+  }
+}

@@ -285,7 +285,7 @@ func (r *MySQLRunner) runPITR(ctx context.Context, task TaskSpec, writer LogWrit
 	}
 	name := BuildArtifactName(task.Name, task.StartedAt, "pitr.tar")
 	artifact := filepath.Join(dir, name)
-	if err := packageBackupFiles(dataDir, artifact, writer); err != nil {
+	if err := packageBackupFiles(ctx, dataDir, artifact, writer); err != nil {
 		return nil, err
 	}
 	info, err := os.Stat(artifact)
@@ -305,7 +305,7 @@ func (r *MySQLRunner) PrepareRestore(ctx context.Context, task TaskSpec, artifac
 	if err != nil {
 		return "", err
 	}
-	if err := extractTarArchive(artifact, dir); err != nil {
+	if err := extractTarArchive(ctx, artifact, dir); err != nil {
 		return "", err
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "checkpoint.json"))

@@ -43,7 +43,7 @@ func TestMongoDBRunnerRunUsesMongodump(t *testing.T) {
 	if i := argIndex(args, "--username"); i < 0 || args[i+1] != "admin" {
 		t.Fatalf("expected --username admin, got %#v", args)
 	}
-	if argIndex(args, "--authenticationDatabase") < 0 || argIndex(args, "--password") < 0 {
+	if argIndex(args, "--authenticationDatabase") < 0 || argIndex(args, "--password") >= 0 || argIndex(args, "--config") < 0 {
 		t.Fatalf("expected auth args, got %#v", args)
 	}
 	if _, err := os.Stat(result.ArtifactPath); err != nil {
@@ -90,6 +90,28 @@ func TestMongoDBRunnerRestoreUsesMongorestore(t *testing.T) {
 	}
 	if argIndex(executor.lastArgs, "--drop") < 0 || argIndex(executor.lastArgs, "--archive") < 0 {
 		t.Fatalf("expected --drop --archive, got %#v", executor.lastArgs)
+	}
+}
+
+func TestMongoDBRunnerRestoreLimitsArchiveToSelectedDatabase(t *testing.T) {
+	executor := &fakeCommandExecutor{}
+	runner := NewMongoDBRunner(executor)
+	artifact := filepathJoinTempFile(t, "dump.archive", "fixture")
+	task := TaskSpec{Type: "mongodb", Database: DatabaseSpec{Names: []string{"orders"}}}
+	if err := runner.Restore(t.Context(), task, artifact, NopLogWriter{}); err != nil {
+		t.Fatal(err)
+	}
+	args := executor.lastArgs
+	i := argIndex(args, "--nsInclude")
+	if i < 0 || i+1 >= len(args) || args[i+1] != "orders.*" || argIndex(args, "--stopOnError") < 0 {
+		t.Fatal("missing database filter or fail-fast flag")
+	}
+	for _, name := range []string{"orders.archive", "orders*", "db name", "a\\b", "a/b", "$test"} {
+		task.Database.Names = []string{name}
+		executor.lastName = ""
+		if err := runner.Restore(t.Context(), task, artifact, NopLogWriter{}); err == nil || executor.lastName != "" {
+			t.Errorf("invalid database accepted: %s", name)
+		}
 	}
 }
 

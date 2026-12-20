@@ -25,10 +25,14 @@ func NewEventsHandler(broadcaster *service.EventBroadcaster) *EventsHandler {
 }
 
 // Stream SSE 长连接。JWT/API Key 中间件之后。
-// 心跳：每 25s 发一条 comment 行（: keepalive）保持连接不被代理断开。
+// 心跳与当前会话权限检查共用一个定时器。
 func (h *EventsHandler) Stream(c *gin.Context) {
 	if h.broadcaster == nil {
 		response.Error(c, apperror.Internal("EVENTS_DISABLED", "事件广播器未启用", nil))
+		return
+	}
+	access := startStream(c)
+	if access == nil {
 		return
 	}
 	c.Writer.Header().Set("Content-Type", "text/event-stream")
@@ -40,14 +44,15 @@ func (h *EventsHandler) Stream(c *gin.Context) {
 		response.Error(c, apperror.Internal("EVENTS_STREAM_UNSUPPORTED", "当前连接不支持 SSE", nil))
 		return
 	}
-	// 首先发送一次 hello 让客户端确认连通
-	_, _ = fmt.Fprintf(c.Writer, ": connected %d\n\n", time.Now().Unix())
-	flusher.Flush()
-
+	// 先注册订阅，再确认连通，避免首条事件落在两者之间。
 	ch, cancel := h.broadcaster.Subscribe(32)
 	defer cancel()
+	if _, err := fmt.Fprintf(c.Writer, ": connected %d\n\n", time.Now().Unix()); err != nil {
+		return
+	}
+	flusher.Flush()
 
-	heartbeat := time.NewTicker(25 * time.Second)
+	heartbeat := time.NewTicker(streamCheckInterval)
 	defer heartbeat.Stop()
 
 	for {
@@ -55,12 +60,15 @@ func (h *EventsHandler) Stream(c *gin.Context) {
 		case <-c.Request.Context().Done():
 			return
 		case <-heartbeat.C:
+			if !access.allowed(c.Request.Context(), true) {
+				return
+			}
 			if _, err := fmt.Fprintf(c.Writer, ": heartbeat %d\n\n", time.Now().Unix()); err != nil {
 				return
 			}
 			flusher.Flush()
 		case envelope, ok := <-ch:
-			if !ok {
+			if !ok || !access.allowed(c.Request.Context(), false) {
 				return
 			}
 			if err := writeEventEnvelope(c.Writer, envelope); err != nil {

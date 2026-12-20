@@ -1,0 +1,47 @@
+.bx-copy-modal .arco-modal-content {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: min(65vh, 610px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.bx-copy-source {
+  padding: 12px;
+  background: var(--color-fill-1);
+  border-radius: 4px;
+}
+.bx-copy-source code {
+  color: var(--bx-muted);
+  font-size: 13px;
+}
+.bx-copy-targets {
+  display: grid;
+  gap: 2px;
+  max-height: 210px;
+  overflow-y: auto;
+  border: 1px solid var(--bx-line);
+  border-radius: 4px;
+}
+.bx-copy-targets .arco-radio {
+  display: flex;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 12px;
+  line-height: 22px;
+}
+.bx-copy-targets .arco-radio:hover {
+  background: var(--color-fill-1);
+}
+.bx-copy-targets .arco-radio-checked {
+  background: rgb(var(--primary-1));
+}
+.bx-copy-targets .arco-radio-text {
+  white-space: normal;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bx-copy-modal .arco-checkbox {
+  align-items: flex-start;
+  line-height: 22px;
+}

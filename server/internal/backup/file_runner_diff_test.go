@@ -6,7 +6,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func diffWrite(t *testing.T, p, content string) {
@@ -91,6 +93,14 @@ func TestFileRunnerDifferentialRoundTrip(t *testing.T) {
 	}
 	if diff.Manifest != nil {
 		t.Fatalf("differential backup must not produce a manifest")
+	}
+	if diff.ManifestDelta == nil || len(diff.ManifestDelta.Changed) != 2 || len(diff.ManifestDelta.Deleted) != 1 {
+		t.Fatalf("unexpected manifest delta: %+v", diff.ManifestDelta)
+	}
+	merged := full.Manifest.ApplyDelta(*diff.ManifestDelta).index()
+	if len(merged) != 4 || merged["src/a.txt"].Size != int64(len("ALPHA-modified-and-longer")) ||
+		merged["src/sub/c.txt"].Size != 7 || merged["src/d.txt"].Size != 5 || merged["src/b.txt"].Path != "" {
+		t.Fatalf("merged entries do not match the snapshot: %+v", merged)
 	}
 
 	// 差异归档应包含变更/新增条目与删除清单，但不含未变更的 sub/c.txt
@@ -179,4 +189,62 @@ func TestFileRunnerDifferentialWithoutBaseIsFull(t *testing.T) {
 	if names := diffArchiveNames(t, res.ArtifactPath); !names["src/a.txt"] || names[deletionsEntryName] {
 		t.Fatalf("fallback-full archive unexpected: %v", names)
 	}
+}
+
+func TestFileRunnerSkipsOwnArtifactAndCleansFailedRuns(t *testing.T) {
+	root := t.TempDir()
+	diffWrite(t, filepath.Join(root, "one.txt"), "only source")
+	task := TaskSpec{Name: "site", Type: "file", SourcePath: root, TempDir: root}
+	result, err := NewFileRunner().Run(context.Background(), task, NopLogWriter{})
+	if err != nil || len(result.Manifest.Entries) != 1 {
+		t.Fatalf("backup included its own temporary output: %+v %v", result, err)
+	}
+	task.TempDir = t.TempDir()
+	task.SourcePath = filepath.Join(t.TempDir(), ".backupx")
+	diffWrite(t, filepath.Join(task.SourcePath, "deletions.json"), "user data")
+	if _, err := NewFileRunner().Run(context.Background(), task, NopLogWriter{}); err == nil {
+		t.Fatal("accepted reserved archive entry")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := NewFileRunner().Run(ctx, task, NopLogWriter{}); err != context.Canceled {
+		t.Fatalf("canceled run: %v", err)
+	}
+	if files, err := os.ReadDir(task.TempDir); err != nil || len(files) > 0 {
+		t.Fatalf("failed run left artifacts: %v %v", files, err)
+	}
+}
+
+func TestRestoreRegularFileKeepsOriginalOnReadError(t *testing.T) {
+	dir := t.TempDir()
+	diffWrite(t, filepath.Join(dir, "index.html"), "original")
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := restoreRegularFile(context.Background(), root, "index.html", io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(io.ErrUnexpectedEOF)), 0600); err == nil {
+		t.Fatal("accepted truncated input")
+	}
+	diffAssertContent(t, filepath.Join(dir, "index.html"), "original")
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+		t.Fatalf("restore staging files: %v %v", files, err)
+	}
+}
+func TestRestoreDeletionKeepsUnrelatedFiles(t *testing.T) {
+	dir := t.TempDir()
+	diffWrite(t, filepath.Join(dir, "docs", "stale"), "old")
+	diffWrite(t, filepath.Join(dir, "docs", "local"), "new")
+	diffWrite(t, filepath.Join(dir, "empty", "stale"), "old")
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := applyDeletions(context.Background(), root, []string{"docs", "docs/stale", "empty", "empty/stale"}, NopLogWriter{}); err != nil {
+		t.Fatal(err)
+	}
+	diffAssertContent(t, filepath.Join(dir, "docs", "local"), "new")
+	diffAssertAbsent(t, filepath.Join(dir, "docs", "stale"))
+	diffAssertAbsent(t, filepath.Join(dir, "empty"))
 }

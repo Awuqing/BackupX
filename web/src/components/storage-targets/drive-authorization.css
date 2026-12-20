@@ -1,0 +1,30 @@
+.bx-drive-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 18px;
+  color: var(--bx-navy);
+  overflow-wrap: anywhere;
+}
+.bx-drive-link h3 {
+  margin: 0 0 10px;
+  font-size: 17px;
+  line-height: 1.4;
+  font-weight: 500;
+}
+.bx-drive-link p {
+  line-height: 1.65;
+  color: var(--bx-muted);
+  margin: 0;
+}
+.bx-drive-link p + p {
+  margin-top: 6px;
+}
+.bx-drive-controls {
+  border-top: 1px solid var(--bx-line);
+  padding-top: 16px;
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}

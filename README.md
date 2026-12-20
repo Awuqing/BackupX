@@ -12,7 +12,7 @@
     <a href="https://github.com/Awuqing/BackupX/releases"><img src="https://img.shields.io/github/v/release/Awuqing/BackupX?style=flat-square&color=brightgreen" alt="Release"></a>
     <a href="https://github.com/Awuqing/BackupX/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Awuqing/BackupX/ci.yml?branch=main&style=flat-square" alt="CI"></a>
     <a href="https://github.com/Awuqing/BackupX/actions/workflows/docs.yml"><img src="https://img.shields.io/github/actions/workflow/status/Awuqing/BackupX/docs.yml?branch=main&style=flat-square&label=docs" alt="Docs"></a>
-    <img src="https://img.shields.io/badge/Go-1.25+-00ADD8?style=flat-square&logo=go" alt="Go">
+    <img src="https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat-square&logo=go" alt="Go">
     <img src="https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react" alt="React">
     <img src="https://img.shields.io/badge/SQLite-embedded-003B57?style=flat-square&logo=sqlite" alt="SQLite">
     <a href="LICENSE"><img src="https://img.shields.io/github/license/Awuqing/BackupX?style=flat-square" alt="License"></a>
@@ -26,34 +26,46 @@
 
 ---
 
+The screenshots use sample data. Select an image to view it at full size.
+
 <table>
 <tr>
-<td width="50%"><img src="screenshots/dashboard.png" alt="BackupX dashboard with 30-day backup trends, storage distribution, and task health"><br><sub><strong>Dashboard</strong> — 30-day success and failure trends, storage distribution, task volume, and cluster health.</sub></td>
-<td width="50%"><img src="screenshots/backup-tasks.png" alt="BackupX task list with schedules, targets, retention, tags, RPO, and verification status"><br><sub><strong>Backup tasks</strong> — schedules, multi-target policies, retention, tags, RPO goals, and recurring verification.</sub></td>
+<td width="50%"><a href="screenshots/console/dashboard.png"><img src="screenshots/console/dashboard.png" alt="BackupX Dashboard"></a><br><sub><strong>Dashboard</strong> · Open any day’s backup history, spot missed recovery points and check upcoming runs.</sub></td>
+<td width="50%"><a href="screenshots/console/backup-tasks.png"><img src="screenshots/console/backup-tasks.png" alt="BackupX Backup tasks"></a><br><sub><strong>Backup tasks</strong> · Check destinations, retention, maintenance windows and the next verification time.</sub></td>
 </tr>
 <tr>
-<td><img src="screenshots/storage-targets.png" alt="BackupX storage targets with connection health, capacity usage, and redundancy roles"><br><sub><strong>Storage targets</strong> — connection health, live capacity, favourites, and redundancy roles at a glance.</sub></td>
-<td><img src="screenshots/backup-records.png" alt="BackupX backup history with success and failure states, checksums, destinations, and retention locks"><br><sub><strong>Backup records</strong> — success and failure states, checksums, destinations, execution logs, and retention locks.</sub></td>
+<td><a href="screenshots/console/storage-targets.png"><img src="screenshots/console/storage-targets.png" alt="BackupX Storage targets"></a><br><sub><strong>Storage targets</strong> · Compare disk capacity and backup quotas, review connection tests and find incoming copies.</sub></td>
+<td><a href="screenshots/console/backup-records.png"><img src="screenshots/console/backup-records.png" alt="BackupX Backup records"></a><br><sub><strong>Backup records</strong> · Filter by execution node, date, storage or lock. Open a record to browse files, logs and recovery options.</sub></td>
 </tr>
 </table>
+
+[Sign in](screenshots/console/login.png) · [Compliance report](screenshots/console/reports.png) · [Mobile dashboard](screenshots/console/mobile-dashboard.png) · [Task filters](screenshots/console/mobile-tasks.png) · [Select files](screenshots/console/mobile-contents.png) · [Confirm restore](screenshots/console/mobile-restore.png) · [Restore from a copy](screenshots/console/mobile-replica.png) · [Maintenance windows](screenshots/console/mobile-windows.png) · [Protection policy](screenshots/console/mobile-policy.png)
 
 ## Highlights
 
 | Capability | Details |
 |-----------|---------|
-| **Backup Types** | Files/directories (multi-source), MySQL, PostgreSQL, SQLite, SQL Server (VDI; Linux/Windows worker), SAP HANA (full / incremental / differential / log + parallel channels + retry) |
+| **Backup Types** | Files/directories (multi-source), MySQL, PostgreSQL, MongoDB, SQLite, SQL Server (VDI on Linux or Windows), SAP HANA (hdbsql or Backint) |
 | **SAP HANA Backint Agent** | Built-in Backint protocol — HANA's native interface routes data directly to any BackupX storage backend |
 | **70+ Storage Backends** | Alibaba OSS, Tencent COS, Qiniu, S3, Google Drive, WebDAV, FTP + SFTP, Azure Blob, Dropbox, OneDrive and dozens more via rclone |
-| **Scheduling** | Cron + visual editor + auto-retention (by days/count + empty-directory cleanup) |
+| **Scheduling** | Preview the next five triggers and see which miss the maintenance window. Keep backups by age, count or calendar period, preview cleanup and lock important copies. |
+| **Task management** | Filter by node, storage or tag. Preview dependencies before importing tasks and track each accepted run by record ID. |
+| **Recovery and verification** | Select files from the manifest and restore them to another directory. Deep checks stage a file restore or validate a SQLite snapshot in isolation. |
+| **Reports** | Open a day from the 7, 14 or 30-day trend. Export a CSV filtered by RPO risk and the verification status of each latest backup. |
 | **Multi-Node Cluster** | Outbound-only Master-Agent polling with proxy, private-CA, and SSH-bastion support; Agents run tasks locally with no reverse connectivity required |
 | **Security** | JWT + bcrypt + AES-256-GCM encrypted config + optional backup encryption + full audit log |
-| **Notifications** | Email / Webhook / Telegram on success or failure |
+| **Notifications** | Subscribe to events by email, webhook or Telegram. Assign sign-in code delivery separately. |
 | **Observability** | Prometheus `/metrics` endpoint + `/health` + `/ready` probes + SLA breach gauge |
-| **Audit Webhook** | HMAC-SHA256 signed forwarding to SIEM / WORM storage for compliance (SOC2 / GDPR) |
+| **Audit delivery** | Administrators can forward signed events to a trusted webhook. The receiver URL and secret are encrypted on save. |
 | **Flow Control** | Per-node bandwidth cap + per-node concurrency limit — tune big/small nodes independently |
 | **Deployment** | Single binary + embedded SQLite; no external control-plane database (database backup tools are required on the execution host) |
 
 ## Quick Start
+
+> [!IMPORTANT]
+> **Before upgrading**, back up the complete data directory, configuration and encryption keys. If you use email or SMS codes, confirm an administrator has another way to sign in. Run the new `backupx otp-channels --check` against a protected database copy. After migration, assign channels under **Notifications → Sign-in delivery** and test a fresh sign-in. The [upgrade guide](docs-site/docs/operations/upgrade-recovery.md) links to offline assignment instructions.
+>
+> Save existing database task templates again. If audit forwarding is enabled, verify the receiver and re-enter the URL and signing secret to encrypt the stored configuration. Keep older snapshots private. See [security guidance](docs-site/docs/operations/security.md).
 
 Docker Compose (recommended):
 

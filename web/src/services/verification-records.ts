@@ -25,8 +25,10 @@ export async function listVerificationRecords(filter: VerificationRecordListFilt
   return unwrapApiEnvelope(response.data)
 }
 
-export async function getVerificationRecord(id: number) {
-  const response = await http.get<ApiEnvelope<VerificationRecordDetail>>(`/verify/records/${id}`)
+export async function getVerificationRecord(id: number, signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<VerificationRecordDetail>>(`/verify/records/${id}`, {
+    signal,
+  })
   return unwrapApiEnvelope(response.data)
 }
 

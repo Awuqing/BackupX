@@ -21,14 +21,13 @@ type NotificationUpsertInput struct {
 	Enabled   bool   `json:"enabled"`
 	OnSuccess bool   `json:"onSuccess"`
 	OnFailure bool   `json:"onFailure"`
-	// EventTypes 订阅的扩展事件列表。与 OnSuccess/OnFailure 并存：
-	//   - 两者均空时，订阅"备份成功/失败"对应原有语义（兼容）。
-	//   - EventTypes 显式指定时优先按清单匹配。
+	// 更新时省略 EventTypes 保留既有订阅，显式传 [] 切回 OnSuccess/OnFailure。
 	EventTypes []string       `json:"eventTypes"`
 	Config     map[string]any `json:"config" binding:"required"`
 }
 
 type NotificationSummary struct {
+	LoginOTP   bool      `json:"loginOtp"`
 	ID         uint      `json:"id"`
 	Name       string    `json:"name"`
 	Type       string    `json:"type"`
@@ -107,6 +106,9 @@ func (s *NotificationService) Update(ctx context.Context, id uint, input Notific
 	if existing == nil {
 		return nil, apperror.New(http.StatusNotFound, "NOTIFICATION_NOT_FOUND", "通知配置不存在", fmt.Errorf("notification %d not found", id))
 	}
+	if existing.LoginOTP {
+		return nil, protectedOTPChannel()
+	}
 	if err := s.validateInput(ctx, existing.ID, input); err != nil {
 		return nil, err
 	}
@@ -129,6 +131,9 @@ func (s *NotificationService) Delete(ctx context.Context, id uint) error {
 	}
 	if item == nil {
 		return apperror.New(http.StatusNotFound, "NOTIFICATION_NOT_FOUND", "通知配置不存在", fmt.Errorf("notification %d not found", id))
+	}
+	if item.LoginOTP {
+		return protectedOTPChannel()
 	}
 	if err := s.notifications.Delete(ctx, id); err != nil {
 		return apperror.Internal("NOTIFICATION_DELETE_FAILED", "无法删除通知配置", err)
@@ -208,7 +213,10 @@ func (s *NotificationService) DispatchEvent(ctx context.Context, eventType strin
 }
 
 func (s *NotificationService) SendAuthEmailOTP(ctx context.Context, to string, code string) error {
-	return s.sendFirstByType(ctx, "email", map[string]any{"to": strings.TrimSpace(to)}, notify.Message{
+	if !validOTPEmail(to) {
+		return fmt.Errorf("invalid login code recipient")
+	}
+	return s.sendLoginOTP(ctx, "email", map[string]any{"to": strings.TrimSpace(to)}, notify.Message{
 		Title: "BackupX 登录验证码",
 		Body:  fmt.Sprintf("您的 BackupX 登录验证码为：%s\n验证码 5 分钟内有效。若非本人操作，请立即检查账号安全。", code),
 		Fields: map[string]any{
@@ -218,7 +226,10 @@ func (s *NotificationService) SendAuthEmailOTP(ctx context.Context, to string, c
 }
 
 func (s *NotificationService) SendAuthSMSOTP(ctx context.Context, phone string, code string) error {
-	return s.sendFirstByType(ctx, "webhook", nil, notify.Message{
+	if !validOTPPhone(phone) {
+		return fmt.Errorf("invalid login code recipient")
+	}
+	return s.sendLoginOTP(ctx, "webhook", nil, notify.Message{
 		Title: "BackupX 登录验证码",
 		Body:  fmt.Sprintf("BackupX 登录验证码：%s，5 分钟内有效。", code),
 		Fields: map[string]any{
@@ -227,27 +238,6 @@ func (s *NotificationService) SendAuthSMSOTP(ctx context.Context, phone string, 
 			"purpose": "login_otp",
 		},
 	})
-}
-
-func (s *NotificationService) sendFirstByType(ctx context.Context, notificationType string, override map[string]any, message notify.Message) error {
-	items, err := s.notifications.List(ctx)
-	if err != nil {
-		return err
-	}
-	for _, item := range items {
-		if !item.Enabled || item.Type != notificationType {
-			continue
-		}
-		configMap := map[string]any{}
-		if err := s.cipher.DecryptJSON(item.ConfigCiphertext, &configMap); err != nil {
-			return fmt.Errorf("decrypt notification %d config: %w", item.ID, err)
-		}
-		for key, value := range override {
-			configMap[key] = value
-		}
-		return s.registry.Send(ctx, item.Type, configMap, message)
-	}
-	return fmt.Errorf("no enabled %s notification configured", notificationType)
 }
 
 // collectSubscribers 按事件类型收集启用的订阅者。
@@ -313,6 +303,9 @@ func containsString(items []string, target string) bool {
 }
 
 func (s *NotificationService) validateInput(ctx context.Context, currentID uint, input NotificationUpsertInput) error {
+	if strings.TrimSpace(input.Name) == "" {
+		return apperror.BadRequest("NOTIFICATION_INVALID", "通知名称不能为空", nil)
+	}
 	existing, err := s.notifications.FindByName(ctx, strings.TrimSpace(input.Name))
 	if err != nil {
 		return apperror.Internal("NOTIFICATION_LOOKUP_FAILED", "无法检查通知配置名称", err)
@@ -320,20 +313,114 @@ func (s *NotificationService) validateInput(ctx context.Context, currentID uint,
 	if existing != nil && existing.ID != currentID {
 		return apperror.Conflict("NOTIFICATION_NAME_EXISTS", "通知配置名称已存在", nil)
 	}
-	if err := s.registry.Validate(strings.TrimSpace(input.Type), input.Config); err != nil {
-		return apperror.BadRequest("NOTIFICATION_INVALID", "通知配置不合法", err)
+	return nil
+}
+
+// 旧记录切换渠道时可能混有上一个渠道的字段。管理接口只接受和返回当前渠道的配置。
+func channelConfig(kind string, raw map[string]any) map[string]any {
+	var fields []string
+	switch kind {
+	case "email":
+		fields = []string{"host", "port", "username", "password", "from", "to"}
+	case "telegram":
+		fields = []string{"chatId", "botToken"}
+	case "webhook":
+		fields = []string{"url", "secret"}
+	}
+	config := make(map[string]any, len(fields))
+	for _, key := range fields {
+		if value, ok := raw[key]; ok {
+			config[key] = value
+		}
+	}
+	return config
+}
+
+func checkNotificationEndpoint(kind string, current, next, submitted map[string]any) error {
+	var key string
+	switch kind {
+	case "webhook":
+		if fmt.Sprint(next["url"]) == fmt.Sprint(current["url"]) {
+			return nil
+		}
+		key = "secret"
+	case "email":
+		if fmt.Sprint(next["host"]) == fmt.Sprint(current["host"]) && fmt.Sprint(next["port"]) == fmt.Sprint(current["port"]) {
+			return nil
+		}
+		key = "password"
+	default:
+		return nil
+	}
+	stored, ok := current[key].(string)
+	if !ok || stored == "" {
+		return nil
+	}
+	// 显式 null 表示清除可选密钥，空字符串和掩码均表示沿用。
+	if value, provided := submitted[key]; provided && value == nil {
+		return nil
+	}
+	value, ok := submitted[key].(string)
+	if !ok || strings.TrimSpace(value) == "" || codec.IsMaskedString(value) {
+		return apperror.BadRequest("NOTIFICATION_CREDENTIAL_REQUIRED", "变更接收地址时请重新输入或清除原有密钥", nil)
 	}
 	return nil
 }
 
 func (s *NotificationService) buildNotification(existing *model.Notification, input NotificationUpsertInput) (*model.Notification, error) {
-	configMap := input.Config
+	var previous []string
 	if existing != nil {
+		previous = decodeEventTypes(existing.EventTypes)
+		if input.EventTypes == nil {
+			input.EventTypes = previous
+		}
+	}
+	for _, value := range input.EventTypes {
+		event := strings.TrimSpace(value)
+		switch event {
+		case model.NotificationEventBackupSuccess, model.NotificationEventBackupFailed,
+			model.NotificationEventRestoreSuccess, model.NotificationEventRestoreFailed,
+			model.NotificationEventVerifyFailed, model.NotificationEventSLAViolation,
+			model.NotificationEventStorageUnhealthy, model.NotificationEventStorageCapacity,
+			model.NotificationEventReplicationFailed, model.NotificationEventAgentOutdated:
+		default:
+			// 降级后允许保留已有的新版事件，但不接受拼写错误的新订阅。
+			if !containsString(previous, event) {
+				return nil, apperror.BadRequest("NOTIFICATION_EVENT_INVALID", "订阅包含未知通知事件", nil)
+			}
+		}
+	}
+	events := encodeEventTypes(input.EventTypes)
+	if events != "" {
+		active := decodeEventTypes(events)
+		input.OnSuccess = containsString(active, model.NotificationEventBackupSuccess)
+		input.OnFailure = containsString(active, model.NotificationEventBackupFailed)
+	}
+	kind := strings.TrimSpace(input.Type)
+	configMap := channelConfig(kind, input.Config)
+	sensitive := s.registry.SensitiveFields(kind)
+	if existing != nil && existing.Type == kind {
 		currentConfig := map[string]any{}
 		if err := s.cipher.DecryptJSON(existing.ConfigCiphertext, &currentConfig); err != nil {
 			return nil, apperror.Internal("NOTIFICATION_DECRYPT_FAILED", "无法读取现有通知配置", err)
 		}
-		configMap = codec.MergeMaskedConfig(input.Config, currentConfig, s.registry.SensitiveFields(input.Type))
+		configMap = codec.MergeMaskedConfig(configMap, channelConfig(kind, currentConfig), sensitive)
+		// 修改接收密钥的地址时不能将原有凭据自动带到新地址。
+		if err := checkNotificationEndpoint(kind, currentConfig, configMap, input.Config); err != nil {
+			return nil, err
+		}
+	}
+	for _, field := range sensitive {
+		if configMap[field] == nil {
+			delete(configMap, field)
+			continue
+		}
+		if value, ok := configMap[field].(string); ok && codec.IsMaskedString(value) {
+			return nil, apperror.BadRequest("NOTIFICATION_INVALID", "请提供当前渠道的完整凭据", nil)
+		}
+	}
+	if err := s.registry.Validate(kind, configMap); err != nil {
+		return nil, apperror.BadRequest("NOTIFICATION_INVALID", "通知配置不合法", err)
 	}
 	ciphertext, err := s.cipher.EncryptJSON(configMap)
 	if err != nil {
@@ -341,12 +428,12 @@ func (s *NotificationService) buildNotification(existing *model.Notification, in
 	}
 	item := &model.Notification{
 		Name:             strings.TrimSpace(input.Name),
-		Type:             strings.TrimSpace(input.Type),
+		Type:             kind,
 		ConfigCiphertext: ciphertext,
 		Enabled:          input.Enabled,
 		OnSuccess:        input.OnSuccess,
 		OnFailure:        input.OnFailure,
-		EventTypes:       encodeEventTypes(input.EventTypes),
+		EventTypes:       events,
 	}
 	return item, nil
 }
@@ -388,11 +475,12 @@ func (s *NotificationService) toDetail(item *model.Notification) (*NotificationD
 		return nil, apperror.Internal("NOTIFICATION_DECRYPT_FAILED", "无法读取通知配置", err)
 	}
 	sensitiveFields := s.registry.SensitiveFields(item.Type)
-	return &NotificationDetail{NotificationSummary: toNotificationSummary(item), Config: codec.MaskConfig(configMap, sensitiveFields), MaskedFields: sensitiveFields}, nil
+	return &NotificationDetail{NotificationSummary: toNotificationSummary(item), Config: codec.MaskConfig(channelConfig(item.Type, configMap), sensitiveFields), MaskedFields: sensitiveFields}, nil
 }
 
 func toNotificationSummary(item *model.Notification) NotificationSummary {
 	return NotificationSummary{
+		LoginOTP:   item.LoginOTP,
 		ID:         item.ID,
 		Name:       item.Name,
 		Type:       item.Type,

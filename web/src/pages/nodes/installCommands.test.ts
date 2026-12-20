@@ -1,3 +1,5 @@
+/// <reference types="node" />
+import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import {
   buildAgentDownloadCommand,
@@ -55,5 +57,39 @@ describe('install command builders', () => {
     expect(cmd).toContain('base64 -D')
     expect(cmd).toContain('BACKUPX_AGENT_INSTALL_V1')
     expect(cmd).toContain("'IyEvYmluL3NoCg=='")
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('isolated shell command', () => {
+  function runFixture(response: string, exitCode: number) {
+    // 所有下载与执行都由本地函数代替，仅读写 mktemp 生成的文件。
+    const command = buildAgentInstallCommand('https://master.invalid/api/install/example')
+    return spawnSync('/bin/sh', ['-s'], {
+      input: `
+        umask 022
+        tmp=unchanged
+        curl() { printf '%s' "$RESPONSE" > "$tmp"; }
+        id() { echo 0; }
+        sh() { echo entered; return ${exitCode}; }
+        sudo() { exit 90; }
+        ${command}
+        status=$?
+        test "$tmp" = unchanged && test "$(umask)" -eq 22 || exit 91
+        exit "$status"
+      `,
+      env: { ...process.env, RESPONSE: response },
+      encoding: 'utf8',
+    })
+  }
+  it('keeps the parent shell intact and returns the original installer exit status', () => {
+    const result = runFixture('#!/bin/sh\n# Magic: BACKUPX_AGENT_INSTALL_V1\n', 27)
+    expect(result.status).toBe(27)
+    expect(result.stdout.trim()).toBe('entered')
+  })
+  it('does not print or execute an unexpected response containing a marker', () => {
+    const result = runFixture('<html>private-error BACKUPX_AGENT_INSTALL_V1</html>', 0)
+    expect(result.status).toBe(1)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).not.toContain('private-error')
   })
 })

@@ -23,6 +23,18 @@ BackupX aims to accept any place you'd want to drop a backup file.
 
 New local-disk targets enable **Relay remote backups through Master** by default. This makes the configured path belong to the Master, so a storage server mounted there can collect backups from many source Agents. Turn the switch off when the path intentionally belongs to each Agent. Existing targets retain their previous Agent-local behavior until explicitly changed.
 
+## Connect or update a target
+
+Test a new target or your edits before saving. Testing the saved connection updates its status. Testing a draft leaves the saved configuration and status untouched but may create a directory at the destination. When you change the server, account or bucket, review the highlighted fields and enter credentials again. Search advanced settings by name or help text, or show configured options only.
+
+For WebDAV and FTP, enter the actual password. FTPS uses explicit TLS on the configured FTP port. Keep secrets out of URLs. When the server returns a conflict, reopen the target and compare the latest settings before retrying.
+
+### Google Drive
+
+Register the public console origin followed by `/storage-targets/google-drive/callback` as the redirect URI for a web application. Use HTTPS in production. If you serve the frontend separately, set `Referrer-Policy: no-referrer` and `Cache-Control: no-store` on this route and exclude the query string from access logs.
+
+Choose **Continue to Google**, review the target name, then open Google in the new tab. Completing authorization saves the target. Keep the original tab open to update the list or add the new enabled target to an unfinished task. If tab synchronization is unavailable, refresh storage and select the target manually. To edit the draft instead, revoke the unused link. Closing the panel alone leaves the link valid until expiry.
+
 ## Storage capacity and backup quotas
 
 Physical storage usage is shown only when the backend returns total capacity and used bytes. S3-compatible storage, including MinIO, does not provide this through the standard S3 API or rclone About capability. Missing capacity is not treated as zero.
@@ -33,6 +45,18 @@ The monitoring token is encrypted and masked like other secrets, and remains on 
 
 See the [MinIO metrics reference](https://github.com/minio/minio/blob/master/docs/metrics/prometheus/list.md) and [monitoring authentication guide](https://github.com/minio/minio/blob/master/docs/metrics/prometheus/README.md).
 
+### How to read the totals
+
+The dashboard counts each successful backup once. Storage totals and the `backupx_storage_used_bytes` metric count it once on **each** destination holding a tracked copy. For example, a 2 GiB archive written to A and B and then replicated to C adds 2 GiB to the dashboard and 2 GiB to each target. Repeating that copy to C does not add another 2 GiB. The split under each target shows primary, other direct writes and replicas. The primary record link also includes failed and running jobs.
+
+- The soft quota uses the archive size after compression and encryption. CDC snapshots use the logical size of the files in each snapshot, even if chunks are reused. A value of zero disables the limit.
+- Local jobs check usage before uploading. If the usage query fails, the job logs a warning and still checks the size of the current write. Direct Agents use the remaining quota in the task specification. The Master checks relayed uploads on receipt and replicas again after downloading the source. Update Agents alongside the Master.
+- Quota checks do not reserve space. Concurrent writes can exceed the limit. A copy can consume provider space after the original backup record leaves retention. Check actual storage separately.
+
+### Before removing a destination
+
+Use the removal preview to find tasks, primary records, other direct writes, retained replicas and operations still using the target. Keep the configuration while those dependencies exist. Check any replication history left after removal of the original backup. Preserve the endpoint, credentials and recovery information for remote copies that must remain accessible. Removing a target leaves remote objects in place.
+
 ## Rclone backends
 
 Every [rclone backend](https://rclone.org/overview/) is exposed as a first-class storage type — SFTP, Azure Blob, Dropbox, OneDrive, Backblaze B2, Wasabi, pCloud, HDFS, and many more.
@@ -42,9 +66,12 @@ Every [rclone backend](https://rclone.org/overview/) is exposed as a first-class
 
 ## Multiple targets per task
 
-A backup task can fan out to multiple targets in parallel. All targets receive the same artifact; a per-target status is recorded:
+A regular backup uploads in parallel. The record is `success` once at least one destination succeeds, and `failed` when all fail. Open the record to check each destination and error. The successful primary is preferred, followed by the first successful alternative. A partially uploaded backup skips automatic retention cleanup for that run. Independent replication runs after a successful backup and has its own history.
 
-- Success: storage path + size
-- Failed: error message
+### Disable a destination
 
-If any target fails after retries, the record status is `failed` but successful targets are preserved (no rollback).
+Disabling a destination blocks new backup and replication writes. A task with other enabled destinations continues there. If none are enabled, the backup fails before reading the source. Fix disabled or missing destinations before saving or re-enabling a task. The task editor can unlink unavailable destinations from the draft. This action leaves older archives intact.
+
+Historical reads, restores and explicit deletion follow their normal permissions. Disabling a destination cannot revoke a connection already in use or credentials previously delivered to an Agent. Pause affected tasks and let transfers finish before changing storage.
+
+Review credentials when changing an endpoint, account, bucket or connection options. The server checks draft tests and saves before opening the new connection. Enter credentials again or explicitly clear optional secrets. Renaming a destination keeps its existing connection settings.

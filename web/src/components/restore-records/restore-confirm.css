@@ -1,0 +1,118 @@
+.bx-restore-review {
+  display: flex;
+  flex-direction: column;
+  max-height: min(68dvh, calc(100dvh - 196px), 700px);
+  gap: 14px;
+}
+.bx-restore-notice {
+  flex: none;
+  max-height: 33dvh;
+  overflow: auto;
+}
+.bx-restore-body {
+  display: grid;
+  grid-auto-rows: max-content;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  overflow-wrap: anywhere;
+  min-height: 0;
+  overflow: auto;
+  font-variant-numeric: tabular-nums;
+}
+.bx-restore-source,
+.bx-restore-target {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  background: var(--color-fill-1);
+  border-radius: 3px;
+}
+.bx-restore-summary {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(82px, 25%) minmax(0, 1fr);
+  gap: 8px 12px;
+}
+.bx-restore-summary dt {
+  color: var(--bx-muted);
+}
+.bx-restore-summary dd {
+  margin: 0;
+}
+.bx-restore-origin {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.bx-restore-origin > span {
+  min-width: 0;
+}
+.bx-restore-copies,
+.bx-restore-copy-label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.bx-restore-copies {
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--bx-line);
+  border-radius: 3px;
+}
+.bx-restore-copy-label {
+  display: inline-grid;
+  width: calc(100% - 26px);
+  padding-block: 6px;
+  vertical-align: top;
+  gap: 1px;
+}
+.bx-restore-copy-label[data-disabled] {
+  color: var(--bx-muted);
+}
+.bx-restore-copies > .bx-actions {
+  justify-content: space-between;
+}
+.bx-restore-copies .bx-muted {
+  font-size: 13px;
+}
+.bx-restore-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.bx-restore-selection {
+  margin: 0;
+  padding: 8px 12px 8px 28px;
+  max-height: 122px;
+  overflow: auto;
+  border: 1px solid var(--bx-line);
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.bx-restore-invalid {
+  color: rgb(var(--danger-6));
+}
+.bx-restore-target code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .bx-restore-review {
+    gap: 10px;
+    max-height: calc(100dvh - 196px);
+  }
+  .bx-restore-body {
+    gap: 10px;
+  }
+}
+
+.bx-restore-hana {
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}

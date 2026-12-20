@@ -1,3 +1,8 @@
+export function formatUtcTime(value?: string) {
+  if (!value || !Number.isFinite(Date.parse(value))) return '—'
+  return new Date(value).toISOString().slice(0, 19).replace('T', ' ')
+}
+
 export function formatDateTime(value?: string | Date | null) {
   if (!value) {
     return '-'
@@ -39,18 +44,24 @@ export function formatPercent(value?: number | null) {
   return `${(value * 100).toFixed(value >= 0.1 ? 0 : 1)}%`
 }
 
-export function formatDuration(seconds?: number | null) {
-  if (!seconds || seconds <= 0) {
-    return '0 秒'
-  }
-  if (seconds < 60) {
-    return `${seconds} 秒`
-  }
-  const hours = Math.floor(seconds / 3600)
-  const minutes = Math.floor((seconds % 3600) / 60)
-  const remainSeconds = seconds % 60
-  if (hours > 0) {
-    return `${hours} 小时 ${minutes} 分 ${remainSeconds} 秒`
-  }
-  return `${minutes} 分 ${remainSeconds} 秒`
+export function formatDuration(seconds?: number | null, language = 'zh-CN') {
+  const total = Math.max(0, Math.floor(seconds ?? 0))
+  const days = Math.floor(total / 86400)
+  const hours = Math.floor(total / 3600) % 24
+  const minutes = Math.floor(total / 60) % 60
+  const units = language.startsWith('en') ? ['d', 'h', 'm', 's'] : [' 天', ' 小时', ' 分', ' 秒']
+  const values = [days, hours, minutes, total % 60]
+  const start = days ? 0 : hours ? 1 : minutes ? 2 : 3
+  return values
+    .slice(start)
+    .map((value, index) => value + units[start + index])
+    .join(' ')
+}
+
+// 非零的失败率即使小于显示精度，也不能显示成全部成功。
+export function displayRate(rate?: number | null) {
+  if (rate == null) return '—'
+  if (rate > 0.999 && rate < 1) return '>99.9%'
+  if (rate > 0 && rate < 0.001) return '<0.1%'
+  return (rate * 100).toFixed(1) + '%'
 }

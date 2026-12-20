@@ -25,8 +25,10 @@ type RestoreRecordListOptions struct {
 type RestoreRecordRepository interface {
 	Create(ctx context.Context, item *model.RestoreRecord) error
 	Update(ctx context.Context, item *model.RestoreRecord) error
+	UpdateRunning(ctx context.Context, item *model.RestoreRecord, logAppend string) (bool, error)
 	Delete(ctx context.Context, id uint) error
 	FindByID(ctx context.Context, id uint) (*model.RestoreRecord, error)
+	CountByStatus(ctx context.Context, options RestoreRecordListOptions) (map[string]int64, error)
 	List(ctx context.Context, options RestoreRecordListOptions) ([]model.RestoreRecord, error)
 	Count(ctx context.Context) (int64, error)
 }
@@ -44,7 +46,28 @@ func (r *GormRestoreRecordRepository) Create(ctx context.Context, item *model.Re
 }
 
 func (r *GormRestoreRecordRepository) Update(ctx context.Context, item *model.RestoreRecord) error {
-	return r.db.WithContext(ctx).Save(item).Error
+	return updateOperationResult(r.db.WithContext(ctx), item.ID, item, "LogContent")
+}
+
+// UpdateRunning 仅更新执行字段。超时和节点回报竞争时只允许首个终态落库，
+// 增量日志在同一条 SQL 中追加到最新文本，不用读出的旧值覆盖并发写入。
+func (r *GormRestoreRecordRepository) UpdateRunning(ctx context.Context, item *model.RestoreRecord, logAppend string) (bool, error) {
+	fields := map[string]any{
+		"status":           item.Status,
+		"completed_at":     item.CompletedAt,
+		"duration_seconds": item.DurationSeconds,
+		"error_message":    item.ErrorMessage,
+	}
+	if logAppend != "" {
+		fields["log_content"] = gorm.Expr(`CASE
+			WHEN COALESCE(log_content, '') = '' THEN ?
+			WHEN substr(log_content,-1) = char(10) THEN log_content || ?
+			ELSE log_content || char(10) || ?
+		END`, logAppend, logAppend, logAppend)
+	}
+	result := r.db.WithContext(ctx).Model(&model.RestoreRecord{}).
+		Where("id = ? AND status = ?", item.ID, model.RestoreRecordStatusRunning).Updates(fields)
+	return result.RowsAffected > 0, result.Error
 }
 
 func (r *GormRestoreRecordRepository) Delete(ctx context.Context, id uint) error {
@@ -65,30 +88,24 @@ func (r *GormRestoreRecordRepository) FindByID(ctx context.Context, id uint) (*m
 	return &item, nil
 }
 
-func (r *GormRestoreRecordRepository) List(ctx context.Context, options RestoreRecordListOptions) ([]model.RestoreRecord, error) {
-	query := r.db.WithContext(ctx).
-		Model(&model.RestoreRecord{}).
-		Preload("Task").
-		Preload("BackupRecord").
-		Order("started_at desc")
-	if options.TaskID != nil {
-		query = query.Where("task_id = ?", *options.TaskID)
-	}
-	if options.BackupRecordID != nil {
-		query = query.Where("backup_record_id = ?", *options.BackupRecordID)
-	}
+func (r *GormRestoreRecordRepository) filteredRecords(ctx context.Context, options RestoreRecordListOptions) *gorm.DB {
+	query := r.db.WithContext(ctx).Model(&model.RestoreRecord{})
 	if options.NodeID != nil {
 		query = query.Where("node_id = ?", *options.NodeID)
 	}
-	if options.Status != "" {
-		query = query.Where("status = ?", options.Status)
-	}
-	if options.DateFrom != nil {
-		query = query.Where("started_at >= ?", options.DateFrom.UTC())
-	}
-	if options.DateTo != nil {
-		query = query.Where("started_at <= ?", options.DateTo.UTC())
-	}
+	return filterOperationRecords(query, options.TaskID, options.BackupRecordID, options.Status, options.DateFrom, options.DateTo)
+}
+
+func (r *GormRestoreRecordRepository) CountByStatus(ctx context.Context, options RestoreRecordListOptions) (map[string]int64, error) {
+	return countRecordStatuses(r.filteredRecords(ctx, options))
+}
+
+func (r *GormRestoreRecordRepository) List(ctx context.Context, options RestoreRecordListOptions) ([]model.RestoreRecord, error) {
+	query := r.filteredRecords(ctx, options).
+		Omit("LogContent").
+		Preload("Task", selectRecordName).
+		Preload("BackupRecord", selectBackupFile).
+		Order("started_at desc, id desc")
 	if options.Limit > 0 {
 		query = query.Limit(options.Limit)
 	}

@@ -2,6 +2,7 @@ package rclone
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -29,7 +30,11 @@ func quoteParam(s string) string {
 func newFs(ctx context.Context, providerType storage.ProviderType, remote string) (*Provider, error) {
 	rfs, err := fs.NewFs(ctx, remote)
 	if err != nil {
-		return nil, fmt.Errorf("create rclone fs for %s: %w", providerType, err)
+		// 指向文件而不是目录时，rclone 可能同时返回父目录的客户端和错误。
+		if rfs != nil {
+			err = errors.Join(err, storage.CloseProvider(ctx, newProvider(providerType, rfs)))
+		}
+		return nil, fmt.Errorf("create rclone fs for %s: %w", providerType, storage.RedactError(err))
 	}
 	return newProvider(providerType, rfs), nil
 }
@@ -209,10 +214,21 @@ func (FTPFactory) New(ctx context.Context, rawConfig map[string]any) (storage.St
 	if err != nil {
 		return nil, err
 	}
+	remote, err := ftpRemote(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return newFs(ctx, storage.ProviderTypeFTP, remote)
+}
+
+func ftpRemote(cfg storage.FTPConfig) (string, error) {
 	if strings.TrimSpace(cfg.Host) == "" {
-		return nil, fmt.Errorf("FTP host is required")
+		return "", fmt.Errorf("FTP host is required")
 	}
 	port := cfg.Port
+	if port < 0 || port > 65535 {
+		return "", fmt.Errorf("invalid FTP port")
+	}
 	if port == 0 {
 		port = 21
 	}
@@ -224,14 +240,15 @@ func (FTPFactory) New(ctx context.Context, rawConfig map[string]any) (storage.St
 	b.WriteString(fmt.Sprintf(":ftp,host=%s,port=%d,user=%s,pass=%s",
 		quoteParam(cfg.Host), port, quoteParam(username), quoteParam(cfg.Password)))
 	if cfg.UseTLS {
-		b.WriteString(",tls=true,explicit_tls=true")
+		// 显式 FTPS 在常规 FTP 端口协商 TLS，不能同时开启隐式 FTPS。
+		b.WriteString(",explicit_tls=true")
 	}
 	b.WriteString(":")
 	basePath := strings.TrimSpace(cfg.BasePath)
 	if basePath != "" {
 		b.WriteString(basePath)
 	}
-	return newFs(ctx, storage.ProviderTypeFTP, b.String())
+	return b.String(), nil
 }
 
 // ---------------------------------------------------------------------------
@@ -432,6 +449,7 @@ func ListBackends() []BackendInfo {
 				Label:      opt.Help,
 				Required:   opt.Required,
 				IsPassword: opt.IsPassword,
+				Sensitive:  opt.IsPassword || opt.Sensitive,
 			})
 		}
 		backends = append(backends, info)
@@ -452,6 +470,7 @@ type BackendOption struct {
 	Label      string `json:"label"`
 	Required   bool   `json:"required"`
 	IsPassword bool   `json:"isPassword"`
+	Sensitive  bool   `json:"sensitive,omitempty"`
 }
 
 // ---------------------------------------------------------------------------
@@ -471,7 +490,7 @@ func NewBackendFactory(backendType string) GenericBackendFactory {
 	for _, ri := range fs.Registry {
 		if ri.Name == backendType {
 			for _, opt := range ri.Options {
-				if opt.IsPassword {
+				if opt.IsPassword || opt.Sensitive {
 					sensitive = append(sensitive, opt.Name)
 				}
 			}

@@ -7,8 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,12 +26,13 @@ import (
 // RestoreService 管理恢复记录生命周期并在集群中路由执行。
 //
 // 执行模型：
-//   - task.NodeID == 0 或本机节点：Master 本地异步执行（runner.Restore），日志通过 LogHub 推到前端
-//   - task.NodeID 指向远程节点：入队 AgentCommand("restore_record")，Agent 拉取 spec 后本地执行
+//   - record.NodeID == 0 或本机节点：Master 本地异步执行（runner.Restore），日志通过 LogHub 推到前端
+//   - record.NodeID 指向远程节点：入队 AgentCommand("restore_record")，Agent 拉取 spec 后本地执行
 //     并通过 HTTP 回传日志/状态，Master 再广播到 LogHub
 type RestoreService struct {
 	restores        repository.RestoreRecordRepository
 	records         repository.BackupRecordRepository
+	copies          restoreCopyReader
 	tasks           repository.BackupTaskRepository
 	targets         repository.StorageTargetRepository
 	nodeRepo        repository.NodeRepository
@@ -63,6 +65,7 @@ func (s *RestoreService) SetBackgroundRunner(runner BackgroundRunner) {
 func NewRestoreService(
 	restores repository.RestoreRecordRepository,
 	records repository.BackupRecordRepository,
+	copies restoreCopyReader,
 	tasks repository.BackupTaskRepository,
 	targets repository.StorageTargetRepository,
 	nodeRepo repository.NodeRepository,
@@ -83,6 +86,7 @@ func NewRestoreService(
 	return &RestoreService{
 		restores:        restores,
 		records:         records,
+		copies:          copies,
 		tasks:           tasks,
 		targets:         targets,
 		nodeRepo:        nodeRepo,
@@ -105,25 +109,29 @@ func (s *RestoreService) SetEventDispatcher(dispatcher EventDispatcher) {
 
 // RestoreRecordSummary 列表项。
 type RestoreRecordSummary struct {
-	RestoreTime     *time.Time `json:"restoreTime,omitempty"`
-	ID              uint       `json:"id"`
-	BackupRecordID  uint       `json:"backupRecordId"`
-	TaskID          uint       `json:"taskId"`
-	TaskName        string     `json:"taskName"`
-	NodeID          uint       `json:"nodeId"`
-	NodeName        string     `json:"nodeName,omitempty"`
-	Status          string     `json:"status"`
-	ErrorMessage    string     `json:"errorMessage"`
-	DurationSeconds int        `json:"durationSeconds"`
-	StartedAt       time.Time  `json:"startedAt"`
-	CompletedAt     *time.Time `json:"completedAt,omitempty"`
-	TriggeredBy     string     `json:"triggeredBy"`
-	BackupFileName  string     `json:"backupFileName,omitempty"`
+	HANAClearLogConfirmed bool       `json:"hanaClearLogConfirmed,omitempty"`
+	SourceTargetID        uint       `json:"sourceTargetId,omitempty"`
+	SourceTargetName      string     `json:"sourceTargetName,omitempty"`
+	RestoreTime           *time.Time `json:"restoreTime,omitempty"`
+	ID                    uint       `json:"id"`
+	BackupRecordID        uint       `json:"backupRecordId"`
+	TaskID                uint       `json:"taskId"`
+	TaskName              string     `json:"taskName"`
+	NodeID                uint       `json:"nodeId"`
+	NodeName              string     `json:"nodeName,omitempty"`
+	Status                string     `json:"status"`
+	ErrorMessage          string     `json:"errorMessage"`
+	DurationSeconds       int        `json:"durationSeconds"`
+	StartedAt             time.Time  `json:"startedAt"`
+	CompletedAt           *time.Time `json:"completedAt,omitempty"`
+	TriggeredBy           string     `json:"triggeredBy"`
+	BackupFileName        string     `json:"backupFileName,omitempty"`
 }
 
 // RestoreRecordDetail 详情（含日志）。
 type RestoreRecordDetail struct {
 	RestoreRecordSummary
+	TargetPath string            `json:"targetPath,omitempty"`
 	LogContent string            `json:"logContent"`
 	LogEvents  []backup.LogEvent `json:"logEvents,omitempty"`
 }
@@ -135,10 +143,46 @@ func (s *RestoreService) Start(ctx context.Context, backupRecordID uint, trigger
 	return s.StartSelective(ctx, backupRecordID, nil, "", triggeredBy)
 }
 
-// StartSelective 启动恢复。两个可选项均仅适用于本机文件备份：
-//   - selectedPaths 非空时仅恢复选中的文件/目录（及其子项），用于按需（选择性）恢复；
-//   - targetPath 非空时把归档恢复到该绝对目录而非原始源路径父目录（迁移/测试/并排恢复）。
+// StartSelective 启动恢复。selectedPaths 只支持本机文件归档。
+// targetPath 为本机文件恢复目录或 SQLite 并排恢复的新文件绝对路径。
 func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint, selectedPaths []string, targetPath string, triggeredBy string, restoreTimes ...string) (*RestoreRecordDetail, error) {
+	options := RestoreOptions{SelectedPaths: selectedPaths, TargetPath: targetPath}
+	if len(restoreTimes) > 0 {
+		options.RestoreTime = restoreTimes[0]
+	}
+	return s.StartWithOptions(ctx, backupRecordID, triggeredBy, options)
+}
+
+type RestoreOptions struct {
+	ConfirmHANAClearLog   bool
+	ExpectedTaskUpdatedAt *time.Time
+	SourceTargetID        uint
+	SelectedPaths         []string
+	TargetPath            string
+	RestoreTime           string
+}
+
+func checkHANARecovery(task *model.BackupTask, confirmed, reviewed bool) error {
+	if task.Type != model.BackupTaskTypeSAPHANA {
+		if confirmed {
+			return apperror.BadRequest("RESTORE_HANA_UNEXPECTED", "该任务不适用 SAP HANA 恢复确认", nil)
+		}
+		return nil
+	}
+	options, err := backup.ValidateSAPHANAOptions(backup.DatabaseSpec{ExtraConfig: task.ExtraConfig})
+	if err == nil {
+		err = options.ValidateRestore(task.DBName)
+	}
+	if err != nil {
+		return apperror.BadRequest("RESTORE_HANA_CONFIGURATION", err.Error(), err)
+	}
+	if !confirmed || !reviewed {
+		return apperror.BadRequest("RESTORE_HANA_CONFIRMATION", "请核对任务版本，确认租户已离线并接受清空日志区后再恢复", nil)
+	}
+	return nil
+}
+
+func (s *RestoreService) restoreRecord(ctx context.Context, backupRecordID uint) (*model.BackupRecord, error) {
 	record, err := s.records.FindByID(ctx, backupRecordID)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_RECORD_GET_FAILED", "无法获取备份记录", err)
@@ -149,6 +193,38 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 	if record.Status != model.BackupRecordStatusSuccess {
 		return nil, apperror.BadRequest("RESTORE_SOURCE_INVALID", "只能恢复状态为成功的备份记录", nil)
 	}
+	return record, nil
+}
+
+// 数据库密码取自当前任务。原备份节点必须仍在其执行范围内，否则不能用新凭据恢复。
+func (s *RestoreService) checkDatabaseRestoreNode(ctx context.Context, task *model.BackupTask, originalID uint, node *model.Node) error {
+	if (task.Type == model.BackupTaskTypeFile || task.Type == model.BackupTaskTypeSQLite) && task.DBPasswordCiphertext == "" {
+		return nil
+	}
+	if node == nil && s.nodeRepo != nil && (originalID != 0 || task.NodeID != 0 || strings.TrimSpace(task.NodePoolTag) != "") {
+		local, err := s.nodeRepo.FindLocal(ctx)
+		if err != nil {
+			return apperror.Internal("RESTORE_NODE_LOOKUP_FAILED", "无法核对数据库恢复节点", err)
+		}
+		node = local
+	}
+	if (originalID != 0 && (node == nil || node.ID != originalID)) || !taskAllowsExecutionNode(task, node) {
+		return apperror.Conflict("RESTORE_DATABASE_NODE_CHANGED", "原备份节点已不在当前数据库任务的执行范围内，请核对节点及连接信息", nil)
+	}
+	return nil
+}
+
+func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID uint, triggeredBy string, options RestoreOptions) (*RestoreRecordDetail, error) {
+	selectedPaths, targetPath := slices.Clone(options.SelectedPaths), options.TargetPath
+	release, err := acquireBackupUse(s.records, backupRecordID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	record, err := s.restoreRecord(ctx, backupRecordID)
+	if err != nil {
+		return nil, err
+	}
 	task, err := s.tasks.FindByID(ctx, record.TaskID)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_TASK_GET_FAILED", "无法获取关联备份任务", err)
@@ -156,35 +232,59 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 	if task == nil {
 		return nil, apperror.New(404, "BACKUP_TASK_NOT_FOUND", "关联的备份任务不存在", fmt.Errorf("backup task %d not found", record.TaskID))
 	}
+	if reviewed := options.ExpectedTaskUpdatedAt; reviewed != nil && !task.UpdatedAt.Equal(*reviewed) {
+		return nil, apperror.Conflict("RESTORE_TASK_CHANGED", "任务配置已变更，请关闭恢复窗口并重新核对目标", nil)
+	}
+	if err := checkRestoreSource(record, task, strings.TrimSpace(targetPath) != ""); err != nil {
+		return nil, err
+	}
+	if err := validateDatabaseScope(task.Type, task.DBName); err != nil {
+		return nil, err
+	}
+	if err := checkHANARecovery(task, options.ConfirmHANAClearLog, options.ExpectedTaskUpdatedAt != nil); err != nil {
+		return nil, err
+	}
+	// 0 也有明确含义（Master）。任务迁移或改用节点池后，历史备份仍归原执行节点。
+	restoreNodeID := record.NodeID
+	remoteNode, err := resolveRemoteExecutionNode(ctx, s.nodeRepo, restoreNodeID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkDatabaseRestoreNode(ctx, task, restoreNodeID, remoteNode); err != nil {
+		return nil, err
+	}
 	if len(selectedPaths) > 0 {
 		if task.Type != model.BackupTaskTypeFile {
 			return nil, apperror.BadRequest("RESTORE_SELECTIVE_UNSUPPORTED", "按需（选择性）恢复仅支持文件类型备份", nil)
 		}
-		if s.resolveRemoteNode(ctx, s.resolveRestoreNodeID(record, task)) != nil {
+		if remoteNode != nil {
 			return nil, apperror.BadRequest("RESTORE_SELECTIVE_REMOTE_UNSUPPORTED", "按需恢复当前仅支持本机 Master 执行", nil)
 		}
 	}
 
 	startedAt := s.now()
-	restoreNodeID := s.resolveRestoreNodeID(record, task)
 
-	// 恢复到指定目录：仅文件类型 + 本机执行支持；需为绝对路径。
 	targetPath = strings.TrimSpace(targetPath)
 	if targetPath != "" {
-		if task.Type != model.BackupTaskTypeFile {
-			return nil, apperror.BadRequest("RESTORE_TARGET_UNSUPPORTED", "仅文件类型备份支持恢复到指定目录", nil)
+		if task.Type != model.BackupTaskTypeFile && task.Type != model.BackupTaskTypeSQLite {
+			return nil, apperror.BadRequest("RESTORE_TARGET_UNSUPPORTED", "仅文件或 SQLite 备份支持恢复到指定位置", nil)
 		}
-		if !filepath.IsAbs(targetPath) {
-			return nil, apperror.BadRequest("RESTORE_TARGET_INVALID", "恢复目录必须是绝对路径", nil)
+		if err := backup.ValidateRestoreDirectory(targetPath); err != nil {
+			return nil, apperror.BadRequest("RESTORE_TARGET_INVALID", "恢复目标必须是无上级目录跳转的绝对路径", err)
 		}
-		if s.isRemoteNode(ctx, restoreNodeID) {
-			return nil, apperror.BadRequest("RESTORE_TARGET_REMOTE_UNSUPPORTED", "远程节点恢复暂不支持指定目录，请在该节点本地操作", nil)
+		if remoteNode != nil {
+			return nil, apperror.BadRequest("RESTORE_TARGET_REMOTE_UNSUPPORTED", "远程节点暂不支持指定恢复位置", nil)
+		}
+		if task.Type == model.BackupTaskTypeSQLite {
+			if err := backup.ValidateNewSQLitePath(task.DBPath, targetPath); err != nil {
+				return nil, apperror.BadRequest("RESTORE_TARGET_INVALID", "请使用未被占用的 SQLite 新文件绝对路径", err)
+			}
 		}
 	}
 
 	var restoreTime *time.Time
-	if len(restoreTimes) > 0 && strings.TrimSpace(restoreTimes[0]) != "" {
-		parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(restoreTimes[0]))
+	if strings.TrimSpace(options.RestoreTime) != "" {
+		parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(options.RestoreTime))
 		if err != nil {
 			return nil, apperror.BadRequest("MYSQL_PITR_TIME_INVALID", "恢复时间须为带时区的 RFC3339 格式", err)
 		}
@@ -202,25 +302,45 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 		parsed = parsed.UTC()
 		restoreTime = &parsed
 	}
-	if _, err := s.buildRestoreChain(ctx, record); err != nil {
+	chain, err := s.buildRestoreChain(ctx, record)
+	if err != nil {
 		return nil, apperror.BadRequest("RESTORE_CHAIN_INVALID", err.Error(), err)
 	}
+	if len(selectedPaths) > 0 {
+		if err := validateRestoreSelection(chain, selectedPaths); err != nil {
+			return nil, err
+		}
+	}
+	var source RestoreSource
+	if options.SourceTargetID != 0 {
+		if remoteNode != nil || (record.NodeID != 0 && s.nodeRepo == nil) || record.BackupKind == model.BackupKindRepository {
+			return nil, apperror.BadRequest("RESTORE_COPY_UNSUPPORTED", "仅本机执行的独立归档支持指定副本恢复", nil)
+		}
+		source, err = s.selectSource(ctx, chain, options.SourceTargetID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	restore := &model.RestoreRecord{
-		BackupRecordID: backupRecordID,
-		RestoreTime:    restoreTime,
-		TaskID:         record.TaskID,
-		NodeID:         restoreNodeID,
-		TargetPath:     targetPath,
-		Status:         model.RestoreRecordStatusRunning,
-		StartedAt:      startedAt,
-		TriggeredBy:    strings.TrimSpace(triggeredBy),
+		HANAClearLogConfirmed: options.ConfirmHANAClearLog,
+		TaskUpdatedAt:         &task.UpdatedAt,
+		SourceTargetID:        source.TargetID,
+		SourceTargetName:      source.Name,
+		BackupRecordID:        backupRecordID,
+		RestoreTime:           restoreTime,
+		TaskID:                record.TaskID,
+		NodeID:                restoreNodeID,
+		TargetPath:            targetPath,
+		Status:                model.RestoreRecordStatusRunning,
+		StartedAt:             startedAt,
+		TriggeredBy:           strings.TrimSpace(triggeredBy),
 	}
 	if err := s.restores.Create(ctx, restore); err != nil {
 		return nil, apperror.Internal("RESTORE_RECORD_CREATE_FAILED", "无法创建恢复记录", err)
 	}
 
 	// 远程节点路由
-	if remoteNode := s.resolveRemoteNode(ctx, restoreNodeID); remoteNode != nil {
+	if remoteNode != nil {
 		if s.dispatcher == nil {
 			message := "Agent 下发通道未就绪"
 			if finalizeErr := s.finalize(ctx, restore.ID, model.RestoreRecordStatusFailed, message); finalizeErr != nil {
@@ -253,7 +373,7 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 
 	// 本地节点：异步执行
 	run := func(runCtx context.Context) {
-		s.executeLocally(runCtx, restore.ID, task, record, selectedPaths, targetPath, restoreTime)
+		s.executeLocally(runCtx, *restore, task, chain, selectedPaths)
 	}
 	if !s.async(run) {
 		message := "服务正在关闭，恢复任务未启动"
@@ -265,42 +385,59 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 	return s.getDetail(ctx, restore.ID)
 }
 
-func (s *RestoreService) resolveRestoreNodeID(record *model.BackupRecord, task *model.BackupTask) uint {
-	if record != nil && record.NodeID != 0 {
-		return record.NodeID
+// 只在有精确清单时校验成员关系。旧差异记录的基线无法列出备份后新增的路径。
+func validateRestoreSelection(chain []model.BackupRecord, selected []string) error {
+	pending := make(map[string]struct{}, len(selected))
+	for _, name := range selected {
+		if name == "." || !fs.ValidPath(name) || strings.ContainsRune(name, 0) {
+			return apperror.BadRequest("RESTORE_PATH_INVALID", "请选择清单中的归档相对路径", nil)
+		}
+		pending[name] = struct{}{}
 	}
-	if task != nil {
-		return task.NodeID
+	if strings.TrimSpace(chain[0].Manifest) == "" || (len(chain) > 1 && strings.TrimSpace(chain[1].Manifest) == "") {
+		return nil
 	}
-	return 0
-}
-
-// isRemoteNode 判断 NodeID 是否指向有效的远程节点。
-func (s *RestoreService) isRemoteNode(ctx context.Context, nodeID uint) bool {
-	return s.resolveRemoteNode(ctx, nodeID) != nil
-}
-
-// resolveRemoteNode 返回远程节点指针（含 Status），用于离线判定。
-func (s *RestoreService) resolveRemoteNode(ctx context.Context, nodeID uint) *model.Node {
-	return resolveRemoteExecutionNode(ctx, s.nodeRepo, s.dispatcher != nil, nodeID)
+	manifest, _, err := contentManifest(chain)
+	if err != nil {
+		return err
+	}
+	for _, entry := range manifest.Entries {
+		// 文件源根目录可能没有独立条目，也允许选择清单中的父目录。
+		for name := entry.Path; name != ""; {
+			delete(pending, name)
+			idx := strings.LastIndexByte(name, '/')
+			if idx < 0 {
+				break
+			}
+			name = name[:idx]
+		}
+		if len(pending) == 0 {
+			return nil
+		}
+	}
+	return apperror.BadRequest("RESTORE_PATH_NOT_FOUND", "部分路径不在本次备份中，请刷新清单后重试", nil)
 }
 
 // executeLocally 在 Master 本地执行恢复。
-func (s *RestoreService) executeLocally(ctx context.Context, restoreID uint, task *model.BackupTask, backupRecord *model.BackupRecord, selectedPaths []string, targetPath string, restoreTimes ...*time.Time) {
+func (s *RestoreService) executeLocally(ctx context.Context, restore model.RestoreRecord, task *model.BackupTask, chain []model.BackupRecord, selectedPaths []string) {
+	restoreID, targetPath := restore.ID, restore.TargetPath
+	backupRecord := &chain[len(chain)-1]
 	logger := backup.NewExecutionLogger(restoreID, s.logHub)
 	status := model.RestoreRecordStatusFailed
 	errMessage := ""
 
 	defer func() {
-		persistCtx, cancel := finalizationContext(ctx)
-		defer cancel()
-		finalizeErr := s.finalizeWithLog(persistCtx, restoreID, status, errMessage, logger.String())
-		if finalizeErr != nil {
-			logger.Errorf("写回恢复记录失败：%v", finalizeErr)
+		if err := s.finalizeWithLog(ctx, restoreID, status, errMessage, logger.String()); err != nil {
+			status = model.RestoreRecordStatusFailed
+			errMessage = "无法确认恢复记录已保存。目标内容可能已经改变，请核对后再决定是否重试"
+			logger.Errorf("%s", errMessage)
+			s.metrics.ObserveRestore(status)
 		}
-		s.logHub.Complete(restoreID, status)
-		if dispatchErr := s.dispatchRestoreEvent(persistCtx, restoreID, status, errMessage, task); dispatchErr != nil {
-			logger.Warnf("派发恢复结果事件失败：%v", dispatchErr)
+		defer s.logHub.Complete(restoreID, status)
+		notifyCtx, cancel := finalizationContext(ctx)
+		defer cancel()
+		if dispatchErr := s.dispatchRestoreEvent(notifyCtx, restoreID, status, errMessage, task); dispatchErr != nil {
+			logger.Warnf("派发恢复结果事件失败，请检查通知渠道")
 		}
 	}()
 
@@ -312,6 +449,33 @@ func (s *RestoreService) executeLocally(ctx context.Context, restoreID uint, tas
 	defer func() { <-s.semaphore }()
 
 	logger.Infof("开始在本地执行恢复（备份记录 #%d）", backupRecord.ID)
+	if restore.TaskUpdatedAt != nil {
+		// 排队后必须重新核对用户确认的任务版本，不能按旧地址写入，也不能自动改投新地址。
+		current, err := s.tasks.FindByID(ctx, restore.TaskID)
+		if err != nil {
+			errMessage = "执行前无法核对任务配置，已停止恢复"
+			logger.Errorf("%s：%v", errMessage, err)
+			return
+		}
+		if current == nil || !current.UpdatedAt.Equal(*restore.TaskUpdatedAt) {
+			errMessage = "恢复排队后任务配置已变更，请重新核对恢复目标"
+			logger.Errorf("%s", errMessage)
+			return
+		}
+	}
+	if restore.SourceTargetID != 0 {
+		// 等待并发槽期间，目标可能被停用，或同一对象开始了新一轮复制。
+		if _, err := s.selectSource(ctx, chain, restore.SourceTargetID); err != nil {
+			errMessage = "执行前无法确认指定副本仍可用，已停止恢复，请检查存储状态和副本记录"
+			logger.Errorf("%s（存储 #%d）", errMessage, restore.SourceTargetID)
+			return
+		}
+		logger.Infof("所有归档均从指定副本读取（存储 #%d）", restore.SourceTargetID)
+		for i := range chain {
+			// 保留原记录编号、对象路径和校验值。下载出错时禁止静默改用其他存储。
+			chain[i].StorageTargetID = restore.SourceTargetID
+		}
+	}
 
 	spec, specErr := s.buildTaskSpec(task, backupRecord.StartedAt)
 	if specErr != nil {
@@ -323,11 +487,9 @@ func (s *RestoreService) executeLocally(ctx context.Context, restoreID uint, tas
 		spec.SelectedPaths = selectedPaths
 		logger.Infof("按需恢复：仅恢复选中的 %d 个路径", len(selectedPaths))
 	}
-	// 恢复到指定目录（已在 StartSelective 校验为文件类型+绝对路径+本机）；
-	// 应用于恢复链中的每个归档（全量铺底与差异覆盖均落到该目录）。
 	if targetPath != "" {
 		spec.RestoreTargetPath = targetPath
-		logger.Infof("恢复到指定目录：%s", targetPath)
+		logger.Infof("恢复到指定位置：%s", targetPath)
 	}
 	runner, runnerErr := s.runnerRegistry.Runner(spec.Type)
 	if runnerErr != nil {
@@ -349,94 +511,93 @@ func (s *RestoreService) executeLocally(ctx context.Context, restoreID uint, tas
 	}
 	defer os.RemoveAll(tempDir)
 
-	if len(restoreTimes) > 0 && restoreTimes[0] != nil {
-		spec.RestoreTime = *restoreTimes[0]
+	if restore.RestoreTime != nil {
+		spec.RestoreTime = *restore.RestoreTime
 	}
-	// 恢复链：全量 → [自身]；差异 → [基线全量, 自身]，按序应用（全量铺底，差异覆盖并删除）。
-	chain, chainErr := s.buildRestoreChain(ctx, backupRecord)
-	if chainErr != nil {
-		errMessage = chainErr.Error()
-		logger.Errorf("%v", chainErr)
-		return
-	}
-	if mysqlRunner, ok := runner.(*backup.MySQLRunner); ok {
-		paths := make([]string, 0, len(chain))
-		for i := range chain {
-			artifact, err := s.downloadRestoreArtifact(ctx, &chain[i], tempDir, logger)
-			if err == nil {
-				artifact, err = mysqlRunner.PrepareRestore(ctx, spec, artifact, logger)
-			}
-			if err != nil {
-				errMessage = err.Error()
-				logger.Errorf("MySQL 恢复预检失败：%v", err)
-				return
-			}
-			paths = append(paths, artifact)
-		}
-		for _, artifact := range paths {
-			if err := runner.Restore(ctx, spec, artifact, logger); err != nil {
-				errMessage = err.Error()
-				logger.Errorf("MySQL 恢复失败：%v", err)
-				return
-			}
-		}
-		status = model.RestoreRecordStatusSuccess
-		logger.Infof("MySQL 恢复执行成功")
-		return
-	}
+	// 使用创建恢复记录前已经验证的归档链，避免入队和执行读取两份不同的清单。
 	logger.Infof("开始执行 %s 恢复（恢复链含 %d 个备份）", spec.Type, len(chain))
-	for idx := range chain {
-		rec := chain[idx]
-		if len(chain) > 1 {
-			logger.Infof("恢复链 [%d/%d]：应用备份记录 #%d（%s）", idx+1, len(chain), rec.ID, backupKindLabel(rec.BackupKind))
-		}
-		if err := s.restoreArtifact(ctx, &rec, spec, runner, tempDir, logger); err != nil {
-			errMessage = err.Error()
-			logger.Errorf("恢复执行失败：%v", err)
-			return
-		}
+	if err := s.restoreChain(ctx, chain, spec, runner, tempDir, logger); err != nil {
+		errMessage = err.Error()
+		logger.Errorf("恢复执行失败：%v", err)
+		return
 	}
 	status = model.RestoreRecordStatusSuccess
-	logger.Infof("恢复执行成功")
+	logger.Infof("恢复操作已执行，正在保存结果")
 }
 
-// restoreArtifact 下载、完整性校验、解密解压并通过 runner 应用单个备份记录的归档。
-// 每个记录使用独立子目录，避免恢复链中基线/差异的同名归档相互覆盖。
-func (s *RestoreService) restoreArtifact(ctx context.Context, record *model.BackupRecord, spec backup.TaskSpec, runner backup.BackupRunner, parentTempDir string, logger *backup.ExecutionLogger) error {
-	if record.BackupKind == model.BackupKindRepository {
+// 所有归档先完成下载、校验、解密和解压，避免差异文件损坏时已经用基线覆盖当前数据。
+func (s *RestoreService) restoreChain(ctx context.Context, chain []model.BackupRecord, spec backup.TaskSpec, runner backup.BackupRunner, tempDir string, logger *backup.ExecutionLogger) error {
+	if record := chain[0]; record.BackupKind == model.BackupKindRepository {
 		provider, err := s.resolveProvider(ctx, record.StorageTargetID)
 		if err != nil {
 			return err
 		}
+		defer closeExecutionStorage(ctx, provider, logger)
 		logger.Infof("读取 CDC 仓库快照：%s", record.StoragePath)
 		return backup.NewRepositoryStore(s.cipher.Key()).Restore(ctx, provider, record.StoragePath, record.Checksum, spec, logger)
 	}
-	preparedPath, err := s.downloadRestoreArtifact(ctx, record, parentTempDir, logger)
-	if err != nil {
-		return err
+	paths := make([]string, len(chain))
+	for i := range chain {
+		artifact, err := s.downloadRestoreArtifact(ctx, &chain[i], tempDir, logger)
+		if mysqlRunner, ok := runner.(*backup.MySQLRunner); ok && err == nil {
+			artifact, err = mysqlRunner.PrepareRestore(ctx, spec, artifact, logger)
+		}
+		if err != nil {
+			return fmt.Errorf("备份 #%d 恢复预检失败：%w", chain[i].ID, err)
+		}
+		paths[i] = artifact
 	}
-	return runner.Restore(ctx, spec, preparedPath, logger)
+	for i, artifact := range paths {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if len(chain) > 1 {
+			logger.Infof("恢复链 [%d/%d]：应用备份记录 #%d（%s）", i+1, len(chain), chain[i].ID, backupKindLabel(chain[i].BackupKind))
+		}
+		if err := runner.Restore(ctx, spec, artifact, logger); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// buildRestoreChain 返回恢复某记录所需、按应用顺序排列的记录链：
-// 全量 → [自身]；差异 → [基线全量, 自身]。基线缺失/不可用时报错，杜绝残缺恢复。
 func (s *RestoreService) buildRestoreChain(ctx context.Context, record *model.BackupRecord) ([]model.BackupRecord, error) {
+	return loadBackupChain(ctx, s.records, record)
+}
+
+// loadBackupChain 返回恢复某记录所需、按应用顺序排列的记录链：
+// 全量 → [自身]；差异 → [基线全量, 自身]。基线缺失/不可用时报错，杜绝残缺恢复。
+func loadBackupChain(ctx context.Context, records repository.BackupRecordRepository, record *model.BackupRecord) ([]model.BackupRecord, error) {
 	if record.BackupKind == model.BackupKindBinlog && record.BaseRecordID == 0 {
 		return nil, fmt.Errorf("MySQL 日志归档缺少全量基线")
 	}
-	if (record.BackupKind != model.BackupKindDifferential && record.BackupKind != model.BackupKindBinlog) || record.BaseRecordID == 0 {
+	if record.BackupKind != model.BackupKindDifferential && record.BackupKind != model.BackupKindBinlog {
 		return []model.BackupRecord{*record}, nil
 	}
-	base, err := s.records.FindByID(ctx, record.BaseRecordID)
-	if err != nil || base == nil {
-		return nil, fmt.Errorf("差异备份的基线全量 #%d 不存在，无法恢复", record.BaseRecordID)
+	if record.BaseRecordID == 0 {
+		return nil, fmt.Errorf("差异备份缺少全量基线")
 	}
-	if base.Status != model.BackupRecordStatusSuccess || strings.TrimSpace(base.StoragePath) == "" || base.TaskID != record.TaskID || base.BackupKind != model.BackupKindFull {
-		return nil, fmt.Errorf("差异备份的基线全量 #%d 不可用，无法恢复", record.BaseRecordID)
+	base, err := records.FindByID(ctx, record.BaseRecordID)
+	if err != nil {
+		return nil, fmt.Errorf("读取基线全量 #%d 失败: %w", record.BaseRecordID, err)
+	}
+	if base == nil {
+		return nil, fmt.Errorf("基线全量 #%d 不存在，无法恢复", record.BaseRecordID)
+	}
+	if base.Status != model.BackupRecordStatusSuccess || strings.TrimSpace(base.StoragePath) == "" || base.TaskID != record.TaskID || base.NodeID != record.NodeID || base.BackupKind != model.BackupKindFull {
+		return nil, fmt.Errorf("基线全量 #%d 不可用，无法恢复", record.BaseRecordID)
+	}
+	if record.BackupKind == model.BackupKindDifferential && (record.SourceSnapshot != "" || base.SourceSnapshot != "") {
+		from, baseErr := readBackupSource(base)
+		to, diffErr := readBackupSource(record)
+		if baseErr != nil || diffErr != nil || from == nil || to == nil || from.Type != model.BackupTaskTypeFile || to.Type != from.Type ||
+			len(from.SourcePaths) == 0 || !slices.Equal(from.SourcePaths, to.SourcePaths) {
+			return nil, fmt.Errorf("基线全量 #%d 与差异归档的源路径不一致，无法恢复", record.BaseRecordID)
+		}
 	}
 	if record.BackupKind == model.BackupKindBinlog {
 		var full, logs backup.MySQLCheckpoint
-		if json.Unmarshal([]byte(base.MySQLCheckpoint), &full) != nil || json.Unmarshal([]byte(record.MySQLCheckpoint), &logs) != nil || full.Validate() != nil || logs.Validate() != nil || !full.Full || logs.Full || full.ServerUUID != logs.ServerUUID || full.Source != logs.Source || full.StartFile != logs.StartFile || full.StartPosition != logs.StartPosition || !full.BaselineAt.Equal(logs.BaselineAt) || base.NodeID != record.NodeID {
+		if json.Unmarshal([]byte(base.MySQLCheckpoint), &full) != nil || json.Unmarshal([]byte(record.MySQLCheckpoint), &logs) != nil || full.Validate() != nil || logs.Validate() != nil || !full.Full || logs.Full || full.ServerUUID != logs.ServerUUID || full.Source != logs.Source || full.StartFile != logs.StartFile || full.StartPosition != logs.StartPosition || !full.BaselineAt.Equal(logs.BaselineAt) {
 			return nil, fmt.Errorf("MySQL 全量基线与日志归档不匹配，无法恢复")
 		}
 	}
@@ -498,11 +659,6 @@ func (s *RestoreService) resolveProvider(ctx context.Context, targetID uint) (st
 	return resolveStorageProvider(ctx, s.targets, s.storageRegistry, s.cipher, targetID)
 }
 
-// prepareArtifact 根据文件后缀依次解密、解压（共享实现）。
-func (s *RestoreService) prepareArtifact(artifactPath string, logger *backup.ExecutionLogger) (string, error) {
-	return prepareBackupArtifact(s.cipher, artifactPath, logger)
-}
-
 // buildTaskSpec 由任务构建执行规格（共享实现）。
 func (s *RestoreService) buildTaskSpec(task *model.BackupTask, startedAt time.Time) (backup.TaskSpec, error) {
 	return buildBackupTaskSpec(s.cipher, task, startedAt, s.tempDir)
@@ -515,6 +671,8 @@ func (s *RestoreService) finalize(ctx context.Context, restoreID uint, status, e
 
 // finalizeWithLog 把恢复记录写成终态。
 func (s *RestoreService) finalizeWithLog(ctx context.Context, restoreID uint, status, errMessage, logContent string) error {
+	ctx, cancel := finalizationContext(ctx)
+	defer cancel()
 	record, err := s.restores.FindByID(ctx, restoreID)
 	if err != nil {
 		return err
@@ -525,13 +683,30 @@ func (s *RestoreService) finalizeWithLog(ctx context.Context, restoreID uint, st
 	completedAt := s.now()
 	record.Status = status
 	record.ErrorMessage = strings.TrimSpace(errMessage)
-	if strings.TrimSpace(logContent) != "" {
-		record.LogContent = strings.TrimSpace(logContent)
-	}
 	record.DurationSeconds = int(completedAt.Sub(record.StartedAt).Seconds())
 	record.CompletedAt = &completedAt
+	// 只重试记录写入，绝不因回执丢失重复恢复文件或数据库。
+	for attempt := 0; ; attempt++ {
+		updated, writeErr := s.restores.UpdateRunning(ctx, record, strings.TrimSpace(logContent))
+		if writeErr == nil {
+			if !updated {
+				return fmt.Errorf("restore record %d is no longer running", restoreID)
+			}
+			break
+		}
+		saved, readErr := s.restores.FindByID(ctx, restoreID)
+		if readErr != nil || saved == nil {
+			return errors.Join(writeErr, readErr)
+		}
+		if saved.Status == status && saved.CompletedAt != nil && saved.CompletedAt.Equal(completedAt) {
+			break
+		}
+		if attempt > 0 || saved.Status != model.RestoreRecordStatusRunning {
+			return writeErr
+		}
+	}
 	s.metrics.ObserveRestore(status)
-	return s.restores.Update(ctx, record)
+	return nil
 }
 
 // Get 查恢复记录详情。
@@ -540,17 +715,21 @@ func (s *RestoreService) Get(ctx context.Context, restoreID uint) (*RestoreRecor
 }
 
 // List 列表。
-func (s *RestoreService) List(ctx context.Context, input RestoreRecordListInput) ([]RestoreRecordSummary, error) {
-	items, err := s.restores.List(ctx, repository.RestoreRecordListOptions{
-		TaskID:         input.TaskID,
-		BackupRecordID: input.BackupRecordID,
-		NodeID:         input.NodeID,
-		Status:         strings.TrimSpace(input.Status),
-		DateFrom:       input.DateFrom,
-		DateTo:         input.DateTo,
-		Limit:          input.Limit,
-		Offset:         input.Offset,
+func (s *RestoreService) Page(ctx context.Context, input RestoreRecordListInput, page, size int) (*RecordPage[RestoreRecordSummary], error) {
+	input.Status = strings.TrimSpace(input.Status)
+	return loadRecordPage(input.Status, page, size, func() (map[string]int64, error) {
+		scope := repository.RestoreRecordListOptions(input)
+		scope.Status = ""
+		return s.restores.CountByStatus(ctx, scope)
+	}, func(limit, offset int) ([]RestoreRecordSummary, error) {
+		input.Limit, input.Offset = limit, offset
+		return s.List(ctx, input)
 	})
+}
+
+func (s *RestoreService) List(ctx context.Context, input RestoreRecordListInput) ([]RestoreRecordSummary, error) {
+	input.Status = strings.TrimSpace(input.Status)
+	items, err := s.restores.List(ctx, repository.RestoreRecordListOptions(input))
 	if err != nil {
 		return nil, apperror.Internal("RESTORE_RECORD_LIST_FAILED", "无法获取恢复记录列表", err)
 	}
@@ -573,28 +752,20 @@ func (s *RestoreService) List(ctx context.Context, input RestoreRecordListInput)
 
 // SubscribeLogs 订阅指定恢复记录的实时日志。
 func (s *RestoreService) SubscribeLogs(ctx context.Context, restoreID uint, buffer int) (<-chan backup.LogEvent, func(), error) {
-	record, err := s.restores.FindByID(ctx, restoreID)
-	if err != nil {
-		return nil, nil, apperror.Internal("RESTORE_RECORD_GET_FAILED", "无法获取恢复记录详情", err)
-	}
-	if record == nil {
-		return nil, nil, apperror.New(404, "RESTORE_RECORD_NOT_FOUND", "恢复记录不存在", nil)
-	}
-	channel, cancel := s.logHub.Subscribe(restoreID, buffer)
-	return channel, cancel, nil
+	return subscribeRecordLogs(s.logHub, restoreID, buffer, func() (string, error) {
+		record, err := s.restores.FindByID(ctx, restoreID)
+		if err != nil {
+			return "", apperror.Internal("RESTORE_RECORD_GET_FAILED", "无法获取恢复记录详情", err)
+		}
+		if record == nil {
+			return "", apperror.New(404, "RESTORE_RECORD_NOT_FOUND", "恢复记录不存在", nil)
+		}
+		return record.Status, nil
+	})
 }
 
 // RestoreRecordListInput 列表查询参数。
-type RestoreRecordListInput struct {
-	TaskID         *uint
-	BackupRecordID *uint
-	NodeID         *uint
-	Status         string
-	DateFrom       *time.Time
-	DateTo         *time.Time
-	Limit          int
-	Offset         int
-}
+type RestoreRecordListInput repository.RestoreRecordListOptions
 
 // --- Agent 侧调用接口 ---
 
@@ -609,28 +780,29 @@ type AgentRestoreArtifact struct {
 }
 
 type AgentRestoreSpec struct {
-	RestoreTime     *time.Time               `json:"restoreTime,omitempty"`
-	Artifacts       []AgentRestoreArtifact   `json:"artifacts,omitempty"`
-	RestoreRecordID uint                     `json:"restoreRecordId"`
-	BackupRecordID  uint                     `json:"backupRecordId"`
-	TaskID          uint                     `json:"taskId"`
-	TaskName        string                   `json:"taskName"`
-	Type            string                   `json:"type"`
-	SourcePath      string                   `json:"sourcePath,omitempty"`
-	SourcePaths     []string                 `json:"sourcePaths,omitempty"`
-	DBHost          string                   `json:"dbHost,omitempty"`
-	DBPort          int                      `json:"dbPort,omitempty"`
-	DBUser          string                   `json:"dbUser,omitempty"`
-	DBPassword      string                   `json:"dbPassword,omitempty"`
-	DBName          string                   `json:"dbName,omitempty"`
-	DBPath          string                   `json:"dbPath,omitempty"`
-	ExtraConfig     string                   `json:"extraConfig,omitempty"`
-	Compression     string                   `json:"compression"`
-	EncryptionKey   string                   `json:"encryptionKey,omitempty"`
-	Encrypt         bool                     `json:"encrypt"`
-	Storage         AgentStorageTargetConfig `json:"storage"`
-	StoragePath     string                   `json:"storagePath"`
-	FileName        string                   `json:"fileName"`
+	HANAClearLogConfirmed bool                     `json:"hanaClearLogConfirmed,omitempty"`
+	RestoreTime           *time.Time               `json:"restoreTime,omitempty"`
+	Artifacts             []AgentRestoreArtifact   `json:"artifacts,omitempty"`
+	RestoreRecordID       uint                     `json:"restoreRecordId"`
+	BackupRecordID        uint                     `json:"backupRecordId"`
+	TaskID                uint                     `json:"taskId"`
+	TaskName              string                   `json:"taskName"`
+	Type                  string                   `json:"type"`
+	SourcePath            string                   `json:"sourcePath,omitempty"`
+	SourcePaths           []string                 `json:"sourcePaths,omitempty"`
+	DBHost                string                   `json:"dbHost,omitempty"`
+	DBPort                int                      `json:"dbPort,omitempty"`
+	DBUser                string                   `json:"dbUser,omitempty"`
+	DBPassword            string                   `json:"dbPassword,omitempty"`
+	DBName                string                   `json:"dbName,omitempty"`
+	DBPath                string                   `json:"dbPath,omitempty"`
+	ExtraConfig           string                   `json:"extraConfig,omitempty"`
+	Compression           string                   `json:"compression"`
+	EncryptionKey         string                   `json:"encryptionKey,omitempty"`
+	Encrypt               bool                     `json:"encrypt"`
+	Storage               AgentStorageTargetConfig `json:"storage"`
+	StoragePath           string                   `json:"storagePath"`
+	FileName              string                   `json:"fileName"`
 	// Checksum 源备份对象的 SHA-256（小写 hex）；Agent 在还原前据此校验完整性。
 	Checksum string `json:"checksum,omitempty"`
 }
@@ -668,6 +840,24 @@ func (s *RestoreService) GetAgentRestoreSpec(ctx context.Context, node *model.No
 	if task == nil {
 		return nil, apperror.New(404, "BACKUP_TASK_NOT_FOUND", "备份任务不存在", nil)
 	}
+	if err := validateDatabaseScope(task.Type, task.DBName); err != nil {
+		return nil, err
+	}
+	if backupRecord.TaskID != task.ID || backupRecord.NodeID != node.ID {
+		return nil, apperror.Unauthorized("RESTORE_RECORD_FORBIDDEN", "原备份记录不属于当前任务或节点", nil)
+	}
+	if err := s.checkDatabaseRestoreNode(ctx, task, backupRecord.NodeID, node); err != nil {
+		return nil, err
+	}
+	if restore.TaskUpdatedAt != nil && !task.UpdatedAt.Equal(*restore.TaskUpdatedAt) {
+		return nil, apperror.Conflict("RESTORE_TASK_CHANGED", "恢复排队后任务配置已变更，请重新核对恢复目标", nil)
+	}
+	if err := checkRestoreSource(backupRecord, task, false); err != nil {
+		return nil, err
+	}
+	if err := checkHANARecovery(task, restore.HANAClearLogConfirmed, restore.TaskUpdatedAt != nil); err != nil {
+		return nil, err
+	}
 	// 解密数据库密码
 	dbPassword := ""
 	if strings.TrimSpace(task.DBPasswordCiphertext) != "" {
@@ -680,7 +870,9 @@ func (s *RestoreService) GetAgentRestoreSpec(ctx context.Context, node *model.No
 	// 拆开 sourcePaths
 	sourcePaths := []string{}
 	if strings.TrimSpace(task.SourcePaths) != "" {
-		_ = json.Unmarshal([]byte(task.SourcePaths), &sourcePaths)
+		if err := json.Unmarshal([]byte(task.SourcePaths), &sourcePaths); err != nil {
+			return nil, apperror.Internal("RESTORE_SOURCE_PATH_INVALID", "无法解析任务源路径", err)
+		}
 	}
 	chain, err := s.buildRestoreChain(ctx, backupRecord)
 	if err != nil {
@@ -712,7 +904,8 @@ func (s *RestoreService) GetAgentRestoreSpec(ctx context.Context, node *model.No
 		artifacts = append(artifacts, AgentRestoreArtifact{BackupRecordID: rec.ID, FileName: rec.FileName, StoragePath: rec.StoragePath, Checksum: rec.Checksum, EncryptionKey: hex.EncodeToString(backupcrypto.RecordKey(s.cipher.Key(), rec.ID)), Storage: AgentStorageTargetConfig{ID: itemTarget.ID, Type: itemTarget.Type, Name: itemTarget.Name, Config: json.RawMessage(cfg), TransferMode: mode}})
 	}
 	return &AgentRestoreSpec{
-		RestoreTime: restore.RestoreTime, Artifacts: artifacts,
+		HANAClearLogConfirmed: restore.HANAClearLogConfirmed,
+		RestoreTime:           restore.RestoreTime, Artifacts: artifacts,
 		RestoreRecordID: restore.ID,
 		BackupRecordID:  backupRecord.ID,
 		TaskID:          task.ID,
@@ -800,7 +993,7 @@ func (s *RestoreService) DownloadAgentArtifact(ctx context.Context, node *model.
 	if err != nil {
 		return nil, fmt.Errorf("create master relay provider: %w", err)
 	}
-	reader, err := provider.Download(ctx, record.StoragePath)
+	reader, err := storage.OpenDownload(ctx, provider, record.StoragePath)
 	if err != nil {
 		return nil, fmt.Errorf("open master relay artifact: %w", err)
 	}
@@ -820,48 +1013,45 @@ func (s *RestoreService) UpdateAgentRestore(ctx context.Context, node *model.Nod
 	if restore == nil {
 		return apperror.New(404, "RESTORE_RECORD_NOT_FOUND", "恢复记录不存在", nil)
 	}
-	if restore.NodeID != node.ID {
+	if node == nil || node.ID == 0 || restore.NodeID != node.ID {
 		return apperror.Unauthorized("RESTORE_RECORD_FORBIDDEN", "恢复记录不属于当前节点", nil)
 	}
 	if isRestoreRecordTerminal(restore.Status) {
 		return nil
 	}
-	// 追加日志到 LogHub + DB
-	if strings.TrimSpace(update.LogAppend) != "" {
-		for _, line := range strings.Split(update.LogAppend, "\n") {
-			trimmed := strings.TrimRight(line, "\r")
-			if strings.TrimSpace(trimmed) == "" {
-				continue
-			}
-			s.logHub.Append(restoreID, "info", trimmed)
-		}
-		if strings.TrimSpace(restore.LogContent) == "" {
-			restore.LogContent = update.LogAppend
-		} else {
-			if !strings.HasSuffix(restore.LogContent, "\n") {
-				restore.LogContent += "\n"
-			}
-			restore.LogContent += update.LogAppend
-		}
+	if update.Status != "" && update.Status != model.RestoreRecordStatusRunning && !isRestoreRecordTerminal(update.Status) {
+		return apperror.BadRequest("RESTORE_STATUS_INVALID", "恢复记录状态无效", nil)
 	}
-	if update.Status != "" {
+	if isRestoreRecordTerminal(update.Status) {
+		completedAt := s.now()
 		restore.Status = update.Status
-		if update.Status == model.RestoreRecordStatusSuccess || update.Status == model.RestoreRecordStatusFailed {
-			completedAt := s.now()
-			restore.CompletedAt = &completedAt
-			restore.DurationSeconds = int(completedAt.Sub(restore.StartedAt).Seconds())
-			if strings.TrimSpace(update.ErrorMessage) != "" {
-				restore.ErrorMessage = strings.TrimSpace(update.ErrorMessage)
-			}
-		}
+		restore.CompletedAt = &completedAt
+		restore.DurationSeconds = int(completedAt.Sub(restore.StartedAt).Seconds())
+		restore.ErrorMessage = strings.TrimSpace(update.ErrorMessage)
 	}
-	if err := s.restores.Update(ctx, restore); err != nil {
+	if strings.TrimSpace(update.LogAppend) == "" {
+		update.LogAppend = ""
+	}
+	updated, err := s.restores.UpdateRunning(ctx, restore, update.LogAppend)
+	if err != nil || !updated {
 		return err
 	}
-	if update.Status == model.RestoreRecordStatusSuccess || update.Status == model.RestoreRecordStatusFailed {
-		s.logHub.Complete(restoreID, update.Status)
+	appendAgentLogs(s.logHub, restoreID, update.LogAppend)
+	if isRestoreRecordTerminal(restore.Status) {
+		return s.FinishAgentRestore(ctx, restore)
 	}
 	return nil
+}
+
+// FinishAgentRestore 只由成功提交终态的回报或命令超时处理调用。
+func (s *RestoreService) FinishAgentRestore(ctx context.Context, record *model.RestoreRecord) error {
+	if s.logHub != nil {
+		s.logHub.Complete(record.ID, record.Status)
+	}
+	s.metrics.ObserveRestore(record.Status)
+	persistCtx, cancel := finalizationContext(ctx)
+	defer cancel()
+	return s.dispatchRestoreEvent(persistCtx, record.ID, record.Status, record.ErrorMessage, &record.Task)
 }
 
 func isRestoreRecordTerminal(status string) bool {
@@ -886,6 +1076,7 @@ func (s *RestoreService) getDetail(ctx context.Context, restoreID uint) (*Restor
 	}
 	detail := &RestoreRecordDetail{
 		RestoreRecordSummary: toRestoreRecordSummary(record, nodeName),
+		TargetPath:           record.TargetPath,
 		LogContent:           record.LogContent,
 	}
 	if record.Status == model.RestoreRecordStatusRunning && s.logHub != nil {
@@ -904,19 +1095,22 @@ func (s *RestoreService) getDetail(ctx context.Context, restoreID uint) (*Restor
 
 func toRestoreRecordSummary(item *model.RestoreRecord, nodeName string) RestoreRecordSummary {
 	summary := RestoreRecordSummary{
-		RestoreTime:     item.RestoreTime,
-		ID:              item.ID,
-		BackupRecordID:  item.BackupRecordID,
-		TaskID:          item.TaskID,
-		TaskName:        item.Task.Name,
-		NodeID:          item.NodeID,
-		NodeName:        nodeName,
-		Status:          item.Status,
-		ErrorMessage:    item.ErrorMessage,
-		DurationSeconds: item.DurationSeconds,
-		StartedAt:       item.StartedAt,
-		CompletedAt:     item.CompletedAt,
-		TriggeredBy:     item.TriggeredBy,
+		HANAClearLogConfirmed: item.HANAClearLogConfirmed,
+		SourceTargetID:        item.SourceTargetID,
+		SourceTargetName:      item.SourceTargetName,
+		RestoreTime:           item.RestoreTime,
+		ID:                    item.ID,
+		BackupRecordID:        item.BackupRecordID,
+		TaskID:                item.TaskID,
+		TaskName:              item.Task.Name,
+		NodeID:                item.NodeID,
+		NodeName:              nodeName,
+		Status:                item.Status,
+		ErrorMessage:          item.ErrorMessage,
+		DurationSeconds:       item.DurationSeconds,
+		StartedAt:             item.StartedAt,
+		CompletedAt:           item.CompletedAt,
+		TriggeredBy:           item.TriggeredBy,
 	}
 	if strings.TrimSpace(item.BackupRecord.FileName) != "" {
 		summary.BackupFileName = item.BackupRecord.FileName
@@ -930,32 +1124,6 @@ func (s *RestoreService) downloadRestoreArtifact(ctx context.Context, record *mo
 		return "", err
 	}
 
-	recDir, err := os.MkdirTemp(parentTempDir, fmt.Sprintf("rec-%d-*", record.ID))
-	if err != nil {
-		return "", fmt.Errorf("创建恢复子目录失败：%w", err)
-	}
-	fileName := record.FileName
-	if strings.TrimSpace(fileName) == "" {
-		fileName = filepath.Base(record.StoragePath)
-	}
-	artifactPath := filepath.Join(recDir, filepath.Base(fileName))
-	logger.Infof("开始下载备份文件：%s", record.StoragePath)
-	reader, err := provider.Download(ctx, record.StoragePath)
-	if err != nil {
-		return "", fmt.Errorf("下载备份文件失败：%w", err)
-	}
-	if err := writeReaderToFile(artifactPath, reader); err != nil {
-		return "", fmt.Errorf("写入恢复文件失败：%w", err)
-	}
-	// 完整性校验：解密/解压前比对 SHA-256；早期无 checksum 的备份跳过（向后兼容）。
-	if record.Checksum != "" {
-		if err := verifyArtifactChecksum(artifactPath, record.Checksum); err != nil {
-			return "", fmt.Errorf("完整性校验失败：%w", err)
-		}
-	}
-	preparedPath, err := s.prepareArtifact(artifactPath, logger)
-	if err != nil {
-		return "", fmt.Errorf("准备恢复文件失败：%w", err)
-	}
-	return preparedPath, nil
+	defer closeExecutionStorage(ctx, provider, logger)
+	return downloadPreparedArtifact(ctx, provider, s.cipher, record, parentTempDir, logger)
 }

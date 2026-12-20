@@ -75,6 +75,7 @@ func (h *AgentHandler) Heartbeat(c *gin.Context) {
 // Poll Agent 获取下一条待执行命令；Agent 按配置间隔主动轮询。
 // 无命令时返回 {command: null}。
 func (h *AgentHandler) Poll(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	node, err := h.agentService.AuthenticatedNode(c.Request.Context(), extractToken(c))
 	if err != nil {
 		response.Error(c, err)
@@ -112,6 +113,15 @@ func (h *AgentHandler) SubmitCommandResult(c *gin.Context) {
 	response.Success(c, gin.H{"status": "ok"})
 }
 
+// 新版 Master 不向忽略 HANA 连接范围和恢复限制的旧 Agent 下发任务规格。
+func sendAgentSpec(c *gin.Context, kind string, spec any) {
+	if kind == "saphana" && c.GetHeader("X-BackupX-HANA") != "1" {
+		c.JSON(stdhttp.StatusConflict, gin.H{"code": "AGENT_HANA_UPGRADE_REQUIRED", "message": "请先更新执行 SAP HANA 任务的 Agent，再重新执行"})
+		return
+	}
+	response.Success(c, spec)
+}
+
 // GetTaskSpec Agent 拉取任务规格（含解密后的存储配置）。
 func (h *AgentHandler) GetTaskSpec(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
@@ -139,7 +149,7 @@ func (h *AgentHandler) GetTaskSpec(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	response.Success(c, spec)
+	sendAgentSpec(c, spec.Type, spec)
 }
 
 // UpdateRecord Agent 更新备份记录（进度/完成状态/日志）。
@@ -226,7 +236,7 @@ func (h *AgentHandler) GetRestoreSpec(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	response.Success(c, spec)
+	sendAgentSpec(c, spec.Type, spec)
 }
 
 // UpdateRestore Agent 上报恢复记录的状态/日志。
@@ -288,10 +298,7 @@ func (h *AgentHandler) DownloadRestoreArtifact(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	c.DataFromReader(stdhttp.StatusOK, artifact.Size, "application/octet-stream", artifact.Reader, nil)
-	if err := artifact.Reader.Close(); err != nil {
-		_ = c.Error(err)
-	}
+	streamArtifact(c, artifact.Reader, artifact.Size, "")
 }
 
 // Self 返回当前 Agent token 所属节点的状态，供安装脚本末尾探活。

@@ -2,8 +2,10 @@ package http
 
 import (
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/service"
@@ -17,15 +19,17 @@ type StorageTargetHandler struct {
 }
 
 type storageTargetGoogleDriveAuthRequest struct {
-	TargetID     *uint          `json:"targetId"`
-	Name         string         `json:"name"`
-	Type         string         `json:"type"`
-	Description  string         `json:"description"`
-	Enabled      bool           `json:"enabled"`
-	Config       map[string]any `json:"config"`
-	ClientID     string         `json:"clientId"`
-	ClientSecret string         `json:"clientSecret"`
-	FolderID     string         `json:"folderId"`
+	ExpectedUpdatedAt *time.Time     `json:"expectedUpdatedAt"`
+	QuotaBytes        *int64         `json:"quotaBytes" binding:"omitempty,gte=0"`
+	TargetID          *uint          `json:"targetId"`
+	Name              string         `json:"name" binding:"max=128"`
+	Type              string         `json:"type"`
+	Description       *string        `json:"description" binding:"omitempty,max=255"`
+	Enabled           *bool          `json:"enabled"`
+	Config            map[string]any `json:"config"`
+	ClientID          string         `json:"clientId"`
+	ClientSecret      string         `json:"clientSecret"`
+	FolderID          *string        `json:"folderId"`
 }
 
 func NewStorageTargetHandler(service *service.StorageTargetService, auditService *service.AuditService) *StorageTargetHandler {
@@ -33,7 +37,11 @@ func NewStorageTargetHandler(service *service.StorageTargetService, auditService
 }
 
 func (h *StorageTargetHandler) List(c *gin.Context) {
-	items, err := h.service.List(c.Request.Context())
+	list := h.service.List
+	if c.Query("includeUsage") == "true" {
+		list = h.service.ListWithUsage
+	}
+	items, err := list(c.Request.Context())
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -55,7 +63,7 @@ func (h *StorageTargetHandler) Get(c *gin.Context) {
 }
 
 func (h *StorageTargetHandler) Create(c *gin.Context) {
-	var input service.StorageTargetUpsertInput
+	input := service.StorageTargetUpsertInput{Enabled: true}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.Error(c, apperror.BadRequest("STORAGE_TARGET_INVALID", "存储目标参数不合法", err))
 		return
@@ -90,12 +98,40 @@ func (h *StorageTargetHandler) Update(c *gin.Context) {
 	response.Success(c, item)
 }
 
+func (h *StorageTargetHandler) PreviewRemoval(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	id, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+	stats, err := h.service.RemovalPreview(c.Request.Context(), id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, stats)
+}
+
 func (h *StorageTargetHandler) Delete(c *gin.Context) {
 	id, ok := parseUintParam(c, "id")
 	if !ok {
 		return
 	}
-	if err := h.service.Delete(c.Request.Context(), id); err != nil {
+	var expected *time.Time
+	query, err := url.ParseQuery(c.Request.URL.RawQuery)
+	if err != nil || len(query["expectedUpdatedAt"]) > 1 {
+		response.Error(c, apperror.BadRequest("STORAGE_TARGET_REVISION_INVALID", "存储目标版本参数无效", nil))
+		return
+	}
+	if query.Has("expectedUpdatedAt") {
+		revision, parseErr := time.Parse(time.RFC3339Nano, query.Get("expectedUpdatedAt"))
+		if parseErr != nil {
+			response.Error(c, apperror.BadRequest("STORAGE_TARGET_REVISION_INVALID", "存储目标版本参数无效", nil))
+			return
+		}
+		expected = &revision
+	}
+	if err := h.service.DeleteIfUnchanged(c.Request.Context(), id, expected); err != nil {
 		response.Error(c, err)
 		return
 	}
@@ -105,12 +141,20 @@ func (h *StorageTargetHandler) Delete(c *gin.Context) {
 }
 
 func (h *StorageTargetHandler) TestConnection(c *gin.Context) {
+	var targetID *uint
+	if c.Param("id") != "" {
+		id, ok := parseUintParam(c, "id")
+		if !ok {
+			return
+		}
+		targetID = &id
+	}
 	var payload service.StorageTargetUpsertInput
-	if err := c.ShouldBindJSON(&payload); err != nil {
+	if err := c.ShouldBindJSON(&payload); err != nil || strings.TrimSpace(payload.Type) == "" || strings.TrimSpace(payload.Name) == "" {
 		response.Error(c, apperror.BadRequest("STORAGE_TARGET_TEST_INVALID", "测试连接参数不合法", err))
 		return
 	}
-	if err := h.service.TestConnection(c.Request.Context(), service.StorageTargetTestInput{Payload: payload}); err != nil {
+	if err := h.service.TestConnection(c.Request.Context(), service.StorageTargetTestInput{TargetID: targetID, Payload: payload}); err != nil {
 		response.Error(c, err)
 		return
 	}
@@ -130,45 +174,82 @@ func (h *StorageTargetHandler) TestSavedConnection(c *gin.Context) {
 }
 
 func (h *StorageTargetHandler) StartGoogleDriveOAuth(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	var request storageTargetGoogleDriveAuthRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		response.Error(c, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_INVALID", "Google Drive 授权参数不合法", err))
 		return
 	}
+	if folder, ok := request.Config["folderId"]; ok {
+		value, valid := folder.(string)
+		if !valid {
+			response.Error(c, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_INVALID", "Google Drive 文件夹 ID 不合法", nil))
+			return
+		}
+		request.FolderID = &value
+	}
 	input := service.GoogleDriveAuthStartInput{
-		TargetID:     request.TargetID,
-		Name:         strings.TrimSpace(request.Name),
-		Description:  strings.TrimSpace(request.Description),
-		Enabled:      request.Enabled,
-		ClientID:     firstNonEmpty(asString(request.Config["clientId"]), request.ClientID),
-		ClientSecret: firstNonEmpty(asString(request.Config["clientSecret"]), request.ClientSecret),
-		FolderID:     firstNonEmpty(asString(request.Config["folderId"]), request.FolderID),
+		ExpectedUpdatedAt: request.ExpectedUpdatedAt,
+		QuotaBytes:        request.QuotaBytes,
+		Subject:           c.GetString(contextAuthSubjectKey),
+		TargetID:          request.TargetID,
+		Name:              strings.TrimSpace(request.Name),
+		Description:       request.Description,
+		Enabled:           request.Enabled,
+		ClientID:          firstNonEmpty(asString(request.Config["clientId"]), request.ClientID),
+		ClientSecret:      firstNonEmpty(asString(request.Config["clientSecret"]), request.ClientSecret),
+		FolderID:          request.FolderID,
 	}
 	result, err := h.service.StartGoogleDriveOAuth(c.Request.Context(), input, requestOrigin(c))
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
-	response.Success(c, gin.H{"authUrl": result.AuthorizationURL})
+	response.Success(c, gin.H{"authUrl": result.AuthorizationURL, "flowId": result.FlowID, "expiresAt": result.ExpiresAt})
+}
+
+func (h *StorageTargetHandler) CancelGoogleDriveOAuth(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	var input struct {
+		State string `json:"state" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.Error(c, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_INVALID", "Google Drive 授权参数不合法", nil))
+		return
+	}
+	if err := h.service.CancelGoogleDriveOAuth(c.Request.Context(), c.GetString(contextAuthSubjectKey), input.State); err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, gin.H{"cancelled": true})
 }
 
 func (h *StorageTargetHandler) CompleteGoogleDriveOAuth(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	var input service.GoogleDriveAuthCompleteInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.Error(c, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_INVALID", "Google Drive 回调参数不合法", err))
 		return
 	}
+	input.Subject = c.GetString(contextAuthSubjectKey)
 	item, err := h.service.CompleteGoogleDriveOAuth(c.Request.Context(), input)
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
+	h.recordDriveAuthorization(c, item)
 	response.Success(c, item)
 }
 
+func (h *StorageTargetHandler) recordDriveAuthorization(c *gin.Context, item *service.StorageTargetDetail) {
+	recordAudit(c, h.auditService, "storage_target", "authorize", "storage_target", fmt.Sprint(item.ID), item.Name,
+		fmt.Sprintf("完成存储目标「%s」的 Google Drive 授权", item.Name))
+}
+
 func (h *StorageTargetHandler) HandleGoogleDriveCallback(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	if queryError := strings.TrimSpace(c.Query("error")); queryError != "" {
-		response.Success(c, gin.H{"success": false, "message": queryError})
+		response.Success(c, gin.H{"success": false, "message": "Google Drive 授权未完成"})
 		return
 	}
 	input := service.GoogleDriveAuthCompleteInput{State: strings.TrimSpace(c.Query("state")), Code: strings.TrimSpace(c.Query("code"))}
@@ -176,15 +257,18 @@ func (h *StorageTargetHandler) HandleGoogleDriveCallback(c *gin.Context) {
 		response.Error(c, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_INVALID", "Google Drive 回调参数不合法", nil))
 		return
 	}
+	input.Subject = c.GetString(contextAuthSubjectKey)
 	item, err := h.service.CompleteGoogleDriveOAuth(c.Request.Context(), input)
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
+	h.recordDriveAuthorization(c, item)
 	response.Success(c, gin.H{"success": true, "message": "Google Drive 授权成功", "target": item})
 }
 
 func (h *StorageTargetHandler) GoogleDriveProfile(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	id, ok := parseUintParam(c, "id")
 	if !ok {
 		return
@@ -248,6 +332,19 @@ func (h *StorageTargetHandler) ToggleStar(c *gin.Context) {
 		return
 	}
 	response.Success(c, item)
+}
+
+func (h *StorageTargetHandler) GetCapacity(c *gin.Context) {
+	id, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+	capacity, err := h.service.GetCapacity(c.Request.Context(), id)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, capacity)
 }
 
 func (h *StorageTargetHandler) GetUsage(c *gin.Context) {

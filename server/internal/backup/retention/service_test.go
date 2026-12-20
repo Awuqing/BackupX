@@ -8,39 +8,41 @@ import (
 	"time"
 
 	"backupx/server/internal/model"
-	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
 )
 
 type fakeRecordRepository struct {
-	records    []model.BackupRecord
-	deleted    []uint
-	deleteErrs map[uint]error
+	shared      map[uint]uint
+	conflictErr error
+	claimed     uint
+	busy        uint
+	records     []model.BackupRecord
+	deleted     []uint
+	deleteErrs  map[uint]error
 }
 
-func (r *fakeRecordRepository) List(context.Context, repository.BackupRecordListOptions) ([]model.BackupRecord, error) {
-	return nil, nil
+func (r *fakeRecordRepository) SharedArchiveTargets(context.Context) (map[uint]uint, error) {
+	return r.shared, r.conflictErr
 }
-func (r *fakeRecordRepository) FindByID(context.Context, uint) (*model.BackupRecord, error) {
-	return nil, nil
+
+func (r *fakeRecordRepository) TryRemove(id uint) func() {
+	if r.claimed != 0 {
+		return nil
+	}
+	r.claimed = id
+	return func() { r.claimed = 0 }
 }
-func (r *fakeRecordRepository) FindRunningByTaskAndNode(context.Context, uint, uint) (*model.BackupRecord, error) {
-	return nil, nil
+
+func (r *fakeRecordRepository) CanRemove(_ context.Context, id uint) (bool, error) {
+	return r.busy == 0 || r.busy != id, nil
 }
-func (r *fakeRecordRepository) Create(context.Context, *model.BackupRecord) error { return nil }
-func (r *fakeRecordRepository) Update(context.Context, *model.BackupRecord) error { return nil }
+
 func (r *fakeRecordRepository) Delete(_ context.Context, id uint) error {
 	if err := r.deleteErrs[id]; err != nil {
 		return err
 	}
 	r.deleted = append(r.deleted, id)
 	return nil
-}
-func (r *fakeRecordRepository) ListRecent(context.Context, int) ([]model.BackupRecord, error) {
-	return nil, nil
-}
-func (r *fakeRecordRepository) ListByTask(_ context.Context, _ uint) ([]model.BackupRecord, error) {
-	return r.records, nil
 }
 func (r *fakeRecordRepository) ListSuccessfulByTask(_ context.Context, _ uint) ([]model.BackupRecord, error) {
 	return r.records, nil
@@ -63,18 +65,6 @@ func (r *fakeRecordRepository) CountDependentDifferentials(_ context.Context, id
 		}
 	}
 	return count, nil
-}
-func (r *fakeRecordRepository) Count(context.Context) (int64, error)                 { return 0, nil }
-func (r *fakeRecordRepository) CountSince(context.Context, time.Time) (int64, error) { return 0, nil }
-func (r *fakeRecordRepository) CountSuccessSince(context.Context, time.Time) (int64, error) {
-	return 0, nil
-}
-func (r *fakeRecordRepository) SumFileSize(context.Context) (int64, error) { return 0, nil }
-func (r *fakeRecordRepository) TimelineSince(context.Context, time.Time) ([]repository.BackupTimelinePoint, error) {
-	return nil, nil
-}
-func (r *fakeRecordRepository) StorageUsage(context.Context) ([]repository.BackupStorageUsageItem, error) {
-	return nil, nil
 }
 
 type fakeProvider struct {
@@ -211,6 +201,27 @@ func TestSelectRecordsToDelete_SkipsLocked(t *testing.T) {
 	}
 }
 
+func TestCleanupPreservesObjectsInUse(t *testing.T) {
+	now := time.Now().UTC()
+	repo := &fakeRecordRepository{busy: 1, records: []model.BackupRecord{
+		{ID: 2, TaskID: 1, StoragePath: "records/2", CompletedAt: &now},
+		{ID: 1, TaskID: 1, StoragePath: "records/1", CompletedAt: &now},
+	}}
+	provider := &fakeProvider{}
+	result, err := NewService(repo).Cleanup(context.Background(), &model.BackupTask{ID: 1, MaxBackups: 1}, provider)
+	if err != nil || result.DeletedRecords != 0 || len(provider.deleted) != 0 || len(repo.deleted) != 0 {
+		t.Fatalf("cleaned a busy record: %+v %v", result, err)
+	}
+	if repo.claimed != 0 {
+		t.Fatal("skipped record not released")
+	}
+	repo.busy, repo.claimed = 0, 1
+	result, err = NewService(repo).Cleanup(context.Background(), &model.BackupTask{ID: 1, MaxBackups: 1}, provider)
+	if err != nil || result.DeletedRecords != 0 || len(provider.deleted) != 0 || repo.claimed != 1 {
+		t.Fatalf("concurrent claim ignored: %+v %v", result, err)
+	}
+}
+
 func TestCleanupDeletesExpiredRecords(t *testing.T) {
 	now := time.Date(2026, 3, 7, 16, 0, 0, 0, time.UTC)
 	completedNew := now.Add(-24 * time.Hour)
@@ -293,10 +304,68 @@ func TestCleanupProvidersKeepsRecordWhenCopyProviderIsUnavailable(t *testing.T) 
 	if err != nil {
 		t.Fatalf("CleanupProviders returned error: %v", err)
 	}
-	if result.DeletedRecords != 0 || result.DeletedObjects != 1 || len(result.Warnings) != 1 {
-		t.Fatalf("unexpected safe partial-cleanup result: %#v", result)
+	if result.DeletedRecords != 0 || result.DeletedObjects != 0 || len(first.deleted) != 0 || len(result.Warnings) != 1 {
+		t.Fatalf("deleted a copy despite missing provider: %#v", result)
 	}
 	if len(repo.deleted) != 0 {
 		t.Fatalf("record must remain until all copies are deleted: %#v", repo.deleted)
+	}
+}
+
+func TestCleanupDeletesPrimaryLast(t *testing.T) {
+	now := time.Now().UTC()
+	repo := &fakeRecordRepository{records: []model.BackupRecord{
+		{ID: 2, StorageTargetID: 11, StoragePath: "new", CompletedAt: &now},
+		{ID: 1, StorageTargetID: 11, StoragePath: "old", CompletedAt: &now, Status: "success",
+			StorageUploadResults: `[{"storageTargetId":11,"status":"success"},{"storageTargetId":12,"status":"success"}]`},
+	}}
+	primary := &fakeProvider{}
+	result, err := NewService(repo).CleanupProviders(context.Background(), &model.BackupTask{ID: 1, MaxBackups: 1}, map[uint]storage.StorageProvider{11: primary, 12: &fakeProvider{failKey: "old"}})
+	if err != nil || len(result.Warnings) != 1 || len(primary.deleted) != 0 || len(repo.deleted) != 0 {
+		t.Fatalf("primary removed while another object failed: %+v, %v", result, err)
+	}
+}
+
+func TestCleanupLeavesAgentDiskAloneAfterMovingTaskToMaster(t *testing.T) {
+	now := time.Now().UTC()
+	repo := &fakeRecordRepository{records: []model.BackupRecord{
+		{ID: 3, StorageTargetID: 11, StoragePath: "new", CompletedAt: &now},
+		{ID: 2, NodeID: 4, StorageTargetID: 11, StoragePath: "agent", CompletedAt: &now},
+		{ID: 1, NodeID: 4, StorageTargetID: 11, StoragePath: "relay", StorageTransferMode: storage.TransferModeMasterRelay, CompletedAt: &now},
+	}}
+	provider := &fakeProvider{}
+	result, err := NewService(repo).CleanupProviders(context.Background(), &model.BackupTask{ID: 1, MaxBackups: 1}, map[uint]storage.StorageProvider{11: provider})
+	if err != nil || len(result.Warnings) != 1 || len(provider.deleted) != 1 || provider.deleted[0] != "relay" || len(repo.deleted) != 1 || repo.deleted[0] != 1 {
+		t.Fatalf("unexpected cleanup: %+v, %v, %v", result, provider.deleted, err)
+	}
+}
+
+func TestSharedDifferentialProtectsItsBaseDuringPreviewAndCleanup(t *testing.T) {
+	now := time.Now().UTC()
+	old := now.Add(-10 * 24 * time.Hour)
+	store := &fakeRecordRepository{shared: map[uint]uint{2: 3}, records: []model.BackupRecord{
+		{ID: 4, TaskID: 1, StoragePath: "recent", CompletedAt: &now},
+		{ID: 3, TaskID: 1, StoragePath: "expired", CompletedAt: &old},
+		{ID: 2, TaskID: 1, StoragePath: "shared", CompletedAt: &old, BackupKind: model.BackupKindDifferential, BaseRecordID: 1},
+		{ID: 1, TaskID: 1, StoragePath: "base", CompletedAt: &old, BackupKind: model.BackupKindFull},
+	}}
+	service := NewService(store)
+	provider := &fakeProvider{}
+	task := &model.BackupTask{ID: 1, RetentionDays: 1}
+	store.conflictErr = fmt.Errorf("unavailable")
+	if _, err := service.Preview(t.Context(), task); err == nil {
+		t.Fatal("preview ignored unavailable ownership")
+	}
+	if _, err := service.Cleanup(t.Context(), task, provider); err == nil || len(provider.deleted) > 0 {
+		t.Fatalf("cleaned without ownership: %v", err)
+	}
+	store.conflictErr = nil
+	preview, err := service.Preview(t.Context(), task)
+	if err != nil || preview.Candidates != 1 || preview.ProtectedBases != 1 || preview.ProtectedShared != 1 || preview.OldestIDs[0] != 3 {
+		t.Fatalf("unexpected preview: %+v %v", preview, err)
+	}
+	result, err := service.Cleanup(t.Context(), task, provider)
+	if err != nil || result.DeletedRecords != 1 || len(result.Warnings) != 1 || len(provider.deleted) != 1 || provider.deleted[0] != "expired" {
+		t.Fatalf("cleanup: %+v deleted %v err %v", result, provider.deleted, err)
 	}
 }

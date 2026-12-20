@@ -84,6 +84,7 @@ func (h *NodeHandler) Get(c *gin.Context) {
 }
 
 func (h *NodeHandler) Create(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	var input service.NodeCreateInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(stdhttp.StatusBadRequest, gin.H{"code": "INVALID_INPUT", "message": err.Error()})
@@ -99,13 +100,35 @@ func (h *NodeHandler) Create(c *gin.Context) {
 	response.Success(c, gin.H{"token": token})
 }
 
-func (h *NodeHandler) Delete(c *gin.Context) {
+func nodeRemovalID(c *gin.Context) (uint, bool) {
+	c.Header("Cache-Control", "no-store")
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
+	if err != nil || id == 0 {
+		response.Error(c, apperror.BadRequest("NODE_ID_INVALID", "节点编号无效", nil))
+		return 0, false
+	}
+	return uint(id), true
+}
+
+func (h *NodeHandler) PreviewRemoval(c *gin.Context) {
+	id, ok := nodeRemovalID(c)
+	if !ok {
+		return
+	}
+	preview, err := h.service.References(c.Request.Context(), id)
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
-	if err := h.service.Delete(c.Request.Context(), uint(id)); err != nil {
+	response.Success(c, preview)
+}
+
+func (h *NodeHandler) Delete(c *gin.Context) {
+	id, ok := nodeRemovalID(c)
+	if !ok {
+		return
+	}
+	if err := h.service.Delete(c.Request.Context(), id, c.Query("expectedName")); err != nil {
 		response.Error(c, err)
 		return
 	}
@@ -115,6 +138,7 @@ func (h *NodeHandler) Delete(c *gin.Context) {
 }
 
 func (h *NodeHandler) ListDirectory(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
 	if err != nil {
 		response.Error(c, err)
@@ -196,16 +220,21 @@ func (h *NodeHandler) RotateToken(c *gin.Context) {
 		response.Error(c, err)
 		return
 	}
-	tok, err := h.service.RotateToken(c.Request.Context(), uint(id))
+	revoke := c.DefaultQuery("revokePrevious", "false")
+	if revoke != "true" && revoke != "false" {
+		response.Error(c, apperror.BadRequest("INVALID_INPUT", "revokePrevious 必须为 true 或 false", nil))
+		return
+	}
+	tok, err := h.service.RotateToken(c.Request.Context(), uint(id), revoke == "true")
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
 	recordAudit(c, h.auditService, "node", "rotate_token", "node",
 		fmt.Sprintf("%d", id), "",
-		fmt.Sprintf("轮换节点 Token (ID: %d)", id))
+		fmt.Sprintf("轮换节点 Token (ID: %d, revokePrevious=%s)", id, revoke))
 	c.Header("Cache-Control", "no-store")
-	response.Success(c, gin.H{"newToken": tok})
+	response.Success(c, gin.H{"newToken": tok, "previousRevoked": revoke == "true"})
 }
 
 // CreateInstallToken 生成一次性安装令牌。
@@ -221,14 +250,15 @@ func (h *NodeHandler) CreateInstallToken(c *gin.Context) {
 		return
 	}
 	var input struct {
-		Mode           string `json:"mode"`
-		Arch           string `json:"arch"`
-		AgentVersion   string `json:"agentVersion"`
-		DownloadSrc    string `json:"downloadSrc"`
-		TTLSeconds     int    `json:"ttlSeconds"`
-		AgentMasterURL string `json:"agentMasterUrl"`
-		ProxyURL       string `json:"proxyUrl"`
-		CACertFile     string `json:"caCertFile"`
+		Mode            string `json:"mode"`
+		Arch            string `json:"arch"`
+		AgentVersion    string `json:"agentVersion"`
+		DownloadSrc     string `json:"downloadSrc"`
+		TTLSeconds      int    `json:"ttlSeconds"`
+		IncludeEmbedded *bool  `json:"includeEmbedded"`
+		AgentMasterURL  string `json:"agentMasterUrl"`
+		ProxyURL        string `json:"proxyUrl"`
+		CACertFile      string `json:"caCertFile"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(stdhttp.StatusBadRequest, gin.H{"code": "INVALID_INPUT", "message": err.Error()})
@@ -281,9 +311,12 @@ func (h *NodeHandler) CreateInstallToken(c *gin.Context) {
 		"expiresAt":          out.ExpiresAt,
 		"url":                out.URL,
 		"fallbackUrl":        out.FallbackURL,
-		"scriptBase64":       out.ScriptBase64,
 		"composeUrl":         out.ComposeURL,
 		"fallbackComposeUrl": out.FallbackComposeURL,
+	}
+	// 旧版调用方依赖此字段。控制台默认只请求短期链接，避免下发完整节点凭据。
+	if input.IncludeEmbedded == nil || *input.IncludeEmbedded {
+		body["scriptBase64"] = out.ScriptBase64
 	}
 	c.Header("Cache-Control", "no-store")
 	response.Success(c, body)
@@ -292,6 +325,7 @@ func (h *NodeHandler) CreateInstallToken(c *gin.Context) {
 // PreviewScript 预览安装脚本（token 字段用 <AGENT_TOKEN> 占位，不消费 install token）。
 // 用于 UI Step 3 展开"脚本预览"。
 func (h *NodeHandler) PreviewScript(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	mode := c.DefaultQuery("mode", "systemd")
 	arch := c.DefaultQuery("arch", "auto")
 	ver := c.Query("agentVersion")

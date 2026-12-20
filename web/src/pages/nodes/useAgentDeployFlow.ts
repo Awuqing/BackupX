@@ -1,7 +1,10 @@
 import { useMemo } from 'react'
+import i18n from '../../i18n'
+import { resolveErrorMessage } from '../../utils/error'
+import { reviewNodeNames } from './node-names'
 import type { BatchCreateResult, InstallTokenInput, InstallTokenResult } from '../../types/nodes'
 import { batchCreateNodes, createInstallToken } from '../../services/nodes'
-import { buildAgentInstallCommand, buildEmbeddedAgentInstallCommand } from './installCommands'
+import { buildAgentInstallCommand } from './installCommands'
 
 export type DeployRowStatus = 'ready' | 'failed'
 export type DeployResultStatus = 'ready' | 'partialFailed'
@@ -18,7 +21,6 @@ export interface AgentDeployRow {
   command: string
   expiresAt: string
   installToken?: InstallTokenResult
-  embeddedCommand?: string
   errorMessage?: string
 }
 
@@ -40,8 +42,14 @@ export function createAgentDeployFlow(deps: AgentDeployFlowDeps) {
     input: InstallTokenInput,
   ): Promise<AgentDeployRow> => {
     try {
-      const token = await deps.createInstallToken(node.id, input)
-      return readyRow(node, token, input)
+      const request = { ...input, includeEmbedded: input.includeEmbedded === true }
+      const token = await deps.createInstallToken(node.id, request)
+      // 旧版 Master 可能忽略 includeEmbedded，未请求时不保留长期凭据。
+      return readyRow(
+        node,
+        request.includeEmbedded ? token : { ...token, scriptBase64: undefined },
+        request,
+      )
     } catch (error) {
       return {
         nodeId: node.id,
@@ -49,17 +57,18 @@ export function createAgentDeployFlow(deps: AgentDeployFlowDeps) {
         status: 'failed',
         command: '',
         expiresAt: '',
-        errorMessage: resolveErrorMessage(error),
+        errorMessage: resolveErrorMessage(error, i18n.t('deploy.linkFailed')),
       }
     }
   }
 
   return {
     async submitNewNodes(names: string[], input: InstallTokenInput): Promise<AgentDeployResult> {
-      const cleanedNames = normalizeNodeNames(names)
+      const { names: cleanedNames, error } = reviewNodeNames(names)
+      if (error) throw new Error(error)
       const nodes = await deps.batchCreateNodes(cleanedNames)
       const rows = await mapWithConcurrency(nodes, TOKEN_CONCURRENCY, (node) =>
-        issueTokenForNode(node, input),
+        issueTokenForNode(node, nodes.length > 1 ? { ...input, includeEmbedded: false } : input),
       )
       return resultFromRows(rows)
     },
@@ -97,9 +106,6 @@ function readyRow(
     }),
     expiresAt: token.expiresAt,
     installToken: token,
-    embeddedCommand: token.scriptBase64
-      ? buildEmbeddedAgentInstallCommand(token.scriptBase64)
-      : undefined,
   }
 }
 
@@ -108,24 +114,6 @@ function resultFromRows(rows: AgentDeployRow[]): AgentDeployResult {
     status: rows.some((row) => row.status === 'failed') ? 'partialFailed' : 'ready',
     rows,
   }
-}
-
-function normalizeNodeNames(names: string[]) {
-  const cleaned = names.map((name) => name.trim()).filter(Boolean)
-  if (cleaned.length === 0) {
-    throw new Error('请至少输入一个节点名称')
-  }
-  if (cleaned.length > 50) {
-    throw new Error('单次最多创建 50 个节点')
-  }
-  const seen = new Set<string>()
-  for (const name of cleaned) {
-    if (seen.has(name)) {
-      throw new Error(`批次内重复节点名：${name}`)
-    }
-    seen.add(name)
-  }
-  return cleaned
 }
 
 async function mapWithConcurrency<T, R>(
@@ -148,11 +136,4 @@ async function mapWithConcurrency<T, R>(
   })
   await Promise.all(workers)
   return results
-}
-
-function resolveErrorMessage(error: unknown) {
-  if (error instanceof Error && error.message) {
-    return error.message
-  }
-  return '生成安装命令失败'
 }

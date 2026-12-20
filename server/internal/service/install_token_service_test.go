@@ -284,3 +284,54 @@ func TestInstallTokenServiceRateLimit(t *testing.T) {
 		t.Fatalf("expected rate limit error")
 	}
 }
+
+func TestInstallTokenRequiresCurrentRemoteCredential(t *testing.T) {
+	ctx := context.Background()
+	db := openInstallTokenTestDB(t)
+	nodes := repository.NewNodeRepository(db)
+	tokens := repository.NewAgentInstallTokenRepository(db)
+	svc := NewInstallTokenService(tokens, nodes)
+	node := &model.Node{Name: "worker", Token: "initial"}
+	local := &model.Node{Name: "master", IsLocal: true, Token: "master-only"}
+	if err := nodes.BatchCreate(ctx, []*model.Node{node, local}); err != nil {
+		t.Fatal(err)
+	}
+	in := InstallTokenInput{NodeID: local.ID, Mode: "docker", Arch: "auto", AgentVersion: "v2.6.0", DownloadSrc: "github", TTLSeconds: 900}
+	if _, err := svc.Create(ctx, in); err == nil {
+		t.Fatal("issued a remote installer for the local node")
+	}
+	in.NodeID = node.ID
+	old, err := svc.Create(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old.Record.NodeTokenHash == "" || old.Record.NodeTokenHash == node.Token {
+		t.Fatal("missing or plaintext binding")
+	}
+	legacy := *old.Record
+	legacy.ID, legacy.Token, legacy.NodeTokenHash = 0, "legacy", ""
+	if err := tokens.Create(ctx, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	assertGone := func(token string) {
+		t.Helper()
+		if peek, err := svc.Peek(ctx, token); err != nil || peek != nil {
+			t.Fatalf("invalid install link passed compose preflight, err=%v", err)
+		}
+		if result, err := svc.Consume(ctx, token); err != nil || result != nil {
+			t.Fatalf("invalid link returned credentials, err=%v", err)
+		}
+	}
+	assertGone(legacy.Token)
+	if ok, err := nodes.RotateToken(ctx, node.ID, node.Token, "rotated", time.Now().Add(time.Hour)); err != nil || !ok {
+		t.Fatalf("rotate: %v", err)
+	}
+	assertGone(old.Token)
+	next, err := svc.Create(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result, err := svc.Consume(ctx, next.Token); err != nil || result == nil || result.Node.Token != "rotated" {
+		t.Fatalf("fresh link failed, err=%v", err)
+	}
+}

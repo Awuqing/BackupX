@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 
@@ -76,10 +77,6 @@ func (s *DashboardService) Stats(ctx context.Context) (*DashboardStats, error) {
 	if err != nil {
 		return nil, apperror.Internal("DASHBOARD_STATS_FAILED", "无法统计最近成功记录数量", err)
 	}
-	totalBackupBytes, err := s.records.SumFileSize(ctx)
-	if err != nil {
-		return nil, apperror.Internal("DASHBOARD_STATS_FAILED", "无法统计备份总量", err)
-	}
 	recentRecords, err := s.records.ListRecent(ctx, 10)
 	if err != nil {
 		return nil, apperror.Internal("DASHBOARD_STATS_FAILED", "无法获取最近备份记录", err)
@@ -97,7 +94,10 @@ func (s *DashboardService) Stats(ctx context.Context) (*DashboardStats, error) {
 		return nil, apperror.Internal("DASHBOARD_STATS_FAILED", "无法统计存储使用量", err)
 	}
 	storageUsage := make([]DashboardStorageUsageItem, 0, len(usageItems))
+	// 总量只计每条成功备份一次，按目标展示时再计入其余直写和异步副本。
+	var totalBackupBytes int64
 	for _, item := range usageItems {
+		totalBackupBytes += item.PrimaryBytes
 		storageUsage = append(storageUsage, DashboardStorageUsageItem{StorageTargetID: item.StorageTargetID, TargetName: targetNames[item.StorageTargetID], TotalSize: item.TotalSize})
 	}
 	result := &DashboardStats{TotalTasks: totalTasks, EnabledTasks: enabledTasks, TotalRecords: totalRecords, TotalBackupBytes: totalBackupBytes, RecentRecords: make([]BackupRecordSummary, 0, len(recentRecords)), StorageUsage: storageUsage}
@@ -127,6 +127,29 @@ func (s *DashboardService) Timeline(ctx context.Context, days int) ([]repository
 	return items, nil
 }
 
+// CalendarTimeline 以 UTC 自然日统计并补齐无记录的日期，保留原 Timeline 的滚动窗口语义。
+func (s *DashboardService) CalendarTimeline(ctx context.Context, days int) ([]repository.BackupTimelinePoint, error) {
+	if days < 1 || days > 366 {
+		return nil, apperror.BadRequest("DASHBOARD_TIMELINE_INVALID", "自然日范围为 1 至 366 天", nil)
+	}
+	start := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, 1-days)
+	items, err := s.records.TimelineSince(ctx, start)
+	if err != nil {
+		return nil, apperror.Internal("DASHBOARD_TIMELINE_FAILED", "无法获取备份时间线", err)
+	}
+	byDate := make(map[string]repository.BackupTimelinePoint, len(items))
+	for _, item := range items {
+		byDate[item.Date] = item
+	}
+	points := make([]repository.BackupTimelinePoint, days)
+	for offset := range points {
+		day := start.AddDate(0, 0, offset).Format(time.DateOnly)
+		points[offset] = byDate[day]
+		points[offset].Date = day
+	}
+	return points, nil
+}
+
 // SLAViolation 任务 SLA 违约详情。
 // 判定规则：任务设置了 SLAHoursRPO > 0，且距最近一次 success 备份的时间 > SLAHoursRPO。
 // 从未成功过的任务（LastSuccessAt = nil）若启用也视为违约（from createdAt 起算）。
@@ -153,41 +176,22 @@ type SLAComplianceReport struct {
 // SLACompliance 计算所有启用任务的 SLA 合规情况。
 // 只考虑 Enabled=true 且 SLAHoursRPO>0 的任务。
 func (s *DashboardService) SLACompliance(ctx context.Context) (*SLAComplianceReport, error) {
-	items, err := s.tasks.List(ctx, repository.BackupTaskListOptions{})
+	items, err := s.tasks.ListSLASnapshots(ctx)
 	if err != nil {
 		return nil, apperror.Internal("DASHBOARD_SLA_FAILED", "无法获取任务列表", err)
 	}
 	now := time.Now().UTC()
-	report := &SLAComplianceReport{Violations: []SLAViolation{}}
-	for i := range items {
-		task := items[i]
-		if !task.Enabled || task.SLAHoursRPO <= 0 {
-			continue
-		}
-		report.TotalTasksWithSLA++
-		// 查最近的成功记录作为 lastSuccessAt
-		successes, err := s.records.ListSuccessfulByTask(ctx, task.ID)
-		if err != nil {
-			return nil, apperror.Internal("DASHBOARD_SLA_FAILED", "无法获取任务成功记录", err)
-		}
-		var lastSuccessAt *time.Time
-		if len(successes) > 0 && successes[0].CompletedAt != nil {
-			lastSuccessAt = successes[0].CompletedAt
-		}
-		hoursSince := 0.0
+	report := &SLAComplianceReport{TotalTasksWithSLA: len(items), Violations: []SLAViolation{}}
+	for _, task := range items {
+		lastSuccessAt := task.LastSuccessAt
 		neverSucceeded := lastSuccessAt == nil
-		if neverSucceeded {
-			hoursSince = now.Sub(task.CreatedAt).Hours()
-		} else {
-			hoursSince = now.Sub(*lastSuccessAt).Hours()
-		}
-		if hoursSince > float64(task.SLAHoursRPO) {
+		if hoursSince, overdue := task.RPOStatus(now); overdue {
 			report.Violated++
 			report.Violations = append(report.Violations, SLAViolation{
 				TaskID:                task.ID,
 				TaskName:              task.Name,
 				NodeID:                task.NodeID,
-				NodeName:              task.Node.Name,
+				NodeName:              task.NodeName,
 				SLAHoursRPO:           task.SLAHoursRPO,
 				LastSuccessAt:         lastSuccessAt,
 				HoursSinceLastSuccess: roundHours(hoursSince),
@@ -244,20 +248,25 @@ func (s *DashboardService) ClusterOverview(ctx context.Context) (*ClusterOvervie
 		TotalNodes:    len(nodes),
 		Nodes:         make([]ClusterNodeSummary, 0, len(nodes)),
 	}
-	for i := range nodes {
-		node := nodes[i]
-		var taskCount int64
-		if s.tasks != nil {
-			if c, err := s.tasks.CountByNodeID(ctx, node.ID); err == nil {
-				taskCount = c
-			}
+	var taskCounts map[uint]int64
+	if s.tasks != nil && len(nodes) > 0 {
+		taskCounts, err = s.tasks.FixedNodeTaskCounts(ctx)
+		if err != nil {
+			return nil, apperror.Internal("DASHBOARD_CLUSTER_FAILED", "无法统计节点任务", err)
+		}
+	}
+	now := time.Now().UTC()
+	for _, node := range nodes {
+		taskCount := taskCounts[node.ID]
+		if node.IsLocal && node.ID != 0 {
+			taskCount += taskCounts[0]
 		}
 		versionStatus := resolveVersionStatus(node, s.masterVersion)
 		summary := ClusterNodeSummary{
 			ID:            node.ID,
 			Name:          node.Name,
 			Hostname:      node.Hostname,
-			Status:        node.Status,
+			Status:        node.EffectiveStatus(now),
 			IsLocal:       node.IsLocal,
 			AgentVersion:  node.AgentVer,
 			VersionStatus: versionStatus,
@@ -265,7 +274,7 @@ func (s *DashboardService) ClusterOverview(ctx context.Context) (*ClusterOvervie
 			TaskCount:     taskCount,
 		}
 		out.Nodes = append(out.Nodes, summary)
-		switch node.Status {
+		switch summary.Status {
 		case model.NodeStatusOnline:
 			out.OnlineNodes++
 		case model.NodeStatusOffline:
@@ -322,47 +331,43 @@ func (s *DashboardService) Breakdown(ctx context.Context, days int) (*BreakdownS
 		ByStatus:  []BreakdownItem{},
 		ByStorage: []BreakdownItem{},
 	}
-	// 按状态（最近 days 天记录）
-	statusCounts, err := s.countRecordsByStatus(ctx, since)
-	if err == nil {
-		result.ByStatus = statusCounts
+	// 分组统计只读聚合值，不把每条备份日志和关联对象载入内存。
+	counts, err := s.records.CountByStatus(ctx, repository.BackupRecordListOptions{DateFrom: &since})
+	if err != nil {
+		return nil, apperror.Internal("DASHBOARD_BREAKDOWN_FAILED", "无法统计执行状态", err)
 	}
-	// 按存储目标（含字节数）
-	if s.records != nil {
-		storageItems, _ := s.records.StorageUsage(ctx)
-		if s.targets != nil {
-			targetNames := map[uint]string{}
-			if targetList, err := s.targets.List(ctx); err == nil {
-				for _, t := range targetList {
-					targetNames[t.ID] = t.Name
-				}
-			}
-			for _, item := range storageItems {
-				name := targetNames[item.StorageTargetID]
-				if name == "" {
-					name = fmt.Sprintf("存储 #%d", item.StorageTargetID)
-				}
-				result.ByStorage = append(result.ByStorage, BreakdownItem{
-					Key:       fmt.Sprintf("%d", item.StorageTargetID),
-					Label:     name,
-					TotalSize: item.TotalSize,
-				})
-			}
+	result.ByStatus = []BreakdownItem{
+		{Key: "success", Label: "成功", Count: counts[model.BackupRecordStatusSuccess]},
+		{Key: "failed", Label: "失败", Count: counts[model.BackupRecordStatusFailed]},
+		{Key: "running", Label: "执行中", Count: counts[model.BackupRecordStatusRunning]},
+	}
+	if s.targets == nil {
+		return result, nil
+	}
+	storageItems, err := s.records.StorageUsage(ctx)
+	if err != nil {
+		return nil, apperror.Internal("DASHBOARD_BREAKDOWN_FAILED", "无法统计存储用量", err)
+	}
+	targetList, err := s.targets.List(ctx)
+	if err != nil {
+		return nil, apperror.Internal("DASHBOARD_BREAKDOWN_FAILED", "无法获取存储目标", err)
+	}
+	targetNames := make(map[uint]string, len(targetList))
+	for _, target := range targetList {
+		targetNames[target.ID] = target.Name
+	}
+	for _, item := range storageItems {
+		name := targetNames[item.StorageTargetID]
+		if name == "" {
+			name = fmt.Sprintf("存储 #%d", item.StorageTargetID)
 		}
+		result.ByStorage = append(result.ByStorage, BreakdownItem{
+			Key:       fmt.Sprintf("%d", item.StorageTargetID),
+			Label:     name,
+			TotalSize: item.TotalSize,
+		})
 	}
 	return result, nil
-}
-
-// countRecordsByStatus 最近 since 起的记录按状态分组。
-func (s *DashboardService) countRecordsByStatus(ctx context.Context, since time.Time) ([]BreakdownItem, error) {
-	running, _ := s.records.List(ctx, repository.BackupRecordListOptions{Status: "running", DateFrom: &since})
-	success, _ := s.records.List(ctx, repository.BackupRecordListOptions{Status: "success", DateFrom: &since})
-	failed, _ := s.records.List(ctx, repository.BackupRecordListOptions{Status: "failed", DateFrom: &since})
-	return []BreakdownItem{
-		{Key: "success", Label: "成功", Count: int64(len(success))},
-		{Key: "failed", Label: "失败", Count: int64(len(failed))},
-		{Key: "running", Label: "执行中", Count: int64(len(running))},
-	}, nil
 }
 
 // makeBreakdown 把 map[string]int64 转为排序好的 BreakdownItem 列表。
@@ -452,87 +457,69 @@ func (s *DashboardService) NodePerformance(ctx context.Context, days int) ([]Nod
 	if err != nil {
 		return nil, apperror.Internal("DASHBOARD_NODE_PERF_FAILED", "无法获取节点列表", err)
 	}
-	// records 里没有直接的 node_id（通过 BackupTask.NodeID 关联）；
-	// 先取近 N 天全部记录，按 record.NodeID 聚合（该字段已在第二轮加入）。
-	items, err := s.records.List(ctx, repository.BackupRecordListOptions{DateFrom: &since})
+	items, err := s.records.NodeRunsSince(ctx, since)
 	if err != nil {
-		return nil, apperror.Internal("DASHBOARD_NODE_PERF_FAILED", "无法获取备份记录", err)
+		return nil, apperror.Internal("DASHBOARD_NODE_PERF_FAILED", "无法统计节点执行情况", err)
 	}
-	bucket := map[uint]*nodeAgg{}
-	for i := range items {
-		r := items[i]
-		a, ok := bucket[r.NodeID]
-		if !ok {
-			a = &nodeAgg{}
-			bucket[r.NodeID] = a
+	var localID uint
+	for _, node := range nodes {
+		if node.IsLocal {
+			localID = node.ID
+			break
 		}
-		a.total++
-		switch r.Status {
-		case model.BackupRecordStatusSuccess:
-			a.success++
-			a.bytes += r.FileSize
-			a.durSecs += int64(r.DurationSeconds)
-		case model.BackupRecordStatusFailed:
-			a.failed++
+	}
+	// 兼容旧记录上代表本机的 0，与显式绑定到本机 ID 的记录合并。
+	totals := make(map[uint]repository.NodeRunTotals, len(items))
+	for _, item := range items {
+		id := item.NodeID
+		if id == 0 {
+			id = localID
 		}
+		total := totals[id]
+		total.Total += item.Total
+		total.Failed += item.Failed
+		total.Success += item.Success
+		total.TotalBytes += item.TotalBytes
+		total.DurationSeconds += item.DurationSeconds
+		totals[id] = total
 	}
 	out := make([]NodePerformance, 0, len(nodes)+1)
-	// 确保"本机 Master"(id=0) 也被纳入，即便无记录
-	seenLocal := false
-	for _, n := range nodes {
-		a := bucket[n.ID]
-		if a == nil {
-			a = &nodeAgg{}
-		}
-		perf := buildNodePerformance(n.ID, n.Name, n.IsLocal, a)
-		out = append(out, perf)
-		if n.ID == 0 || n.IsLocal {
-			seenLocal = true
-		}
+	for _, node := range nodes {
+		out = append(out, buildNodePerformance(node.ID, node.Name, node.IsLocal, totals[node.ID]))
+		delete(totals, node.ID)
 	}
-	// 若 bucket 里还有 id=0（未注册的 Master）或记录绑定的 node 已被删，追加"其他"
-	if a, ok := bucket[0]; ok && !seenLocal {
-		out = append(out, buildNodePerformance(0, "本机 Master", true, a))
-	}
-	// 按成功率降序，其次按 totalRuns 降序
-	for i := 0; i < len(out); i++ {
-		for j := i + 1; j < len(out); j++ {
-			if out[j].SuccessRate > out[i].SuccessRate ||
-				(out[j].SuccessRate == out[i].SuccessRate && out[j].TotalRuns > out[i].TotalRuns) {
-				out[i], out[j] = out[j], out[i]
-			}
+	// 执行节点已删除时仍需保留窗口内的运行量。
+	for id, total := range totals {
+		name := fmt.Sprintf("节点 #%d", id)
+		if id == 0 {
+			name = "本机 Master"
 		}
+		out = append(out, buildNodePerformance(id, name, id == 0, total))
 	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].SuccessRate != out[j].SuccessRate {
+			return out[i].SuccessRate > out[j].SuccessRate
+		}
+		if out[i].TotalRuns != out[j].TotalRuns {
+			return out[i].TotalRuns > out[j].TotalRuns
+		}
+		return out[i].NodeID < out[j].NodeID
+	})
 	return out, nil
 }
 
-// nodeAgg 按节点汇总的中间聚合结构（性能统计用）。
-type nodeAgg struct {
-	total, success, failed int
-	bytes                  int64
-	durSecs                int64
-}
-
-func buildNodePerformance(nodeID uint, nodeName string, isLocal bool, a *nodeAgg) NodePerformance {
-	rate := 0.0
-	if a.total > 0 {
-		rate = float64(a.success) / float64(a.total)
+func buildNodePerformance(nodeID uint, nodeName string, isLocal bool, a repository.NodeRunTotals) NodePerformance {
+	result := NodePerformance{
+		NodeID: nodeID, NodeName: nodeName, IsLocal: isLocal,
+		TotalRuns: a.Total, SuccessRuns: a.Success, FailedRuns: a.Failed, TotalBytes: a.TotalBytes,
 	}
-	avgDur := 0.0
-	if a.success > 0 {
-		avgDur = float64(a.durSecs) / float64(a.success)
+	if a.Total > 0 {
+		result.SuccessRate = float64(a.Success) / float64(a.Total)
 	}
-	return NodePerformance{
-		NodeID:          nodeID,
-		NodeName:        nodeName,
-		IsLocal:         isLocal,
-		TotalRuns:       a.total,
-		SuccessRuns:     a.success,
-		FailedRuns:      a.failed,
-		SuccessRate:     rate,
-		TotalBytes:      a.bytes,
-		AvgDurationSecs: avgDur,
+	if a.Success > 0 {
+		result.AvgDurationSecs = float64(a.DurationSeconds) / float64(a.Success)
 	}
+	return result
 }
 
 // resolveVersionStatus 判断单个节点的版本健康度标签。

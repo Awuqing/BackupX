@@ -7,7 +7,7 @@ Thanks for your interest in contributing to BackupX! This guide covers how to se
 
 ### 依赖 / Prerequisites
 
-- **Go** 1.25+（见 `server/go.mod`）
+- **Go** 1.26+（见 `server/go.mod`）
 - **Node.js** 24 LTS（见 `.node-version`，CI 与 Docker 使用同一主版本）
 - **npm** 11+
 

@@ -1,3 +1,15 @@
+export interface NodeRemovalPreview {
+  id: number
+  name: string
+  isLocal: boolean
+  canDelete: boolean
+  taskCount: number
+  backupCount: number
+  runningCount: number
+  restoreCount: number
+  commandCount: number
+}
+
 export interface NodeSummary {
   id: number
   name: string
@@ -8,6 +20,7 @@ export interface NodeSummary {
   os: string
   arch: string
   agentVersion: string
+  versionStatus?: 'current' | 'outdated' | 'unknown'
   lastSeen: string
   maxConcurrent?: number
   bandwidthLimit?: string
@@ -15,9 +28,10 @@ export interface NodeSummary {
   labels?: string
   createdAt: string
   queue?: NodeQueueSummary
+  queueUnavailable?: boolean
   runningTasks?: number
   lastError?: string
-  health?: 'healthy' | 'degraded' | 'offline'
+  health?: 'healthy' | 'degraded' | 'offline' | 'unknown'
 }
 
 export interface NodeQueueSummary {
@@ -25,6 +39,7 @@ export interface NodeQueueSummary {
   dispatched: number
   depth: number
   timeouts: number
+  recentFailures?: number
   oldestActiveAt?: string
   oldestActiveAgeSeconds?: number
 }
@@ -51,6 +66,7 @@ export interface InstallTokenInput {
   agentVersion: string
   downloadSrc: InstallSource
   ttlSeconds: number
+  includeEmbedded?: boolean
   agentMasterUrl?: string
   proxyUrl?: string
   caCertFile?: string

@@ -21,6 +21,8 @@ type AgentInstallToken struct {
 	ConsumedAt     *time.Time `json:"consumedAt,omitempty"`
 	CreatedByID    uint       `gorm:"not null" json:"createdById"`
 	CreatedAt      time.Time  `json:"createdAt"`
+	// 只绑定签发时的节点凭据，不能用旧链接领取轮换后的令牌。升级前的空值作废。
+	NodeTokenHash string `gorm:"size:64;<-:create" json:"-"`
 }
 
 func (AgentInstallToken) TableName() string { return "agent_install_tokens" }

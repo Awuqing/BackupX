@@ -35,6 +35,58 @@ Before an upgrade, host migration, or security-key change:
 - Optionally export task definitions for human review. Task export excludes database passwords and storage credentials, so it is not a replacement for the database snapshot.
 - Define the rollback decision and maintenance-window deadline before starting.
 
+### Agent installation links
+
+After upgrading Master, regenerate pending one-time installation links. Legacy links have no binding to the credential in effect when the link was issued. Existing Agents can keep their current tokens. Previously exported embedded commands contain long-lived tokens, so protect them even after a one-time link expires. Review the [rotation options](../features/multi-node#operations) if a command was shared.
+
+Older access logs may include the full path of a one-time link, including requests that failed before consumption. Restrict access to historical logs. Exclude or mask both `/install/` and `/api/install/` paths and authorization callback queries at proxies and log collectors. BackupX now logs HTTP route patterns, status and error types without raw URL parameters, exception values or request dumps.
+
+### Task node references
+
+When no actual node has ID 0, the upgrade stores unassigned task references as SQL `NULL` in `backup_tasks.node_id`. Custom queries should use `COALESCE(node_id, 0)` to read both versions. The API still returns `nodeId: 0` for the default Master and dynamic pools. Check the pool tag to distinguish them. Fixed node IDs and historical execution records stay unchanged.
+
+### Backup history
+
+An upgrade leaves historical source metadata empty. Before restoring an older backup, confirm the original type, database or source paths, execution node and destination. Retain your original configuration and keys. The first differential file run without a matching recorded source creates a new full baseline. Allow time and space for that backup. A change to any source path also starts a new baseline.
+
+### Check for shared archive paths
+
+In v2.6.0 two runs of a task in the same second could write to the same path. New archives use a record-specific directory. Upgrading leaves historical objects in place.
+
+1. Run [`backupx archive-conflicts --check`](../reference/cli#backupx-archive-conflicts) on a protected database snapshot before switching. After upgrading, choose **Check paths** in Backup Records. Use the unfiltered check to include replicas of deleted records.
+2. Keep affected records, objects and dependent full backups. Inspect object versions and independent replicas. Compare SHA-256 values with each record and test recovery to an isolated directory. The upgrade cannot reconstruct overwritten bytes.
+3. Create and verify a new full backup before resuming rotation. Record deletion, task deletion and rotation protect conflicting direct writes.
+
+The check compares target IDs and recorded paths. Confirm the actual host for node-local disks. Two targets can also point to the same underlying storage. An empty list cannot establish that the files are intact.
+
+### Review database jobs
+
+- List MongoDB and SAP HANA tasks and templates. Split multi-database entries into one per database before resuming schedules. Older MongoDB archives may contain additional databases. Previous SAP HANA runs may have covered only the first name. Keep the old archives until each new task has a verified backup.
+- For MongoDB, check `mongodump --version` and `mongorestore --version` on every execution host. Password-based jobs require [Database Tools 100.3.0 or later](../features/backup-types#mongodb).
+- For [SAP HANA](../features/sap-hana), check `hdbsql -h2` on each execution host for `-stdin` and `-optionsfile` (HANA Client 2.5 or later). Review existing file backups with `backupChannels` above 1. Change them to a single channel or use Backint. Before resuming the schedule, confirm the connection mode and run a backup on the updated host. A tenant restore needs a SYSTEMDB connection and explicit consent to clear the log area.
+
+- Update the Master and Agents together. Before restoring a database, verify that the original node is still assigned to the task or its pool. Moving a task does not transfer access to its earlier records. Review the server, database name and account before confirming any in-place restore.
+
+### Protect existing credentials
+
+Older task templates, audit Webhook settings and historical remote command records may contain unencrypted values. Keep the database, logs, configuration and snapshots private. Review who could access them before sharing any diagnostic data. After upgrading, re-save affected templates and the audit Webhook using the console. New writes use the configuration encryption key. Completed historical commands and old snapshots are left untouched.
+
+If access may have been wider than intended, review affected credentials and sessions with their owners. Preserve the keys required to decrypt existing backups and configurations. Verify recovery in an isolated environment before changing keys.
+
+### Check sign-in delivery before switching versions
+
+Run [`backupx otp-channels --check`](../reference/cli#backupx-otp-channels) with the new binary against a protected copy of the current database. Older alert channels start unassigned. Before switching versions, verify an administrator can sign in independently of email and SMS. Confirm the SMTP address or the full trusted SMS gateway URL with the channel owner.
+
+After schema migration, an administrator can select **Sign-in delivery** under Notifications. If no administrator can sign in, use the [offline assignment procedure](../reference/cli#backupx-otp-channels). Verify fresh sign-in while you still have your fallback. Resetting a password keeps MFA enabled.
+
+### Storage assignments
+
+Review tasks that still reference disabled storage, including replication destinations. Re-enable the intended targets or remove them from the task draft. Pause tasks before updating the Master and Agents together. Connections already open and credentials already issued cannot be recalled by changing the enabled flag. Review historical access to sensitive rclone fields and replace provider credentials if exposure is suspected. Keep the BackupX data encryption key available for restores.
+
+Before resuming schedules, compare each soft quota with the new local totals. Successful additional direct writes and replicas linked to existing backups now count toward usage. CDC uses logical snapshot bytes at write time. This can prevent writes that previously passed the check. Direct Agents need the updated binary to enforce the remaining quota.
+
+Restart any Google Drive authorization in progress after upgrading. Existing saved grants are retained. Check older WebDAV, FTP and rclone password-based connections from the Master. If a saved password fails, enter the original password again in the updated form and test the draft before saving. The upgrade does not reinterpret stored passwords automatically. Treat older connection error records as confidential even though the console now hides raw errors.
+
 ## Snapshot a Docker deployment
 
 This example creates a consistent file-level copy without requiring access to Docker's volume directory:

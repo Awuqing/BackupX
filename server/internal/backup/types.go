@@ -17,7 +17,7 @@ type DatabaseSpec struct {
 	InstanceNumber string // 实例编号（从端口推断或手动指定）
 	BackupLevel    string // "full"(默认) / "incremental" / "differential"
 	BackupType     string // "data"(默认) / "log"
-	BackupChannels int    // 并行通道数（默认 1）
+	BackupChannels int    // hdbsql 文件备份使用单个前缀（1）
 	MaxRetries     int    // 最大重试次数（默认 3）
 }
 
@@ -46,8 +46,7 @@ type TaskSpec struct {
 	BaseManifest Manifest
 	// SelectedPaths 非空时仅恢复这些归档相对路径（及其子项），用于按需（选择性）恢复；仅文件类型生效。
 	SelectedPaths []string
-	// RestoreTargetPath 仅用于恢复：非空时，文件类型恢复将归档解压到该目录，
-	// 而非默认的原始源路径父目录。用于「恢复到指定位置」（迁移/测试/并排恢复）。
+	// RestoreTargetPath 为本机文件备份的解压目录或 SQLite 并排恢复的新库文件名。
 	RestoreTargetPath string
 }
 
@@ -60,6 +59,8 @@ type RunResult struct {
 	StorageKey      string
 	// Manifest 为全量备份产出的条目清单，供后续差异备份比对；差异备份运行时为 nil。
 	Manifest *Manifest
+	// ManifestDelta 仅由差异归档产出，与 Manifest 互斥。
+	ManifestDelta *ManifestDelta
 }
 
 type LogEvent struct {

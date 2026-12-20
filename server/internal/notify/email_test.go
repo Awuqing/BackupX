@@ -1,42 +1,83 @@
 package notify
 
 import (
+	"bytes"
+	"encoding/base64"
+	"io"
+	"mime"
+	"net/mail"
 	"strings"
 	"testing"
 )
 
-// TestBuildRawMessageStripsHeaderInjection 验证用户可控内容（如备份任务名
-// 进入 Subject）中的 CR/LF 被剔除，无法注入额外头部或伪造正文。
+func decodeSMTPMessage(t *testing.T, raw []byte) (mail.Header, string) {
+	t.Helper()
+	message, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.Header.Get("Content-Transfer-Encoding") != "base64" {
+		t.Fatalf("missing transfer encoding: %v", message.Header)
+	}
+	body, err := io.ReadAll(base64.NewDecoder(base64.StdEncoding, message.Body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return message.Header, string(body)
+}
+
 func TestBuildRawMessageStripsHeaderInjection(t *testing.T) {
+	settings, err := parseSMTPSettings(smtpConfig(587))
+	if err != nil {
+		t.Fatal(err)
+	}
 	msg := Message{
-		Title: "备份失败\r\nBcc: attacker@evil.com\r\n\r\n伪造正文",
-		Body:  "正文第一行\n正文第二行",
+		Title: strings.Repeat("备份失败", 20) + "\r\nBcc: other@example.org\r\n\r\n正文",
+		Body:  strings.Repeat("正文第一行\n正文第二行\r\n.\r\n", 40),
 	}
-	raw := string(buildRawMessage("sender@example.com", []string{"ops@example.com"}, msg))
-
-	parts := strings.SplitN(raw, "\r\n\r\n", 2)
-	if len(parts) != 2 {
-		t.Fatalf("缺少头部/正文分隔符，原文=%q", raw)
+	raw := settings.buildRawMessage(msg)
+	headers, body := decodeSMTPMessage(t, raw)
+	if len(headers) != 6 || headers.Get("Bcc") != "" {
+		t.Fatalf("unexpected headers: %v", headers)
 	}
-	headerBlock, body := parts[0], parts[1]
-
-	// 头部区不得出现独立的注入头行。
-	for _, line := range strings.Split(headerBlock, "\r\n") {
-		if strings.HasPrefix(line, "Bcc:") {
-			t.Fatalf("检测到头注入：出现独立 Bcc 头行 %q", line)
+	for key, want := range map[string][]string{"From": {"from@example.org"}, "To": {"a@example.org", "b@example.org"}} {
+		list, err := headers.AddressList(key)
+		if err != nil || len(list) != len(want) {
+			t.Fatalf("invalid %s: %v, %v", key, list, err)
+		}
+		for i, address := range list {
+			if address.Address != want[i] || address.Name != "" {
+				t.Errorf("unexpected %s address: %v", key, address)
+			}
 		}
 	}
-	// 头部区应恰好是固定的 5 行（From/To/Subject/MIME-Version/Content-Type）。
-	if got := len(strings.Split(headerBlock, "\r\n")); got != 5 {
-		t.Fatalf("头部行数=%d，期望 5；headerBlock=%q", got, headerBlock)
+	if body != msg.Body {
+		t.Fatalf("body mismatch: %q", body)
 	}
-	// 正文必须保持原样（正文中的 \n 合法，不应被处理）。
-	if body != "正文第一行\n正文第二行" {
-		t.Fatalf("正文被篡改：%q", body)
+	title, err := new(mime.WordDecoder).DecodeHeader(headers.Get("Subject"))
+	if err != nil || title != sanitizeHeaderValue(msg.Title) {
+		t.Fatalf("subject: %q, %v", title, err)
 	}
-	// Subject 行必须包含原始标题文本（CRLF 被移除后拼接在同一行）。
-	if !strings.Contains(headerBlock, "Subject: 备份失败Bcc: attacker@evil.com伪造正文") {
-		t.Fatalf("Subject 行不符合预期：%q", headerBlock)
+	_, encoded, ok := bytes.Cut(raw, []byte("\r\n\r\n"))
+	if !ok {
+		t.Fatal("missing header separator")
+	}
+	for line := range bytes.SplitSeq(encoded, []byte("\r\n")) {
+		if len(line) > 76 {
+			t.Fatal("overlong base64 line")
+		}
+	}
+}
+
+func TestSMTPRejectsMalformedAddresses(t *testing.T) {
+	for _, field := range []string{"from", "to"} {
+		for _, bad := range []string{"ops", "ops@example.org\r\n", "ops@example.org\nother@example.org", "Name <ops@example.org>", "ops\x00@example.org", "ops\u2028@example.org"} {
+			config := smtpConfig(587)
+			config[field] = bad
+			if err := NewEmailNotifier().Validate(config); err == nil {
+				t.Errorf("accepted invalid %s: %q", field, bad)
+			}
+		}
 	}
 }
 

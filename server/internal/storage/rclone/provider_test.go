@@ -2,10 +2,33 @@ package rclone
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"testing"
 )
+
+type remoteFailure struct{ err error }
+
+func (r remoteFailure) Close() error             { return r.err }
+func (r remoteFailure) Read([]byte) (int, error) { return 0, r.err }
+
+func TestRemoteReaderHidesTransportDetailsAndPreservesEOF(t *testing.T) {
+	failure := remoteFailure{errors.New("remote connection string")}
+	r := remoteReader{failure, failure}
+	_, readErr := r.Read(make([]byte, 1))
+	for _, err := range []error{readErr, r.Close()} {
+		if !errors.Is(err, failure.err) || strings.Contains(err.Error(), "connection string") {
+			t.Fatal("failed to sanitize underlying transport error")
+		}
+	}
+	for _, want := range []error{io.EOF, io.ErrUnexpectedEOF} {
+		r.Reader = remoteFailure{want}
+		if _, err := r.Read(make([]byte, 1)); err != want {
+			t.Fatalf("expected %v, got %v", want, err)
+		}
+	}
+}
 
 func TestProviderLocalDiskCRUD(t *testing.T) {
 	factory := NewLocalDiskFactory()

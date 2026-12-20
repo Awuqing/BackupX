@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,7 +112,7 @@ func TestRotateToken(t *testing.T) {
 	db.First(&node, "name = ?", "rot")
 	oldTok := node.Token
 
-	newTok, err := svc.RotateToken(ctx, node.ID)
+	newTok, err := svc.RotateToken(ctx, node.ID, false)
 	if err != nil {
 		t.Fatalf("rotate: %v", err)
 	}
@@ -149,7 +150,7 @@ func TestRotateTokenRejectsLocal(t *testing.T) {
 		t.Fatalf("ensure local: %v", err)
 	}
 	local, _ := repo.FindLocal(ctx)
-	if _, err := svc.RotateToken(ctx, local.ID); err == nil {
+	if _, err := svc.RotateToken(ctx, local.ID, false); err == nil {
 		t.Fatalf("expected error rotating local node")
 	}
 }
@@ -157,7 +158,7 @@ func TestRotateTokenRejectsLocal(t *testing.T) {
 func TestRotateTokenNotFound(t *testing.T) {
 	db := openNodeServiceDB(t)
 	svc := NewNodeService(repository.NewNodeRepository(db), "test")
-	if _, err := svc.RotateToken(context.Background(), 9999); err == nil {
+	if _, err := svc.RotateToken(context.Background(), 9999, false); err == nil {
 		t.Fatalf("expected not found error")
 	}
 }
@@ -196,7 +197,7 @@ func TestNodeServiceListIncludesQueueHealthSummary(t *testing.T) {
 		t.Fatalf("expected one node, got %#v", items)
 	}
 	got := items[0]
-	if got.Queue.Pending != 1 || got.Queue.Depth != 1 || got.Queue.Timeouts != 1 {
+	if got.Queue.Pending != 1 || got.Queue.Depth != 1 || got.Queue.Timeouts != 1 || got.Queue.RecentFailures != 1 {
 		t.Fatalf("unexpected queue summary: %#v", got.Queue)
 	}
 	if got.Health != "degraded" || got.LastError != "agent timeout" {
@@ -204,5 +205,116 @@ func TestNodeServiceListIncludesQueueHealthSummary(t *testing.T) {
 	}
 	if got.Queue.OldestActiveAt == nil || got.Queue.OldestActiveAgeS <= 0 {
 		t.Fatalf("expected oldest active metadata, got %#v", got.Queue)
+	}
+}
+
+type unavailableNodeQueue struct {
+	repository.AgentCommandRepository
+}
+
+func (unavailableNodeQueue) NodeQueueSummaries(context.Context) (map[uint]repository.AgentCommandQueueSummary, error) {
+	return nil, context.DeadlineExceeded
+}
+
+func TestNodeListReportsQueueFailureSeparatelyFromConnectionAndVersion(t *testing.T) {
+	online := time.Now().UTC()
+	svc := NewNodeService(&nodeRepoStub{nodes: []model.Node{
+		{ID: 1, Status: "online", AgentVer: "v2.6.0", LastSeen: online},
+		{ID: 2, Status: "online", AgentVer: "v2.5.9", LastSeen: online.Add(-time.Hour)},
+		{ID: 3, Status: "online", AgentVer: "", LastSeen: online},
+	}}, "v2.6.3")
+	svc.SetAgentCommandRepository(unavailableNodeQueue{})
+	items, err := svc.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 3 || !items[0].QueueUnavailable || items[0].Health != "unknown" || items[0].Status != "online" || items[1].Health != "offline" {
+		t.Fatalf("invalid queue fallback: %+v", items)
+	}
+	if items[0].VersionStatus != "current" || items[1].VersionStatus != "outdated" || items[2].VersionStatus != "unknown" {
+		t.Fatalf("invalid version status: %+v", items)
+	}
+}
+
+func TestNodeHealthRecoversFromOldErrorsWithoutLosingHistory(t *testing.T) {
+	ctx := context.Background()
+	db := openNodeServiceDB(t)
+	nodes := repository.NewNodeRepository(db)
+	cmds := repository.NewAgentCommandRepository(db)
+	svc := NewNodeService(nodes, "v2.6.0")
+	svc.SetAgentCommandRepository(cmds)
+	now := time.Now().UTC()
+	node := &model.Node{Name: "worker", Token: "fixture", Status: "online", LastSeen: now}
+	if err := nodes.Create(ctx, node); err != nil {
+		t.Fatal(err)
+	}
+	old := now.Add(-25 * time.Hour)
+	if err := cmds.Create(ctx, &model.AgentCommand{NodeID: node.ID, Type: "run_task", Status: "timeout", CompletedAt: &old, ErrorMessage: "previous outage"}); err != nil {
+		t.Fatal(err)
+	}
+	item, err := svc.Get(ctx, node.ID)
+	if err != nil || item.Health != "healthy" || item.Queue.RecentFailures != 0 || item.Queue.Timeouts != 1 || item.LastError != "previous outage" {
+		t.Fatalf("old failure still degrades online node or history missing: %+v, %v", item, err)
+	}
+	if err := cmds.Create(ctx, &model.AgentCommand{NodeID: node.ID, Type: "run_task", Status: "failed", CompletedAt: &now}); err != nil {
+		t.Fatal(err)
+	}
+	item, err = svc.Get(ctx, node.ID)
+	if err != nil || item.Health != "degraded" || item.Queue.RecentFailures != 1 || item.Queue.Timeouts != 1 {
+		t.Fatalf("recent failure without message missing: %+v, %v", item, err)
+	}
+}
+
+func TestNodeNameRulesForCreateBatchAndEdit(t *testing.T) {
+	ctx := context.Background()
+	nodes := repository.NewNodeRepository(openNodeServiceDB(t))
+	svc := NewNodeService(nodes, "test")
+	if _, err := svc.Create(ctx, NodeCreateInput{Name: "  主节点  "}); err != nil {
+		t.Fatal(err)
+	}
+	items, err := svc.BatchCreate(ctx, []string{strings.Repeat("中", 128)})
+	if err != nil || len(items) != 1 {
+		t.Fatalf("unicode batch: %v", err)
+	}
+	for _, name := range []string{"  ", "prod\nmain", "archive\x00copy", "a\u2028b", strings.Repeat("中", 129)} {
+		if _, err := svc.Create(ctx, NodeCreateInput{Name: name}); err == nil {
+			t.Fatal("invalid single node created")
+		}
+		if _, err := svc.BatchCreate(ctx, []string{name}); err == nil {
+			t.Fatal("invalid batch created")
+		}
+		if _, err := svc.Update(ctx, items[0].ID, NodeUpdateInput{Name: name}); err == nil {
+			t.Fatal("invalid node edit accepted")
+		}
+	}
+	if _, err := svc.BatchCreate(ctx, []string{"主节点"}); err == nil {
+		t.Fatal("untrimmed name was persisted")
+	}
+}
+
+func TestRotateTokenImmediateClearsBothEarlierCredentials(t *testing.T) {
+	ctx := context.Background()
+	nodes := repository.NewNodeRepository(openNodeServiceDB(t))
+	svc := NewNodeService(nodes, "test")
+	edge := &model.Node{Name: "edge", Token: "initial"}
+	if err := nodes.Create(ctx, edge); err != nil {
+		t.Fatal(err)
+	}
+	before, err := svc.RotateToken(ctx, edge.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := svc.RotateToken(ctx, edge.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, token := range []string{edge.Token, before} {
+		if node, err := nodes.FindByToken(ctx, token); err != nil || node != nil {
+			t.Fatalf("retired credential still accepted, err=%v", err)
+		}
+	}
+	current, err := nodes.FindByToken(ctx, next)
+	if err != nil || current == nil || current.ID != edge.ID || current.PrevToken != "" || current.PrevTokenExpires != nil {
+		t.Fatalf("failed replacing remote credential, err=%v", err)
 	}
 }

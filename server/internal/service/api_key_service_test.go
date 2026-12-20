@@ -2,29 +2,17 @@ package service
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"backupx/server/internal/config"
-	"backupx/server/internal/database"
-	"backupx/server/internal/logger"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 )
 
 func newApiKeyTestService(t *testing.T) *ApiKeyService {
 	t.Helper()
-	log, err := logger.New(config.LogConfig{Level: "error"})
-	if err != nil {
-		t.Fatalf("logger.New: %v", err)
-	}
-	db, err := database.Open(config.DatabaseConfig{Path: filepath.Join(t.TempDir(), "backupx.db")}, log)
-	if err != nil {
-		t.Fatalf("database.Open: %v", err)
-	}
-	closeTestDatabase(t, db)
+	db := newServiceTestDatabase(t)
 	return NewApiKeyService(repository.NewApiKeyRepository(db))
 }
 
@@ -59,6 +47,34 @@ func TestApiKeyService_CreateAndAuthenticate(t *testing.T) {
 	}
 }
 
+func TestApiKeyStreamFollowsAccessChanges(t *testing.T) {
+	ctx := t.Context()
+	s := newApiKeyTestService(t)
+	created, err := s.Create(ctx, "admin", ApiKeyCreateInput{Name: "reports:night", Role: "viewer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject, role, err := s.Authenticate(ctx, created.PlainKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want bool) {
+		t.Helper()
+		if active, err := s.StreamActive(ctx, subject, role); active != want || err != nil {
+			t.Fatalf("active %v: %v", active, err)
+		}
+	}
+	check(true)
+	if err := s.ToggleDisabled(ctx, created.ApiKey.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+	if err := s.Revoke(ctx, created.ApiKey.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}
+
 func TestApiKeyService_AuthenticateRejectsInvalid(t *testing.T) {
 	svc := newApiKeyTestService(t)
 	ctx := context.Background()
@@ -86,7 +102,10 @@ func TestApiKeyService_AuthenticateRejectsExpired(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 	// 手动把 expiresAt 设到过去
-	key, _ := svc.repo.FindByID(ctx, result.ApiKey.ID)
+	key, err := svc.repo.FindByID(ctx, result.ApiKey.ID)
+	if err != nil || key == nil {
+		t.Fatalf("read key: %v", err)
+	}
 	past := time.Now().UTC().Add(-time.Hour)
 	key.ExpiresAt = &past
 	if err := svc.repo.Update(ctx, key); err != nil {
@@ -94,6 +113,49 @@ func TestApiKeyService_AuthenticateRejectsExpired(t *testing.T) {
 	}
 	if _, _, err := svc.Authenticate(ctx, result.PlainKey); err == nil {
 		t.Fatalf("expected error for expired key")
+	}
+	if err := svc.ToggleDisabled(ctx, key.ID, false); err == nil {
+		t.Fatal("enabled expired key")
+	}
+}
+
+func TestApiKeyServicePreservesLifecycle(t *testing.T) {
+	svc := newApiKeyTestService(t)
+	ctx := t.Context()
+	for _, hours := range []int{-1, 87601} {
+		if _, err := svc.Create(ctx, "admin", ApiKeyCreateInput{Name: "worker", Role: "viewer", TTLHours: hours}); err == nil {
+			t.Fatal("invalid duration accepted")
+		}
+	}
+	item, err := svc.Create(ctx, "admin", ApiKeyCreateInput{Name: "worker", Role: "viewer", TTLHours: 87600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := item.ApiKey.ID
+	stale, err := svc.repo.FindByID(ctx, id)
+	if err != nil || stale == nil {
+		t.Fatalf("read key: %v", err)
+	}
+	now := time.Now().UTC()
+	for _, at := range []time.Time{now, now.Add(-time.Minute)} {
+		if err := svc.repo.MarkUsed(ctx, id, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stale.Disabled = true
+	if err := svc.repo.Update(ctx, stale); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := svc.repo.List(ctx)
+	if err != nil || len(keys) != 1 || keys[0].KeyHash != "" || !keys[0].Disabled || keys[0].LastUsedAt == nil || !keys[0].LastUsedAt.Equal(now) {
+		t.Fatalf("metadata not preserved: %v", err)
+	}
+	if err := svc.Revoke(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	stale.Disabled = false
+	if err := svc.repo.Update(ctx, stale); err == nil {
+		t.Fatal("revived revoked key")
 	}
 }
 

@@ -37,7 +37,7 @@ For containers, the usual BackupX Alpine container is **not** a VDI execution en
 
 ## Windows worker and Agent
 
-Use the SQL Server x64 VDI COM component installed and registered by SQL Server, Visual Studio's C++ build tools, the Windows SDK, CMake and Go 1.25+. In PowerShell at the repository root:
+Use the SQL Server x64 VDI COM component installed and registered by SQL Server, Visual Studio's C++ build tools, the Windows SDK, CMake and Go 1.26+. In PowerShell at the repository root:
 
 ```powershell
 cmake -S native/sqlvdi -B .build-tmp/sqlvdi-windows -A x64

@@ -91,3 +91,34 @@ func TestHeartbeatSendsTokenOnlyInAuthenticationHeader(t *testing.T) {
 		t.Fatalf("heartbeat body exposed the Agent token: %s", requestBody)
 	}
 }
+
+type hanaTransport struct {
+	confirmed bool
+}
+
+func (transport hanaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	body := `{"type":"saphana","hanaClearLogConfirmed":false}`
+	if transport.confirmed {
+		body = `{"type":"saphana","hanaClearLogConfirmed":true}`
+	}
+	code := http.StatusOK
+	if r.Header.Get("X-BackupX-HANA") != "1" {
+		code = http.StatusConflict
+	}
+	return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func TestMasterClientRequiresHANARecoveryConfirmation(t *testing.T) {
+	client := NewMasterClient("https://test.invalid", "fixture", false)
+	client.httpClient.Transport = hanaTransport{}
+	if _, err := client.GetTaskSpec(t.Context(), 1, 2); err != nil {
+		t.Fatal(err)
+	}
+	if spec, err := client.GetRestoreSpec(t.Context(), 1); err == nil || spec != nil {
+		t.Fatal("accepted restore from a legacy Master")
+	}
+	client.httpClient.Transport = hanaTransport{confirmed: true}
+	if spec, err := client.GetRestoreSpec(t.Context(), 1); err != nil || spec == nil {
+		t.Fatal(err)
+	}
+}

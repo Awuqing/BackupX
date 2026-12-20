@@ -1,7 +1,9 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,15 +11,13 @@ import (
 	"time"
 
 	"backupx/server/internal/backup"
-	"backupx/server/internal/config"
-	"backupx/server/internal/database"
 	"backupx/server/internal/lifecycle"
-	"backupx/server/internal/logger"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
 	"backupx/server/internal/storage/codec"
 	storageRclone "backupx/server/internal/storage/rclone"
+	"github.com/glebarez/sqlite"
 )
 
 type verifyTestHarness struct {
@@ -38,19 +38,7 @@ func newVerifyTestHarness(t *testing.T) *verifyTestHarness {
 	if err := os.WriteFile(filepath.Join(sourceDir, "index.html"), []byte("hello-verify"), 0o644); err != nil {
 		t.Fatalf("write source: %v", err)
 	}
-	log, err := logger.New(config.LogConfig{Level: "error"})
-	if err != nil {
-		t.Fatalf("logger.New: %v", err)
-	}
-	db, err := database.Open(config.DatabaseConfig{Path: filepath.Join(baseDir, "backupx.db")}, log)
-	if err != nil {
-		t.Fatalf("database.Open: %v", err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatalf("db.DB: %v", err)
-	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
+	db := newServiceTestDatabase(t)
 	cipher := codec.NewConfigCipher("verify-secret")
 	targets := repository.NewStorageTargetRepository(db)
 	tasks := repository.NewBackupTaskRepository(db)
@@ -149,6 +137,10 @@ func TestVerificationServiceSupervisorCancellationFinalizesRecord(t *testing.T) 
 // 同时回归保护 #77——新增的 SHA-256 校验不得误伤合法的压缩备份。
 func TestVerificationService_Success(t *testing.T) {
 	h := newVerifyTestHarness(t)
+	bus := NewEventBroadcaster()
+	events, closeEvents := bus.Subscribe(2)
+	defer closeEvents()
+	h.verify.SetBroadcaster(bus)
 	backupDetail, err := h.execution.RunTaskByIDSync(context.Background(), 1)
 	if err != nil {
 		t.Fatalf("RunTaskByIDSync: %v", err)
@@ -160,6 +152,12 @@ func TestVerificationService_Success(t *testing.T) {
 	final := h.runVerify(t, backupDetail.ID)
 	if final.Status != model.VerificationRecordStatusSuccess {
 		t.Fatalf("expected verify success, got %s (err=%s)", final.Status, final.ErrorMessage)
+	}
+	if len(events) != 1 {
+		t.Fatalf("expected one verification event, got %d", len(events))
+	}
+	if event := <-events; event.Type != "verify_success" || event.Fields["verifyId"] != final.ID || event.Fields["backupRecordId"] != backupDetail.ID || len(event.Fields) != 3 {
+		t.Fatalf("unexpected verification event: %+v", event)
 	}
 }
 
@@ -204,5 +202,188 @@ func TestVerificationService_RejectsCorruptedBackup(t *testing.T) {
 	}
 	if !strings.Contains(final.ErrorMessage, "完整性校验失败") && !strings.Contains(final.ErrorMessage, "SHA-256") {
 		t.Fatalf("expected checksum failure message, got %q", final.ErrorMessage)
+	}
+}
+
+func TestDeepFileVerificationRestoresOnlyToSandbox(t *testing.T) {
+	for _, mode := range []string{model.BackupModeFull, model.BackupModeDifferential, model.BackupModeRepository} {
+		t.Run(mode, func(t *testing.T) {
+			h := newVerifyTestHarness(t)
+			ctx := context.Background()
+			h.verify.async = func(job func(context.Context)) bool { job(ctx); return true }
+			task, err := h.verify.tasks.FindByID(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task.BackupMode = mode
+			if err := h.verify.tasks.Update(ctx, task); err != nil {
+				t.Fatal(err)
+			}
+			create := func() *BackupRecordDetail {
+				result, err := h.execution.RunTaskByIDSync(ctx, 1)
+				if err != nil || result.Status != "success" {
+					t.Fatalf("backup: %+v %v", result, err)
+				}
+				return result
+			}
+			full := create()
+			selected := full
+			name := filepath.Join(task.SourcePath, "index.html")
+			if mode == model.BackupModeDifferential {
+				if err := os.WriteFile(name, []byte("revision 2"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				selected = create()
+				if selected.BaseRecordID != full.ID {
+					t.Fatal("no full baseline")
+				}
+			}
+			if err := os.WriteFile(name, []byte("active"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			clients := trackLocalProviders(h.verify.storageRegistry)
+			got, err := h.verify.Start(ctx, selected.ID, "deep", "operator")
+			if mode == model.BackupModeDifferential {
+				clients.checkReleased(t, 2)
+			} else {
+				clients.checkReleased(t, 1)
+			}
+			if err != nil || got.Status != "success" || !strings.Contains(got.Summary, "已核对") || !strings.Contains(got.LogContent, "deep") {
+				t.Fatalf("deep verification: %+v %v", got, err)
+			}
+			if content, err := os.ReadFile(name); err != nil || string(content) != "active" {
+				t.Fatalf("source changed: %q %v", content, err)
+			}
+			if dirs, err := filepath.Glob(filepath.Join(h.verify.tempDir, "verify-*")); err != nil || len(dirs) != 0 {
+				t.Fatalf("leaked sandbox: %v %v", dirs, err)
+			}
+			if mode == model.BackupModeDifferential {
+				if err := os.WriteFile(filepath.Join(h.storageDir, full.StoragePath), []byte("corrupt"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				got, err = h.verify.Start(ctx, selected.ID, "deep", "operator")
+				if err != nil || got.Status != "failed" || !strings.Contains(got.ErrorMessage, "完整性校验失败") {
+					t.Fatalf("did not reject corrupt baseline: %+v %v", got, err)
+				}
+			}
+		})
+	}
+}
+
+func TestCompareRestoredFilesDetectsInconsistencies(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index"), []byte("hello"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	item := backup.ManifestEntry{Path: "index", Size: 5}
+	for _, entries := range [][]backup.ManifestEntry{nil, {{Path: "index", Size: 4}}, {{Path: "index", IsDir: true}}, {item, item}, {item, {Path: "missing"}}} {
+		if err := compareRestoredFiles(context.Background(), dir, backup.Manifest{Entries: entries}); err == nil {
+			t.Fatalf("accepted invalid manifest %+v", entries)
+		}
+	}
+}
+
+func TestVerificationModesMatchTaskAndManualOptions(t *testing.T) {
+	for _, tc := range []struct {
+		kind, mode  string
+		pitr, valid bool
+	}{
+		{"file", "deep", false, true}, {"sqlite", "deep", false, true}, {"mysql", "quick", false, true},
+		{"saphana", "quick", false, true}, {"postgresql", "deep", false, false},
+		{"mysql", "quick", true, false}, {"mongodb", "quick", false, false}, {"sqlserver", "quick", false, false},
+	} {
+		err := validateVerificationMode(tc.kind, tc.mode, tc.pitr)
+		if (err == nil) != tc.valid {
+			t.Fatalf("%+v: %v", tc, err)
+		}
+		input := BackupTaskUpsertInput{Type: tc.kind, VerifyEnabled: true, VerifyMode: tc.mode, ExtraConfig: map[string]any{"mysqlPitr": tc.pitr}, DBHost: "localhost", DBPort: 3000, DBUser: "user", DBName: "test", DBPath: "/db", SourcePath: "/source"}
+		if err := validateTaskTypeSpecificFields(input, false); (err == nil) != tc.valid {
+			t.Fatalf("schedule %+v: %v", tc, err)
+		}
+	}
+}
+
+func TestDeepSQLiteVerificationChecksReadOnlyCopy(t *testing.T) {
+	ctx := context.Background()
+	h := newVerifyTestHarness(t)
+	h.verify.async = func(job func(context.Context)) bool { job(ctx); return true }
+	task, err := h.verify.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.Type = model.BackupTaskTypeSQLite
+	task.DBPath = filepath.Join(t.TempDir(), "演练 #1.db")
+	db, err := sql.Open(sqlite.DriverName, task.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("CREATE TABLE sample(name TEXT UNIQUE)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO sample VALUES ('keep')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(task.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backup.VerifySQLiteIntegrity(ctx, task.DBPath); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := os.ReadFile(task.DBPath); err != nil || !bytes.Equal(before, after) {
+		t.Fatal("verification modified the input")
+	}
+	if err := h.verify.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	source, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil || source.Status != "success" {
+		t.Fatalf("backup: %+v %v", source, err)
+	}
+	// 保留有效文件头并截断数据库的末页，快速文件头校验无法发现。
+	if err := os.Truncate(task.DBPath, int64(len(before)/2)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backup.VerifySQLiteFile(task.DBPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backup.VerifySQLiteIntegrity(ctx, task.DBPath); err == nil {
+		t.Fatal("accepted a truncated database")
+	}
+	got, err := h.verify.Start(ctx, source.ID, "deep", "operator")
+	if err != nil || got.Status != "success" || !strings.Contains(got.Summary, "SQLite 完整性检查通过") {
+		t.Fatalf("isolated check: %+v %v", got, err)
+	}
+}
+
+func TestVerificationUsesOriginalArchiveAfterTaskEdit(t *testing.T) {
+	h := newVerifyTestHarness(t)
+	ctx := t.Context()
+	h.verify.async = func(job func(context.Context)) bool { job(ctx); return true }
+	record, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil || record.Status != "success" {
+		t.Fatalf("backup: %v", err)
+	}
+	task, err := h.verify.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.Type = "mongodb"
+	task.DBName = "sales"
+	if err := h.verify.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"quick", "deep"} {
+		got, err := h.verify.Start(ctx, record.ID, mode, "tester")
+		if err != nil || got.Status != "success" {
+			t.Fatalf("verification %s: %+v %v", mode, got, err)
+		}
+	}
+	current, err := h.verify.tasks.FindByID(ctx, 1)
+	if err != nil || current.Type != "mongodb" {
+		t.Fatalf("modified live task: %v", err)
 	}
 }

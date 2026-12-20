@@ -1,0 +1,30 @@
+.bx-schedule-preview {
+  margin-top: 8px;
+  padding: 10px 12px;
+  line-height: 21px;
+  background: #f2f6fc;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: #455876;
+  border-radius: 4px;
+}
+.bx-schedule-preview summary {
+  cursor: pointer;
+  color: #1c4a99;
+}
+.bx-schedule-preview summary > span {
+  margin-left: 6px;
+  display: inline-block;
+}
+.bx-schedule-preview ol {
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+}
+.bx-schedule-preview li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding-block: 4px;
+  gap: 5px;
+}

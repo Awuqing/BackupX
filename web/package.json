@@ -21,11 +21,11 @@
     "axios": "^1.20.0",
     "echarts": "^6.1.0",
     "echarts-for-react": "^3.0.6",
-    "i18next": "^25.8.14",
+    "i18next": "^26.3.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-i18next": "^16.5.6",
-    "react-router-dom": "^7.18.2",
+    "react-router-dom": "^7.18.5",
     "zustand": "^5.0.15"
   },
   "devDependencies": {
@@ -45,7 +45,7 @@
     "prettier": "^3.9.6",
     "typescript": "^5.7.3",
     "typescript-eslint": "^8.68.0",
-    "vite": "^6.4.3",
-    "vitest": "^4.1.10"
+    "vite": "^6.4.6",
+    "vitest": "^4.1.12"
   }
 }

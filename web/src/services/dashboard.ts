@@ -8,25 +8,26 @@ import type {
   SLAComplianceReport,
 } from '../types/dashboard'
 
-export async function fetchDashboardStats() {
-  const response = await http.get<ApiEnvelope<DashboardStats>>('/dashboard/stats')
+export async function fetchDashboardStats(signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<DashboardStats>>('/dashboard/stats', { signal })
   return unwrapApiEnvelope(response.data)
 }
 
-export async function fetchDashboardTimeline(days = 30) {
+export async function fetchDashboardTimeline(days = 30, signal?: AbortSignal) {
   const response = await http.get<ApiEnvelope<BackupTimelinePoint[]>>('/dashboard/timeline', {
-    params: { days },
+    params: { days, calendar: true },
+    signal,
   })
   return unwrapApiEnvelope(response.data)
 }
 
-export async function fetchDashboardSLA() {
-  const response = await http.get<ApiEnvelope<SLAComplianceReport>>('/dashboard/sla')
+export async function fetchDashboardSLA(signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<SLAComplianceReport>>('/dashboard/sla', { signal })
   return unwrapApiEnvelope(response.data)
 }
 
-export async function fetchDashboardCluster() {
-  const response = await http.get<ApiEnvelope<ClusterOverview>>('/dashboard/cluster')
+export async function fetchDashboardCluster(signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<ClusterOverview>>('/dashboard/cluster', { signal })
   return unwrapApiEnvelope(response.data)
 }
 
@@ -37,9 +38,10 @@ export async function fetchDashboardBreakdown(days = 30) {
   return unwrapApiEnvelope(response.data)
 }
 
-export async function fetchDashboardNodePerformance(days = 30) {
+export async function fetchDashboardNodePerformance(days = 30, signal?: AbortSignal) {
   const response = await http.get<ApiEnvelope<NodePerformance[]>>('/dashboard/node-performance', {
     params: { days },
+    signal,
   })
   return unwrapApiEnvelope(response.data) ?? []
 }

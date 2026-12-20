@@ -46,9 +46,25 @@ When an SSH bastion is required, bind tunnels to loopback, verify host keys, use
 
 Create separate named users instead of sharing the initial administrator. Enable two-factor authentication or passkeys for privileged accounts. Review trusted devices and recovery codes periodically.
 
-User JWTs are stateless. Logout removes the client copy but does not revoke a token that was already copied elsewhere. Set `security.jwt_expire` to the shortest practical lifetime, protect Bearer tokens, and rotate the JWT secret when all active sessions must be invalidated.
+The Master checks the current user, role, enabled state and session version on authenticated JWT requests. A password, username or role change, disabling an account or an administrator resetting MFA invalidates previous login sessions. Open event and log streams recheck access periodically. Keep at least one enabled administrator.
+
+Signing out clears the local login. To end all logins for one account, an administrator can use the **Sign out** action in Users. This also clears trusted devices. The password, MFA configuration and independently issued API keys remain in place. Disable or revoke affected keys separately. Set `security.jwt_expire` to a practical short lifetime.
 
 API keys use the same role checks as interactive users. Their plaintext is shown only once; the database stores a keyed hash. Give automation the lowest role it needs, set an expiry, keep the key in a secret manager, and revoke unused keys. Avoid administrator API keys for monitoring.
+
+### Sign-in methods
+
+Open the account menu and choose **Multi-factor authentication**. Pair an authenticator, register a passkey, manage email and SMS codes, or review trusted devices. Save the recovery codes offline when they appear. Each code works once. Replacing the set invalidates the old one. Removing a trusted device affects future sign-ins and leaves open sessions active.
+
+Admins choose [sign-in delivery channels](../features/notifications) separately from alerts. Verify the destination and keep another sign-in method available before enabling email or SMS.
+
+## Upgrading existing installations
+
+Protect a recoverable copy of the database, configuration and encryption key before upgrading. New and edited task templates use encrypted storage. Existing templates remain readable and omit saved passwords from API responses. Review and re-save older database templates to encrypt their stored configuration. Historical snapshots may still hold older values.
+
+Review who had access to previous settings, templates, notifications and exports. If exposure is suspected, preserve evidence and plan credential replacement privately. Confirm that encrypted backups can be restored before changing key material.
+
+For existing database tasks and templates, review the assigned host, node and pool before the next run. Verify who can join each pool. A pool may select a different matching Agent at runtime. When you change the connection or execution location, [enter the password again](../reference/api#template-revisions-and-evidence). No existing assignment or password changes automatically.
 
 ## Protect control-plane secrets
 
@@ -90,6 +106,10 @@ Test restores for encrypted backups after every key-management change. A backup 
 ## Audit and incident response
 
 BackupX records privileged actions in the audit log and can forward signed audit events to an external webhook. Send high-value audit records to a separately administered SIEM or append-only store so a compromised Master cannot erase the only copy.
+
+Administrators can open **Audit log → Audit delivery** to review status, replace the destination or disable forwarding. A save takes effect immediately and the configuration event itself may be delivered. Audit events include the actor, source IP, target and action details. Send them only to a trusted receiver. Use a direct HTTPS URL and keep signing enabled. When enabled, `X-BackupX-Signature` contains `sha256=` followed by the lowercase hex HMAC-SHA256 of the raw request body using the shared secret.
+
+The console never reads back the receiver URL or secret. Re-enter both to convert legacy plain-text settings to encrypted storage. Disabling clears both fields but leaves local logs and previously forwarded events intact. Delivery requires HTTP 2xx and never follows redirects. It runs asynchronously without a durable retry queue. Confirm receipt at the destination and monitor the Master log for delivery errors.
 
 After suspected compromise:
 

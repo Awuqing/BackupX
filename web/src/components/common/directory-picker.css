@@ -1,0 +1,97 @@
+.bx-path-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.bx-path-input > :only-child {
+  grid-column: 1 / -1;
+}
+.bx-path-browser {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.bx-path-navigation,
+.bx-path-entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.bx-path-navigation > span,
+.bx-path-selection {
+  overflow: auto;
+  max-height: 68px;
+  line-height: 21px;
+}
+.bx-path-results {
+  height: clamp(116px, 40vh, 320px);
+  overflow: auto;
+  border: 1px solid var(--color-border-2);
+  border-radius: 3px;
+}
+.bx-path-entry {
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--color-border-1);
+  background: var(--color-bg-2);
+  color: var(--color-text-1);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+.bx-path-entry:hover {
+  background: var(--color-fill-1);
+}
+.bx-path-entry:focus-visible {
+  outline: 2px solid rgb(var(--primary-6));
+  outline-offset: -2px;
+}
+.bx-path-entry[aria-pressed='true'] {
+  background: var(--color-primary-light-1);
+  color: rgb(var(--primary-6));
+}
+.bx-path-entry > svg {
+  font-size: 16px;
+  color: rgb(var(--primary-6));
+}
+.bx-path-entry > span:last-child,
+.bx-path-message,
+.bx-path-selection {
+  color: var(--color-text-2);
+  font-size: 13px;
+}
+.bx-path-message {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  text-align: center;
+  box-sizing: border-box;
+}
+.bx-path-selection {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .bx-path-entry {
+    min-height: 44px;
+  }
+  .bx-path-browser {
+    gap: 8px;
+  }
+}
+@media (max-height: 620px) {
+  .bx-path-results {
+    height: clamp(84px, calc(100dvh - 364px), 200px);
+  }
+  .bx-path-navigation > span,
+  .bx-path-selection {
+    max-height: 44px;
+  }
+}

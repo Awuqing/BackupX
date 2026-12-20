@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
 	"backupx/server/internal/model"
 	"gorm.io/gorm"
@@ -14,7 +15,11 @@ type StorageTargetRepository interface {
 	FindByName(context.Context, string) (*model.StorageTarget, error)
 	Create(context.Context, *model.StorageTarget) error
 	Update(context.Context, *model.StorageTarget) error
-	Delete(context.Context, uint) error
+	UpdateIfCurrent(context.Context, *model.StorageTarget, *model.StorageTarget) (bool, error)
+	SaveTestResult(context.Context, *model.StorageTarget) (bool, error)
+	ToggleStar(context.Context, uint) error
+	References(context.Context, uint) (*StorageReferences, error)
+	DeleteIfUnused(context.Context, uint, *time.Time) (bool, error)
 }
 
 type GormStorageTargetRepository struct {
@@ -56,13 +61,67 @@ func (r *GormStorageTargetRepository) FindByName(ctx context.Context, name strin
 }
 
 func (r *GormStorageTargetRepository) Create(ctx context.Context, item *model.StorageTarget) error {
-	return r.db.WithContext(ctx).Create(item).Error
+	if item.Enabled {
+		return r.db.WithContext(ctx).Create(item).Error
+	}
+	// 默认值为 true 时 GORM 会覆盖显式传入的 false，事务内恢复停用状态。
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(item).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(item).UpdateColumn("enabled", false).Error; err != nil {
+			return err
+		}
+		item.Enabled = false
+		return nil
+	})
 }
 
 func (r *GormStorageTargetRepository) Update(ctx context.Context, item *model.StorageTarget) error {
-	return r.db.WithContext(ctx).Save(item).Error
+	result := r.db.WithContext(ctx).Model(item).Select("*").Omit("ID", "CreatedAt", "Starred").Updates(item)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
-func (r *GormStorageTargetRepository) Delete(ctx context.Context, id uint) error {
-	return r.db.WithContext(ctx).Delete(&model.StorageTarget{}, id).Error
+// UpdateIfCurrent 将版本核对与保存放在同一条语句里。只改元数据时，保留并发连接测试的最新结果。
+func (r *GormStorageTargetRepository) UpdateIfCurrent(ctx context.Context, item, previous *model.StorageTarget) (bool, error) {
+	skip := []string{"ID", "CreatedAt", "Starred"}
+	if previous.ConfigCiphertext == item.ConfigCiphertext {
+		skip = append(skip, "LastTestedAt", "LastTestStatus", "LastTestMessage")
+	}
+	result := r.db.WithContext(ctx).Model(item).
+		Where("id = ? AND updated_at = ?", previous.ID, previous.UpdatedAt).
+		Select("*").Omit(skip...).Updates(item)
+	return result.RowsAffected > 0, result.Error
+}
+
+// SaveTestResult 仅更新本次测试的字段。连接配置已变、目标已删除或结果已过期时丢弃。
+func (r *GormStorageTargetRepository) SaveTestResult(ctx context.Context, item *model.StorageTarget) (bool, error) {
+	result := r.db.WithContext(ctx).Model(&model.StorageTarget{}).
+		Where("id = ? AND config_ciphertext = ?", item.ID, item.ConfigCiphertext).
+		Where("last_tested_at IS NULL OR last_tested_at <= ?", item.LastTestedAt).
+		UpdateColumns(map[string]any{"last_tested_at": item.LastTestedAt, "last_test_status": item.LastTestStatus, "last_test_message": item.LastTestMessage})
+	return result.RowsAffected > 0, result.Error
+}
+
+func (r *GormStorageTargetRepository) ToggleStar(ctx context.Context, id uint) error {
+	return r.db.WithContext(ctx).Model(&model.StorageTarget{}).Where("id = ?", id).UpdateColumn("starred", gorm.Expr("NOT starred")).Error
+}
+
+func (r *GormStorageTargetRepository) DeleteIfUnused(ctx context.Context, id uint, expected *time.Time) (bool, error) {
+	// 与预览使用相同条件，单条语句避免检查和删除之间插入新的引用。
+	query := `DELETE FROM storage_targets WHERE id = @target AND
+		(SELECT ` + storageRemovable + ` FROM (` + storageReferenceCounts + `))`
+	args := storageReferenceArgs(id)
+	if expected != nil {
+		query += " AND updated_at = @revision"
+		args["revision"] = *expected
+	}
+	result := r.db.WithContext(ctx).Exec(query, args)
+	return result.RowsAffected == 1, result.Error
 }

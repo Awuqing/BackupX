@@ -14,7 +14,7 @@ const (
 	// 耗时短，不占用目标系统资源，适合每日调度。
 	VerificationModeQuick = "quick"
 	// VerificationModeDeep 真正恢复到隔离沙箱（临时库或解压目录），验证可读。
-	// 耗时较长，适合每周/每月。当前版本保留接口不实现。
+	// 耗时较长，需预留临时空间。
 	VerificationModeDeep = "deep"
 )
 

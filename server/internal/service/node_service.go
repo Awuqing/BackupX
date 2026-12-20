@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
@@ -22,24 +24,26 @@ import (
 
 // NodeSummary is the API response for node listings.
 type NodeSummary struct {
-	ID             uint      `json:"id"`
-	Name           string    `json:"name"`
-	Hostname       string    `json:"hostname"`
-	IPAddress      string    `json:"ipAddress"`
-	Status         string    `json:"status"`
-	IsLocal        bool      `json:"isLocal"`
-	OS             string    `json:"os"`
-	Arch           string    `json:"arch"`
-	AgentVersion   string    `json:"agentVersion"`
-	LastSeen       time.Time `json:"lastSeen"`
-	MaxConcurrent  int       `json:"maxConcurrent"`
-	BandwidthLimit string    `json:"bandwidthLimit"`
-	Labels         string    `json:"labels"`
-	CreatedAt      time.Time `json:"createdAt"`
-	Queue          NodeQueue `json:"queue"`
-	RunningTasks   int       `json:"runningTasks"`
-	LastError      string    `json:"lastError,omitempty"`
-	Health         string    `json:"health"`
+	ID               uint      `json:"id"`
+	Name             string    `json:"name"`
+	Hostname         string    `json:"hostname"`
+	IPAddress        string    `json:"ipAddress"`
+	Status           string    `json:"status"`
+	IsLocal          bool      `json:"isLocal"`
+	OS               string    `json:"os"`
+	Arch             string    `json:"arch"`
+	AgentVersion     string    `json:"agentVersion"`
+	VersionStatus    string    `json:"versionStatus"`
+	QueueUnavailable bool      `json:"queueUnavailable,omitempty"`
+	LastSeen         time.Time `json:"lastSeen"`
+	MaxConcurrent    int       `json:"maxConcurrent"`
+	BandwidthLimit   string    `json:"bandwidthLimit"`
+	Labels           string    `json:"labels"`
+	CreatedAt        time.Time `json:"createdAt"`
+	Queue            NodeQueue `json:"queue"`
+	RunningTasks     int       `json:"runningTasks"`
+	LastError        string    `json:"lastError,omitempty"`
+	Health           string    `json:"health"`
 }
 
 type NodeQueue struct {
@@ -47,6 +51,7 @@ type NodeQueue struct {
 	Dispatched       int        `json:"dispatched"`
 	Depth            int        `json:"depth"`
 	Timeouts         int        `json:"timeouts"`
+	RecentFailures   int        `json:"recentFailures"`
 	OldestActiveAt   *time.Time `json:"oldestActiveAt,omitempty"`
 	OldestActiveAgeS int        `json:"oldestActiveAgeSeconds"`
 }
@@ -68,7 +73,6 @@ type NodeUpdateInput struct {
 // NodeService manages the cluster nodes.
 type NodeService struct {
 	repo       repository.NodeRepository
-	taskRepo   repository.BackupTaskRepository
 	agentRPC   NodeAgentRPC
 	cmdRepo    repository.AgentCommandRepository
 	version    string
@@ -90,11 +94,6 @@ func (s *NodeService) SetBackgroundRunner(runner BackgroundRunner) {
 	s.background = runner
 }
 
-// SetTaskRepository 注入任务仓储以支持删除前引用检查。可选注入，便于测试。
-func (s *NodeService) SetTaskRepository(taskRepo repository.BackupTaskRepository) {
-	s.taskRepo = taskRepo
-}
-
 // SetAgentRPC 注入 Agent RPC 能力，启用远程目录浏览。
 func (s *NodeService) SetAgentRPC(rpc NodeAgentRPC) {
 	s.agentRPC = rpc
@@ -110,19 +109,24 @@ func (s *NodeService) EnsureLocalNode(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	hostname, err := os.Hostname()
+	if err != nil {
+		return fmt.Errorf("read local hostname: %w", err)
+	}
 	if existing != nil {
 		existing.Status = model.NodeStatusOnline
 		existing.LastSeen = time.Now().UTC()
-		hostname, _ := os.Hostname()
 		existing.Hostname = hostname
 		existing.IPAddress = detectLocalIP()
 		existing.AgentVer = s.version
 		existing.OS = runtime.GOOS
 		existing.Arch = runtime.GOARCH
-		return s.repo.Update(ctx, existing)
+		return s.repo.UpdateHeartbeat(ctx, existing)
 	}
-	hostname, _ := os.Hostname()
-	token, _ := generateToken()
+	token, err := generateToken()
+	if err != nil {
+		return fmt.Errorf("generate local token: %w", err)
+	}
 	node := &model.Node{
 		Name:      "本机 (Local)",
 		Hostname:  hostname,
@@ -143,10 +147,10 @@ func (s *NodeService) List(ctx context.Context) ([]NodeSummary, error) {
 	if err != nil {
 		return nil, err
 	}
-	queueByNode := s.loadQueueSummaries(ctx)
+	queueByNode, unavailable := s.loadQueueSummaries(ctx)
 	result := make([]NodeSummary, len(nodes))
 	for i, n := range nodes {
-		result[i] = s.toNodeSummary(&n, queueByNode[n.ID])
+		result[i] = s.toNodeSummary(&n, queueByNode[n.ID], unavailable)
 	}
 	return result, nil
 }
@@ -159,50 +163,53 @@ func (s *NodeService) Get(ctx context.Context, id uint) (*NodeSummary, error) {
 	if node == nil {
 		return nil, apperror.New(http.StatusNotFound, "NODE_NOT_FOUND", "节点不存在", nil)
 	}
-	queueByNode := s.loadQueueSummaries(ctx)
-	summary := s.toNodeSummary(node, queueByNode[node.ID])
+	queueByNode, unavailable := s.loadQueueSummaries(ctx)
+	summary := s.toNodeSummary(node, queueByNode[node.ID], unavailable)
 	return &summary, nil
 }
 
-func (s *NodeService) loadQueueSummaries(ctx context.Context) map[uint]repository.AgentCommandQueueSummary {
+func (s *NodeService) loadQueueSummaries(ctx context.Context) (map[uint]repository.AgentCommandQueueSummary, bool) {
 	if s.cmdRepo == nil {
-		return nil
+		return nil, false
 	}
 	summaries, err := s.cmdRepo.NodeQueueSummaries(ctx)
-	if err != nil {
-		return nil
-	}
-	return summaries
+	return summaries, err != nil
 }
 
-func (s *NodeService) toNodeSummary(node *model.Node, queue repository.AgentCommandQueueSummary) NodeSummary {
+func (s *NodeService) toNodeSummary(node *model.Node, queue repository.AgentCommandQueueSummary, unavailable bool) NodeSummary {
 	// 以 LastSeen 实时推导状态，避免读到后台监控尚未刷新的过期 "online"。
 	effStatus := node.EffectiveStatus(time.Now().UTC())
 	summary := NodeSummary{
-		ID:             node.ID,
-		Name:           node.Name,
-		Hostname:       node.Hostname,
-		IPAddress:      node.IPAddress,
-		Status:         effStatus,
-		IsLocal:        node.IsLocal,
-		OS:             node.OS,
-		Arch:           node.Arch,
-		AgentVersion:   node.AgentVer,
-		LastSeen:       node.LastSeen,
-		MaxConcurrent:  node.MaxConcurrent,
-		BandwidthLimit: node.BandwidthLimit,
-		Labels:         node.Labels,
-		CreatedAt:      node.CreatedAt,
+		ID:               node.ID,
+		Name:             node.Name,
+		Hostname:         node.Hostname,
+		IPAddress:        node.IPAddress,
+		Status:           effStatus,
+		IsLocal:          node.IsLocal,
+		OS:               node.OS,
+		Arch:             node.Arch,
+		AgentVersion:     node.AgentVer,
+		VersionStatus:    resolveVersionStatus(*node, s.version),
+		QueueUnavailable: unavailable,
+		LastSeen:         node.LastSeen,
+		MaxConcurrent:    node.MaxConcurrent,
+		BandwidthLimit:   node.BandwidthLimit,
+		Labels:           node.Labels,
+		CreatedAt:        node.CreatedAt,
 		Queue: NodeQueue{
 			Pending:        queue.Pending,
 			Dispatched:     queue.Dispatched,
 			Depth:          queue.Depth,
 			Timeouts:       queue.Timeouts,
+			RecentFailures: queue.RecentFailures,
 			OldestActiveAt: queue.OldestActiveAt,
 		},
 		RunningTasks: queue.Running,
 		LastError:    queue.LastError,
 		Health:       nodeHealth(effStatus, queue),
+	}
+	if unavailable && effStatus == model.NodeStatusOnline {
+		summary.Health = "unknown"
 	}
 	if queue.OldestActiveAt != nil {
 		summary.Queue.OldestActiveAgeS = int(time.Since(*queue.OldestActiveAt).Seconds())
@@ -214,7 +221,7 @@ func nodeHealth(status string, queue repository.AgentCommandQueueSummary) string
 	if status != model.NodeStatusOnline {
 		return "offline"
 	}
-	if queue.Timeouts > 0 || strings.TrimSpace(queue.LastError) != "" {
+	if queue.RecentFailures > 0 {
 		return "degraded"
 	}
 	return "healthy"
@@ -222,12 +229,16 @@ func nodeHealth(status string, queue repository.AgentCommandQueueSummary) string
 
 // Create registers a new remote node and returns its authentication token.
 func (s *NodeService) Create(ctx context.Context, input NodeCreateInput) (string, error) {
+	name := strings.TrimSpace(input.Name)
+	if err := validateNodeName(name); err != nil {
+		return "", err
+	}
 	token, err := generateToken()
 	if err != nil {
 		return "", fmt.Errorf("generate token: %w", err)
 	}
 	node := &model.Node{
-		Name:     input.Name,
+		Name:     name,
 		Token:    token,
 		Status:   model.NodeStatusOffline,
 		IsLocal:  false,
@@ -239,32 +250,42 @@ func (s *NodeService) Create(ctx context.Context, input NodeCreateInput) (string
 	return token, nil
 }
 
-func (s *NodeService) Delete(ctx context.Context, id uint) error {
-	node, err := s.repo.FindByID(ctx, id)
+func (s *NodeService) References(ctx context.Context, id uint) (*repository.NodeReferences, error) {
+	refs, err := s.repo.References(ctx, id)
+	if err != nil {
+		return nil, apperror.Internal("NODE_REFERENCES_FAILED", "无法核对节点关联", err)
+	}
+	if refs == nil {
+		return nil, apperror.New(http.StatusNotFound, "NODE_NOT_FOUND", "节点不存在", nil)
+	}
+	return refs, nil
+}
+
+func (s *NodeService) Delete(ctx context.Context, id uint, expectedName string) error {
+	refs, err := s.References(ctx, id)
 	if err != nil {
 		return err
 	}
-	if node == nil {
-		return apperror.New(http.StatusNotFound, "NODE_NOT_FOUND", "节点不存在", nil)
-	}
-	if node.IsLocal {
+	switch {
+	case refs.IsLocal:
 		return apperror.BadRequest("NODE_DELETE_LOCAL", "无法删除本机节点", nil)
+	case expectedName != "" && refs.Name != expectedName:
+		return apperror.Conflict("NODE_CHANGED", "节点名称已变更，请刷新后核对", nil)
+	case refs.TaskCount > 0:
+		return apperror.BadRequest("NODE_HAS_TASKS", fmt.Sprintf("节点仍绑定 %d 个备份任务，请先迁移任务", refs.TaskCount), nil)
+	case refs.RunningCount+refs.RestoreCount+refs.CommandCount > 0:
+		return apperror.Conflict("NODE_BUSY", "节点仍有排队或执行中的操作，请稍后再试", nil)
+	case refs.BackupCount > 0:
+		return apperror.Conflict("NODE_HAS_BACKUPS", fmt.Sprintf("仍有 %d 份历史备份需要此节点恢复，请保留节点", refs.BackupCount), nil)
 	}
-	// 删除前检查是否有关联备份任务，避免孤立任务
-	if s.taskRepo != nil {
-		count, err := s.taskRepo.CountByNodeID(ctx, id)
-		if err != nil {
-			return err
-		}
-		if count > 0 {
-			return apperror.BadRequest(
-				"NODE_HAS_TASKS",
-				fmt.Sprintf("无法删除：该节点上还有 %d 个备份任务，请先删除或迁移", count),
-				nil,
-			)
-		}
+	deleted, err := s.repo.DeleteIfUnused(ctx, id, refs.Name)
+	if err != nil {
+		return apperror.Internal("NODE_DELETE_FAILED", "删除节点失败", err)
 	}
-	return s.repo.Delete(ctx, id)
+	if !deleted {
+		return apperror.Conflict("NODE_CHANGED", "节点或关联已变更，请刷新后核对", nil)
+	}
+	return nil
 }
 
 // ListDirectory lists the contents of a directory on the local node.
@@ -341,7 +362,7 @@ func (s *NodeService) Heartbeat(ctx context.Context, token string, hostname stri
 	if err != nil {
 		return err
 	}
-	if node == nil {
+	if node == nil || node.IsLocal {
 		return apperror.Unauthorized("NODE_INVALID_TOKEN", "无效的节点认证令牌", nil)
 	}
 	node.Status = model.NodeStatusOnline
@@ -359,7 +380,7 @@ func (s *NodeService) Heartbeat(ctx context.Context, token string, hostname stri
 		node.Arch = runtime.GOARCH
 	}
 	node.LastSeen = time.Now().UTC()
-	return s.repo.Update(ctx, node)
+	return s.repo.UpdateHeartbeat(ctx, node)
 }
 
 // Update 编辑节点名称。
@@ -372,13 +393,16 @@ func (s *NodeService) Update(ctx context.Context, id uint, input NodeUpdateInput
 		return nil, apperror.New(http.StatusNotFound, "NODE_NOT_FOUND", "节点不存在", nil)
 	}
 	node.Name = strings.TrimSpace(input.Name)
+	if err := validateNodeName(node.Name); err != nil {
+		return nil, err
+	}
 	if input.MaxConcurrent < 0 {
 		return nil, apperror.BadRequest("NODE_INVALID", "并发上限不能为负数", nil)
 	}
 	node.MaxConcurrent = input.MaxConcurrent
 	node.BandwidthLimit = strings.TrimSpace(input.BandwidthLimit)
 	node.Labels = normalizeLabels(input.Labels)
-	if err := s.repo.Update(ctx, node); err != nil {
+	if err := s.repo.UpdateSettings(ctx, node); err != nil {
 		return nil, err
 	}
 	return s.Get(ctx, id)
@@ -427,7 +451,7 @@ func (s *NodeService) remoteListDirectory(ctx context.Context, node *model.Node,
 	if err != nil {
 		return nil, apperror.Internal("AGENT_COMMAND_ENQUEUE_FAILED", "下发目录浏览命令失败", err)
 	}
-	cmd, err := s.agentRPC.WaitForCommandResult(ctx, cmdID, 15*time.Second)
+	cmd, err := s.agentRPC.WaitForCommandResult(ctx, cmdID, agentReadTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -520,8 +544,8 @@ func (s *NodeService) BatchCreate(ctx context.Context, names []string) ([]NodeCr
 }
 
 // RotateToken 轮换指定节点的 agent token。
-// 旧 token 复制到 prev_token，24h 内新旧 token 均可认证。
-func (s *NodeService) RotateToken(ctx context.Context, id uint) (string, error) {
+// 常规轮换保留 24 小时过渡期，紧急轮换时下一次认证只接受新令牌。
+func (s *NodeService) RotateToken(ctx context.Context, id uint, revokePrevious bool) (string, error) {
 	node, err := s.repo.FindByID(ctx, id)
 	if err != nil {
 		return "", err
@@ -536,14 +560,33 @@ func (s *NodeService) RotateToken(ctx context.Context, id uint) (string, error) 
 	if err != nil {
 		return "", fmt.Errorf("generate: %w", err)
 	}
-	expires := time.Now().UTC().Add(24 * time.Hour)
-	node.PrevToken = node.Token
-	node.PrevTokenExpires = &expires
-	node.Token = newTok
-	if err := s.repo.Update(ctx, node); err != nil {
+	var expires time.Time
+	if !revokePrevious {
+		expires = time.Now().UTC().Add(24 * time.Hour)
+	}
+	ok, err := s.repo.RotateToken(ctx, id, node.Token, newTok, expires)
+	if err != nil {
 		return "", err
 	}
+	if !ok {
+		return "", apperror.Conflict("NODE_CHANGED", "节点已删除或令牌已轮换，请刷新后重试", nil)
+	}
 	return newTok, nil
+}
+
+func validateNodeName(name string) error {
+	if name == "" {
+		return apperror.BadRequest("NODE_INVALID", "节点名称不能为空", nil)
+	}
+	if utf8.RuneCountInString(name) > 128 {
+		return apperror.BadRequest("NODE_NAME_TOO_LONG", "节点名称不能超过 128 个字符", nil)
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return apperror.BadRequest("NODE_INVALID", "节点名称不能包含换行或控制字符", nil)
+		}
+	}
+	return nil
 }
 
 // validateBatchNames 校验并去重批次内名称（空白行忽略）。
@@ -561,9 +604,8 @@ func validateBatchNames(names []string) ([]string, error) {
 		if name == "" {
 			continue
 		}
-		if len(name) > 128 {
-			return nil, apperror.BadRequest("NODE_NAME_TOO_LONG",
-				fmt.Sprintf("节点名「%s」超过 128 字符", name), nil)
+		if err := validateNodeName(name); err != nil {
+			return nil, err
 		}
 		if seen[name] {
 			return nil, apperror.BadRequest("NODE_DUPLICATE_NAME",

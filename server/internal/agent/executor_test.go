@@ -77,6 +77,7 @@ func TestParseStringListFieldKeepsLegacyLineFormat(t *testing.T) {
 }
 
 func TestExecuteRunTaskRecordsPerTargetUploadResults(t *testing.T) {
+	exhausted := int64(0)
 	sourceDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(sourceDir, "index.html"), []byte("hello"), 0o644); err != nil {
 		t.Fatalf("WriteFile returned error: %v", err)
@@ -95,6 +96,7 @@ func TestExecuteRunTaskRecordsPerTargetUploadResults(t *testing.T) {
 				StorageTargets: []StorageTargetConfig{
 					{ID: 11, Name: "broken", Type: "agent_test_storage", Config: json.RawMessage(`{"name":"broken"}`)},
 					{ID: 12, Name: "ok", Type: "agent_test_storage", Config: json.RawMessage(`{"name":"ok"}`)},
+					{ID: 13, Name: "full", Type: "agent_test_storage", RemainingBytes: &exhausted},
 				},
 			})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/agent/records/99":
@@ -114,12 +116,13 @@ func TestExecuteRunTaskRecordsPerTargetUploadResults(t *testing.T) {
 	defer server.Close()
 
 	executor := NewExecutor(NewMasterClient(server.URL, "token", false), filepath.Join(t.TempDir(), "tmp"))
-	executor.storageRegistry = storage.NewRegistry(&agentTestStorageFactory{
+	factory := &agentTestStorageFactory{
 		providers: map[string]*agentTestStorageProvider{
 			"broken": {name: "broken", failUpload: true},
 			"ok":     {name: "ok", objects: map[string][]byte{}},
 		},
-	})
+	}
+	executor.storageRegistry = storage.NewRegistry(factory)
 
 	if err := executor.ExecuteRunTask(context.Background(), 1, 99); err != nil {
 		t.Fatalf("ExecuteRunTask returned error: %v", err)
@@ -130,8 +133,11 @@ func TestExecuteRunTaskRecordsPerTargetUploadResults(t *testing.T) {
 	if finalUpdate.StorageTargetID != 12 {
 		t.Fatalf("expected first successful target 12, got %d", finalUpdate.StorageTargetID)
 	}
-	if len(finalUpdate.StorageUploadResults) != 2 {
-		t.Fatalf("expected two upload results, got %#v", finalUpdate.StorageUploadResults)
+	if len(finalUpdate.StorageUploadResults) != 3 {
+		t.Fatalf("expected three upload results, got %#v", finalUpdate.StorageUploadResults)
+	}
+	if result := finalUpdate.StorageUploadResults[2]; result.Status != "failed" || !strings.Contains(result.Error, "配额") {
+		t.Fatalf("quota result: %+v", result)
 	}
 	if finalUpdate.StorageUploadResults[0].Status != "failed" || finalUpdate.StorageUploadResults[1].Status != "success" {
 		t.Fatalf("unexpected upload results: %#v", finalUpdate.StorageUploadResults)
@@ -139,9 +145,21 @@ func TestExecuteRunTaskRecordsPerTargetUploadResults(t *testing.T) {
 	if finalUpdate.StoragePath == "" || finalUpdate.FileSize <= 0 || finalUpdate.Checksum == "" {
 		t.Fatalf("expected artifact metadata in final update, got %#v", finalUpdate)
 	}
+	for name, provider := range factory.providers {
+		if provider.closed != 1 {
+			t.Fatalf("provider %s closed %d times", name, provider.closed)
+		}
+	}
+	if err := executor.DeleteStorageObject(t.Context(), factory.Type(), map[string]any{"name": "ok"}, finalUpdate.StoragePath); err != nil {
+		t.Fatal(err)
+	}
+	if provider := factory.providers["ok"]; provider.closed != 2 || len(provider.objects) != 0 {
+		t.Fatal("agent deletion did not release its own client")
+	}
 }
 
 func TestExecuteRunTaskRelaysMasterLocalDiskTarget(t *testing.T) {
+	queuedAt := time.Date(2022, 1, 1, 23, 59, 59, 0, time.UTC)
 	sourceDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(sourceDir, "index.html"), []byte("centralize me"), 0o644); err != nil {
 		t.Fatalf("WriteFile returned error: %v", err)
@@ -152,11 +170,12 @@ func TestExecuteRunTaskRelaysMasterLocalDiskTarget(t *testing.T) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/agent/tasks/1":
 			writeAgentEnvelope(t, w, TaskSpec{
-				TaskID:      1,
-				Name:        "remote-source",
-				Type:        "file",
-				SourcePath:  sourceDir,
-				Compression: "gzip",
+				TaskID:          1,
+				Name:            "remote-source",
+				RecordStartedAt: &queuedAt,
+				Type:            "file",
+				SourcePath:      sourceDir,
+				Compression:     "gzip",
 				StorageTargets: []StorageTargetConfig{{
 					ID: 11, Name: "master-disk", Type: storage.TypeLocalDisk, TransferMode: storage.TransferModeMasterRelay,
 				}},
@@ -171,7 +190,7 @@ func TestExecuteRunTaskRelaysMasterLocalDiskTarget(t *testing.T) {
 				t.Fatalf("relay checksum header = %q", got)
 			}
 			objectKey := r.Header.Get("X-BackupX-Object-Key")
-			if !strings.Contains(objectKey, "/records/99/") || r.ContentLength != int64(len(body)) {
+			if !strings.Contains(objectKey, "/220101/records/99/") || r.ContentLength != int64(len(body)) {
 				t.Fatalf("invalid relay metadata: key=%q length=%d body=%d", objectKey, r.ContentLength, len(body))
 			}
 			relayed = append([]byte(nil), body...)
@@ -367,6 +386,12 @@ type agentTestStorageProvider struct {
 	name       string
 	failUpload bool
 	objects    map[string][]byte
+	closed     int
+}
+
+func (p *agentTestStorageProvider) Shutdown(context.Context) error {
+	p.closed++
+	return nil
 }
 
 func (p *agentTestStorageProvider) Type() storage.ProviderType { return "agent_test_storage" }
@@ -408,6 +433,19 @@ func writeAgentEnvelope(t *testing.T, w http.ResponseWriter, data any) {
 	if err := json.NewEncoder(w).Encode(map[string]any{"code": "OK", "data": data}); err != nil {
 		t.Fatalf("Encode response returned error: %v", err)
 	}
+}
+
+func TestAgentDatabaseNamesPreserveRawScopeForRunnerValidation(t *testing.T) {
+	for _, kind := range []string{"mongodb", "saphana", "sqlserver", "mysql", "postgresql"} {
+		for _, raw := range []string{"", "one,", "one;two", ",,", "db", "a,b,c", "a\nb\nc", "a; b ,\nc\n"} {
+			task := buildBackupTaskSpec(&TaskSpec{Type: kind, DBName: raw}, time.Now(), t.TempDir())
+			restore := buildRestoreBackupTaskSpec(&RestoreSpec{Type: kind, DBName: raw}, time.Now(), t.TempDir())
+			if !reflect.DeepEqual(task.Database.Names, []string{raw}) || !reflect.DeepEqual(restore.Database.Names, []string{raw}) {
+				t.Fatalf("lost %s name %q", kind, raw)
+			}
+		}
+	}
+
 }
 
 func TestSQLServerSpecsPreserveInstanceAndTLS(t *testing.T) {
@@ -489,5 +527,34 @@ func TestEncryptedAgentBackupAndRestoreRoundTrip(t *testing.T) {
 	actual, err := os.ReadFile(file)
 	if err != nil || string(actual) != "original" || !restored {
 		t.Fatalf("roundtrip: %q %v success=%v", actual, err, restored)
+	}
+}
+
+func TestDisabledTargetCannotOpenArtifactOrRelay(t *testing.T) {
+	exec := &Executor{}
+	target := StorageTargetConfig{ID: 7, Disabled: true, TransferMode: storage.TransferModeMasterRelay}
+	err := exec.uploadToTarget(context.Background(), 1, target, "", "", 0, "", 1)
+	if err == nil || !strings.Contains(err.Error(), "已停用") {
+		t.Fatalf("unexpected upload error: %v", err)
+	}
+}
+
+func TestAgentStorageQuotaRejectsBeforeOpeningAndAcceptsExactFit(t *testing.T) {
+	remaining := int64(5)
+	provider := &agentTestStorageProvider{}
+	e := &Executor{storageRegistry: storage.NewRegistry(&agentTestStorageFactory{
+		providers: map[string]*agentTestStorageProvider{"direct": provider},
+	})}
+	target := StorageTargetConfig{ID: 2, Type: "agent_test_storage", Config: json.RawMessage(`{"name":"direct"}`), RemainingBytes: &remaining}
+	ctx := t.Context()
+	if err := e.uploadToTarget(ctx, 1, target, "", "archive", 6, "", 1); err == nil || !strings.Contains(err.Error(), "配额") {
+		t.Fatalf("unexpected quota error: %v", err)
+	}
+	file := filepath.Join(t.TempDir(), "artifact")
+	if err := os.WriteFile(file, []byte("hello"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.uploadToTarget(ctx, 1, target, file, "archive", 5, "", 1); err != nil || string(provider.objects["archive"]) != "hello" {
+		t.Fatalf("exact fit: %v", err)
 	}
 }

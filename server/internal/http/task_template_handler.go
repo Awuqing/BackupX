@@ -42,7 +42,7 @@ func (h *TaskTemplateHandler) Get(c *gin.Context) {
 }
 
 func (h *TaskTemplateHandler) Create(c *gin.Context) {
-	var input service.TaskTemplateUpsertInput
+	input := service.TaskTemplateUpsertInput{Payload: service.DefaultBackupTaskInput()}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.Error(c, apperror.BadRequest("TASK_TEMPLATE_INVALID", "模板参数不合法", err))
 		return
@@ -68,7 +68,7 @@ func (h *TaskTemplateHandler) Update(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var input service.TaskTemplateUpsertInput
+	input := service.TaskTemplateUpsertInput{Payload: service.DefaultBackupTaskInput()}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.Error(c, apperror.BadRequest("TASK_TEMPLATE_INVALID", "模板参数不合法", err))
 		return

@@ -2,7 +2,6 @@ package retention
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -10,7 +9,6 @@ import (
 
 	"backupx/server/internal/backup"
 	"backupx/server/internal/model"
-	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
 )
 
@@ -42,24 +40,23 @@ type CleanupResult struct {
 	Warnings       []string
 }
 
-type cleanupObject struct {
-	targetID uint
-	path     string
-}
-
-type storedUploadResult struct {
-	StorageTargetID uint   `json:"storageTargetId"`
-	Status          string `json:"status"`
-	StoragePath     string `json:"storagePath"`
+// recordStore 仅描述执行保留策略所需的查询与删除操作。
+type recordStore interface {
+	TryRemove(uint) func()
+	ListSuccessfulByTask(context.Context, uint) ([]model.BackupRecord, error)
+	CanRemove(context.Context, uint) (bool, error)
+	SharedArchiveTargets(context.Context) (map[uint]uint, error)
+	CountDependentDifferentials(context.Context, uint) (int64, error)
+	Delete(context.Context, uint) error
 }
 
 type Service struct {
-	records       repository.BackupRecordRepository
+	records       recordStore
 	repositoryKey []byte
 	now           func() time.Time
 }
 
-func NewService(records repository.BackupRecordRepository, repositoryKey ...[]byte) *Service {
+func NewService(records recordStore, repositoryKey ...[]byte) *Service {
 	var key []byte
 	if len(repositoryKey) > 0 {
 		key = append([]byte(nil), repositoryKey[0]...)
@@ -91,61 +88,79 @@ func (s *Service) cleanup(ctx context.Context, task *model.BackupTask, resolvePr
 	if err != nil {
 		return nil, fmt.Errorf("list successful records: %w", err)
 	}
-	var candidates []model.BackupRecord
-	if gfsEnabled(task) {
-		// GFS 策略：按天/周/月/年分层保留代表性备份，取代简单的天数/数量策略。
-		candidates = selectGFSToDelete(records, task.KeepDaily, task.KeepWeekly, task.KeepMonthly, task.KeepYearly)
-	} else {
-		candidates = selectRecordsToDelete(records, task.RetentionDays, task.MaxBackups, s.now())
+	candidates, preview, err := s.policyCandidates(ctx, records, task)
+	if err != nil {
+		return nil, fmt.Errorf("check shared archives: %w", err)
 	}
-	// 差异链保护：保留仍被存活差异依赖的全量，避免删除基线后差异无法恢复。
-	candidates = protectDifferentialBases(records, candidates)
 	result := &CleanupResult{}
+	if preview.ProtectedShared > 0 {
+		result.Warnings = append(result.Warnings, fmt.Sprintf("已跳过 %d 条路径冲突的备份，请核对归档和副本", preview.ProtectedShared))
+	}
 	repositoryProviders := make(map[uint]storage.StorageProvider)
 	touchedProviders := make(map[uint]storage.StorageProvider)
-	for _, record := range candidates {
+	cleanupRecord := func(record model.BackupRecord) {
+		release := s.records.TryRemove(record.ID)
+		if release == nil {
+			return
+		}
+		defer release()
+		allowed, err := s.records.CanRemove(ctx, record.ID)
+		if err != nil {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("check active operations for record %d: %v", record.ID, err))
+			return
+		}
+		if !allowed {
+			return
+		}
 		if record.BackupKind == model.BackupKindFull {
 			count, err := s.records.CountDependentDifferentials(ctx, record.ID)
 			if err != nil {
 				result.Warnings = append(result.Warnings, fmt.Sprintf("check dependencies for record %d: %v", record.ID, err))
-				continue
+				return
 			}
 			if count > 0 {
-				continue
+				return
 			} // A dependent deletion may have failed earlier in this cleanup.
 		}
-		objects, objectErr := cleanupObjectsForRecord(record)
+		objects, objectErr := record.StoredObjects()
 		if objectErr != nil {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("decode storage copies for record %d failed: %v", record.ID, objectErr))
-			continue
+			return
 		}
-		allObjectsDeleted := true
-		for _, object := range objects {
-			provider, ok := resolveProvider(object.targetID)
+		// 先确认同一条记录的全部存储位置。缺失或跨节点的本地磁盘不能当成本机同名路径。
+		providers := make([]storage.StorageProvider, len(objects))
+		for i, object := range objects {
+			provider, ok := resolveProvider(object.StorageTargetID)
 			if !ok {
-				result.Warnings = append(result.Warnings, fmt.Sprintf("record %d missing storage provider %d for cleanup", record.ID, object.targetID))
-				allObjectsDeleted = false
-				continue
+				result.Warnings = append(result.Warnings, fmt.Sprintf("record %d missing storage provider %d for cleanup", record.ID, object.StorageTargetID))
+				return
 			}
-			if err := provider.Delete(ctx, object.path); err != nil {
-				result.Warnings = append(result.Warnings, fmt.Sprintf("delete storage object %s from target %d failed: %v", object.path, object.targetID, err))
-				allObjectsDeleted = false
-				continue
+			if provider.Type() == storage.ProviderTypeLocalDisk && record.NodeID != 0 && record.NodeID != task.NodeID && record.StorageTransferMode != storage.TransferModeMasterRelay {
+				result.Warnings = append(result.Warnings, fmt.Sprintf("record %d belongs to the local disk of node %d", record.ID, record.NodeID))
+				return
+			}
+			providers[i] = provider
+		}
+		for i, object := range objects {
+			provider := providers[i]
+			if err := provider.Delete(ctx, object.StoragePath); err != nil {
+				result.Warnings = append(result.Warnings, fmt.Sprintf("delete storage object %s from target %d failed: %v", object.StoragePath, object.StorageTargetID, err))
+				return
 			}
 			result.DeletedObjects++
-			touchedProviders[object.targetID] = provider
+			touchedProviders[object.StorageTargetID] = provider
 			if record.BackupKind == model.BackupKindRepository {
-				repositoryProviders[object.targetID] = provider
+				repositoryProviders[object.StorageTargetID] = provider
 			}
-		}
-		if !allObjectsDeleted {
-			continue
 		}
 		if err := s.records.Delete(ctx, record.ID); err != nil {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("delete backup record %d failed: %v", record.ID, err))
-			continue
+			return
 		}
 		result.DeletedRecords++
+	}
+	for _, record := range candidates {
+		cleanupRecord(record)
 	}
 	for targetID, provider := range repositoryProviders {
 		pruned, pruneErr := backup.NewRepositoryStore(s.repositoryKey).Prune(ctx, provider)
@@ -171,43 +186,6 @@ func (s *Service) cleanup(ctx context.Context, task *model.BackupTask, resolvePr
 	}
 
 	return result, nil
-}
-
-func cleanupObjectsForRecord(record model.BackupRecord) ([]cleanupObject, error) {
-	defaultPath := strings.TrimSpace(record.StoragePath)
-	if strings.TrimSpace(record.StorageUploadResults) == "" {
-		if defaultPath == "" {
-			return nil, nil
-		}
-		return []cleanupObject{{targetID: record.StorageTargetID, path: defaultPath}}, nil
-	}
-	var results []storedUploadResult
-	if err := json.Unmarshal([]byte(record.StorageUploadResults), &results); err != nil {
-		return nil, err
-	}
-	objects := make([]cleanupObject, 0, len(results))
-	seen := make(map[uint]struct{}, len(results))
-	for _, result := range results {
-		if !strings.EqualFold(strings.TrimSpace(result.Status), model.BackupRecordStatusSuccess) {
-			continue
-		}
-		objectPath := strings.TrimSpace(result.StoragePath)
-		if objectPath == "" {
-			objectPath = defaultPath
-		}
-		if objectPath == "" {
-			continue
-		}
-		if _, exists := seen[result.StorageTargetID]; exists {
-			continue
-		}
-		seen[result.StorageTargetID] = struct{}{}
-		objects = append(objects, cleanupObject{targetID: result.StorageTargetID, path: objectPath})
-	}
-	if len(objects) == 0 && defaultPath != "" {
-		return nil, fmt.Errorf("successful record has no successful storage copy")
-	}
-	return objects, nil
 }
 
 // protectDifferentialBases 从删除候选中剔除「仍被存活差异依赖的全量」，

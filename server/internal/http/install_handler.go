@@ -44,6 +44,9 @@ func NewInstallHandler(gcCtx context.Context, tokenService *service.InstallToken
 //   - Cache-Control: no-store：token 一次性消费，禁止任何缓存层留存旧脚本
 //   - Content-Disposition: inline; filename=...：部分代理会跳过带文件名的响应
 func (h *InstallHandler) Script(c *gin.Context) {
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Cache-Control", "no-store")
+	c.Header("Referrer-Policy", "no-referrer")
 	if !h.limiter.allow(c.ClientIP()) {
 		c.String(stdhttp.StatusTooManyRequests, "请求过于频繁，请稍后再试\n")
 		return
@@ -64,8 +67,6 @@ func (h *InstallHandler) Script(c *gin.Context) {
 		c.String(stdhttp.StatusInternalServerError, "render error\n")
 		return
 	}
-	c.Header("X-Content-Type-Options", "nosniff")
-	c.Header("Cache-Control", "no-store")
 	c.Header("Content-Disposition", `inline; filename="backupx-agent-install.sh"`)
 	c.Data(stdhttp.StatusOK, "text/plain; charset=utf-8", []byte(script))
 }
@@ -73,6 +74,9 @@ func (h *InstallHandler) Script(c *gin.Context) {
 // Compose 消费 install token 并返回 docker-compose YAML，仅 Mode=docker 有效。
 // 注意：/install/:token 与 /install/:token/compose.yml 共享同一 token 的消费状态，任一首次命中即消费。
 func (h *InstallHandler) Compose(c *gin.Context) {
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Cache-Control", "no-store")
+	c.Header("Referrer-Policy", "no-referrer")
 	if !h.limiter.allow(c.ClientIP()) {
 		c.String(stdhttp.StatusTooManyRequests, "请求过于频繁，请稍后再试\n")
 		return
@@ -117,8 +121,6 @@ func (h *InstallHandler) Compose(c *gin.Context) {
 		c.String(stdhttp.StatusInternalServerError, "render error\n")
 		return
 	}
-	c.Header("X-Content-Type-Options", "nosniff")
-	c.Header("Cache-Control", "no-store")
 	c.Header("Content-Disposition", `attachment; filename="backupx-agent-compose.yml"`)
 	c.Data(stdhttp.StatusOK, "text/yaml; charset=utf-8", []byte(yaml))
 }

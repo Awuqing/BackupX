@@ -23,8 +23,10 @@ const (
 )
 
 type Notification struct {
-	ID               uint   `gorm:"primaryKey" json:"id"`
-	Type             string `gorm:"size:20;index;not null" json:"type"`
+	ID   uint   `gorm:"primaryKey" json:"id"`
+	Type string `gorm:"size:20;index;not null;uniqueIndex:idx_login_otp_type,where:login_otp = 1" json:"type"`
+	// 登录验证码投递需要管理员显式指定，不随最近更新的告警渠道变化。
+	LoginOTP         bool   `gorm:"column:login_otp;not null;default:false" json:"loginOtp"`
 	Name             string `gorm:"size:100;uniqueIndex;not null" json:"name"`
 	ConfigCiphertext string `gorm:"column:config_ciphertext;type:text;not null" json:"-"`
 	Enabled          bool   `gorm:"not null;default:true" json:"enabled"`

@@ -1,0 +1,51 @@
+.bx-edit-drawer .arco-drawer-content {
+  overflow-wrap: anywhere;
+}
+.bx-edit-drawer .arco-drawer-footer {
+  height: auto;
+  text-align: left;
+}
+.bx-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.bx-edit-actions:not(:first-child) {
+  margin-top: 10px;
+}
+.bx-edit-drawer .bx-edit-actions .arco-btn {
+  margin: 0;
+}
+.bx-form-error {
+  max-height: 96px;
+  overflow: auto;
+  color: #bd372b;
+  text-align: left;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+}
+.bx-edit-drawer .arco-drawer-content .arco-space-item {
+  min-width: 0;
+  max-width: 100%;
+}
+.bx-edit-drawer .arco-drawer-footer .arco-alert {
+  max-height: 120px;
+  overflow: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .bx-edit-drawer .arco-drawer-content,
+  .bx-edit-drawer .arco-drawer-footer {
+    padding: 14px;
+  }
+  .bx-edit-drawer .arco-drawer-footer {
+    padding-bottom: max(14px, env(safe-area-inset-bottom));
+  }
+  .bx-edit-drawer .bx-edit-actions .arco-btn {
+    min-height: 36px;
+    padding-inline: 10px;
+  }
+}

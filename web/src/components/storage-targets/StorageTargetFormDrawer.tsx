@@ -1,17 +1,21 @@
+import { Alert, Button, Drawer, Input, InputNumber, Select, Switch } from '@arco-design/web-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { DriveAuthorization } from './DriveAuthorization'
+import { validDriveLink } from './drive-events'
+import { startGoogleDriveAuth } from '../../services/storage-targets'
+import { StorageAdvanced } from './StorageAdvanced'
+import { StorageOption } from './StorageOption'
 import {
-  Alert,
-  Button,
-  Collapse,
-  Divider,
-  Drawer,
-  Input,
-  InputNumber,
-  Select,
-  Space,
-  Switch,
-  Typography,
-} from '@arco-design/web-react'
-import { useEffect, useMemo, useState } from 'react'
+  connectionReview,
+  hasStoredValue,
+  isMask,
+  updateStorageOption,
+  usesStoredValue,
+} from './storage-draft'
+import { resolveErrorMessage } from '../../utils/error'
+import '../common/edit-drawer.css'
+import './storage-form.css'
 import {
   getStorageTargetFieldConfigs,
   getStorageTargetTypeLabel,
@@ -19,7 +23,11 @@ import {
   buildAllTypeOptions,
 } from './field-config'
 import type {
+  GoogleDriveAuthStartResult,
+  StorageConfig,
+  StorageTargetFieldConfig,
   StorageConnectionTestResult,
+  StorageTester,
   StorageTargetDetail,
   StorageTargetPayload,
   StorageTargetType,
@@ -33,12 +41,12 @@ import {
 interface StorageTargetFormDrawerProps {
   visible: boolean
   loading: boolean
-  testing: boolean
   initialValue: StorageTargetDetail | null
   onCancel: () => void
   onSubmit: (value: StorageTargetPayload, targetId?: number) => Promise<void>
-  onTest: (value: StorageTargetPayload, targetId?: number) => Promise<StorageConnectionTestResult>
-  onGoogleDriveAuth: (value: StorageTargetPayload, targetId?: number) => Promise<void>
+  onTest?: StorageTester
+  onDriveSaved: (target: StorageTargetDetail) => Promise<void>
+  onDriveRefresh: () => Promise<void>
 }
 
 function createEmptyDraft(type: StorageTargetType = 'local_disk'): StorageTargetPayload {
@@ -55,40 +63,59 @@ function createEmptyDraft(type: StorageTargetType = 'local_disk'): StorageTarget
 export function StorageTargetFormDrawer({
   visible,
   loading,
-  testing,
   initialValue,
   onCancel,
   onSubmit,
   onTest,
-  onGoogleDriveAuth,
+  onDriveSaved,
+  onDriveRefresh,
 }: StorageTargetFormDrawerProps) {
+  const { t } = useTranslation()
   const [draft, setDraft] = useState<StorageTargetPayload>(createEmptyDraft())
   const [error, setError] = useState('')
+  const testRequest = useRef<AbortController>()
+  const [authorizing, setAuthorizing] = useState(false)
+  const [driveLink, setDriveLink] = useState<GoogleDriveAuthStartResult | null>(null)
+  const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<StorageConnectionTestResult | null>(null)
   const [rcloneBackends, setRcloneBackends] = useState<RcloneBackendInfo[]>([])
   const [backendsLoaded, setBackendsLoaded] = useState(false)
 
-  // 加载 rclone 后端列表
-  useEffect(() => {
-    if (visible && !backendsLoaded) {
-      listRcloneBackends()
-        .then((data) => {
-          setRcloneBackends(data)
-          setBackendsLoaded(true)
-        })
-        .catch(() => setBackendsLoaded(true))
-    }
-  }, [visible, backendsLoaded])
+  const [backendError, setBackendError] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const needsBackends = visible && (!initialValue || !isBuiltinType(initialValue.type))
 
   useEffect(() => {
-    if (!visible) return
-    if (!initialValue) {
+    if (!needsBackends || backendsLoaded) return
+    const controller = new AbortController()
+    const { signal } = controller
+    setBackendError(false)
+    void listRcloneBackends(signal)
+      .then((data) => {
+        if (!signal.aborted) {
+          setRcloneBackends(data)
+          setBackendsLoaded(true)
+        }
+      })
+      .catch(() => {
+        if (!signal.aborted) setBackendError(true)
+      })
+    return () => controller.abort()
+  }, [needsBackends, backendsLoaded, attempt])
+
+  useEffect(() => () => testRequest.current?.abort(), [initialValue, visible])
+  useEffect(() => {
+    setTesting(false)
+    setDriveLink(null)
+    setAuthorizing(false)
+    if (!visible || !initialValue) {
       setDraft(createEmptyDraft())
       setError('')
       setTestResult(null)
       return
     }
     setDraft({
+      expectedUpdatedAt: initialValue.updatedAt || undefined,
       name: initialValue.name,
       type: initialValue.type,
       description: initialValue.description,
@@ -101,7 +128,7 @@ export function StorageTargetFormDrawer({
   }, [initialValue, visible])
 
   // 构建分类的类型选项（去重、中文标注）
-  const allTypeOptions = useMemo(() => buildAllTypeOptions(rcloneBackends), [rcloneBackends])
+  const allTypeOptions = useMemo(() => buildAllTypeOptions(rcloneBackends, t), [rcloneBackends, t])
 
   // 按分组聚合，用于 Select 的 OptGroup 渲染
   const groupedOptions = useMemo(() => {
@@ -115,7 +142,7 @@ export function StorageTargetFormDrawer({
 
   // 当前类型是否为非内置（rclone 动态后端）
   const isDynamicType = !isBuiltinType(draft.type)
-  const staticFields = isBuiltinType(draft.type) ? getStorageTargetFieldConfigs(draft.type) : []
+  const staticFields = useMemo(() => getStorageTargetFieldConfigs(draft.type, t), [draft.type, t])
 
   // 当前 rclone 后端的动态字段
   const dynamicBackend = useMemo(() => {
@@ -123,19 +150,66 @@ export function StorageTargetFormDrawer({
     return rcloneBackends.find((b) => b.name === draft.type) || null
   }, [isDynamicType, draft.type, rcloneBackends])
 
-  function updateConfig(key: string, value: string | boolean) {
-    setDraft((c) => ({ ...c, config: { ...c.config, [key]: value } }))
+  const { saved, changed, pending } = connectionReview(initialValue, draft)
+  const driveRequired =
+    draft.type === 'google_drive' && (changed || !hasStoredValue(initialValue, 'refreshToken'))
+  const needsEntry = pending.filter(
+    (key) => draft.type !== 'google_drive' || key !== 'refreshToken',
+  )
+  const passwordKeys = isDynamicType
+    ? (dynamicBackend?.options ?? [])
+        .filter(
+          (opt) =>
+            opt.isPassword ||
+            (opt.sensitive &&
+              ![
+                'user',
+                'username',
+                'host',
+                'account',
+                'endpoint',
+                'client_id',
+                'access_key_id',
+              ].includes(opt.key)),
+        )
+        .map((opt) => opt.key)
+    : staticFields.filter((field) => field.type === 'password').map((field) => field.key)
+
+  function fieldLabel(key: string) {
+    return staticFields.find((field) => field.key === key)?.label ?? key
+  }
+  function invalidateTest() {
+    testRequest.current?.abort()
+    setTesting(false)
+    setTestResult(null)
+    setError('')
+  }
+  function updateConfig(key: string, value: StorageConfig[string]) {
+    invalidateTest()
+    setDraft((current) => updateStorageOption(current, key, value, passwordKeys))
   }
 
   function validate(value: StorageTargetPayload) {
-    if (!value.name.trim()) return '请输入存储目标名称'
-    if (!value.type.trim()) return '请选择存储类型'
-    if (isBuiltinType(value.type)) {
-      for (const field of staticFields) {
-        if (!field.required || field.type === 'switch') continue
-        const v = value.config[field.key]
-        if (typeof v !== 'string' || !v.trim()) return `请填写${field.label}`
-      }
+    if (!value.name.trim()) return t('storageForm.nameRequired')
+    if (!value.type.trim()) return t('storageForm.typeRequired')
+    if (value.type === 'ftp' && value.config.port != null) {
+      const port = String(value.config.port).trim()
+      if (port && (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535))
+        return t('storageForm.invalidPort')
+    }
+    if (needsEntry.length)
+      return t('storageForm.reenter', {
+        fields: needsEntry.map(fieldLabel).join(t('storageForm.separator')),
+      })
+    const fields = dynamicBackend?.options ?? staticFields
+    for (const field of fields) {
+      const key = field.key
+      if (usesStoredValue(initialValue, value.config, key)) continue
+      const v = value.config[key]
+      if (isMask(v) && (('sensitive' in field && field.sensitive) || passwordKeys.includes(key)))
+        return t('storageForm.reserved', { field: fieldLabel(key) })
+      if (field.required && !(typeof v === 'string' ? v.trim() : v != null))
+        return t('storageForm.required', { field: fieldLabel(key) })
     }
     return ''
   }
@@ -147,16 +221,32 @@ export function StorageTargetFormDrawer({
       return
     }
     setError('')
-    await onSubmit(draft, initialValue?.id)
+    try {
+      await onSubmit(draft, initialValue?.id)
+    } catch (reason) {
+      setError(resolveErrorMessage(reason))
+    }
   }
   async function handleTest() {
-    const e = validate(draft)
+    if (!onTest || testing || loading) return
+    const e = saved ? '' : validate(draft)
     if (e) {
       setError(e)
       return
     }
-    setError('')
-    setTestResult(await onTest(draft, initialValue?.id))
+    invalidateTest()
+    const controller = new AbortController()
+    testRequest.current = controller
+    const { signal } = controller
+    setTesting(true)
+    try {
+      const result = await onTest(draft, { targetId: initialValue?.id, saved, signal })
+      if (!signal.aborted) setTestResult(result)
+    } catch (reason) {
+      if (!signal.aborted) setError(resolveErrorMessage(reason))
+    } finally {
+      if (!signal.aborted) setTesting(false)
+    }
   }
   async function handleGoogleDriveAuth() {
     const e = validate(draft)
@@ -164,133 +254,81 @@ export function StorageTargetFormDrawer({
       setError(e)
       return
     }
-    setError('')
-    await onGoogleDriveAuth(draft, initialValue?.id)
+    if (loading || testing || authorizing) return
+    invalidateTest()
+    const controller = new AbortController()
+    testRequest.current = controller
+    setAuthorizing(true)
+    try {
+      const link = await startGoogleDriveAuth(draft, initialValue?.id, controller.signal)
+      if (!controller.signal.aborted) {
+        if (validDriveLink(link)) setDriveLink(link)
+        else setError(t('drive.invalidLink'))
+      }
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(resolveErrorMessage(reason, t('drive.invalidLink')))
+    } finally {
+      if (!controller.signal.aborted) setAuthorizing(false)
+    }
   }
 
-  // 渲染静态字段（内置类型）
-  function renderStaticFields() {
-    return staticFields.map((field) => {
-      const value = draft.config[field.key]
-      const normalized =
-        typeof value === 'boolean'
-          ? value
-          : typeof value === 'string'
-            ? value
-            : field.type === 'switch'
-              ? false
-              : ''
-      return (
-        <div key={field.key}>
-          <Typography.Text>
-            {field.label}
-            {field.required ? ' *' : ''}
-          </Typography.Text>
-          {field.type === 'switch' ? (
-            <Space align="center" size="medium">
-              <Switch checked={Boolean(normalized)} onChange={(v) => updateConfig(field.key, v)} />
-              {field.description && (
-                <Typography.Text type="secondary">{field.description}</Typography.Text>
-              )}
-            </Space>
-          ) : field.type === 'password' ? (
-            <Input.Password
-              value={String(normalized)}
-              placeholder={field.placeholder}
-              onChange={(v) => updateConfig(field.key, v)}
-            />
-          ) : (
-            <Input
-              value={String(normalized)}
-              placeholder={field.placeholder}
-              onChange={(v) => updateConfig(field.key, v)}
-            />
-          )}
-          {field.description && field.type !== 'switch' && (
-            <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-              {field.description}
-            </Typography.Paragraph>
-          )}
-          {initialValue?.maskedFields?.includes(field.key) &&
-            initialValue.config[field.key] &&
-            !draft.config[field.key] && (
-              <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-                已存在敏感配置，留空则保持不变。
-              </Typography.Paragraph>
-            )}
-        </div>
-      )
-    })
-  }
-
-  // 渲染单个动态字段
-  function renderDynamicOption(opt: RcloneBackendOption) {
+  function renderField(field: StorageTargetFieldConfig) {
     return (
-      <div key={opt.key}>
-        <Typography.Text>
-          {opt.key}
-          {opt.required ? ' *' : ''}
-        </Typography.Text>
-        {opt.isPassword ? (
-          <Input.Password
-            value={(draft.config[opt.key] as string) || ''}
-            placeholder={opt.label}
-            onChange={(v) => updateConfig(opt.key, v)}
-          />
-        ) : (
-          <Input
-            value={(draft.config[opt.key] as string) || ''}
-            placeholder={opt.label}
-            onChange={(v) => updateConfig(opt.key, v)}
-          />
-        )}
-        {opt.label && (
-          <Typography.Paragraph
-            type="secondary"
-            style={{ marginBottom: 0, marginTop: 2, fontSize: 12 }}
-            ellipsis={{ rows: 2, expandable: true }}
-          >
-            {opt.label}
-          </Typography.Paragraph>
-        )}
-      </div>
+      <StorageOption
+        key={field.key}
+        field={field}
+        config={draft.config}
+        initial={initialValue}
+        pending={needsEntry.includes(field.key)}
+        dynamic={isDynamicType}
+        onChange={updateConfig}
+      />
     )
+  }
+
+  function renderDynamicOption(opt: RcloneBackendOption) {
+    return renderField({
+      key: opt.key,
+      label: opt.key,
+      required: opt.required,
+      type: opt.isPassword ? 'password' : 'input',
+      sensitive: opt.sensitive,
+      description: opt.label,
+    })
   }
 
   // 渲染动态字段（rclone 后端）— 必填优先，可选折叠
   function renderDynamicFields() {
-    const requiredOptions = dynamicBackend?.options.filter((opt) => opt.required) ?? []
-    const optionalOptions = dynamicBackend?.options.filter((opt) => !opt.required) ?? []
+    if (!dynamicBackend) {
+      if (!backendsLoaded)
+        return backendError ? null : (
+          <span className="bx-muted" role="status">
+            {t('common.loading')}
+          </span>
+        )
+      return <Alert type="warning" content={t('storageForm.noOptions')} />
+    }
+    const requiredOptions = dynamicBackend.options.filter((opt) => opt.required)
+    const optionalOptions = dynamicBackend.options.filter((opt) => !opt.required)
 
     return (
       <>
-        <div>
-          <Typography.Text>远端路径</Typography.Text>
-          <Input
-            value={(draft.config.root as string) || ''}
-            placeholder="如 /backups 或 bucket 名"
-            onChange={(v) => updateConfig('root', v)}
-          />
-          <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            远端根路径、桶名或挂载点，留空使用根目录
-          </Typography.Paragraph>
-        </div>
+        {renderField({
+          key: 'root',
+          label: t('storageForm.root'),
+          type: 'input',
+          placeholder: t('storageForm.rootExample'),
+          description: t('storageForm.rootHint'),
+        })}
         {requiredOptions.map(renderDynamicOption)}
         {optionalOptions.length > 0 && (
-          <Collapse bordered={false} style={{ background: 'transparent' }}>
-            <Collapse.Item
-              header={
-                <Typography.Text type="secondary">
-                  高级配置（{optionalOptions.length} 个可选项）
-                </Typography.Text>
-              }
-              name="advanced"
-            >
-              <Space direction="vertical" size="large" style={{ width: '100%' }}>
-                {optionalOptions.map(renderDynamicOption)}
-              </Space>
-            </Collapse.Item>
-          </Collapse>
+          <StorageAdvanced
+            key={draft.type}
+            options={optionalOptions}
+            config={draft.config}
+            pending={needsEntry}
+            renderOption={renderDynamicOption}
+          />
         )}
       </>
     )
@@ -298,120 +336,203 @@ export function StorageTargetFormDrawer({
 
   return (
     <Drawer
-      width={560}
-      title={initialValue ? '编辑存储目标' : '新建存储目标'}
+      width="min(620px, 100vw)"
+      className="bx-edit-drawer"
+      footer={
+        driveLink ? null : (
+          <>
+            {error && (
+              <div className="bx-form-error" role="alert">
+                {error}
+              </div>
+            )}
+            {testResult && (
+              <Alert
+                type={testResult.success ? 'success' : 'warning'}
+                content={testResult.message}
+              />
+            )}
+            <div className="bx-edit-actions">
+              <Button onClick={onCancel} disabled={loading}>
+                {t('common.cancel')}
+              </Button>
+              {onTest && !driveRequired && (
+                <Button loading={testing} disabled={loading || authorizing} onClick={handleTest}>
+                  {saved
+                    ? t('storageForm.testSaved')
+                    : initialValue
+                      ? t('storageForm.testDraft')
+                      : t('storage.testConnection')}
+                </Button>
+              )}
+              <Button
+                type="primary"
+                loading={loading || authorizing}
+                disabled={testing}
+                onClick={driveRequired ? handleGoogleDriveAuth : handleSubmit}
+              >
+                {t(driveRequired ? 'drive.continue' : 'common.save')}
+              </Button>
+            </div>
+          </>
+        )
+      }
+      title={initialValue ? t('storageForm.edit') : t('storage.newTarget')}
       visible={visible}
       onCancel={onCancel}
-      unmountOnExit={false}
+      escToExit={!loading}
+      maskClosable={!loading}
+      closable={!loading}
+      unmountOnExit
     >
-      <Space direction="vertical" size="large" style={{ width: '100%' }}>
-        {error ? (
-          <Alert type="error" content={error} />
-        ) : (
-          <Alert
-            type="info"
-            content="存储目标提供备份文件的最终去向，请确保服务端网络连通性并通过测试。"
-          />
-        )}
-        {testResult && (
-          <Alert type={testResult.success ? 'success' : 'warning'} content={testResult.message} />
-        )}
-
-        <div>
-          <Typography.Text>名称</Typography.Text>
-          <Input
-            value={draft.name}
-            placeholder="例如：生产环境 MinIO"
-            onChange={(v) => setDraft((c) => ({ ...c, name: v }))}
-          />
-        </div>
-
-        <div>
-          <Typography.Text>存储类型</Typography.Text>
-          <Select
-            showSearch
-            value={draft.type || undefined}
-            placeholder="搜索存储类型..."
-            filterOption={(input, option) => {
-              const label = String(option?.props?.children ?? option?.props?.label ?? '')
-              return label.toLowerCase().includes(input.toLowerCase())
-            }}
-            onChange={(value) => {
-              const config: StorageTargetPayload['config'] =
-                value === 'local_disk' ? { masterRelay: true } : {}
-              setDraft((c) => ({ ...c, type: value as string, config }))
-              setTestResult(null)
-            }}
-          >
-            {Object.entries(groupedOptions).map(([group, options]) => (
-              <Select.OptGroup key={group} label={group}>
-                {options.map((opt) => (
-                  <Select.Option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </Select.Option>
-                ))}
-              </Select.OptGroup>
-            ))}
-          </Select>
-        </div>
-
-        <div>
-          <Typography.Text>描述</Typography.Text>
-          <Input.TextArea
-            value={draft.description}
-            placeholder="可选描述"
-            onChange={(v) => setDraft((c) => ({ ...c, description: v }))}
-          />
-        </div>
-        <div>
-          <Typography.Text>容量配额（GB，0 = 不限制）</Typography.Text>
-          <InputNumber
-            style={{ width: '100%' }}
-            min={0}
-            value={Math.round((draft.quotaBytes ?? 0) / (1024 * 1024 * 1024))}
-            onChange={(v) => {
-              const gb = Number(v ?? 0)
-              setDraft((c) => ({ ...c, quotaBytes: gb > 0 ? gb * 1024 * 1024 * 1024 : 0 }))
-            }}
-          />
-          <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            软配额：累计备份字节超出后拒绝新上传。与 85% 容量预警互补，防止失控。
-          </Typography.Paragraph>
-        </div>
-
-        <Space align="center" size="medium">
-          <Typography.Text>启用</Typography.Text>
-          <Switch
-            checked={draft.enabled}
-            onChange={(v) => setDraft((c) => ({ ...c, enabled: v }))}
-          />
-        </Space>
-
-        <Divider orientation="left">环境配置</Divider>
-
-        <div>
-          <Typography.Title heading={6} style={{ marginTop: 0, color: 'var(--color-text-2)' }}>
-            {getStorageTargetTypeLabel(draft.type)}
-          </Typography.Title>
-          <Space direction="vertical" size="large" style={{ width: '100%' }}>
-            {isDynamicType ? renderDynamicFields() : renderStaticFields()}
-          </Space>
-        </div>
-
-        <Space>
-          <Button loading={testing} onClick={handleTest}>
-            测试连接
-          </Button>
-          {draft.type === 'google_drive' && (
-            <Button type="outline" onClick={handleGoogleDriveAuth}>
-              {initialValue ? '重新授权 Google Drive' : '发起 Google Drive 授权'}
-            </Button>
+      {driveLink ? (
+        <DriveAuthorization
+          link={driveLink}
+          name={draft.name}
+          targetId={initialValue?.id}
+          onBack={() => setDriveLink(null)}
+          onSaved={onDriveSaved}
+          onRefresh={onDriveRefresh}
+        />
+      ) : authorizing ? (
+        <div role="status">{t('drive.preparing')}</div>
+      ) : (
+        <div className="bx-storage-form">
+          {needsBackends && backendError && (
+            <Alert
+              type="warning"
+              content={t('storageForm.backendError')}
+              action={
+                <Button size="small" onClick={() => setAttempt((c) => c + 1)}>
+                  {t('common.retry')}
+                </Button>
+              }
+            />
           )}
-          <Button type="primary" loading={loading} onClick={handleSubmit}>
-            保存
-          </Button>
-        </Space>
-      </Space>
+          <section aria-label={t('storageForm.basics')}>
+            <div className="bx-storage-section-head">
+              <span>{t('storageForm.basics')}</span>
+              <div className="bx-storage-enabled">
+                <span>{t('storageForm.enabled')}</span>
+                <Switch
+                  aria-label={t('storageForm.enabled')}
+                  checked={draft.enabled}
+                  onChange={(enabled) => setDraft((c) => ({ ...c, enabled }))}
+                />
+              </div>
+            </div>
+            <div className="bx-storage-grid">
+              <div className="bx-storage-input">
+                <span>{t('common.name')}</span>
+                <Input
+                  aria-label={t('common.name')}
+                  maxLength={128}
+                  value={draft.name}
+                  placeholder={t('storageForm.example')}
+                  onChange={(v) => setDraft((c) => ({ ...c, name: v }))}
+                />
+              </div>
+
+              {!initialValue && (
+                <div className="bx-storage-input">
+                  <span>{t('storageForm.type')}</span>
+                  <Select
+                    showSearch
+                    aria-label={t('storageForm.type')}
+                    value={draft.type || undefined}
+                    placeholder={t('storageForm.search')}
+                    filterOption={(input, option) => {
+                      const label = String(option?.props?.children ?? option?.props?.label ?? '')
+                      return [label, String(option?.props?.value ?? '')].some((text) =>
+                        text.toLowerCase().includes(input.toLowerCase().trim()),
+                      )
+                    }}
+                    onChange={(value) => {
+                      const config: StorageTargetPayload['config'] =
+                        value === 'local_disk' ? { masterRelay: true } : {}
+                      invalidateTest()
+                      setDraft((c) => ({ ...c, type: value as string, config }))
+                    }}
+                  >
+                    {Object.entries(groupedOptions).map(([group, options]) => (
+                      <Select.OptGroup key={group} label={group}>
+                        {options.map((opt) => (
+                          <Select.Option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </Select.Option>
+                        ))}
+                      </Select.OptGroup>
+                    ))}
+                  </Select>
+                </div>
+              )}
+            </div>
+          </section>
+          <section aria-label={t('storageForm.settings')}>
+            <div className="bx-storage-section-head">
+              <span>{t('storageForm.settings')}</span>
+              <span className="bx-muted">{getStorageTargetTypeLabel(draft.type, t)}</span>
+            </div>
+            {changed && needsEntry.length > 0 ? (
+              <Alert type="warning" content={t('storageForm.credentials')} />
+            ) : null}
+            {isDynamicType ? (
+              renderDynamicFields()
+            ) : (
+              <div className="bx-storage-grid bx-storage-settings">
+                {staticFields.map(renderField)}
+              </div>
+            )}
+            {draft.type === 'google_drive' && !driveRequired && (
+              <Button type="outline" disabled={testing || loading} onClick={handleGoogleDriveAuth}>
+                {t('storageForm.reauthorize')}
+              </Button>
+            )}
+
+            <p className="bx-storage-test-note">
+              {driveRequired
+                ? t('drive.required')
+                : initialValue
+                  ? t('storageForm.editHint')
+                  : t('storageForm.newHint')}
+            </p>
+          </section>
+          <section aria-label={t('storageForm.limits')}>
+            <div className="bx-storage-section-head">{t('storageForm.limits')}</div>
+            <div className="bx-storage-grid">
+              <div className="bx-storage-input">
+                <span>{t('storageForm.quotaLabel')}</span>
+                <InputNumber
+                  style={{ width: '100%' }}
+                  min={0}
+                  aria-label={t('storageForm.quota')}
+                  value={(draft.quotaBytes ?? 0) / (1024 * 1024 * 1024)}
+                  onChange={(v) => {
+                    const gb = Number(v ?? 0)
+                    setDraft((c) => ({
+                      ...c,
+                      quotaBytes: gb > 0 ? Math.round(gb * 1024 * 1024 * 1024) : 0,
+                    }))
+                  }}
+                />
+                <small>{t('storageForm.quotaHint')}</small>
+              </div>
+
+              <div className="bx-storage-input">
+                <span>{t('common.description')}</span>
+                <Input.TextArea
+                  aria-label={t('common.description')}
+                  maxLength={255}
+                  rows={2}
+                  value={draft.description}
+                  placeholder={t('storageForm.note')}
+                  onChange={(v) => setDraft((c) => ({ ...c, description: v }))}
+                />
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
     </Drawer>
   )
 }

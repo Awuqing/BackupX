@@ -9,6 +9,7 @@ import (
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 	"backupx/server/internal/security"
+	"backupx/server/internal/storage/codec"
 )
 
 const (
@@ -19,6 +20,21 @@ const (
 type ResolvedSecurity struct {
 	JWTSecret     string
 	EncryptionKey string
+}
+
+// ExistingConfigCipher 供离线维护命令读取既有配置，不能触发初始化或覆盖已保存的密钥。
+func ExistingConfigCipher(ctx context.Context, cfg config.SecurityConfig, repo repository.SystemConfigRepository) (*codec.ConfigCipher, error) {
+	if strings.TrimSpace(cfg.EncryptionKey) != "" {
+		return codec.NewConfigCipher(cfg.EncryptionKey), nil
+	}
+	stored, err := repo.GetByKey(ctx, encryptionKeyKey)
+	if err != nil {
+		return nil, fmt.Errorf("读取配置密钥失败: %w", err)
+	}
+	if stored == nil || strings.TrimSpace(stored.Value) == "" {
+		return nil, fmt.Errorf("未找到已有配置密钥，请检查配置文件与数据库")
+	}
+	return codec.NewConfigCipher(stored.Value), nil
 }
 
 func ResolveSecurity(ctx context.Context, cfg config.SecurityConfig, repo repository.SystemConfigRepository) (ResolvedSecurity, error) {

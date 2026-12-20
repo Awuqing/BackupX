@@ -3,101 +3,54 @@ import type { SVGProps } from 'react'
 export function BackupServerIllustration(props: SVGProps<SVGSVGElement>) {
   return (
     <svg
-      width="320"
-      height="320"
-      viewBox="0 0 320 320"
+      width="360"
+      height="240"
+      viewBox="0 0 360 240"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       aria-hidden="true"
       focusable="false"
       {...props}
     >
-      <circle cx="160" cy="160" r="120" fill="white" fillOpacity="0.05">
-        <animate attributeName="r" values="115;125;115" dur="4s" repeatCount="indefinite" />
-        <animate
-          attributeName="fill-opacity"
-          values="0.03;0.08;0.03"
-          dur="4s"
-          repeatCount="indefinite"
-        />
-      </circle>
-      <circle cx="160" cy="160" r="80" fill="white" fillOpacity="0.1">
-        <animate attributeName="r" values="75;85;75" dur="3s" repeatCount="indefinite" />
-      </circle>
-
-      <g>
-        <animateTransform
-          attributeName="transform"
-          type="translate"
-          values="0,0; 0,-8; 0,0"
-          dur="5s"
-          repeatCount="indefinite"
-        />
-        <path
-          d="M120 120C120 111.163 137.909 104 160 104C182.091 104 200 111.163 200 120V144C200 152.837 182.091 160 160 160C137.909 160 120 152.837 120 144V120Z"
-          fill="white"
-          fillOpacity="0.95"
-        />
-        <ellipse cx="160" cy="120" rx="40" ry="16" fill="white" />
-        <path
-          d="M120 152C120 143.163 137.909 136 160 136C182.091 136 200 143.163 200 152V176C200 184.837 182.091 192 160 192C137.909 192 120 184.837 120 176V152Z"
-          fill="white"
-          fillOpacity="0.75"
-        />
-        <ellipse cx="160" cy="152" rx="40" ry="16" fill="white" fillOpacity="0.9" />
-        <path
-          d="M120 184C120 175.163 137.909 168 160 168C182.091 168 200 175.163 200 184V208C200 216.837 182.091 224 160 224C137.909 224 120 216.837 120 208V184Z"
-          fill="white"
-          fillOpacity="0.5"
-        />
-        <ellipse cx="160" cy="184" rx="40" ry="16" fill="white" fillOpacity="0.6" />
-
-        <g fill="var(--color-primary-6, #165dff)">
-          <circle cx="140" cy="120" r="4">
-            <animate
-              attributeName="opacity"
-              values="0.3;1;0.3"
-              dur="2s"
-              begin="0s"
-              repeatCount="indefinite"
-            />
-          </circle>
-          <circle cx="140" cy="152" r="4">
-            <animate
-              attributeName="opacity"
-              values="0.3;1;0.3"
-              dur="2s"
-              begin="0.6s"
-              repeatCount="indefinite"
-            />
-          </circle>
-          <circle cx="140" cy="184" r="4">
-            <animate
-              attributeName="opacity"
-              values="0.3;1;0.3"
-              dur="2s"
-              begin="1.2s"
-              repeatCount="indefinite"
-            />
-          </circle>
-        </g>
-
-        <path
-          d="M160 120V152V184"
-          stroke="var(--color-primary-6, #165dff)"
-          strokeWidth="2"
-          strokeDasharray="4 4"
-          opacity="0.6"
-        >
-          <animate
-            attributeName="stroke-dashoffset"
-            from="16"
-            to="0"
-            dur="1s"
-            repeatCount="indefinite"
-          />
-        </path>
+      <g stroke="#344766">
+        <ellipse cx="180" cy="116" rx="172" ry="76" />
+        <ellipse cx="180" cy="116" rx="140" ry="58" />
+        <path strokeDasharray="3 5" d="M180 0v236M12 116h336" />
       </g>
+      <g stroke="#659bff" strokeWidth="1.5">
+        <path d="M50 67h55l22 22h18M310 67h-55l-22 22h-18M50 169h55l22-22h18M310 169h-55l-22-22h-18" />
+        {[30, 290].map((x) =>
+          [49, 151].map((y) => (
+            <g key={x + '-' + y} transform={`translate(${x} ${y})`}>
+              <rect width="40" height="36" rx="4" fill="#1c3559" />
+              <path d="M9 12h22M9 24h22" />
+              <circle cx="28" cy="24" r="2" fill="#78e7d3" stroke="none" />
+            </g>
+          )),
+        )}
+      </g>
+      <g fill="#2258be" stroke="#a4c8ff" strokeWidth="1.5">
+        {[116, 88, 60].map((y) => (
+          <g key={y} transform={`translate(180 ${y})`}>
+            <path d="M-55 0v28c0 11 25 20 55 20s55-9 55-20V0" />
+            <ellipse rx="55" ry="20" fill="#4989ff" />
+            <path d="M-37 23l6 2" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
+          </g>
+        ))}
+      </g>
+      <path
+        d="M219 134l33 13v24c0 19-14 32-33 41-19-9-33-22-33-41v-24z"
+        fill="#183c52"
+        stroke="#78e7d3"
+        strokeWidth="2"
+      />
+      <path
+        d="M205 170l10 10 19-21"
+        stroke="#78e7d3"
+        strokeWidth="4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   )
 }

@@ -1,0 +1,68 @@
+.bx-detail-drawer .arco-drawer-content {
+  padding: 20px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.bx-detail-drawer h2,
+.bx-detail-drawer h3 {
+  font-weight: 500;
+  margin: 0 0 8px;
+  color: var(--bx-navy);
+  font-size: 18px;
+  line-height: 26px;
+}
+.bx-detail-drawer h3 {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--bx-line);
+  font-size: 15px;
+}
+.bx-detail-drawer dl {
+  display: grid;
+  grid-template-columns: minmax(96px, 28%) minmax(0, 1fr);
+  gap: 10px 12px;
+  margin: 12px 0;
+  line-height: 21px;
+}
+.bx-detail-drawer dt,
+.bx-detail-drawer code {
+  color: var(--bx-muted);
+  font-size: 13px;
+}
+.bx-detail-drawer dd {
+  margin: 0;
+  white-space: pre-line;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bx-detail-drawer .bx-detail-status {
+  padding: 0;
+  margin: 0 0 14px;
+}
+.bx-detail-drawer .arco-alert {
+  margin-bottom: 12px;
+}
+.bx-detail-drawer dd .arco-typography {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.bx-detail-drawer .arco-drawer-footer {
+  height: auto;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+.bx-detail-drawer .arco-drawer-footer .bx-link {
+  min-height: 32px;
+}
+@media (max-width: 540px) {
+  .bx-detail-drawer .arco-drawer-content {
+    padding: 14px;
+  }
+  .bx-detail-drawer dl {
+    grid-template-columns: 102px minmax(0, 1fr);
+    column-gap: 8px;
+  }
+  .bx-detail-drawer dt {
+    font-size: 12px;
+  }
+}

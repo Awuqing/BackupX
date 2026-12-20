@@ -42,3 +42,24 @@ describe('validateAgentConnection', () => {
     ).not.toBe('')
   })
 })
+
+it('rejects paths and URLs that would only fail after the node had been created', () => {
+  for (const agentMasterUrl of [
+    'http:localhost',
+    'https://invalid.test/a$variable',
+    'https://invalid.test#',
+    'https://@host',
+    'https://invalid.test/' + '中'.repeat(700),
+  ]) {
+    expect(validateAgentConnection(connection({ agentMasterUrl }))).not.toBe('')
+  }
+  for (const caCertFile of ['/etc/./ca.pem', '/' + 'a'.repeat(512)]) {
+    expect(validateAgentConnection(connection({ caCertFile }))).not.toBe('')
+  }
+  expect(validateAgentConnection(connection({ proxyUrl: 'http://proxy/a/..' }))).not.toBe('')
+  expect(
+    validateAgentConnection(
+      connection({ agentMasterUrl: 'https://[::1]:8080/backupx', caCertFile: '/etc/pki/ca+1.pem' }),
+    ),
+  ).toBe('')
+})

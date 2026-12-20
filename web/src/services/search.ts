@@ -18,9 +18,13 @@ export interface SearchResult {
   storage: SearchResultItem[]
   nodes: SearchResultItem[]
   totalCount: number
+  unavailable?: SearchKind[]
 }
 
-export async function globalSearch(query: string): Promise<SearchResult> {
-  const response = await http.get<ApiEnvelope<SearchResult>>('/search', { params: { q: query } })
+export async function globalSearch(query: string, signal?: AbortSignal): Promise<SearchResult> {
+  const response = await http.get<ApiEnvelope<SearchResult>>('/search', {
+    params: { q: query },
+    signal,
+  })
   return unwrapApiEnvelope(response.data)
 }

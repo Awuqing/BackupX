@@ -30,15 +30,22 @@ func newProvider(providerType storage.ProviderType, rfs fs.Fs) *Provider {
 
 func (p *Provider) Type() storage.ProviderType { return p.providerType }
 
+func (p *Provider) Shutdown(ctx context.Context) error {
+	if stop := p.rfs.Features().Shutdown; stop != nil {
+		return stop(ctx)
+	}
+	return nil
+}
+
 // TestConnection 验证连通性。对本地磁盘会先确保目录存在。
 func (p *Provider) TestConnection(ctx context.Context) error {
 	// 确保根目录存在（本地磁盘等后端需要预创建）
 	if err := p.rfs.Mkdir(ctx, ""); err != nil {
-		return fmt.Errorf("rclone test connection (mkdir): %w", err)
+		return fmt.Errorf("rclone test connection (mkdir): %w", storage.RedactError(err))
 	}
 	_, err := p.rfs.List(ctx, "")
 	if err != nil {
-		return fmt.Errorf("rclone test connection: %w", err)
+		return fmt.Errorf("rclone test connection: %w", storage.RedactError(err))
 	}
 	return nil
 }
@@ -48,12 +55,12 @@ func (p *Provider) Upload(ctx context.Context, objectKey string, reader io.Reade
 	dir := pathDir(objectKey)
 	if dir != "" && dir != "." {
 		if err := p.rfs.Mkdir(ctx, dir); err != nil {
-			return fmt.Errorf("rclone mkdir %s: %w", dir, err)
+			return fmt.Errorf("rclone mkdir %s: %w", dir, storage.RedactError(err))
 		}
 	}
 	info := object.NewStaticObjectInfo(objectKey, time.Now(), size, true, nil, nil)
 	if _, err := p.rfs.Put(ctx, reader, info); err != nil {
-		return fmt.Errorf("rclone upload %s: %w", objectKey, err)
+		return fmt.Errorf("rclone upload %s: %w", objectKey, storage.RedactError(err))
 	}
 	return nil
 }
@@ -62,13 +69,13 @@ func (p *Provider) Upload(ctx context.Context, objectKey string, reader io.Reade
 func (p *Provider) Download(ctx context.Context, objectKey string) (io.ReadCloser, error) {
 	obj, err := p.rfs.NewObject(ctx, objectKey)
 	if err != nil {
-		return nil, fmt.Errorf("rclone find object %s: %w", objectKey, err)
+		return nil, fmt.Errorf("rclone find object %s: %w", objectKey, storage.RedactError(err))
 	}
 	reader, err := obj.Open(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("rclone download %s: %w", objectKey, err)
+		return nil, fmt.Errorf("rclone download %s: %w", objectKey, storage.RedactError(err))
 	}
-	return reader, nil
+	return &remoteReader{reader, reader}, nil
 }
 
 // DownloadRange reads one slice from an object. Most object-storage backends
@@ -80,32 +87,41 @@ func (p *Provider) DownloadRange(ctx context.Context, objectKey string, offset, 
 	}
 	obj, err := p.rfs.NewObject(ctx, objectKey)
 	if err != nil {
-		return nil, fmt.Errorf("rclone find object %s: %w", objectKey, err)
+		return nil, fmt.Errorf("rclone find object %s: %w", objectKey, storage.RedactError(err))
 	}
 	reader, rangeErr := obj.Open(ctx, &fs.RangeOption{Start: offset, End: offset + length - 1})
 	if rangeErr == nil {
-		return reader, nil
+		return &remoteReader{reader, reader}, nil
 	}
 	reader, err = obj.Open(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("rclone download range %s (range: %v; fallback: %w)", objectKey, rangeErr, err)
+		return nil, fmt.Errorf("rclone download range %s (range: %v; fallback: %w)", objectKey, storage.RedactError(rangeErr), storage.RedactError(err))
 	}
 	if offset > 0 {
 		if _, err := io.CopyN(io.Discard, reader, offset); err != nil {
 			closeErr := reader.Close()
-			return nil, errors.Join(fmt.Errorf("rclone seek object %s: %w", objectKey, err), closeErr)
+			return nil, errors.Join(fmt.Errorf("rclone seek object %s: %w", objectKey, storage.RedactError(err)), storage.RedactError(closeErr))
 		}
 	}
-	return &limitedReadCloser{Reader: io.LimitReader(reader, length), closer: reader}, nil
+	return &remoteReader{Reader: io.LimitReader(reader, length), closer: reader}, nil
 }
 
-type limitedReadCloser struct {
+type remoteReader struct {
 	io.Reader
 	closer io.Closer
 }
 
-func (r *limitedReadCloser) Close() error {
-	return r.closer.Close()
+// 读取期间的错误同样可能包含后端地址。保留标准 EOF 语义。
+func (r *remoteReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err == nil || err == io.EOF || err == io.ErrUnexpectedEOF {
+		return n, err
+	}
+	return n, storage.RedactError(err)
+}
+
+func (r *remoteReader) Close() error {
+	return storage.RedactError(r.closer.Close())
 }
 
 // Delete 通过 rclone 删除远端对象。
@@ -115,13 +131,13 @@ func (p *Provider) Delete(ctx context.Context, objectKey string) error {
 		if errors.Is(err, fs.ErrorObjectNotFound) || errors.Is(err, fs.ErrorDirNotFound) {
 			return nil
 		}
-		return fmt.Errorf("rclone find object %s: %w", objectKey, err)
+		return fmt.Errorf("rclone find object %s: %w", objectKey, storage.RedactError(err))
 	}
 	if err := obj.Remove(ctx); err != nil {
 		if errors.Is(err, fs.ErrorObjectNotFound) || errors.Is(err, fs.ErrorDirNotFound) {
 			return nil
 		}
-		return fmt.Errorf("rclone delete %s: %w", objectKey, err)
+		return fmt.Errorf("rclone delete %s: %w", objectKey, storage.RedactError(err))
 	}
 	return nil
 }
@@ -151,7 +167,7 @@ func (p *Provider) List(ctx context.Context, prefix string) ([]storage.ObjectInf
 		if errors.Is(err, fs.ErrorDirNotFound) || errors.Is(err, fs.ErrorObjectNotFound) {
 			return []storage.ObjectInfo{}, nil
 		}
-		return nil, fmt.Errorf("rclone list %s: %w", prefix, err)
+		return nil, fmt.Errorf("rclone list %s: %w", prefix, storage.RedactError(err))
 	}
 	return items, nil
 }
@@ -163,11 +179,11 @@ func (p *Provider) About(ctx context.Context) (*storage.StorageUsageInfo, error)
 	}
 	about := p.rfs.Features().About
 	if about == nil {
-		return nil, fmt.Errorf("rclone about: backend %s does not support About", p.providerType)
+		return nil, fmt.Errorf("rclone about %s: %w", p.providerType, storage.ErrCapacityUnsupported)
 	}
 	usage, err := about(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("rclone about: %w", err)
+		return nil, fmt.Errorf("rclone about: %w", storage.RedactError(err))
 	}
 	return &storage.StorageUsageInfo{
 		Total:   usage.Total,

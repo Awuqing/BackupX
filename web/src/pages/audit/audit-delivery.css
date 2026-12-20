@@ -1,0 +1,17 @@
+.bx-audit-delivery,
+.bx-audit-delivery-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  line-height: 1.6;
+}
+.bx-audit-delivery-field {
+  gap: 8px;
+}
+.bx-audit-delivery > .bx-audit-delivery-field:first-child {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--bx-line);
+}
+.bx-audit-delivery .bx-muted {
+  font-size: 13px;
+}

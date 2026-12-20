@@ -17,8 +17,14 @@ type RestoreRecord struct {
 	BackupRecord   BackupRecord `json:"backupRecord,omitempty"`
 	TaskID         uint         `gorm:"column:task_id;index;not null" json:"taskId"`
 	Task           BackupTask   `json:"task,omitempty"`
-	NodeID         uint         `gorm:"column:node_id;index;default:0" json:"nodeId"`
-	// TargetPath 恢复到指定目录（仅文件类型本机恢复）；空 = 恢复到原始源路径。
+	// 恢复排队时关联的配置版本。旧记录为空，运行摘要更新不改变此版本。
+	HANAClearLogConfirmed bool       `gorm:"column:hana_clear_log_confirmed;not null;default:false" json:"hanaClearLogConfirmed,omitempty"`
+	TaskUpdatedAt         *time.Time `gorm:"column:task_updated_at" json:"-"`
+	NodeID                uint       `gorm:"column:node_id;index;default:0" json:"nodeId"`
+	// 手动指定副本时记录实际来源。零值表示沿用链上每个归档的原始目标。
+	SourceTargetID   uint   `gorm:"column:source_target_id;not null;default:0" json:"sourceTargetId,omitempty"`
+	SourceTargetName string `gorm:"column:source_target_name;size:128;not null;default:''" json:"sourceTargetName,omitempty"`
+	// TargetPath 为本机文件恢复目录或 SQLite 新文件路径；空 = 恢复到原始位置。
 	TargetPath      string     `gorm:"column:target_path;size:500" json:"targetPath"`
 	Status          string     `gorm:"size:20;index;not null" json:"status"`
 	ErrorMessage    string     `gorm:"column:error_message;size:2000" json:"errorMessage"`

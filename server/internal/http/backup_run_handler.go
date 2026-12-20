@@ -1,6 +1,7 @@
 package http
 
 import (
+	"errors"
 	"fmt"
 
 	"backupx/server/internal/apperror"
@@ -38,25 +39,16 @@ func (h *BackupRunHandler) BatchRun(c *gin.Context) {
 	var input struct {
 		IDs []uint `json:"ids" binding:"required,min=1"`
 	}
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := c.ShouldBindJSON(&input); err != nil || !validBatchTaskIDs(input.IDs) {
 		response.Error(c, apperror.BadRequest("BACKUP_TASK_BATCH_INVALID", "批量执行参数不合法", err))
 		return
 	}
 	results := make([]service.BatchResult, 0, len(input.IDs))
 	succ := 0
 	for _, id := range input.IDs {
-		if id == 0 {
-			continue
-		}
-		_, err := h.service.RunTaskByID(c.Request.Context(), id)
-		item := service.BatchResult{ID: id, Success: err == nil}
-		if err != nil {
-			if appErr, ok := err.(*apperror.AppError); ok {
-				item.Error = appErr.Message
-			} else {
-				item.Error = err.Error()
-			}
-		} else {
+		record, err := h.service.RunTaskByID(c.Request.Context(), id)
+		item := batchRunResult(id, record, err)
+		if item.Success {
 			succ++
 		}
 		results = append(results, item)
@@ -64,4 +56,16 @@ func (h *BackupRunHandler) BatchRun(c *gin.Context) {
 	recordAudit(c, h.auditService, "backup_task", "batch_run", "backup_task", "", "",
 		fmt.Sprintf("批量触发备份 %d/%d", succ, len(results)))
 	response.Success(c, results)
+}
+
+// success 仅表示已受理。服务端异常可能发生在创建记录之后，客户端需先核对历史。
+func batchRunResult(id uint, record *service.BackupRecordDetail, err error) service.BatchResult {
+	if err == nil && record != nil && record.ID != 0 && record.TaskID == id {
+		return service.BatchResult{ID: id, Name: record.TaskName, RecordID: record.ID, Success: true}
+	}
+	var appErr *apperror.AppError
+	if errors.As(err, &appErr) && appErr.Status < 500 {
+		return service.BatchResult{ID: id, Error: appErr.Message}
+	}
+	return service.BatchResult{ID: id, Unconfirmed: true, Error: "无法确认任务是否已启动，请先核对备份记录"}
 }

@@ -14,11 +14,14 @@ interface DatabaseDiscoverResult {
   databases: string[]
 }
 
-export async function discoverDatabases(payload: DatabaseDiscoverPayload): Promise<string[]> {
+export async function discoverDatabases(
+  payload: DatabaseDiscoverPayload,
+  signal?: AbortSignal,
+): Promise<string[]> {
   const response = await http.post<ApiEnvelope<DatabaseDiscoverResult>>(
     '/database/discover',
     payload,
-    { timeout: 20000 },
+    { timeout: 20000, signal },
   )
   return unwrapApiEnvelope(response.data).databases ?? []
 }

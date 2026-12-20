@@ -47,7 +47,7 @@ func ValidateSQLServerDatabase(db DatabaseSpec) (SQLServerOptions, error) {
 	if len(db.Names) != 1 || strings.TrimSpace(db.Names[0]) == "" || strings.ContainsAny(db.Names[0], ",\r\n\x00") || len(utf16.Encode([]rune(db.Names[0]))) > 128 {
 		return options, fmt.Errorf("SQL Server 每个任务必须指定一个数据库（不支持逗号、换行或空名称，最长 128 个 UTF-16 单元）")
 	}
-	if strings.EqualFold(db.Names[0], "tempdb") {
+	if strings.EqualFold(strings.TrimSpace(db.Names[0]), "tempdb") {
 		return options, fmt.Errorf("SQL Server 不支持备份 tempdb")
 	}
 	if len(options.InstanceName) > 16 || strings.ContainsAny(options.InstanceName, "\\/;\r\n\x00") {

@@ -18,12 +18,16 @@ const (
 )
 
 type BackupRecord struct {
-	MySQLCheckpoint string        `gorm:"column:mysql_checkpoint;type:text" json:"-"`
-	ID              uint          `gorm:"primaryKey" json:"id"`
-	TaskID          uint          `gorm:"column:task_id;index;not null" json:"taskId"`
-	Task            BackupTask    `json:"task,omitempty"`
-	StorageTargetID uint          `gorm:"column:storage_target_id;index;not null" json:"storageTargetId"`
-	StorageTarget   StorageTarget `json:"storageTarget,omitempty"`
+	// 仅在发起备份时写入。升级前的记录保持为空，不从现有任务推断历史来源。
+	SourceSnapshot   string        `gorm:"column:source_snapshot;type:text;<-:create" json:"-"`
+	TaskUpdatedAt    *time.Time    `gorm:"column:task_updated_at;<-:create" json:"-"`
+	PlannedTargetIDs string        `gorm:"column:planned_target_ids;type:text;<-:create" json:"-"`
+	MySQLCheckpoint  string        `gorm:"column:mysql_checkpoint;type:text" json:"-"`
+	ID               uint          `gorm:"primaryKey" json:"id"`
+	TaskID           uint          `gorm:"column:task_id;index;not null" json:"taskId"`
+	Task             BackupTask    `json:"task,omitempty"`
+	StorageTargetID  uint          `gorm:"column:storage_target_id;index;not null" json:"storageTargetId"`
+	StorageTarget    StorageTarget `json:"storageTarget,omitempty"`
 	// NodeID 执行该次备份的节点（0 = 本机 Master）。StorageTransferMode 进一步
 	// 区分远程 Agent 直写与 Master 中转，避免在错误节点访问 local_disk。
 	NodeID      uint   `gorm:"column:node_id;index;default:0" json:"nodeId"`
@@ -43,7 +47,7 @@ type BackupRecord struct {
 	BackupKind string `gorm:"column:backup_kind;size:16;not null;default:'full';index" json:"backupKind"`
 	// BaseRecordID 差异或 MySQL 日志备份依赖的全量记录 ID（全量记录为 0）。
 	BaseRecordID uint `gorm:"column:base_record_id;index;not null;default:0" json:"baseRecordId"`
-	// Manifest 全量备份的条目清单（JSON），供后续差异备份比对；差异记录为空。
+	// Manifest 文件清单（JSON）。全量和 CDC 存完整清单，差异仅存相对基线的变更，旧差异记录为空。
 	Manifest     string     `gorm:"column:manifest;type:text" json:"-"`
 	ErrorMessage string     `gorm:"column:error_message;size:2000" json:"errorMessage"`
 	LogContent   string     `gorm:"column:log_content;type:text" json:"logContent"`

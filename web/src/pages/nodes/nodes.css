@@ -1,0 +1,175 @@
+.bx-node-version {
+  margin-inline-start: auto;
+  overflow-wrap: anywhere;
+}
+.bx-node-error {
+  width: 100%;
+  white-space: pre-wrap;
+  font-size: 13px;
+  color: var(--bx-muted);
+}
+.bx-node-error summary {
+  cursor: pointer;
+  color: #1856cd;
+}
+.bx-node-error[open] {
+  max-height: 145px;
+  overflow-y: auto;
+}
+.bx-node-error summary:focus-visible {
+  outline-offset: -2px;
+}
+@media (max-width: 640px) {
+  .bx-node-version {
+    margin: 0;
+  }
+}
+
+.bx-node-wizard .arco-modal-content {
+  max-height: calc(100dvh - 164px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.bx-node-wizard .arco-modal-title {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .bx-node-wizard .arco-modal-content {
+    padding: 14px;
+  }
+  .bx-node-wizard .arco-radio-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .bx-node-wizard .arco-steps-item-title {
+    font-size: 12px;
+  }
+  .bx-node-wizard .arco-btn {
+    padding-inline: 10px;
+  }
+}
+
+.bx-node-wizard-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.bx-node-wizard .bx-node-wizard-actions .arco-btn {
+  margin: 0;
+}
+.bx-node-wizard-actions > :first-child:not(:only-child) {
+  margin-inline-end: auto;
+}
+@media (max-width: 540px) {
+  .bx-node-wizard .arco-modal-footer {
+    padding-inline: 14px;
+  }
+}
+
+.bx-install-result,
+.bx-install-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.bx-install-block {
+  border: 1px solid var(--bx-line);
+  border-radius: 3px;
+  padding: 12px;
+}
+.bx-install-row,
+.bx-install-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.bx-install-row {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.bx-install-note,
+.bx-install-warning {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--bx-muted);
+}
+.bx-install-warning {
+  color: #925306;
+}
+.bx-install-text,
+.bx-install-preview {
+  width: 100%;
+  margin: 0;
+  resize: vertical;
+  padding: 10px;
+  color: var(--bx-navy);
+  background: var(--color-fill-1);
+  border: 1px solid var(--bx-line);
+  border-radius: 3px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.bx-install-preview {
+  max-height: min(45dvh, 380px);
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.bx-install-guide summary {
+  color: #1856cd;
+  cursor: pointer;
+}
+.bx-install-guide[open] summary {
+  margin-bottom: 6px;
+}
+
+.bx-install-selection {
+  background: #f4f7fc;
+  padding: 8px 12px;
+  color: var(--bx-navy);
+  margin: -6px 0 16px;
+  border-radius: 3px;
+}
+
+.bx-install-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 20px;
+}
+@media (max-width: 560px) {
+  .bx-install-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.bx-install-steps {
+  margin-bottom: 24px;
+}
+.bx-install-stage {
+  display: none;
+}
+@media (max-width: 480px) {
+  .bx-install-steps {
+    display: none;
+  }
+  .bx-install-stage {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 18px;
+    color: var(--bx-muted);
+    font-size: 13px;
+  }
+  .bx-install-stage progress {
+    width: 0;
+    flex: 1;
+    height: 6px;
+    accent-color: var(--color-primary-6);
+  }
+}

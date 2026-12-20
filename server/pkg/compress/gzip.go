@@ -22,7 +22,12 @@ func GzipFile(sourcePath string) (string, error) {
 	}
 	defer target.Close()
 	writer := gzip.NewWriter(target)
-	writer.Name = filepath.Base(sourcePath)
+	// gzip 的可选文件名字段仅支持 Latin-1。对象名和解压路径由实际路径决定，
+	// 无法无损表示的文件名省略此字段，以保留中文等 Unicode 任务名。
+	name := filepath.Base(sourcePath)
+	if !strings.ContainsFunc(name, func(r rune) bool { return r == 0 || r > 0xff }) {
+		writer.Name = name
+	}
 	if _, err := io.Copy(writer, source); err != nil {
 		writer.Close()
 		return "", fmt.Errorf("gzip source file: %w", err)

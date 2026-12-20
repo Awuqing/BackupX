@@ -26,16 +26,36 @@ import (
 // AgentService 实现 Master 端 Agent 协议，提供给远程 Agent 通过 HTTP 调用。
 // 所有方法使用 Agent Token 进行节点认证，避免暴露 JWT 给 Agent。
 type AgentService struct {
-	nodeRepo    repository.NodeRepository
-	taskRepo    repository.BackupTaskRepository
-	recordRepo  repository.BackupRecordRepository
-	storageRepo repository.StorageTargetRepository
-	cmdRepo     repository.AgentCommandRepository
-	restoreRepo repository.RestoreRecordRepository
-	registry    *storage.Registry
-	cipher      *codec.ConfigCipher
-	logger      *zap.Logger
-	background  BackgroundRunner
+	backupLogHub       *backup.LogHub
+	nodeRepo           repository.NodeRepository
+	taskRepo           repository.BackupTaskRepository
+	recordRepo         repository.BackupRecordRepository
+	storageRepo        repository.StorageTargetRepository
+	cmdRepo            repository.AgentCommandRepository
+	restoreRepo        repository.RestoreRecordRepository
+	events             *EventBroadcaster
+	afterRestore       func(context.Context, *model.RestoreRecord) error
+	afterBackupSuccess func(context.Context, *model.BackupTask, *model.BackupRecord)
+	registry           *storage.Registry
+	cipher             *codec.ConfigCipher
+	logger             *zap.Logger
+	background         BackgroundRunner
+}
+
+func (s *AgentService) SetBackupLogHub(hub *backup.LogHub) {
+	s.backupLogHub = hub
+}
+
+func (s *AgentService) SetBroadcaster(events *EventBroadcaster) {
+	s.events = events
+}
+
+func (s *AgentService) SetRestoreCompletionHandler(handler func(context.Context, *model.RestoreRecord) error) {
+	s.afterRestore = handler
+}
+
+func (s *AgentService) SetBackupSuccessHandler(handler func(context.Context, *model.BackupTask, *model.BackupRecord)) {
+	s.afterBackupSuccess = handler
 }
 
 func NewAgentService(
@@ -88,7 +108,7 @@ func (s *AgentService) AuthenticatedNode(ctx context.Context, token string) (*mo
 	if err != nil {
 		return nil, err
 	}
-	if node == nil {
+	if node == nil || node.IsLocal {
 		return nil, apperror.Unauthorized("NODE_INVALID_TOKEN", "无效的节点认证令牌", nil)
 	}
 	return node, nil
@@ -101,6 +121,8 @@ type AgentCommandPayload struct {
 	Payload json.RawMessage `json:"payload,omitempty"`
 }
 
+const agentReadTimeout = 15 * time.Second
+
 // PollCommand 为指定节点拉取一条 pending 命令；无命令时返回 (nil, nil)。
 func (s *AgentService) PollCommand(ctx context.Context, node *model.Node) (*AgentCommandPayload, error) {
 	cmd, err := s.cmdRepo.ClaimPending(ctx, node.ID)
@@ -110,10 +132,26 @@ func (s *AgentService) PollCommand(ctx context.Context, node *model.Node) (*Agen
 	if cmd == nil {
 		return nil, nil
 	}
+	// 即使 Master 在等待期间重启，也不能再把已过期的连接信息发给节点。
+	if (cmd.Type == model.AgentCommandTypeDiscoverDB || cmd.Type == model.AgentCommandTypeListDir) &&
+		time.Since(cmd.CreatedAt) >= agentReadTimeout {
+		return nil, s.cmdRepo.EndRead(ctx, cmd.ID, true)
+	}
+	payload, err := s.readCommand(cmd)
+	if err != nil {
+		now := time.Now().UTC()
+		cmd.Status = model.AgentCommandStatusFailed
+		cmd.ErrorMessage = "无法读取命令参数，请核对 Master 加密配置"
+		cmd.CompletedAt = &now
+		if _, saveErr := s.cmdRepo.CompleteDispatched(ctx, cmd); saveErr != nil {
+			return nil, errors.Join(err, saveErr)
+		}
+		return nil, err
+	}
 	return &AgentCommandPayload{
 		ID:      cmd.ID,
 		Type:    cmd.Type,
-		Payload: json.RawMessage(cmd.Payload),
+		Payload: payload,
 	}, nil
 }
 
@@ -135,6 +173,9 @@ func (s *AgentService) SubmitCommandResult(ctx context.Context, node *model.Node
 	}
 	if cmd.NodeID != node.ID {
 		return apperror.Unauthorized("AGENT_COMMAND_FORBIDDEN", "命令不属于当前节点", nil)
+	}
+	if cmd.Type == model.AgentCommandTypeDiscoverDB {
+		result = discoveryCommandResult(result)
 	}
 	// A failed terminal report may be retried after the command row was already
 	// completed but before its linked business record was updated. Re-run that
@@ -177,6 +218,7 @@ func agentCommandFailureMessage(message string) string {
 // AgentTaskSpec 给 Agent 返回的任务规格，包含解密后的存储配置，供 Agent 直接执行。
 // 敏感信息：此接口仅供 Agent 调用（token 认证），避免通过公共 API 泄露。
 type AgentTaskSpec struct {
+	RecordStartedAt *time.Time                 `json:"recordStartedAt,omitempty"`
 	MySQLPITR       bool                       `json:"mysqlPitr"`
 	MySQLBase       *backup.MySQLCheckpoint    `json:"mysqlBase,omitempty"`
 	BaseRecordID    uint                       `json:"baseRecordId,omitempty"`
@@ -201,11 +243,13 @@ type AgentTaskSpec struct {
 
 // AgentStorageTargetConfig 存储目标配置（已解密）
 type AgentStorageTargetConfig struct {
-	ID           uint            `json:"id"`
-	Type         string          `json:"type"`
-	Name         string          `json:"name"`
-	Config       json.RawMessage `json:"config"`
-	TransferMode string          `json:"transferMode"`
+	ID             uint            `json:"id"`
+	Disabled       bool            `json:"disabled,omitempty"`
+	RemainingBytes *int64          `json:"remainingBytes,omitempty"`
+	Type           string          `json:"type"`
+	Name           string          `json:"name"`
+	Config         json.RawMessage `json:"config"`
+	TransferMode   string          `json:"transferMode"`
 }
 
 // GetTaskSpec 返回 Agent 执行任务所需的完整规格。
@@ -217,20 +261,43 @@ func (s *AgentService) GetTaskSpec(ctx context.Context, node *model.Node, taskID
 	if task == nil {
 		return nil, apperror.New(404, "BACKUP_TASK_NOT_FOUND", "任务不存在", nil)
 	}
-	if err := s.ensureTaskSpecAccess(ctx, node, task); err != nil {
+	if node == nil || node.ID == 0 || node.IsLocal || !taskAllowsExecutionNode(task, node) {
+		return nil, apperror.Unauthorized("BACKUP_TASK_FORBIDDEN", "当前节点已不属于任务的执行范围", nil)
+	}
+	var record *model.BackupRecord
+	var recordStartedAt *time.Time
+	var reviewed *time.Time
+	if len(recordIDs) == 1 && recordIDs[0] != 0 {
+		record, err = s.recordRepo.FindByID(ctx, recordIDs[0])
+		if err != nil {
+			return nil, err
+		}
+		if record == nil || record.TaskID != taskID || !recordBelongsToNode(record, node.ID) || record.Status != model.BackupRecordStatusRunning {
+			return nil, apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "备份记录不属于当前节点的运行任务", nil)
+		}
+		recordStartedAt = &record.StartedAt
+		reviewed = record.TaskUpdatedAt
+	} else {
+		// 旧版 Agent 不传记录号，也必须存在分配给它的运行中记录。
+		active, lookupErr := s.recordRepo.FindRunningByTaskAndNode(ctx, task.ID, node.ID)
+		if lookupErr != nil {
+			return nil, lookupErr
+		}
+		if active == nil {
+			return nil, apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "当前节点没有该任务的运行记录", nil)
+		}
+		reviewed = active.TaskUpdatedAt
+	}
+	if reviewed != nil && !task.UpdatedAt.Equal(*reviewed) {
+		return nil, apperror.Conflict("BACKUP_TASK_CHANGED", "任务在排队后已变更，请核对配置后重新运行", nil)
+	}
+	if err := validateDatabaseScope(task.Type, task.DBName); err != nil {
 		return nil, err
 	}
 	encryptionKey := ""
 	if task.Encrypt {
-		if len(recordIDs) != 1 || recordIDs[0] == 0 {
+		if record == nil {
 			return nil, apperror.BadRequest("AGENT_ENCRYPTION_RECORD_REQUIRED", "加密备份需要升级 Agent 并指定备份记录", nil)
-		}
-		record, err := s.recordRepo.FindByID(ctx, recordIDs[0])
-		if err != nil {
-			return nil, err
-		}
-		if record == nil || record.TaskID != taskID || !recordBelongsToNode(record, task, node.ID) || record.Status != model.BackupRecordStatusRunning {
-			return nil, apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "备份记录不属于当前节点的运行任务", nil)
 		}
 		encryptionKey = hex.EncodeToString(backupcrypto.RecordKey(s.cipher.Key(), record.ID))
 	}
@@ -246,14 +313,19 @@ func (s *AgentService) GetTaskSpec(ctx context.Context, node *model.Node, taskID
 	// 解密存储目标配置
 	targets := collectTargetIDs(task)
 	storageTargets := make([]AgentStorageTargetConfig, 0, len(targets))
+	var usage map[uint]int64
+	enabledTargets := 0
 	for _, tid := range targets {
-		target, err := s.storageRepo.FindByID(ctx, tid)
+		target, err := loadStorageTarget(ctx, s.storageRepo, tid)
 		if err != nil {
 			return nil, err
 		}
-		if target == nil {
+		if !target.Enabled {
+			// 保留逐目标失败结果，不下发类型、传输路径和连接凭据。
+			storageTargets = append(storageTargets, AgentStorageTargetConfig{ID: target.ID, Name: target.Name, Disabled: true})
 			continue
 		}
+		enabledTargets++
 		configRaw, err := s.cipher.Decrypt(target.ConfigCiphertext)
 		if err != nil {
 			return nil, fmt.Errorf("decrypt storage config: %w", err)
@@ -272,37 +344,50 @@ func (s *AgentService) GetTaskSpec(ctx context.Context, node *model.Node, taskID
 				transferMode = storage.TransferModeMasterRelay
 			}
 		}
+		// 直传按拉取任务时的可用额度校验。中转上传在 Master 接收文件时查询。
+		var remaining *int64
+		if transferMode == storage.TransferModeDirect && target.QuotaBytes > 0 {
+			if usage == nil {
+				usage, err = storageUsageSnapshot(ctx, s.recordRepo)
+				if err != nil {
+					return nil, apperror.Internal("BACKUP_STORAGE_USAGE_FAILED", "无法读取存储目标用量", err)
+				}
+			}
+			available := max(target.QuotaBytes-usage[target.ID], 0)
+			remaining = &available
+		}
 		storageTargets = append(storageTargets, AgentStorageTargetConfig{
-			ID:           target.ID,
-			Type:         target.Type,
-			Name:         target.Name,
-			Config:       json.RawMessage(configRaw),
-			TransferMode: transferMode,
+			ID:             target.ID,
+			RemainingBytes: remaining,
+			Type:           target.Type,
+			Name:           target.Name,
+			Config:         json.RawMessage(configRaw),
+			TransferMode:   transferMode,
 		})
+	}
+	if enabledTargets == 0 {
+		return nil, apperror.BadRequest("BACKUP_STORAGE_TARGET_DISABLED", "没有启用的存储目标，请先检查备份任务", nil)
 	}
 	baseID, mysqlBase, err := resolveMySQLBase(ctx, s.recordRepo, task, node.ID, time.Now().UTC())
 	if err != nil {
 		return nil, err
 	}
 	if baseID > 0 {
-		if len(recordIDs) != 1 {
+		if record == nil {
 			return nil, apperror.BadRequest("MYSQL_PITR_INVALID", "PITR 需要升级 Agent 并指定备份记录", nil)
 		}
-		record, err := s.recordRepo.FindByID(ctx, recordIDs[0])
+		updated, err := s.recordRepo.ReserveBase(ctx, record.ID, baseID, model.BackupKindBinlog)
 		if err != nil {
 			return nil, err
 		}
-		if record == nil || record.TaskID != taskID || !recordBelongsToNode(record, task, node.ID) || record.Status != model.BackupRecordStatusRunning {
-			return nil, apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "备份记录不属于当前运行任务", nil)
-		}
-		record.BackupKind, record.BaseRecordID = model.BackupKindBinlog, baseID
-		if err := s.recordRepo.Update(ctx, record); err != nil {
-			return nil, err
+		if !updated {
+			return nil, apperror.Conflict("BACKUP_BASE_UNAVAILABLE", "全量基线已不可用或备份记录已结束", nil)
 		}
 	}
 	return &AgentTaskSpec{
-		MySQLPITR: task.Type == model.BackupTaskTypeMySQL && backup.MySQLPITREnabled(task.ExtraConfig),
-		MySQLBase: mysqlBase, BaseRecordID: baseID,
+		RecordStartedAt: recordStartedAt,
+		MySQLPITR:       task.Type == model.BackupTaskTypeMySQL && backup.MySQLPITREnabled(task.ExtraConfig),
+		MySQLBase:       mysqlBase, BaseRecordID: baseID,
 		TaskID:          task.ID,
 		Name:            task.Name,
 		Type:            task.Type,
@@ -341,7 +426,7 @@ func (s *AgentService) UploadArtifact(ctx context.Context, node *model.Node, rec
 	if err != nil {
 		return err
 	}
-	if task == nil || !recordBelongsToNode(record, task, node.ID) {
+	if task == nil || !recordBelongsToNode(record, node.ID) {
 		return apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "记录不属于当前节点", nil)
 	}
 	if isBackupRecordTerminal(record.Status) {
@@ -364,6 +449,9 @@ func (s *AgentService) UploadArtifact(ctx context.Context, node *model.Node, rec
 	if target == nil || !strings.EqualFold(target.Type, storage.TypeLocalDisk) {
 		return apperror.BadRequest("AGENT_ARTIFACT_RELAY_UNSUPPORTED", "仅 Master 本地磁盘目标需要中转上传", nil)
 	}
+	if err := checkWriteTarget(target); err != nil {
+		return err
+	}
 	configMap := map[string]any{}
 	if err := s.cipher.DecryptJSON(target.ConfigCiphertext, &configMap); err != nil {
 		return fmt.Errorf("decrypt storage config: %w", err)
@@ -381,26 +469,14 @@ func (s *AgentService) UploadArtifact(ctx context.Context, node *model.Node, rec
 	if size < 0 || size == math.MaxInt64 || checksumErr != nil || len(checksumBytes) != sha256.Size {
 		return apperror.BadRequest("AGENT_ARTIFACT_INVALID", "中转上传需要有效的大小和 SHA-256", checksumErr)
 	}
-	if target.QuotaBytes > 0 {
-		usage, usageErr := s.recordRepo.StorageUsage(ctx)
-		if usageErr != nil {
-			return fmt.Errorf("read storage usage: %w", usageErr)
-		}
-		currentUsed := int64(0)
-		for _, item := range usage {
-			if item.StorageTargetID == targetID {
-				currentUsed = item.TotalSize
-				break
-			}
-		}
-		if currentUsed >= target.QuotaBytes || size > target.QuotaBytes-currentUsed {
-			return apperror.BadRequest("BACKUP_STORAGE_QUOTA_EXCEEDED", fmt.Sprintf("超出存储目标配额（当前 %d，新增 %d，配额 %d）", currentUsed, size, target.QuotaBytes), nil)
-		}
+	if err := checkTargetQuota(ctx, s.recordRepo, target, 0, size); err != nil {
+		return err
 	}
 	provider, err := s.registry.Create(ctx, target.Type, configMap)
 	if err != nil {
 		return fmt.Errorf("create master relay provider: %w", err)
 	}
+	defer closeStorage(ctx, provider, s.logger)
 	limited := io.LimitReader(reader, size+1)
 	hashed := newHashingReader(limited)
 	metadata := map[string]string{
@@ -419,18 +495,15 @@ func (s *AgentService) UploadArtifact(ctx context.Context, node *model.Node, rec
 	return nil
 }
 
-func (s *AgentService) ensureTaskSpecAccess(ctx context.Context, node *model.Node, task *model.BackupTask) error {
-	if task.NodeID == node.ID {
-		return nil
+// 当前节点必须仍是固定执行节点或仍属于任务选用的节点池。nil 表示默认的本机 Master。
+func taskAllowsExecutionNode(task *model.BackupTask, node *model.Node) bool {
+	if tag := strings.TrimSpace(task.NodePoolTag); tag != "" {
+		return task.NodeID == 0 && node.HasLabel(tag)
 	}
-	record, err := s.recordRepo.FindRunningByTaskAndNode(ctx, task.ID, node.ID)
-	if err != nil {
-		return err
+	if task.NodeID == 0 {
+		return node == nil || node.IsLocal
 	}
-	if record == nil {
-		return apperror.Unauthorized("BACKUP_TASK_FORBIDDEN", "任务不属于当前节点", nil)
-	}
-	return nil
+	return node != nil && task.NodeID == node.ID
 }
 
 // AgentRecordUpdate Agent 上报备份记录的最终状态。
@@ -451,7 +524,7 @@ type AgentRecordUpdate struct {
 
 // UpdateRecord 更新备份记录的状态/日志。Agent 在执行过程中可多次调用。
 func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recordID uint, update AgentRecordUpdate) error {
-	record, err := s.recordRepo.FindByID(ctx, recordID)
+	record, err := s.recordRepo.FindExecution(ctx, recordID)
 	if err != nil {
 		return err
 	}
@@ -462,7 +535,7 @@ func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recor
 	if err != nil {
 		return err
 	}
-	if task == nil || !recordBelongsToNode(record, task, node.ID) {
+	if task == nil || !recordBelongsToNode(record, node.ID) {
 		return apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "记录不属于当前节点", nil)
 	}
 	if isBackupRecordTerminal(record.Status) {
@@ -567,6 +640,11 @@ func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recor
 	if update.Status == model.BackupRecordStatusSuccess && task.Encrypt && !strings.HasSuffix(strings.ToLower(update.FileName), ".enc") {
 		return apperror.BadRequest("AGENT_ENCRYPTION_REQUIRED", "加密任务不能上报未加密产物", nil)
 	}
+	patch := &model.BackupRecord{
+		ID: record.ID, Status: record.Status, FileName: update.FileName, FileSize: update.FileSize,
+		Checksum: update.Checksum, StoragePath: update.StoragePath, StorageTargetID: update.StorageTargetID,
+		StorageTransferMode: selectedTransferMode, ErrorMessage: update.ErrorMessage,
+	}
 	if update.MySQLCheckpoint != nil {
 		checkpoint := update.MySQLCheckpoint
 		if task.Type != model.BackupTaskTypeMySQL || !backup.MySQLPITREnabled(task.ExtraConfig) {
@@ -593,65 +671,64 @@ func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recor
 			if metadata.ServerUUID != checkpoint.ServerUUID || metadata.StartFile != checkpoint.StartFile || metadata.StartPosition != checkpoint.StartPosition || !metadata.BaselineAt.Equal(checkpoint.BaselineAt) {
 				return apperror.BadRequest("MYSQL_PITR_INVALID", "MySQL 日志与基线不匹配", nil)
 			}
-			record.BackupKind, record.BaseRecordID = model.BackupKindBinlog, base.ID
+			patch.BackupKind, patch.BaseRecordID = model.BackupKindBinlog, base.ID
 		} else {
-			record.BackupKind, record.BaseRecordID = model.BackupKindFull, 0
+			patch.BackupKind, patch.BaseRecordID = model.BackupKindFull, 0
 		}
 		metadata, err := json.Marshal(checkpoint)
 		if err != nil {
 			return err
 		}
-		record.MySQLCheckpoint = string(metadata)
+		patch.MySQLCheckpoint = string(metadata)
 	}
 	if update.Status != "" {
-		record.Status = update.Status
-	}
-	if update.FileName != "" {
-		record.FileName = update.FileName
-	}
-	if update.FileSize > 0 {
-		record.FileSize = update.FileSize
-	}
-	if update.Checksum != "" {
-		record.Checksum = update.Checksum
-	}
-	if update.StoragePath != "" {
-		record.StoragePath = update.StoragePath
-	}
-	if update.StorageTargetID > 0 {
-		record.StorageTargetID = update.StorageTargetID
-		record.StorageTransferMode = selectedTransferMode
+		patch.Status = update.Status
 	}
 	if len(update.StorageUploadResults) > 0 {
-		if resultsJSON, marshalErr := json.Marshal(update.StorageUploadResults); marshalErr == nil {
-			record.StorageUploadResults = string(resultsJSON)
+		resultsJSON, err := json.Marshal(update.StorageUploadResults)
+		if err != nil {
+			return fmt.Errorf("marshal storage upload results: %w", err)
 		}
+		patch.StorageUploadResults = string(resultsJSON)
 	}
-	if update.ErrorMessage != "" {
-		record.ErrorMessage = update.ErrorMessage
-	}
-	if update.LogAppend != "" {
-		if record.LogContent == "" {
-			record.LogContent = update.LogAppend
-		} else {
-			record.LogContent += update.LogAppend
-		}
-	}
-	if update.Status == model.BackupRecordStatusSuccess || update.Status == model.BackupRecordStatusFailed {
+	if isBackupRecordTerminal(patch.Status) {
 		now := time.Now().UTC()
-		record.CompletedAt = &now
-		record.DurationSeconds = int(now.Sub(record.StartedAt).Seconds())
+		patch.CompletedAt = &now
+		patch.DurationSeconds = int(now.Sub(record.StartedAt).Seconds())
 	}
-	if err := s.recordRepo.Update(ctx, record); err != nil {
+	updated, err := s.recordRepo.UpdateRunning(ctx, patch, update.LogAppend)
+	if err != nil || !updated {
 		return err
 	}
-	// 同步更新任务的 last_status
-	if update.Status == model.BackupRecordStatusSuccess || update.Status == model.BackupRecordStatusFailed {
-		task.LastStatus = update.Status
-		task.LastRunAt = &record.StartedAt
-		if err := s.taskRepo.Update(ctx, task); err != nil {
-			return fmt.Errorf("update backup task summary: %w", err)
+	appendAgentLogs(s.backupLogHub, record.ID, update.LogAppend)
+	if isBackupRecordTerminal(patch.Status) {
+		record.Status = patch.Status
+		record.Task.Name = task.Name
+		if s.backupLogHub != nil {
+			s.backupLogHub.Complete(record.ID, record.Status)
 		}
+		persistCtx, cancel := finalizationContext(ctx)
+		defer cancel()
+		// 即使摘要更新失败，也要处理这次已经落库的成功回执。后续重报会被终态检查拦下。
+		completionErr := publishBackupCompletion(persistCtx, s.taskRepo, s.events, record)
+		if record.Status == model.BackupRecordStatusSuccess && s.afterBackupSuccess != nil {
+			// 终态回调需要完整、已提交的存储位置，可能由此前的上报写入。
+			record, err := s.recordRepo.FindByID(persistCtx, recordID)
+			if err != nil {
+				return errors.Join(completionErr, fmt.Errorf("read completed backup: %w", err))
+			}
+			if record == nil || record.Status != model.BackupRecordStatusSuccess {
+				return completionErr
+			}
+			// 旧版 Agent 直写的对象可能不在记录专属路径下，避免自动镜像其他记录的对象。
+			snapshot := *task
+			if snapshot.ReplicationTargetIDs != "" && record.StoragePath != backup.BuildRecordStorageKey(task.Type, record.StartedAt, record.ID, path.Base(record.StoragePath)) {
+				snapshot.ReplicationTargetIDs = ""
+				s.logger.Warn("skipped automatic replication outside record namespace", zap.Uint("backup_record_id", record.ID))
+			}
+			s.afterBackupSuccess(persistCtx, &snapshot, record)
+		}
+		return completionErr
 	}
 	return nil
 }
@@ -677,11 +754,9 @@ func (s *AgentService) validateArtifactKey(record *model.BackupRecord, task *mod
 	return cleanKey, nil
 }
 
-func recordBelongsToNode(record *model.BackupRecord, task *model.BackupTask, nodeID uint) bool {
-	if record.NodeID != 0 {
-		return record.NodeID == nodeID
-	}
-	return task.NodeID == nodeID
+func recordBelongsToNode(record *model.BackupRecord, nodeID uint) bool {
+	// node_id=0 是本机记录，不随任务改绑而转交给新 Agent。
+	return nodeID != 0 && record.NodeID == nodeID
 }
 
 func isBackupRecordTerminal(status string) bool {
@@ -699,10 +774,12 @@ func (s *AgentService) EnqueueCommand(ctx context.Context, nodeID uint, cmdType 
 		return 0, fmt.Errorf("marshal payload: %w", err)
 	}
 	cmd := &model.AgentCommand{
-		NodeID:  nodeID,
-		Type:    cmdType,
-		Status:  model.AgentCommandStatusPending,
-		Payload: string(payloadBytes),
+		NodeID: nodeID,
+		Type:   cmdType,
+		Status: model.AgentCommandStatusPending,
+	}
+	if err := s.protectCommand(cmd, payloadBytes); err != nil {
+		return 0, err
 	}
 	if err := s.cmdRepo.Create(ctx, cmd); err != nil {
 		return 0, err
@@ -712,8 +789,20 @@ func (s *AgentService) EnqueueCommand(ctx context.Context, nodeID uint, cmdType 
 
 // WaitForCommandResult 同步等待指定命令完成（用于 list_dir 这类 RPC 式调用）。
 // timeout 为 0 表示不限，建议传 10~30s。
-func (s *AgentService) WaitForCommandResult(ctx context.Context, cmdID uint, timeout time.Duration) (*model.AgentCommand, error) {
+func (s *AgentService) WaitForCommandResult(ctx context.Context, cmdID uint, timeout time.Duration) (_ *model.AgentCommand, err error) {
 	deadline := time.Now().Add(timeout)
+	expired := false
+	// 请求退出时清理尚未完成的查询。仓库只更新活动的读取命令，保留并发写入的终态。
+	defer func() {
+		if err == nil {
+			return
+		}
+		cleanupCtx, cancel := finalizationContext(ctx)
+		defer cancel()
+		if endErr := s.cmdRepo.EndRead(cleanupCtx, cmdID, expired || errors.Is(ctx.Err(), context.DeadlineExceeded)); endErr != nil {
+			err = errors.Join(err, endErr)
+		}
+	}()
 	for {
 		cmd, err := s.cmdRepo.FindByID(ctx, cmdID)
 		if err != nil {
@@ -723,16 +812,21 @@ func (s *AgentService) WaitForCommandResult(ctx context.Context, cmdID uint, tim
 			return nil, apperror.New(404, "AGENT_COMMAND_NOT_FOUND", "命令不存在", nil)
 		}
 		switch cmd.Status {
-		case model.AgentCommandStatusSucceeded, model.AgentCommandStatusFailed, model.AgentCommandStatusTimeout:
+		case model.AgentCommandStatusSucceeded, model.AgentCommandStatusFailed, model.AgentCommandStatusTimeout, model.AgentCommandStatusCanceled:
 			return cmd, nil
 		}
-		if timeout > 0 && time.Now().After(deadline) {
-			return nil, apperror.New(504, "AGENT_COMMAND_TIMEOUT", "等待 Agent 响应超时", nil)
+		wait := 300 * time.Millisecond
+		if timeout > 0 {
+			wait = min(wait, time.Until(deadline))
+			if wait <= 0 {
+				expired = true
+				return nil, apperror.New(504, "AGENT_COMMAND_TIMEOUT", "等待 Agent 响应超时", nil)
+			}
 		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(300 * time.Millisecond):
+		case <-time.After(wait):
 		}
 	}
 }
@@ -918,9 +1012,20 @@ func (s *AgentService) failLinkedRecord(ctx context.Context, cmd *model.AgentCom
 		record.ErrorMessage = failureMessage
 		record.CompletedAt = &completedAt
 		record.DurationSeconds = int(completedAt.Sub(record.StartedAt).Seconds())
-		if err := s.recordRepo.Update(ctx, record); err != nil {
+		updated, err := s.recordRepo.UpdateRunning(ctx, &model.BackupRecord{
+			ID: record.ID, Status: record.Status, CompletedAt: record.CompletedAt,
+			ErrorMessage: record.ErrorMessage, DurationSeconds: record.DurationSeconds,
+		}, "")
+		if err != nil {
 			return fmt.Errorf("update backup record %d: %w", record.ID, err)
 		}
+		if !updated {
+			return nil
+		}
+		if s.backupLogHub != nil {
+			s.backupLogHub.Complete(record.ID, record.Status)
+		}
+		return publishBackupCompletion(ctx, s.taskRepo, s.events, record)
 	case model.AgentCommandTypeRestoreRecord:
 		if s.restoreRepo == nil {
 			return errors.New("restore record repository is not configured")
@@ -946,8 +1051,12 @@ func (s *AgentService) failLinkedRecord(ctx context.Context, cmd *model.AgentCom
 		restore.ErrorMessage = failureMessage
 		restore.CompletedAt = &completedAt
 		restore.DurationSeconds = int(completedAt.Sub(restore.StartedAt).Seconds())
-		if err := s.restoreRepo.Update(ctx, restore); err != nil {
+		updated, err := s.restoreRepo.UpdateRunning(ctx, restore, "")
+		if err != nil {
 			return fmt.Errorf("update restore record %d: %w", restore.ID, err)
+		}
+		if updated && s.afterRestore != nil {
+			return s.afterRestore(ctx, restore)
 		}
 	}
 	return nil

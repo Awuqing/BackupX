@@ -24,8 +24,8 @@ export interface ApiKeyCreateResult {
   plainKey: string
 }
 
-export async function listApiKeys() {
-  const response = await http.get<ApiEnvelope<ApiKeySummary[]>>('/api-keys')
+export async function listApiKeys(signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<ApiKeySummary[]>>('/api-keys', { signal })
   return unwrapApiEnvelope(response.data)
 }
 

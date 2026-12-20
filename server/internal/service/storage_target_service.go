@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -12,21 +13,18 @@ import (
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
-	"backupx/server/internal/security"
 	"backupx/server/internal/storage"
 	"backupx/server/internal/storage/codec"
-	"golang.org/x/oauth2"
-	googleoauth "golang.org/x/oauth2/google"
-	goauth2api "google.golang.org/api/oauth2/v2"
-	"google.golang.org/api/option"
 )
 
 type StorageTargetUpsertInput struct {
-	Name        string         `json:"name" binding:"required,min=1,max=128"`
-	Type        string         `json:"type" binding:"required,min=1"`
-	Description string         `json:"description" binding:"max=255"`
-	Enabled     bool           `json:"enabled"`
-	Config      map[string]any `json:"config" binding:"required"`
+	PasswordFormat    string         `json:"passwordFormat,omitempty" binding:"omitempty,oneof=plain rclone"`
+	ExpectedUpdatedAt *time.Time     `json:"expectedUpdatedAt,omitempty"`
+	Name              string         `json:"name" binding:"required,min=1,max=128"`
+	Type              string         `json:"type" binding:"required,min=1"`
+	Description       string         `json:"description" binding:"max=255"`
+	Enabled           bool           `json:"enabled"`
+	Config            map[string]any `json:"config" binding:"required"`
 	// QuotaBytes 软限额（字节），0 = 不限制。
 	QuotaBytes int64 `json:"quotaBytes"`
 }
@@ -36,63 +34,32 @@ type StorageTargetTestInput struct {
 	Payload  StorageTargetUpsertInput `json:"payload"`
 }
 
-type GoogleDriveAuthStartInput struct {
-	TargetID     *uint  `json:"targetId"`
-	Name         string `json:"name" binding:"required,min=1,max=128"`
-	Description  string `json:"description" binding:"max=255"`
-	Enabled      bool   `json:"enabled"`
-	ClientID     string `json:"clientId" binding:"required"`
-	ClientSecret string `json:"clientSecret" binding:"required"`
-	FolderID     string `json:"folderId"`
-}
-
-type GoogleDriveAuthCompleteInput struct {
-	State string `json:"state" binding:"required"`
-	Code  string `json:"code" binding:"required"`
-}
-
 type StorageTargetSummary struct {
-	ID              uint       `json:"id"`
-	Name            string     `json:"name"`
-	Type            string     `json:"type"`
-	Description     string     `json:"description"`
-	Enabled         bool       `json:"enabled"`
-	Starred         bool       `json:"starred"`
-	ConfigVersion   int        `json:"configVersion"`
-	LastTestedAt    *time.Time `json:"lastTestedAt"`
-	LastTestStatus  string     `json:"lastTestStatus"`
-	LastTestMessage string     `json:"lastTestMessage"`
-	QuotaBytes      int64      `json:"quotaBytes"`
-	UpdatedAt       time.Time  `json:"updatedAt"`
+	Recorded        *repository.StorageAmounts `json:"recorded,omitempty"`
+	ID              uint                       `json:"id"`
+	Name            string                     `json:"name"`
+	Type            string                     `json:"type"`
+	Description     string                     `json:"description"`
+	Enabled         bool                       `json:"enabled"`
+	Starred         bool                       `json:"starred"`
+	ConfigVersion   int                        `json:"configVersion"`
+	LastTestedAt    *time.Time                 `json:"lastTestedAt"`
+	LastTestStatus  string                     `json:"lastTestStatus"`
+	LastTestMessage string                     `json:"lastTestMessage"`
+	QuotaBytes      int64                      `json:"quotaBytes"`
+	UpdatedAt       time.Time                  `json:"updatedAt"`
 }
 
 type StorageTargetDetail struct {
 	StorageTargetSummary
+	OAuthFlowID  string         `json:"flowId,omitempty"`
 	Config       map[string]any `json:"config"`
 	MaskedFields []string       `json:"maskedFields,omitempty"`
-}
-
-type GoogleDriveAuthStartResult struct {
-	AuthorizationURL string    `json:"authorizationUrl"`
-	State            string    `json:"state"`
-	ExpiresAt        time.Time `json:"expiresAt"`
-}
-
-type googleDriveOAuthDraft struct {
-	TargetID     *uint  `json:"targetId"`
-	Name         string `json:"name"`
-	Description  string `json:"description"`
-	Enabled      bool   `json:"enabled"`
-	ClientID     string `json:"clientId"`
-	ClientSecret string `json:"clientSecret"`
-	FolderID     string `json:"folderId"`
-	RedirectURI  string `json:"redirectUri"`
 }
 
 type StorageTargetService struct {
 	targets       repository.StorageTargetRepository
 	oauthSessions repository.OAuthSessionRepository
-	backupTasks   repository.BackupTaskRepository
 	records       repository.BackupRecordRepository
 	registry      *storage.Registry
 	cipher        *codec.ConfigCipher
@@ -106,10 +73,6 @@ func NewStorageTargetService(
 	cipher *codec.ConfigCipher,
 ) *StorageTargetService {
 	return &StorageTargetService{targets: targets, oauthSessions: oauthSessions, registry: registry, cipher: cipher}
-}
-
-func (s *StorageTargetService) SetBackupTaskRepository(tasks repository.BackupTaskRepository) {
-	s.backupTasks = tasks
 }
 
 func (s *StorageTargetService) SetBackupRecordRepository(records repository.BackupRecordRepository) {
@@ -132,6 +95,27 @@ func (s *StorageTargetService) List(ctx context.Context) ([]StorageTargetSummary
 	return result, nil
 }
 
+// ListWithUsage 只读本地记录。远端容量按需分开查询，避免按存储数重复展开历史写入结果。
+func (s *StorageTargetService) ListWithUsage(ctx context.Context) ([]StorageTargetSummary, error) {
+	items, err := s.List(ctx)
+	if err != nil || len(items) == 0 || s.records == nil {
+		return items, err
+	}
+	usage, err := s.records.StorageUsage(ctx)
+	if err != nil {
+		return nil, apperror.Internal("STORAGE_TARGET_USAGE_FAILED", "无法统计存储目标的备份记录", err)
+	}
+	byID := make(map[uint]repository.StorageAmounts, len(usage))
+	for _, row := range usage {
+		byID[row.StorageTargetID] = row.StorageAmounts
+	}
+	for i := range items {
+		amounts := byID[items[i].ID]
+		items[i].Recorded = &amounts
+	}
+	return items, nil
+}
+
 func (s *StorageTargetService) Get(ctx context.Context, id uint) (*StorageTargetDetail, error) {
 	item, err := s.targets.FindByID(ctx, id)
 	if err != nil {
@@ -144,7 +128,7 @@ func (s *StorageTargetService) Get(ctx context.Context, id uint) (*StorageTarget
 	if err != nil {
 		return nil, apperror.Internal("STORAGE_TARGET_DECRYPT_FAILED", "无法解密存储目标配置", err)
 	}
-	sensitiveFields := s.registry.SensitiveFields(storage.ParseProviderType(item.Type))
+	sensitiveFields := s.storageSensitiveFields(item.Type, configMap)
 	return &StorageTargetDetail{StorageTargetSummary: toStorageTargetSummary(item), Config: codec.MaskConfig(configMap, sensitiveFields), MaskedFields: sensitiveFields}, nil
 }
 
@@ -191,36 +175,67 @@ func (s *StorageTargetService) Update(ctx context.Context, id uint, input Storag
 	}
 	item.ID = existing.ID
 	item.CreatedAt = existing.CreatedAt
-	if err := s.targets.Update(ctx, item); err != nil {
+	saved, err := s.targets.UpdateIfCurrent(ctx, item, existing)
+	if err != nil {
 		return nil, apperror.Internal("STORAGE_TARGET_UPDATE_FAILED", "无法更新存储目标", err)
+	}
+	if !saved {
+		return nil, storageTargetChanged()
 	}
 	return s.Get(ctx, item.ID)
 }
 
+func storageTargetChanged() error {
+	return apperror.Conflict("STORAGE_TARGET_CHANGED", "存储目标已更新，请重新打开并核对最新配置", nil)
+}
+
+func (s *StorageTargetService) RemovalPreview(ctx context.Context, id uint) (*repository.StorageReferences, error) {
+	stats, err := s.targets.References(ctx, id)
+	if err != nil {
+		return nil, apperror.Internal("STORAGE_TARGET_REF_CHECK_FAILED", "无法检查存储目标引用关系", err)
+	}
+	if stats == nil {
+		return nil, apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", nil)
+	}
+	return stats, nil
+}
+
 func (s *StorageTargetService) Delete(ctx context.Context, id uint) error {
+	return s.DeleteIfUnchanged(ctx, id, nil)
+}
+
+func (s *StorageTargetService) DeleteIfUnchanged(ctx context.Context, id uint, expected *time.Time) error {
 	existing, err := s.targets.FindByID(ctx, id)
 	if err != nil {
 		return apperror.Internal("STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
 	}
 	if existing == nil {
-		return apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", fmt.Errorf("storage target %d not found", id))
+		return apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", nil)
 	}
-	if s.backupTasks != nil {
-		count, countErr := s.backupTasks.CountByStorageTargetID(ctx, id)
-		if countErr != nil {
-			return apperror.Internal("STORAGE_TARGET_REF_CHECK_FAILED", "无法检查存储目标引用关系", countErr)
-		}
-		if count > 0 {
-			return apperror.Conflict("STORAGE_TARGET_IN_USE", "当前存储目标已被备份任务引用，无法删除", nil)
-		}
+	if expected != nil && !existing.UpdatedAt.Equal(*expected) {
+		return storageTargetChanged()
 	}
-	if err := s.targets.Delete(ctx, id); err != nil {
+	deleted, err := s.targets.DeleteIfUnused(ctx, id, &existing.UpdatedAt)
+	if err != nil {
 		return apperror.Internal("STORAGE_TARGET_DELETE_FAILED", "无法删除存储目标", err)
 	}
-	return nil
+	if deleted {
+		return nil
+	}
+	stats, err := s.RemovalPreview(ctx, id)
+	if err != nil {
+		return err
+	}
+	if stats.CanDelete || !stats.UpdatedAt.Equal(existing.UpdatedAt) {
+		return storageTargetChanged()
+	}
+	return apperror.Conflict("STORAGE_TARGET_IN_USE", "仍有任务、备份记录、副本或运行中的操作依赖此目标，请重新检查关联", nil)
 }
 
 func (s *StorageTargetService) ToggleStar(ctx context.Context, id uint) (*StorageTargetSummary, error) {
+	if err := s.targets.ToggleStar(ctx, id); err != nil {
+		return nil, apperror.Internal("STORAGE_TARGET_UPDATE_FAILED", "无法更新存储目标收藏状态", err)
+	}
 	item, err := s.targets.FindByID(ctx, id)
 	if err != nil {
 		return nil, apperror.Internal("STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
@@ -228,47 +243,42 @@ func (s *StorageTargetService) ToggleStar(ctx context.Context, id uint) (*Storag
 	if item == nil {
 		return nil, apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", fmt.Errorf("storage target %d not found", id))
 	}
-	item.Starred = !item.Starred
-	if err := s.targets.Update(ctx, item); err != nil {
-		return nil, apperror.Internal("STORAGE_TARGET_UPDATE_FAILED", "无法更新存储目标收藏状态", err)
-	}
 	summary := toStorageTargetSummary(item)
 	return &summary, nil
 }
 
 func (s *StorageTargetService) TestConnection(ctx context.Context, input StorageTargetTestInput) error {
-	item, err := s.buildStorageTargetForTest(ctx, input)
+	item, configMap, err := s.storageTestConfig(ctx, input)
 	if err != nil {
 		return err
 	}
-	configMap, err := s.decryptTargetConfig(item)
-	if err != nil {
-		return apperror.Internal("STORAGE_TARGET_DECRYPT_FAILED", "无法解密存储目标配置", err)
-	}
-	provider, err := s.registry.Create(ctx, storage.ParseProviderType(item.Type), configMap)
-	if err != nil {
-		return apperror.BadRequest("STORAGE_TARGET_INVALID_CONFIG", sanitizeMessage(err.Error()), err)
-	}
-	testErr := provider.TestConnection(ctx)
 	now := time.Now().UTC()
+	testErr := s.probeStorage(ctx, item.Type, configMap)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	item.LastTestedAt = &now
 	if testErr != nil {
 		item.LastTestStatus = "failed"
-		item.LastTestMessage = sanitizeMessage(testErr.Error())
+		item.LastTestMessage = storage.TestMessage("failed", testErr.Error())
 	} else {
 		item.LastTestStatus = "success"
 		item.LastTestMessage = "连接成功"
 	}
 	if item.ID != 0 {
-		if updateErr := s.targets.Update(ctx, item); updateErr != nil {
+		saved, updateErr := s.targets.SaveTestResult(ctx, item)
+		if updateErr != nil {
 			if testErr != nil {
-				return apperror.BadRequest("STORAGE_TARGET_TEST_FAILED", sanitizeMessage(testErr.Error()), errors.Join(testErr, fmt.Errorf("save connection test result: %w", updateErr)))
+				return apperror.BadRequest("STORAGE_TARGET_TEST_FAILED", item.LastTestMessage, errors.Join(testErr, fmt.Errorf("save connection test result: %w", updateErr)))
 			}
 			return apperror.Internal("STORAGE_TARGET_TEST_RESULT_SAVE_FAILED", "连接成功，但无法保存测试结果", updateErr)
 		}
+		if !saved {
+			return apperror.Conflict("STORAGE_TARGET_TEST_STALE", "目标或测试状态已更新，请刷新后重试", nil)
+		}
 	}
 	if testErr != nil {
-		return apperror.BadRequest("STORAGE_TARGET_TEST_FAILED", sanitizeMessage(testErr.Error()), testErr)
+		return apperror.BadRequest("STORAGE_TARGET_TEST_FAILED", item.LastTestMessage, testErr)
 	}
 	return nil
 }
@@ -324,15 +334,10 @@ func (s *StorageTargetService) runCapacityCheckOnce(ctx context.Context, dispatc
 		if err := s.cipher.DecryptJSON(target.ConfigCiphertext, &configMap); err != nil {
 			continue
 		}
-		provider, err := s.registry.Create(ctx, storage.ParseProviderType(target.Type), configMap)
-		if err != nil {
-			continue
+		info, err := s.storageCapacity(ctx, target.Type, configMap)
+		if ctx.Err() != nil {
+			return
 		}
-		about, ok := provider.(storage.StorageAbout)
-		if !ok {
-			continue // 该后端不支持容量查询（如 S3 / FTP 等），跳过
-		}
-		info, err := about.About(ctx)
 		if err != nil || info == nil || info.Total == nil || info.Used == nil || *info.Total == 0 {
 			continue
 		}
@@ -392,20 +397,20 @@ func (s *StorageTargetService) runHealthCheckOnce(ctx context.Context, dispatche
 		if err := s.cipher.DecryptJSON(target.ConfigCiphertext, &configMap); err != nil {
 			continue
 		}
-		provider, err := s.registry.Create(ctx, storage.ParseProviderType(target.Type), configMap)
 		now := time.Now().UTC()
-		if err != nil {
-			s.applyHealthResult(ctx, &target, now, false, err.Error())
-			s.notifyUnhealthyTransition(ctx, dispatcher, mu, notified, &target, err.Error())
-			continue
+		testErr := s.probeStorage(ctx, target.Type, configMap)
+		if ctx.Err() != nil {
+			return
 		}
-		testErr := provider.TestConnection(ctx)
 		if testErr != nil {
-			s.applyHealthResult(ctx, &target, now, false, testErr.Error())
-			s.notifyUnhealthyTransition(ctx, dispatcher, mu, notified, &target, testErr.Error())
+			if s.applyHealthResult(ctx, &target, now, false, testErr.Error()) {
+				s.notifyUnhealthyTransition(ctx, dispatcher, mu, notified, &target, target.LastTestMessage)
+			}
 			continue
 		}
-		s.applyHealthResult(ctx, &target, now, true, "连接成功")
+		if !s.applyHealthResult(ctx, &target, now, true, "连接成功") {
+			continue
+		}
 		// 恢复健康：清除告警记忆
 		mu.Lock()
 		delete(notified, target.ID)
@@ -413,15 +418,16 @@ func (s *StorageTargetService) runHealthCheckOnce(ctx context.Context, dispatche
 	}
 }
 
-func (s *StorageTargetService) applyHealthResult(ctx context.Context, target *model.StorageTarget, at time.Time, healthy bool, message string) {
+func (s *StorageTargetService) applyHealthResult(ctx context.Context, target *model.StorageTarget, at time.Time, healthy bool, message string) bool {
 	target.LastTestedAt = &at
 	if healthy {
 		target.LastTestStatus = "success"
 	} else {
 		target.LastTestStatus = "failed"
 	}
-	target.LastTestMessage = sanitizeMessage(message)
-	_ = s.targets.Update(ctx, target)
+	target.LastTestMessage = storage.TestMessage(target.LastTestStatus, message)
+	saved, err := s.targets.SaveTestResult(ctx, target)
+	return err == nil && saved
 }
 
 func (s *StorageTargetService) notifyUnhealthyTransition(ctx context.Context, dispatcher EventDispatcher, mu *sync.Mutex, notified map[uint]bool, target *model.StorageTarget, message string) {
@@ -450,143 +456,64 @@ func (s *StorageTargetService) notifyUnhealthyTransition(ctx context.Context, di
 	_ = dispatcher.DispatchEvent(ctx, model.NotificationEventStorageUnhealthy, title, body, fields)
 }
 
-func (s *StorageTargetService) StartGoogleDriveOAuth(ctx context.Context, input GoogleDriveAuthStartInput, origin string) (*GoogleDriveAuthStartResult, error) {
-	origin = normalizeOrigin(origin)
-	if origin == "" {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_ORIGIN_REQUIRED", "无法确定 Google Drive 回调地址", nil)
+func (s *StorageTargetService) storageTestConfig(ctx context.Context, input StorageTargetTestInput) (*model.StorageTarget, map[string]any, error) {
+	var existing *model.StorageTarget
+	if input.TargetID != nil {
+		var err error
+		existing, err = s.targets.FindByID(ctx, *input.TargetID)
+		if err != nil {
+			return nil, nil, apperror.Internal("STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
+		}
+		if existing == nil {
+			return nil, nil, apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", nil)
+		}
+		if input.Payload.Type == "" && input.Payload.Name == "" && input.Payload.Config == nil {
+			config, err := s.decryptTargetConfig(existing)
+			if err != nil {
+				return nil, nil, apperror.Internal("STORAGE_TARGET_DECRYPT_FAILED", "无法解密存储目标配置", err)
+			}
+			return existing, config, nil
+		}
 	}
-	draft, err := s.buildGoogleDriveDraft(ctx, input, origin)
+	// 草稿只在内存中合并配置，不保存测试状态，也不额外创建一次客户端。
+	config, _, err := s.prepareConfig(existing, input.Payload)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	payload, err := s.cipher.EncryptJSON(draft)
-	if err != nil {
-		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_ENCRYPT_FAILED", "无法创建授权会话", err)
-	}
-	state, err := security.GenerateSecret(24)
-	if err != nil {
-		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_STATE_FAILED", "无法生成授权状态", err)
-	}
-	expiresAt := time.Now().UTC().Add(10 * time.Minute)
-	session := &model.OAuthSession{ProviderType: storage.TypeGoogleDrive, State: state, PayloadCiphertext: payload, TargetID: input.TargetID, ExpiresAt: expiresAt}
-	if err := s.oauthSessions.Create(ctx, session); err != nil {
-		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_SESSION_FAILED", "无法创建授权会话", err)
-	}
-	oauthCfg := &oauth2.Config{ClientID: draft.ClientID, ClientSecret: draft.ClientSecret, RedirectURL: draft.RedirectURI, Endpoint: googleoauth.Endpoint, Scopes: []string{"https://www.googleapis.com/auth/drive"}}
-	url := oauthCfg.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.SetAuthURLParam("prompt", "consent"))
-	return &GoogleDriveAuthStartResult{AuthorizationURL: url, State: state, ExpiresAt: expiresAt}, nil
+	return &model.StorageTarget{Type: input.Payload.Type}, config, nil
 }
 
-func (s *StorageTargetService) CompleteGoogleDriveOAuth(ctx context.Context, input GoogleDriveAuthCompleteInput) (*StorageTargetDetail, error) {
-	session, err := s.oauthSessions.FindByState(ctx, strings.TrimSpace(input.State))
+func (s *StorageTargetService) probeStorage(ctx context.Context, kind string, config map[string]any) error {
+	probe, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	provider, err := s.registry.Create(probe, storage.ParseProviderType(kind), config)
 	if err != nil {
-		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_SESSION_FAILED", "无法读取授权会话", err)
+		return err
 	}
-	if session == nil || session.UsedAt != nil || time.Now().UTC().After(session.ExpiresAt) {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_STATE_INVALID", "Google Drive 授权状态无效或已过期", nil)
-	}
-	// Mark used immediately to prevent duplicate requests (e.g. React StrictMode double invocation)
-	now := time.Now().UTC()
-	session.UsedAt = &now
-	if err := s.oauthSessions.Update(ctx, session); err != nil {
-		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_SESSION_FAILED", "无法锁定 Google Drive 授权会话", err)
-	}
-
-	var draft googleDriveOAuthDraft
-	if err := s.cipher.DecryptJSON(session.PayloadCiphertext, &draft); err != nil {
-		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_DECRYPT_FAILED", "无法读取授权会话内容", err)
-	}
-	oauthCfg := &oauth2.Config{ClientID: draft.ClientID, ClientSecret: draft.ClientSecret, RedirectURL: draft.RedirectURI, Endpoint: googleoauth.Endpoint, Scopes: []string{"https://www.googleapis.com/auth/drive"}}
-	token, err := oauthCfg.Exchange(ctx, strings.TrimSpace(input.Code))
-	if err != nil {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_EXCHANGE_FAILED", "Google Drive 授权码换取失败", err)
-	}
-	if strings.TrimSpace(token.RefreshToken) == "" {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_REFRESH_TOKEN_MISSING", "未获取到 Google Drive refresh token，请重新授权", nil)
-	}
-	configMap := map[string]any{
-		"clientId":     draft.ClientID,
-		"clientSecret": draft.ClientSecret,
-		"refreshToken": token.RefreshToken,
-		"folderId":     draft.FolderID,
-		"redirectUri":  draft.RedirectURI,
-	}
-	payload := StorageTargetUpsertInput{Name: draft.Name, Type: storage.TypeGoogleDrive, Description: draft.Description, Enabled: draft.Enabled, Config: configMap}
-	var detail *StorageTargetDetail
-	if session.TargetID != nil {
-		detail, err = s.Update(ctx, *session.TargetID, payload)
-	} else {
-		detail, err = s.Create(ctx, payload)
-	}
-	if err != nil {
-		return nil, err
-	}
-	return detail, nil
-}
-
-func (s *StorageTargetService) GoogleDriveProfile(ctx context.Context, id uint) (map[string]any, error) {
-	detail, err := s.Get(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if detail.Type != storage.TypeGoogleDrive {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_DRIVE_TYPE_MISMATCH", "目标不是 Google Drive 存储类型", nil)
-	}
-	stored, err := s.targets.FindByID(ctx, id)
-	if err != nil || stored == nil {
-		return nil, apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", err)
-	}
-	var cfg storage.GoogleDriveConfig
-	if err := s.cipher.DecryptJSON(stored.ConfigCiphertext, &cfg); err != nil {
-		return nil, apperror.Internal("STORAGE_TARGET_DECRYPT_FAILED", "无法解密存储目标配置", err)
-	}
-	cfg = cfg.Normalize()
-	oauthCfg := &oauth2.Config{ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, Endpoint: googleoauth.Endpoint, RedirectURL: cfg.RedirectURL, Scopes: []string{"https://www.googleapis.com/auth/drive"}}
-	tokenSource := oauthCfg.TokenSource(ctx, &oauth2.Token{RefreshToken: cfg.RefreshToken, Expiry: time.Now().Add(-time.Hour)})
-	client, err := goauth2api.NewService(ctx, option.WithTokenSource(tokenSource))
-	if err != nil {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_PROFILE_FAILED", "无法获取 Google Drive 用户信息", err)
-	}
-	userInfo, err := client.Userinfo.Get().Do()
-	if err != nil {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_PROFILE_FAILED", "无法获取 Google Drive 用户信息", err)
-	}
-	return map[string]any{"email": userInfo.Email, "name": userInfo.Name, "picture": userInfo.Picture}, nil
-}
-
-func (s *StorageTargetService) buildStorageTargetForTest(ctx context.Context, input StorageTargetTestInput) (*model.StorageTarget, error) {
-	if input.TargetID == nil {
-		return s.buildStorageTarget(ctx, nil, input.Payload)
-	}
-	existing, err := s.targets.FindByID(ctx, *input.TargetID)
-	if err != nil {
-		return nil, apperror.Internal("STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
-	}
-	if existing == nil {
-		return nil, apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", fmt.Errorf("storage target %d not found", *input.TargetID))
-	}
-	if strings.TrimSpace(input.Payload.Type) == "" && strings.TrimSpace(input.Payload.Name) == "" && len(input.Payload.Config) == 0 {
-		return existing, nil
-	}
-	item, err := s.buildStorageTarget(ctx, existing, input.Payload)
-	if err != nil {
-		return nil, err
-	}
-	item.ID = existing.ID
-	item.LastTestedAt = existing.LastTestedAt
-	item.LastTestStatus = existing.LastTestStatus
-	item.LastTestMessage = existing.LastTestMessage
-	return item, nil
+	return errors.Join(storage.RedactError(provider.TestConnection(probe)), storage.CloseProvider(ctx, provider))
 }
 
 func (s *StorageTargetService) buildStorageTarget(ctx context.Context, existing *model.StorageTarget, input StorageTargetUpsertInput) (*model.StorageTarget, error) {
-	configMap, err := s.prepareConfig(ctx, existing, input)
+	configMap, changed, err := s.prepareConfig(existing, input)
 	if err != nil {
 		return nil, err
 	}
-	ciphertext, err := s.cipher.EncryptJSON(configMap)
-	if err != nil {
-		return nil, apperror.Internal("STORAGE_TARGET_ENCRYPT_FAILED", "无法保存存储目标配置", err)
+	var ciphertext string
+	if existing != nil && !changed {
+		// 改名、停用和修改备注不改变连接身份，保留在途备份核对的配置版本。
+		ciphertext = existing.ConfigCiphertext
+	} else {
+		provider, err := s.registry.Create(ctx, storage.ParseProviderType(input.Type), configMap)
+		if err != nil {
+			return nil, apperror.BadRequest("STORAGE_TARGET_INVALID_CONFIG", err.Error(), err)
+		}
+		if err := storage.CloseProvider(ctx, provider); err != nil {
+			return nil, apperror.Internal("STORAGE_TARGET_CLOSE_FAILED", "无法释放存储连接", err)
+		}
+		ciphertext, err = s.cipher.EncryptJSON(configMap)
+		if err != nil {
+			return nil, apperror.Internal("STORAGE_TARGET_ENCRYPT_FAILED", "无法保存存储目标配置", err)
+		}
 	}
 	quota := input.QuotaBytes
 	if quota < 0 {
@@ -603,35 +530,40 @@ func (s *StorageTargetService) buildStorageTarget(ctx context.Context, existing 
 		QuotaBytes:       quota,
 	}
 	if existing != nil {
-		item.LastTestedAt = existing.LastTestedAt
-		item.LastTestStatus = existing.LastTestStatus
-		item.LastTestMessage = existing.LastTestMessage
-		if existing.Type == input.Type {
-			item.ConfigVersion = existing.ConfigVersion
+		item.Starred = existing.Starred
+		item.ConfigVersion = existing.ConfigVersion
+		if !changed {
+			item.LastTestedAt = existing.LastTestedAt
+			item.LastTestStatus = existing.LastTestStatus
+			item.LastTestMessage = existing.LastTestMessage
 		}
 	}
 	return item, nil
 }
 
-func (s *StorageTargetService) prepareConfig(ctx context.Context, existing *model.StorageTarget, input StorageTargetUpsertInput) (map[string]any, error) {
+func (s *StorageTargetService) prepareConfig(existing *model.StorageTarget, input StorageTargetUpsertInput) (map[string]any, bool, error) {
 	if err := s.validateType(input.Type); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	configMap := cloneMap(input.Config)
+	var previous map[string]any
 	if existing != nil {
+		if input.ExpectedUpdatedAt != nil && !existing.UpdatedAt.Equal(*input.ExpectedUpdatedAt) {
+			return nil, false, storageTargetChanged()
+		}
 		if existing.Type != input.Type {
-			return nil, apperror.BadRequest("STORAGE_TARGET_TYPE_IMMUTABLE", "不支持直接修改存储目标类型", nil)
+			return nil, false, apperror.BadRequest("STORAGE_TARGET_TYPE_IMMUTABLE", "不支持直接修改存储目标类型", nil)
 		}
 		existingMap, err := s.decryptTargetConfig(existing)
 		if err != nil {
-			return nil, apperror.Internal("STORAGE_TARGET_DECRYPT_FAILED", "无法读取现有存储目标配置", err)
+			return nil, false, apperror.Internal("STORAGE_TARGET_DECRYPT_FAILED", "无法读取现有存储目标配置", err)
 		}
-		configMap = codec.MergeMaskedConfig(configMap, existingMap, s.registry.SensitiveFields(storage.ParseProviderType(input.Type)))
+		previous = existingMap
 	}
-	if _, err := s.registry.Create(ctx, storage.ParseProviderType(input.Type), configMap); err != nil {
-		return nil, apperror.BadRequest("STORAGE_TARGET_INVALID_CONFIG", sanitizeMessage(err.Error()), err)
+	configMap, err := s.mergeStorageCredentials(input.Type, previous, input.Config, input.PasswordFormat)
+	if err != nil {
+		return nil, false, err
 	}
-	return configMap, nil
+	return configMap, !reflect.DeepEqual(configMap, previous), nil
 }
 
 func (s *StorageTargetService) decryptTargetConfig(item *model.StorageTarget) (map[string]any, error) {
@@ -640,59 +572,6 @@ func (s *StorageTargetService) decryptTargetConfig(item *model.StorageTarget) (m
 		return nil, err
 	}
 	return configMap, nil
-}
-
-func (s *StorageTargetService) buildGoogleDriveDraft(ctx context.Context, input GoogleDriveAuthStartInput, origin string) (*googleDriveOAuthDraft, error) {
-	draft := &googleDriveOAuthDraft{
-		TargetID:     input.TargetID,
-		Name:         strings.TrimSpace(input.Name),
-		Description:  strings.TrimSpace(input.Description),
-		Enabled:      input.Enabled,
-		ClientID:     strings.TrimSpace(input.ClientID),
-		ClientSecret: strings.TrimSpace(input.ClientSecret),
-		FolderID:     strings.TrimSpace(input.FolderID),
-		RedirectURI:  strings.TrimRight(origin, "/") + "/storage-targets/google-drive/callback",
-	}
-	if input.TargetID == nil {
-		if draft.Name == "" || draft.ClientID == "" || draft.ClientSecret == "" {
-			return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_INVALID", "Google Drive 授权参数不完整", nil)
-		}
-		return draft, nil
-	}
-	existing, err := s.targets.FindByID(ctx, *input.TargetID)
-	if err != nil {
-		return nil, apperror.Internal("STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
-	}
-	if existing == nil {
-		return nil, apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", fmt.Errorf("storage target %d not found", *input.TargetID))
-	}
-	if existing.Type != storage.TypeGoogleDrive {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_DRIVE_TYPE_MISMATCH", "目标不是 Google Drive 存储类型", nil)
-	}
-	var cfg storage.GoogleDriveConfig
-	if err := s.cipher.DecryptJSON(existing.ConfigCiphertext, &cfg); err != nil {
-		return nil, apperror.Internal("STORAGE_TARGET_DECRYPT_FAILED", "无法解密存储目标配置", err)
-	}
-	cfg = cfg.Normalize()
-	if draft.Name == "" {
-		draft.Name = existing.Name
-	}
-	if draft.Description == "" {
-		draft.Description = existing.Description
-	}
-	if draft.ClientID == "" || codec.IsMaskedString(draft.ClientID) {
-		draft.ClientID = cfg.ClientID
-	}
-	if draft.ClientSecret == "" || codec.IsMaskedString(draft.ClientSecret) {
-		draft.ClientSecret = cfg.ClientSecret
-	}
-	if draft.FolderID == "" {
-		draft.FolderID = cfg.FolderID
-	}
-	if draft.Name == "" || draft.ClientID == "" || draft.ClientSecret == "" {
-		return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_INVALID", "Google Drive 授权参数不完整", nil)
-	}
-	return draft, nil
 }
 
 func (s *StorageTargetService) validateType(providerType string) error {
@@ -713,7 +592,7 @@ func toStorageTargetSummary(item *model.StorageTarget) StorageTargetSummary {
 		ConfigVersion:   item.ConfigVersion,
 		LastTestedAt:    item.LastTestedAt,
 		LastTestStatus:  item.LastTestStatus,
-		LastTestMessage: item.LastTestMessage,
+		LastTestMessage: storage.TestMessage(item.LastTestStatus, item.LastTestMessage),
 		QuotaBytes:      item.QuotaBytes,
 		UpdatedAt:       item.UpdatedAt,
 	}
@@ -730,11 +609,6 @@ func sanitizeMessage(message string) string {
 	return message
 }
 
-func normalizeOrigin(origin string) string {
-	origin = strings.TrimSpace(origin)
-	return strings.TrimRight(origin, "/")
-}
-
 func cloneMap(source map[string]any) map[string]any {
 	result := make(map[string]any, len(source))
 	for key, value := range source {
@@ -744,15 +618,29 @@ func cloneMap(source map[string]any) map[string]any {
 }
 
 type StorageTargetUsage struct {
-	TargetID      uint                      `json:"targetId"`
-	TargetName    string                    `json:"targetName"`
-	RecordCount   int64                     `json:"recordCount"`
-	TotalSize     int64                     `json:"totalSize"`
+	TargetID   uint   `json:"targetId"`
+	TargetName string `json:"targetName"`
+	repository.StorageAmounts
+	StorageCapacity
+}
+type StorageCapacity struct {
 	DiskUsage     *storage.StorageUsageInfo `json:"diskUsage,omitempty"`
 	CapacityError string                    `json:"capacityError,omitempty"`
 }
 
 func (s *StorageTargetService) GetUsage(ctx context.Context, id uint) (*StorageTargetUsage, error) {
+	return s.loadUsage(ctx, id, true)
+}
+
+func (s *StorageTargetService) GetCapacity(ctx context.Context, id uint) (*StorageCapacity, error) {
+	usage, err := s.loadUsage(ctx, id, false)
+	if err != nil {
+		return nil, err
+	}
+	return &usage.StorageCapacity, nil
+}
+
+func (s *StorageTargetService) loadUsage(ctx context.Context, id uint, includeRecorded bool) (*StorageTargetUsage, error) {
 	target, err := s.targets.FindByID(ctx, id)
 	if err != nil {
 		return nil, apperror.Internal("STORAGE_TARGET_GET_FAILED", "无法获取存储目标详情", err)
@@ -761,29 +649,47 @@ func (s *StorageTargetService) GetUsage(ctx context.Context, id uint) (*StorageT
 		return nil, apperror.New(http.StatusNotFound, "STORAGE_TARGET_NOT_FOUND", "存储目标不存在", fmt.Errorf("storage target %d not found", id))
 	}
 	result := &StorageTargetUsage{TargetID: id, TargetName: target.Name}
-	if s.records != nil {
-		usageItems, usageErr := s.records.StorageUsage(ctx)
-		if usageErr == nil {
-			for _, item := range usageItems {
-				if item.StorageTargetID == id {
-					result.TotalSize = item.TotalSize
-					break
-				}
-			}
+	if includeRecorded && s.records != nil {
+		amounts, usageErr := s.records.TargetStorageUsage(ctx, id, 0)
+		if usageErr != nil {
+			return nil, apperror.Internal("STORAGE_TARGET_USAGE_FAILED", "无法统计存储目标的备份记录", usageErr)
 		}
+		result.StorageAmounts = amounts.StorageAmounts
+	}
+	if !target.Enabled {
+		return result, nil
 	}
 	// 尝试查询远端真实存储空间（部分后端如 local/Google Drive/WebDAV 支持）
 	configMap := map[string]any{}
-	if decryptErr := s.cipher.DecryptJSON(target.ConfigCiphertext, &configMap); decryptErr == nil {
-		if provider, createErr := s.registry.Create(ctx, target.Type, configMap); createErr == nil {
-			if abouter, ok := provider.(storage.StorageAbout); ok {
-				if diskUsage, aboutErr := abouter.About(ctx); aboutErr == nil {
-					result.DiskUsage = diskUsage
-				} else if storage.ParseProviderType(target.Type) == storage.TypeS3 && configMap["minioCapacity"] == true {
-					result.CapacityError = "MinIO 容量查询失败，请检查监控 Token、访问权限和网络连接。"
-				}
-			}
-		}
+	if decryptErr := s.cipher.DecryptJSON(target.ConfigCiphertext, &configMap); decryptErr != nil {
+		result.CapacityError = "无法读取存储配置，请检查目标配置。"
+		return result, nil
+	}
+	diskUsage, aboutErr := s.storageCapacity(ctx, target.Type, configMap)
+	switch {
+	case aboutErr == nil:
+		result.DiskUsage = diskUsage
+	case errors.Is(aboutErr, storage.ErrCapacityUnsupported):
+		// 未提供物理容量的后端仍可展示记录大小与软配额。
+	case storage.ParseProviderType(target.Type) == storage.TypeS3 && configMap["minioCapacity"] == true:
+		result.CapacityError = "MinIO 容量查询失败，请检查监控 Token、访问权限和网络连接。"
+	default:
+		result.CapacityError = "存储容量查询失败，请检查访问权限和网络连接。"
 	}
 	return result, nil
+}
+
+func (s *StorageTargetService) storageCapacity(ctx context.Context, kind string, config map[string]any) (*storage.StorageUsageInfo, error) {
+	probe, cancel := context.WithTimeout(ctx, 9*time.Second)
+	defer cancel()
+	provider, err := s.registry.Create(probe, storage.ParseProviderType(kind), config)
+	if err != nil {
+		return nil, err
+	}
+	about, ok := provider.(storage.StorageAbout)
+	if !ok {
+		return nil, errors.Join(storage.ErrCapacityUnsupported, storage.CloseProvider(ctx, provider))
+	}
+	info, err := about.About(probe)
+	return info, errors.Join(err, storage.CloseProvider(ctx, provider))
 }
