@@ -74,6 +74,34 @@ func TestDeployInstallScriptSupportsSourceBuildAndVerifiesFirstSetup(t *testing.
 	}
 }
 
+func TestDockerBuildSeparatesBuilderAndRuntimePlatforms(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "Dockerfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dockerfile := strings.ReplaceAll(string(data), "\r\n", "\n")
+	stages := strings.Split(dockerfile, "\nFROM ")
+	if len(stages) != 4 {
+		t.Fatalf("expected separate web, server and runtime stages")
+	}
+	web, server, runtime := stages[1], stages[2], stages[3]
+	if !strings.HasPrefix(web, "--platform=$BUILDPLATFORM node:") || strings.Contains(web, "ARG TARGET") {
+		t.Fatal("frontend output must be shared across target architectures")
+	}
+	if !strings.HasPrefix(server, "--platform=$BUILDPLATFORM golang:") || strings.Contains(runtime, "$BUILDPLATFORM") {
+		t.Fatal("only the builders should run on the build platform")
+	}
+	deps, build, ok := strings.Cut(server, "RUN go mod download")
+	if !ok || strings.Contains(deps, "ARG VERSION") || strings.Contains(deps, "ARG TARGET") {
+		t.Fatal("module download should be independent of release version and target")
+	}
+	for _, want := range []string{"ARG TARGETOS", "ARG TARGETARCH", "ARG VERSION", "CGO_ENABLED=0", `GOOS="$TARGETOS"`, `GOARCH="$TARGETARCH"`, "main.version=${VERSION}"} {
+		if !strings.Contains(build, want) {
+			t.Fatalf("missing cross-build setting %q", want)
+		}
+	}
+}
+
 func TestDockerDeploymentUsesSingleUnprivilegedProcess(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
 	dockerfileData, err := os.ReadFile(filepath.Join(root, "Dockerfile"))
