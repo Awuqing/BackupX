@@ -56,6 +56,9 @@ func TestGoogleDriveOAuthServiceStartAndComplete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Complete returned error: %v", err)
 	}
+	if _, err := service.Complete(t.Context(), state, "auth-code"); err == nil {
+		t.Fatal("reused authorization")
+	}
 	if result.Config.RefreshToken != "refresh-token" {
 		t.Fatalf("expected refresh token to be persisted")
 	}

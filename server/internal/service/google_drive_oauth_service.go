@@ -83,19 +83,26 @@ func (s *GoogleDriveOAuthService) Complete(ctx context.Context, state string, co
 	if err != nil {
 		return nil, fmt.Errorf("find oauth session: %w", err)
 	}
-	if session == nil {
+	if session == nil || session.ProviderType != storage.TypeGoogleDrive {
 		return nil, fmt.Errorf("google drive oauth state not found")
 	}
 	now := s.now()
 	if session.UsedAt != nil {
 		return nil, fmt.Errorf("google drive oauth state already used")
 	}
-	if now.After(session.ExpiresAt) {
+	if !now.Before(session.ExpiresAt) {
 		return nil, fmt.Errorf("google drive oauth state expired")
 	}
 	var payload googleDriveOAuthPayload
 	if err := s.cipher.DecryptValue(session.PayloadCiphertext, &payload); err != nil {
 		return nil, fmt.Errorf("decrypt oauth session payload: %w", err)
+	}
+	claimed, err := s.sessions.Claim(ctx, session, s.now())
+	if err != nil {
+		return nil, fmt.Errorf("claim google drive session: %w", err)
+	}
+	if !claimed {
+		return nil, fmt.Errorf("google drive oauth state no longer valid")
 	}
 	token, err := s.exchangeCode(ctx, s.oauthConfig(payload.Config), code)
 	if err != nil {
@@ -105,10 +112,6 @@ func (s *GoogleDriveOAuthService) Complete(ctx context.Context, state string, co
 		return nil, fmt.Errorf("google drive oauth response missing refresh token")
 	}
 	payload.Config.RefreshToken = token.RefreshToken
-	session.UsedAt = &now
-	if err := s.sessions.Update(ctx, session); err != nil {
-		return nil, fmt.Errorf("mark oauth session used: %w", err)
-	}
 	return &GoogleDriveOAuthResult{TargetID: payload.TargetID, Config: payload.Config, State: state}, nil
 }
 

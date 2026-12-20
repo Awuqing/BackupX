@@ -487,19 +487,19 @@ func (s *StorageTargetService) CompleteGoogleDriveOAuth(ctx context.Context, inp
 	if err != nil {
 		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_SESSION_FAILED", "无法读取授权会话", err)
 	}
-	if session == nil || session.UsedAt != nil || time.Now().UTC().After(session.ExpiresAt) {
+	if session == nil || session.ProviderType != storage.TypeGoogleDrive || session.UsedAt != nil || !time.Now().UTC().Before(session.ExpiresAt) {
 		return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_STATE_INVALID", "Google Drive 授权状态无效或已过期", nil)
 	}
-	// Mark used immediately to prevent duplicate requests (e.g. React StrictMode double invocation)
-	now := time.Now().UTC()
-	session.UsedAt = &now
-	if err := s.oauthSessions.Update(ctx, session); err != nil {
-		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_SESSION_FAILED", "无法锁定 Google Drive 授权会话", err)
-	}
-
 	var draft googleDriveOAuthDraft
 	if err := s.cipher.DecryptJSON(session.PayloadCiphertext, &draft); err != nil {
 		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_DECRYPT_FAILED", "无法读取授权会话内容", err)
+	}
+	claimed, err := s.oauthSessions.Claim(ctx, session, time.Now())
+	if err != nil {
+		return nil, apperror.Internal("STORAGE_GOOGLE_OAUTH_SESSION_FAILED", "无法领取 Google Drive 授权会话", err)
+	}
+	if !claimed {
+		return nil, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_STATE_INVALID", "Google Drive 授权状态无效或已过期", nil)
 	}
 	oauthCfg := &oauth2.Config{ClientID: draft.ClientID, ClientSecret: draft.ClientSecret, RedirectURL: draft.RedirectURI, Endpoint: googleoauth.Endpoint, Scopes: []string{"https://www.googleapis.com/auth/drive"}}
 	token, err := oauthCfg.Exchange(ctx, strings.TrimSpace(input.Code))

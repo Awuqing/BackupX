@@ -51,9 +51,8 @@ func TestOAuthSessionRepositoryCRUDAndDeleteExpired(t *testing.T) {
 		t.Fatalf("unexpected stored session: %#v", stored)
 	}
 	now := time.Now().UTC()
-	stored.UsedAt = &now
-	if err := repo.Update(ctx, stored); err != nil {
-		t.Fatalf("Update returned error: %v", err)
+	if ok, err := repo.Claim(ctx, stored, now); err != nil || !ok {
+		t.Fatalf("Claim returned %v %v", ok, err)
 	}
 	if err := repo.DeleteExpired(ctx, time.Now().UTC().Add(-time.Minute)); err != nil {
 		t.Fatalf("DeleteExpired returned error: %v", err)
