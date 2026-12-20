@@ -713,7 +713,10 @@
     "upload": "上传进度",
     "transfer": "{{sent}} / {{total}} · {{speed}}/s",
     "last": "跳至末尾",
-    "utc": "实时日志时间为 UTC"
+    "utc": "实时日志时间为 UTC",
+    "connectFailed": "连接日志流失败",
+    "connectionStatus": "连接日志流失败（HTTP {{status}}）",
+    "unavailable": "日志流不可用"
   },
   "restoreDialog": {
     "title": "恢复备份 #{{id}}",

@@ -100,3 +100,18 @@ describe('streamLogEvents', () => {
     expect(events).toEqual([{ message: 'done', completed: true }])
   })
 })
+
+it('closes the response when the stream contains a malformed log event', async () => {
+  const mock = vi.fn().mockResolvedValue(streamResponse(['data: {invalid}\n\n']))
+  vi.stubGlobal('fetch', mock)
+  const done = vi.fn()
+  await new Promise<string>((resolve) => {
+    streamLogEvents<TestEvent>('/api/test/logs', {
+      onEvent: vi.fn(),
+      onDone: done,
+      onError: resolve,
+    })
+  })
+  expect(mock.mock.calls[0][1].signal.aborted).toBe(true)
+  expect(done).not.toHaveBeenCalled()
+})

@@ -1,3 +1,4 @@
+import i18n from '../i18n'
 import { resolveErrorMessage } from '../utils/error'
 import { getAccessToken } from './http'
 
@@ -36,9 +37,9 @@ function findFrameBoundary(buffer: string) {
 async function resolveStreamError(response: Response) {
   try {
     const payload = (await response.json()) as { message?: string }
-    return payload.message ?? '连接日志流失败'
+    return payload.message ?? i18n.t('logs.connectFailed')
   } catch {
-    return `连接日志流失败（HTTP ${response.status}）`
+    return i18n.t('logs.connectionStatus', { status: response.status })
   }
 }
 
@@ -61,7 +62,7 @@ export function streamLogEvents<T extends CompletionEvent>(
         throw new Error(await resolveStreamError(response))
       }
       if (!response.body) {
-        throw new Error('日志流不可用')
+        throw new Error(i18n.t('logs.unavailable'))
       }
 
       const reader = response.body.getReader()
@@ -70,12 +71,13 @@ export function streamLogEvents<T extends CompletionEvent>(
 
       while (true) {
         const { value, done } = await reader.read()
+        if (controller.signal.aborted) return
         if (done) {
           break
         }
 
         buffer += decoder.decode(value, { stream: true })
-        while (true) {
+        while (!controller.signal.aborted) {
           const boundary = findFrameBoundary(buffer)
           if (!boundary) {
             break
@@ -90,7 +92,6 @@ export function streamLogEvents<T extends CompletionEvent>(
           handlers.onEvent(event)
           if (event.completed) {
             handlers.onDone?.()
-            controller.abort()
             return
           }
         }
@@ -104,10 +105,16 @@ export function streamLogEvents<T extends CompletionEvent>(
       }
       handlers.onDone?.()
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') {
+      if (
+        controller.signal.aborted ||
+        (error instanceof DOMException && error.name === 'AbortError')
+      ) {
         return
       }
-      handlers.onError?.(resolveErrorMessage(error, '日志流连接失败'))
+      handlers.onError?.(resolveErrorMessage(error, i18n.t('logs.connectFailed')))
+    } finally {
+      // 格式错误或回调异常也要断开连接，停止服务端订阅。
+      controller.abort()
     }
   })()
 

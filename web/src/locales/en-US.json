@@ -713,7 +713,10 @@
     "upload": "Upload progress",
     "transfer": "{{sent}} of {{total}} · {{speed}}/s",
     "last": "Jump to end",
-    "utc": "Live timestamps use UTC"
+    "utc": "Live timestamps use UTC",
+    "connectFailed": "Could not connect to the log stream.",
+    "connectionStatus": "Log stream connection failed (HTTP {{status}}).",
+    "unavailable": "Log stream unavailable."
   },
   "restoreDialog": {
     "title": "Restore backup #{{id}}",
