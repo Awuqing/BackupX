@@ -204,6 +204,10 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 
 验证请求可传 `{"mode":"quick"}` 或 `{"mode":"deep"}`。文件与 SQLite 支持深度验证。复制请求使用 `{"destTargetId":12}` 指定目标。
 
+新备份的详情包含创建时的 `source.type`，并按类型提供 `source.sourcePaths`、`source.dbPath`、`source.dbName` 和 `source.hanaKind`。恢复去向从当前任务单独读取，请核对目标实例、账号和原执行节点。旧记录的 `taskType` 可能从标准对象路径推得，也可能沿用当前任务类型。没有 `source` 时，请另行核对原范围。若 `sourceInvalid` 为真，恢复和验证都会停止。
+
+类型、库名或源路径变更可能返回 HTTP 409（`RESTORE_TYPE_CHANGED`、`RESTORE_DATABASE_CHANGED`、`RESTORE_PATH_CHANGED`）。本机文件或 SQLite 路径变更后，可明确传 `targetPath` 另存。库名变更时需先核对原任务范围。HANA 仅支持直接恢复完整数据备份。修改任务类型后，验证仍按记录中的归档格式执行。
+
 确认恢复时，将任务详情的 `updatedAt` 原值作为 `expectedTaskUpdatedAt` 提交，保留完整的小数秒。确认后配置发生变化会返回 HTTP 409（`RESTORE_TASK_CHANGED`），请重新读取任务并核对目标。Agent 领取排队中的恢复任务时也会检查配置版本。正常运行备份不改变此版本。
 
 恢复 [SAP HANA](../features/sap-hana) 租户时必须同时提交 `expectedTaskUpdatedAt` 和 `"confirmHanaClearLog":true`。提交前需确认租户已离线，并取得清空目标日志区的明确授权。恢复记录会返回 `hanaClearLogConfirmed`。其他类型请省略此选项。

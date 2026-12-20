@@ -204,6 +204,10 @@ The four `/records/page` endpoints return `data.items`, `counts`, `total`, `page
 
 Send `{"mode":"quick"}` or `{"mode":"deep"}` for verification. Deep verification supports files and SQLite. Use `{"destTargetId":12}` to replicate an artifact.
 
+New backup details include `source.type` and, as applicable, `source.sourcePaths`, `source.dbPath`, `source.dbName` and `source.hanaKind`. They describe the archive at creation. Read the current task separately for the destination. Confirm its instance, credentials and original execution node. Older records may have only a format inferred from a standard object key or the current task type in `taskType`. If `source` is absent, independently check the original scope. If `sourceInvalid` is true, restore and verification stop.
+
+HTTP 409 can indicate a changed type, database or source path (`RESTORE_TYPE_CHANGED`, `RESTORE_DATABASE_CHANGED`, `RESTORE_PATH_CHANGED`). After a local file or SQLite path change, pass an explicit `targetPath` to restore separately. A database rename requires reviewing the original task scope before retrying. Direct HANA restore only accepts full data backups. Verification uses the recorded format even if the task has changed.
+
 When confirming a restore, pass the task's original `updatedAt` as `expectedTaskUpdatedAt`. Preserve the full timestamp including its fractional seconds. A configuration change after review returns HTTP 409 (`RESTORE_TASK_CHANGED`). Reload the task and review the destination again. The Agent also checks the configuration revision when fetching a queued restore. Normal backup runs leave that revision unchanged.
 
 For an [SAP HANA](../features/sap-hana) tenant, both `expectedTaskUpdatedAt` and `"confirmHanaClearLog":true` are required. Obtain explicit approval to clear the target log area and confirm that the tenant is offline. The restore record includes `hanaClearLogConfirmed`. Omit this option for other databases.
