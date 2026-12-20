@@ -1940,5 +1940,26 @@
     "running": "Running backups",
     "restores": "Running restores",
     "commands": "Pending or dispatched commands"
+  },
+  "archiveConflicts": {
+    "open": "Check paths",
+    "title": "Archive path check",
+    "checking": "Checking direct writes and copies…",
+    "failed": "Could not check archive paths. Try again.",
+    "scope": "All tasks, including copies without an original record",
+    "scopeTask": "Task #{{id}} compared with all tasks",
+    "hint": "Checks the storage target and path in the records. Files are not read.",
+    "clear": "No shared paths found.",
+    "warning": "A file may have been overwritten. Keep the files and check versions, copies and checksums. For local disks, also confirm the host.",
+    "count": "Conflicting references · {{total}}",
+    "direct": "Backup #{{id}}",
+    "replica": "Copy of #{{id}}",
+    "target": "Target #{{id}}",
+    "other": "Shares a path with #{{id}}",
+    "same": "Direct write and copy share a path",
+    "prev": "Previous",
+    "next": "Next",
+    "close": "Close",
+    "page": "{{page}} of {{pages}}"
   }
 }
