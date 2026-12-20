@@ -68,3 +68,55 @@
     padding-inline: 14px;
   }
 }
+
+.bx-install-result,
+.bx-install-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.bx-install-block {
+  border: 1px solid var(--bx-line);
+  border-radius: 3px;
+  padding: 12px;
+}
+.bx-install-row,
+.bx-install-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.bx-install-row {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.bx-install-note,
+.bx-install-warning {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--bx-muted);
+}
+.bx-install-warning {
+  color: #925306;
+}
+.bx-install-text,
+.bx-install-preview {
+  width: 100%;
+  margin: 0;
+  resize: vertical;
+  padding: 10px;
+  color: var(--bx-navy);
+  background: var(--color-fill-1);
+  border: 1px solid var(--bx-line);
+  border-radius: 3px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.bx-install-preview {
+  max-height: min(45dvh, 380px);
+  overflow: auto;
+  white-space: pre-wrap;
+}

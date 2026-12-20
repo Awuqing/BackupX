@@ -1822,6 +1822,19 @@
   },
   "deploy": {
     "includeEmbedded": "Include an embedded fallback command",
-    "embeddedHint": "Use only if the installation endpoint is unreachable. This command contains the long-lived node token and outlasts the one-time link."
+    "embeddedHint": "Use only if the installation endpoint is unreachable. This command contains the long-lived node token and outlasts the one-time link.",
+    "copy": "Copy",
+    "reveal": "Show",
+    "hide": "Hide",
+    "manualCopy": "Clipboard unavailable. Choose Show and copy the selected text manually.",
+    "expired": "Link expired",
+    "validFor": "{{time}} left",
+    "preview": "Preview script with token hidden",
+    "previewFailed": "Could not load the script preview",
+    "oneTimeHint": "Run one command on this node. Both methods share one link that expires after the first download. Keep commands and terminal history private.",
+    "primary": "Install directly",
+    "download": "Download to /tmp and install",
+    "fallback": "Embedded fallback",
+    "regenerate": "Generate a new link"
   }
 }

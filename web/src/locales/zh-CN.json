@@ -1822,6 +1822,19 @@
   },
   "deploy": {
     "includeEmbedded": "同时生成嵌入式备用命令",
-    "embeddedHint": "仅在无法访问安装入口时使用。命令包含长期节点令牌，不受一次性链接有效期限制。"
+    "embeddedHint": "仅在无法访问安装入口时使用。命令包含长期节点令牌，不受一次性链接有效期限制。",
+    "copy": "复制",
+    "reveal": "显示",
+    "hide": "隐藏",
+    "manualCopy": "无法访问剪贴板。点击「显示」后选中文本手动复制。",
+    "expired": "链接已过期",
+    "validFor": "剩余 {{time}}",
+    "preview": "预览安装脚本（已隐藏令牌）",
+    "previewFailed": "无法加载脚本预览",
+    "oneTimeHint": "在对应节点执行一条命令。两种下载方式共用同一链接，首次下载后失效。请勿分享命令或终端记录。",
+    "primary": "直接安装",
+    "download": "下载至 /tmp 并安装",
+    "fallback": "嵌入式备用命令",
+    "regenerate": "重新生成链接"
   }
 }

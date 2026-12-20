@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { formatRemaining, secondsLeft, useInstallClock } from '../command-lifetime'
-import { Typography, Button, Space, Collapse, Spin, Message, Tag } from '@arco-design/web-react'
+import { useTranslation } from 'react-i18next'
+import { Button, Collapse, Spin, Message, Tag } from '@arco-design/web-react'
 import { IconRefresh } from '../../../components/icons'
 import { fetchScriptPreview } from '../../../services/nodes'
 import type { InstallTokenResult } from '../../../types/nodes'
@@ -10,8 +11,6 @@ import {
   buildEmbeddedAgentInstallCommand,
 } from '../installCommands'
 import { InstallCommandBlock } from './InstallCommandBlock'
-
-const { Text } = Typography
 
 interface Props {
   nodeId: number
@@ -36,6 +35,7 @@ export function Step3CommandPreview({
   previewParams,
   onRegenerate,
 }: Props) {
+  const { t } = useTranslation()
   const remaining = secondsLeft(token.expiresAt, useInstallClock())
   const [preview, setPreview] = useState<string>('')
   const [loadingPreview, setLoadingPreview] = useState(false)
@@ -48,90 +48,70 @@ export function Step3CommandPreview({
     ? buildEmbeddedAgentInstallCommand(token.scriptBase64)
     : null
 
-  const copy = async (s: string) => {
-    await navigator.clipboard.writeText(s)
-    Message.success('已复制')
-  }
-
   const loadPreview = async () => {
+    if (loadingPreview) return
     setLoadingPreview(true)
     try {
       const text = await fetchScriptPreview(nodeId, previewParams)
       setPreview(text)
     } catch {
-      Message.error('预览加载失败')
+      Message.error(t('deploy.previewFailed'))
     } finally {
       setLoadingPreview(false)
     }
   }
 
   return (
-    <div>
-      <Space style={{ marginBottom: 12 }}>
-        <Text>节点：</Text>
-        <Tag>{nodeName}</Tag>
+    <div className="bx-install-result">
+      <div className="bx-install-row">
+        <span>
+          #{nodeId} · {nodeName}
+        </span>
         <Tag color={expired ? 'gray' : 'green'}>
-          {expired ? '已过期' : `有效期 ${formatRemaining(remaining)}`}
+          {expired
+            ? t('deploy.expired')
+            : t('deploy.validFor', { time: formatRemaining(remaining) })}
         </Tag>
-      </Space>
-
-      <InstallCommandBlock
-        command={command}
-        disabled={expired}
-        onCopy={copy}
-        action={
-          expired ? (
-            <Button size="small" type="primary" icon={<IconRefresh />} onClick={onRegenerate}>
-              重新生成
-            </Button>
-          ) : undefined
-        }
-      />
-
-      <InstallCommandBlock
-        label="或先下载到 /tmp 后执行："
-        command={fallbackCommand}
-        disabled={expired}
-        onCopy={copy}
-      />
-
+      </div>
+      <div className="bx-install-note">{t('deploy.oneTimeHint')}</div>
+      {expired ? (
+        <Button type="primary" icon={<IconRefresh />} onClick={onRegenerate}>
+          {t('deploy.regenerate')}
+        </Button>
+      ) : (
+        <>
+          <InstallCommandBlock
+            label={t('deploy.primary')}
+            command={command}
+            expiresAt={token.expiresAt}
+          />
+          <InstallCommandBlock
+            label={t('deploy.download')}
+            command={fallbackCommand}
+            expiresAt={token.expiresAt}
+          />
+        </>
+      )}
       {embeddedCommand && (
         <InstallCommandBlock
-          label="安装入口不可达时使用嵌入式备用命令："
+          label={t('deploy.fallback')}
+          warning={t('deploy.embeddedHint')}
           command={embeddedCommand}
-          onCopy={copy}
         />
       )}
-
-      <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
-        主安装命令包含一次性 install token，会在 TTL
-        到期或首次消费后作废；嵌入式备用命令包含完整节点
-        Token，不依赖公开入口，请仅在目标机执行并妥善保存。
-      </Text>
-
       <Collapse
         bordered={false}
         onChange={(_key, keys) => {
-          if (keys.includes('preview') && !preview) loadPreview()
+          if (keys.includes('preview') && !preview) void loadPreview()
         }}
       >
-        <Collapse.Item name="preview" header="展开脚本预览">
+        <Collapse.Item name="preview" header={t('deploy.preview')}>
           {loadingPreview ? (
             <Spin />
+          ) : preview ? (
+            <pre className="bx-install-preview">{preview}</pre>
           ) : (
-            <pre
-              style={{
-                background: 'var(--color-fill-2)',
-                padding: 12,
-                borderRadius: 4,
-                fontSize: 12,
-                maxHeight: 400,
-                overflow: 'auto',
-                whiteSpace: 'pre-wrap',
-              }}
-            >
-              {preview}
-            </pre>
+            <Button onClick={loadPreview}>{t('common.retry')}</Button>
           )}
         </Collapse.Item>
       </Collapse>
