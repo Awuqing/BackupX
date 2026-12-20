@@ -1,12 +1,15 @@
 package http
 
 import (
-	"backupx/server/internal/service"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"backupx/server/internal/service"
 )
 
 func TestStorageDraftTestUsesSubmittedPathWithoutSaving(t *testing.T) {
@@ -46,5 +49,41 @@ func TestStorageDraftTestUsesSubmittedPathWithoutSaving(t *testing.T) {
 	doAccountRequest(t, router, admin.Token, "POST", path+"/test", "", 200)
 	if saved := read(); saved.LastTestedAt == nil || saved.LastTestStatus != "success" {
 		t.Fatal("saved configuration test did not persist")
+	}
+}
+
+func TestGoogleDriveAuthorizationUsesAuthenticatedIdentity(t *testing.T) {
+	router, auth := newTestHTTPRouter(t)
+	admin, err := auth.Setup(t.Context(), service.SetupInput{Username: "admin", Password: "password-123", DisplayName: "Admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := doAccountRequest(t, router, admin.Token, "POST", "/api-keys", `{"name":"storage","role":"operator","ttlHours":1}`, 200)
+	var key struct{ Data service.ApiKeyCreateResult }
+	if err := json.Unmarshal(rec.Body.Bytes(), &key); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/storage-targets/google-drive/"
+	rec = doAccountRequest(t, router, admin.Token, "POST", path+"auth-url", `{"subject":"api_key:1:storage","name":"backup","config":{"clientId":"fixture","clientSecret":"private-secret"}}`, 200)
+	var result struct{ Data struct{ AuthURL string } }
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	authURL, err := url.Parse(result.Data.AuthURL)
+	if err != nil || authURL.Query().Get("state") == "" || strings.Contains(rec.Body.String(), "private-secret") || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("invalid auth response")
+	}
+	state := authURL.Query().Get("state")
+	rec = doAccountRequest(t, router, key.Data.PlainKey, "POST", path+"complete", fmt.Sprintf(`{"subject":"user:1","state":%q,"code":"fixture"}`, state), 403)
+	if !strings.Contains(rec.Body.String(), "SUBJECT_MISMATCH") || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("untrusted owner")
+	}
+	rec = doAccountRequest(t, router, key.Data.PlainKey, "GET", path+"callback?state="+url.QueryEscape(state)+"&code=fixture", "", 403)
+	if !strings.Contains(rec.Body.String(), "SUBJECT_MISMATCH") || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("untrusted callback owner")
+	}
+	rec = doAccountRequest(t, router, admin.Token, "GET", path+"callback?error=private-error", "", 200)
+	if strings.Contains(rec.Body.String(), "private-error") {
+		t.Fatal("reflected callback error")
 	}
 }

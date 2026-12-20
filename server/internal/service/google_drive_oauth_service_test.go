@@ -46,7 +46,7 @@ func driveTokenContext(t *testing.T, check func(*http.Request)) context.Context 
 }
 
 func newDriveRequest() GoogleDriveAuthStartInput {
-	return GoogleDriveAuthStartInput{Name: "drive", ClientID: "client-id", ClientSecret: "private-secret"}
+	return GoogleDriveAuthStartInput{Subject: "user:1", Name: "drive", ClientID: "client-id", ClientSecret: "private-secret"}
 }
 
 func TestGoogleDriveOAuthServiceStartAndComplete(t *testing.T) {
@@ -67,6 +67,13 @@ func TestGoogleDriveOAuthServiceStartAndComplete(t *testing.T) {
 		}
 	})
 	input := GoogleDriveAuthCompleteInput{State: auth.State, Code: "auth-code"}
+	for _, owner := range []string{"", "user:2", "api_key:1:test"} {
+		input.Subject = owner
+		if _, err := service.CompleteGoogleDriveOAuth(ctx, input); err == nil || calls != 0 {
+			t.Fatal("accepted a callback from another identity")
+		}
+	}
+	input.Subject = "user:1"
 	result, err := service.CompleteGoogleDriveOAuth(ctx, input)
 	if err != nil {
 		t.Fatal(err)

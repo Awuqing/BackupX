@@ -138,12 +138,14 @@ func (h *StorageTargetHandler) TestSavedConnection(c *gin.Context) {
 }
 
 func (h *StorageTargetHandler) StartGoogleDriveOAuth(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	var request storageTargetGoogleDriveAuthRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
 		response.Error(c, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_INVALID", "Google Drive 授权参数不合法", err))
 		return
 	}
 	input := service.GoogleDriveAuthStartInput{
+		Subject:      c.GetString(contextAuthSubjectKey),
 		TargetID:     request.TargetID,
 		Name:         strings.TrimSpace(request.Name),
 		Description:  strings.TrimSpace(request.Description),
@@ -161,22 +163,31 @@ func (h *StorageTargetHandler) StartGoogleDriveOAuth(c *gin.Context) {
 }
 
 func (h *StorageTargetHandler) CompleteGoogleDriveOAuth(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	var input service.GoogleDriveAuthCompleteInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.Error(c, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_INVALID", "Google Drive 回调参数不合法", err))
 		return
 	}
+	input.Subject = c.GetString(contextAuthSubjectKey)
 	item, err := h.service.CompleteGoogleDriveOAuth(c.Request.Context(), input)
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
+	h.recordDriveAuthorization(c, item)
 	response.Success(c, item)
 }
 
+func (h *StorageTargetHandler) recordDriveAuthorization(c *gin.Context, item *service.StorageTargetDetail) {
+	recordAudit(c, h.auditService, "storage_target", "authorize", "storage_target", fmt.Sprint(item.ID), item.Name,
+		fmt.Sprintf("完成存储目标「%s」的 Google Drive 授权", item.Name))
+}
+
 func (h *StorageTargetHandler) HandleGoogleDriveCallback(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	if queryError := strings.TrimSpace(c.Query("error")); queryError != "" {
-		response.Success(c, gin.H{"success": false, "message": queryError})
+		response.Success(c, gin.H{"success": false, "message": "Google Drive 授权未完成"})
 		return
 	}
 	input := service.GoogleDriveAuthCompleteInput{State: strings.TrimSpace(c.Query("state")), Code: strings.TrimSpace(c.Query("code"))}
@@ -184,15 +195,18 @@ func (h *StorageTargetHandler) HandleGoogleDriveCallback(c *gin.Context) {
 		response.Error(c, apperror.BadRequest("STORAGE_GOOGLE_OAUTH_INVALID", "Google Drive 回调参数不合法", nil))
 		return
 	}
+	input.Subject = c.GetString(contextAuthSubjectKey)
 	item, err := h.service.CompleteGoogleDriveOAuth(c.Request.Context(), input)
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
+	h.recordDriveAuthorization(c, item)
 	response.Success(c, gin.H{"success": true, "message": "Google Drive 授权成功", "target": item})
 }
 
 func (h *StorageTargetHandler) GoogleDriveProfile(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	id, ok := parseUintParam(c, "id")
 	if !ok {
 		return

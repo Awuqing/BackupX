@@ -272,7 +272,7 @@ func newTestHTTPRouter(t *testing.T) (http.Handler, *service.AuthService) {
 	taskService := service.NewBackupTaskService(tasks, targets, cipher)
 	nodes := repository.NewNodeRepository(db)
 	taskService.SetNodeRepository(nodes)
-	storageService := service.NewStorageTargetService(targets, nil, storage.NewRegistry(storageRclone.NewLocalDiskFactory()), cipher)
+	storageService := service.NewStorageTargetService(targets, repository.NewOAuthSessionRepository(db), storage.NewRegistry(storageRclone.NewLocalDiskFactory(), storageRclone.NewGoogleDriveFactory()), cipher)
 	storageService.SetBackupRecordRepository(records)
 	storageService.SetBackupTaskRepository(tasks)
 	audit := service.NewAuditService(repository.NewAuditLogRepository(db))
