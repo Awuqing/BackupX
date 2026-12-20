@@ -60,8 +60,15 @@ export function StorageCapacity({ usage, enabled, quota, retry }: Props) {
       {usage && rate == null && (
         <>
           <span>{t('storage.recorded', { size: formatBytes(usage.totalSize) })}</span>
-          {!unavailable && <span className="bx-muted">{t('storage.noTotal')}</span>}
+          {!unavailable && !usage?.capacityPending && (
+            <span className="bx-muted">{t('storage.noTotal')}</span>
+          )}
         </>
+      )}
+      {usage?.capacityPending && (
+        <span className="bx-muted" role="status">
+          {t('storage.usageLoading')}
+        </span>
       )}
       {unavailable && (
         <>

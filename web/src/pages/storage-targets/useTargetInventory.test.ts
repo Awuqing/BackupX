@@ -2,6 +2,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import {
   getStorageTargetUsage,
+  getStorageTargetCapacity,
   listStorageTargets,
   type StorageTargetUsage,
 } from '../../services/storage-targets'
@@ -11,6 +12,7 @@ import { useTargetInventory } from './useTargetInventory'
 vi.mock('../../services/storage-targets', () => ({
   listStorageTargets: vi.fn(),
   getStorageTargetUsage: vi.fn(),
+  getStorageTargetCapacity: vi.fn(),
 }))
 afterEach(() => {
   cleanup()
@@ -67,4 +69,26 @@ it('discards late capacity responses after a refreshed inventory', async () => {
   await act(async () => finish(usage(1)))
   expect(result.current.usage).toEqual({})
   expect(result.current.targets).toEqual([])
+})
+
+it('keeps recorded usage available when capacity is offline or a target is disabled', async () => {
+  const recorded = { recordCount: 1, additionalCount: 2, replicaCount: 3, totalSize: 1024 }
+  vi.mocked(listStorageTargets).mockResolvedValue([
+    { ...targets[0], recorded },
+    { ...targets[4], recorded },
+  ])
+  vi.mocked(getStorageTargetCapacity)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ diskUsage: { total: 2048 } })
+  const { result } = renderHook(() => useTargetInventory())
+  await waitFor(() =>
+    expect(result.current.usage[1]).toMatchObject({ ...recorded, capacityFailed: true }),
+  )
+  expect(listStorageTargets).toHaveBeenCalledWith(expect.any(AbortSignal), true)
+  expect(getStorageTargetUsage).not.toHaveBeenCalled()
+  expect(getStorageTargetCapacity).toHaveBeenCalledOnce()
+  expect(result.current.usage[5]).toMatchObject({ ...recorded, capacityPending: false })
+  await act(async () => result.current.retry(1))
+  expect(result.current.usage[1]).toMatchObject({ ...recorded, diskUsage: { total: 2048 } })
+  expect(result.current.usage[1]?.capacityFailed).toBeFalsy()
 })

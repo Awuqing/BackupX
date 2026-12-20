@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   getStorageTargetUsage,
+  getStorageTargetCapacity,
   listStorageTargets,
   type StorageTargetUsage,
 } from '../../services/storage-targets'
@@ -10,7 +11,14 @@ import { resolveErrorMessage } from '../../utils/error'
 const concurrency = 3
 
 // 未返回的请求、失败的请求与查询成功但没有物理容量的目标要区分显示。
-export type TargetUsage = StorageTargetUsage | null | undefined
+export type TargetUsage =
+  (StorageTargetUsage & { capacityPending?: boolean; capacityFailed?: boolean }) | null | undefined
+
+function recordedUsage(target: StorageTargetSummary) {
+  return target.recorded
+    ? { ...target.recorded, targetId: target.id, targetName: target.name }
+    : undefined
+}
 
 export function useTargetInventory() {
   const [targets, setTargets] = useState<StorageTargetSummary[]>([])
@@ -19,12 +27,20 @@ export function useTargetInventory() {
   const [usage, setUsage] = useState<Record<number, TargetUsage>>({})
   const current = useRef<AbortController>()
 
-  const fetchUsage = useCallback(async (id: number, signal: AbortSignal) => {
+  const fetchUsage = useCallback(async (target: StorageTargetSummary, signal: AbortSignal) => {
+    const { id } = target
+    const recorded = recordedUsage(target)
     try {
-      const value = await getStorageTargetUsage(id, signal)
+      const value = recorded
+        ? { ...recorded, ...(await getStorageTargetCapacity(id, signal)) }
+        : await getStorageTargetUsage(id, signal)
       if (!signal.aborted) setUsage((prev) => ({ ...prev, [id]: value }))
     } catch {
-      if (!signal.aborted) setUsage((prev) => ({ ...prev, [id]: null }))
+      if (!signal.aborted)
+        setUsage((prev) => ({
+          ...prev,
+          [id]: recorded ? { ...recorded, capacityFailed: true } : null,
+        }))
     }
   }, [])
 
@@ -36,16 +52,21 @@ export function useTargetInventory() {
     setLoading(true)
     setError('')
     try {
-      const result = await listStorageTargets(signal)
+      const result = await listStorageTargets(signal, true)
       if (signal.aborted) return
       setTargets(result)
-      setUsage({})
+      const initial: Record<number, TargetUsage> = {}
+      for (const item of result) {
+        const recorded = recordedUsage(item)
+        if (recorded) initial[item.id] = { ...recorded, capacityPending: item.enabled }
+      }
+      setUsage(initial)
       // 先展示元数据，最多同时发起三次远端容量查询，逐行显示已返回的数据。
       const queue = result.filter((item) => item.enabled)
       let next = 0
       async function worker() {
         while (!signal.aborted && next < queue.length) {
-          await fetchUsage(queue[next++].id, signal)
+          await fetchUsage(queue[next++], signal)
         }
       }
       for (let i = 0; i < Math.min(queue.length, concurrency); i++) void worker()
@@ -74,9 +95,14 @@ export function useTargetInventory() {
 
   function retry(id: number) {
     const signal = current.current?.signal
-    if (signal && !signal.aborted) {
-      setUsage((prev) => ({ ...prev, [id]: undefined }))
-      void fetchUsage(id, signal)
+    const item = targets.find((target) => target.id === id)
+    if (item?.enabled && signal && !signal.aborted) {
+      const recorded = recordedUsage(item)
+      setUsage((prev) => ({
+        ...prev,
+        [id]: recorded ? { ...recorded, capacityPending: true } : undefined,
+      }))
+      void fetchUsage(item, signal)
     }
   }
 

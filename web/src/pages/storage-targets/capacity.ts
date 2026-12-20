@@ -18,6 +18,6 @@ export function capacity(usage: TargetUsage, quota = 0) {
     used: physical ? used : recorded,
     total: physical ? total : quota,
     warning: diskWarning || quotaWarning,
-    unavailable: usage === null || !!usage?.capacityError,
+    unavailable: usage === null || !!usage?.capacityError || !!usage?.capacityFailed,
   }
 }

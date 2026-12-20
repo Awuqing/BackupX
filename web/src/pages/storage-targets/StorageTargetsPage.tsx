@@ -63,7 +63,10 @@ export function StorageTargetsPage() {
   const scope = scopeTargets(targets, params)
   const view = targetViews.find((value) => value === params.get('view')) ?? 'all'
   const filtered = scope.filter((item) => matchesTarget(item, usage[item.id], view))
-  const pending = scope.filter((target) => target.enabled && usage[target.id] === undefined).length
+  const pending = scope.filter(
+    (target) =>
+      target.enabled && (usage[target.id] === undefined || usage[target.id]?.capacityPending),
+  ).length
   const typeLabel = (type: string) => getStorageTargetTypeLabel(type, t)
 
   function filter(key: string, value?: string) {
