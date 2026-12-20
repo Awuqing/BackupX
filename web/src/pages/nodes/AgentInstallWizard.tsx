@@ -71,6 +71,8 @@ export function AgentInstallWizard({
   const [singleNodeInfo, setSingleNodeInfo] = useState<{ id: number; name: string } | null>(null)
   const [batchRows, setBatchRows] = useState<BatchCommandRow[]>([])
   const [submitting, setSubmitting] = useState(false)
+  const [retrying, setRetrying] = useState<number>()
+  const busy = submitting || retrying !== undefined
   const start = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const body = start.current?.closest('.arco-modal-content')
@@ -78,7 +80,7 @@ export function AgentInstallWizard({
   }, [step])
 
   function handleClose() {
-    if (!submitting) onClose()
+    if (!busy) onClose()
   }
 
   const parseBatchNames = (): string[] =>
@@ -150,7 +152,7 @@ export function AgentInstallWizard({
   }
 
   const regenerateSingle = async () => {
-    if (!singleNodeInfo) return
+    if (!singleNodeInfo || busy) return
     setSubmitting(true)
     try {
       const row = await deployFlow.regenerateNode(singleNodeInfo, {
@@ -171,13 +173,18 @@ export function AgentInstallWizard({
   }
 
   const retryBatchNode = async (row: BatchCommandRow) => {
-    setSubmitting(true)
+    if (busy) return
+    setRetrying(row.nodeId)
     try {
       const next = await deployFlow.regenerateNode(
         { id: row.nodeId, name: row.nodeName },
-        toInstallTokenInput(deploy),
+        { ...toInstallTokenInput(deploy), includeEmbedded: mode === 'single' && includeEmbedded },
       )
       if (!mountedRef.current) return
+      if (mode === 'single') {
+        applySingleOrTableResult([next])
+        return
+      }
       setBatchRows((rows) =>
         rows.map((item) => (item.nodeId === row.nodeId ? toBatchRows([next])[0] : item)),
       )
@@ -189,7 +196,7 @@ export function AgentInstallWizard({
     } catch (e: any) {
       if (mountedRef.current) Message.error(e?.message || '重试失败')
     } finally {
-      if (mountedRef.current) setSubmitting(false)
+      if (mountedRef.current) setRetrying(undefined)
     }
   }
 
@@ -235,7 +242,7 @@ export function AgentInstallWizard({
               )}
             </>
           ) : (
-            <Button type="primary" onClick={handleClose} disabled={submitting}>
+            <Button type="primary" onClick={handleClose} disabled={busy}>
               完成
             </Button>
           )}
@@ -244,7 +251,7 @@ export function AgentInstallWizard({
       className="bx-node-wizard"
       style={{ width: 'min(760px, calc(100vw - 24px))' }}
       maskClosable={false}
-      closable={!submitting}
+      closable={!busy}
       unmountOnExit
     >
       <div ref={start}>
@@ -298,7 +305,7 @@ export function AgentInstallWizard({
             />
           )}
           {batchRows.length > 0 && (
-            <BatchCommandTable rows={batchRows} onRetryNode={retryBatchNode} />
+            <BatchCommandTable rows={batchRows} onRetryNode={retryBatchNode} retrying={retrying} />
           )}
         </>
       )}
