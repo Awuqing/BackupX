@@ -346,3 +346,35 @@ it('names an unavailable destination and waits for an explicit correction', asyn
   expect(screen.getByText('请选择至少一个存储目标')).toBeVisible()
   expect(props.onSubmit).not.toHaveBeenCalled()
 })
+
+it('requires an explicit choice before changing replica targets to CDC repositories', async () => {
+  const props = { ...setup(), storageTargets: [target(1), target(2)], onSubmit: vi.fn() }
+  const first = render(<BackupTaskFormDrawer {...props} />)
+  await fill()
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  click('保存任务')
+  const initialValue = { ...props.onSubmit.mock.calls[0][0], replicationTargetIds: [2] }
+  first.unmount()
+  props.onSubmit.mockClear()
+  render(<BackupTaskFormDrawer {...props} initialValue={initialValue} />)
+  await screen.findByDisplayValue('Site A')
+  click('下一步')
+  click('下一步')
+  fireEvent.click(screen.getByText('全量备份'))
+  fireEvent.click(await screen.findByText('CDC 去重仓库（仅文件、本机）'))
+  expect(screen.getByText(/处理原副本目标「archive 2」/)).toBeVisible()
+  click('保存任务')
+  expect(props.onSubmit).not.toHaveBeenCalled()
+  click('改为直接写入')
+  click('保存任务')
+  expect(props.onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      storageTargetId: 1,
+      storageTargetIds: [1, 2],
+      replicationTargetIds: [],
+      backupMode: 'repository',
+    }),
+    undefined,
+  )
+  expect(initialValue.replicationTargetIds).toEqual([2])
+})

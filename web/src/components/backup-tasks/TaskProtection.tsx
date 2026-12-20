@@ -19,7 +19,7 @@ import { VerificationModePicker } from '../verification-records/VerificationMode
 import { backupCompressionOptions, isFileBackupTask } from './field-config'
 import { PolicySection } from './PolicySection'
 import { RetentionFields } from './RetentionFields'
-import { removeTargets, unavailableTargets } from './task-destinations'
+import { removeTargets, unavailableTargets, writeReplicasDirectly } from './task-destinations'
 import { SchedulePreview } from './SchedulePreview'
 
 interface Props {
@@ -46,6 +46,8 @@ export function TaskProtection({
   onCreateTarget,
 }: Props) {
   const { t } = useTranslation()
+  const targetLabel = (id: number) =>
+    storageTargets.find((target) => target.id === id)?.name ?? '#' + id
   const unavailable = unavailableTargets(draft, storageTargets)
   const storageTargetOptions = useMemo(() => {
     const sorted = [...storageTargets].sort((a, b) => {
@@ -104,9 +106,7 @@ export function TaskProtection({
               <div className="bx-stack">
                 <span>
                   {t('taskForm.invalidTargets', {
-                    names: unavailable
-                      .map((id) => storageTargets.find((item) => item.id === id)?.name ?? '#' + id)
-                      .join(t('cron.separator')),
+                    names: unavailable.map(targetLabel).join(t('cron.separator')),
                   })}
                 </span>
                 <Button
@@ -149,16 +149,7 @@ export function TaskProtection({
                 { label: t('taskForm.diff'), value: 'differential', disabled: usesAgent },
                 { label: t('taskForm.cdc'), value: 'repository', disabled: usesAgent },
               ]}
-              onChange={(value) =>
-                updateDraft(
-                  value === 'repository'
-                    ? {
-                        backupMode: value as BackupMode,
-                        replicationTargetIds: [],
-                      }
-                    : { backupMode: value as BackupMode },
-                )
-              }
+              onChange={(value: BackupMode) => updateDraft({ backupMode: value })}
             />
           </div>
         )}
@@ -182,11 +173,41 @@ export function TaskProtection({
               />
             </div>
           )}
-          {draft.backupMode === 'repository' && (
-            <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 0 }}>
-              {t('taskForm.cdcHint')}
-            </Typography.Paragraph>
-          )}
+          {draft.backupMode === 'repository' &&
+            (draft.replicationTargetIds.length ? (
+              <Alert
+                type="warning"
+                content={
+                  <div className="bx-stack">
+                    <span>
+                      {t('taskForm.cdcReview', {
+                        names: draft.replicationTargetIds
+                          .map(targetLabel)
+                          .join(t('cron.separator')),
+                      })}
+                    </span>
+                    <div className="bx-actions">
+                      <Button
+                        size="small"
+                        type="outline"
+                        disabled={unavailable.length > 0}
+                        onClick={() => updateDraft(writeReplicasDirectly(draft))}
+                      >
+                        {t('taskForm.cdcWrite')}
+                      </Button>
+                      <Button
+                        size="small"
+                        onClick={() => updateDraft({ replicationTargetIds: [] })}
+                      >
+                        {t('taskForm.cdcUnlink')}
+                      </Button>
+                    </div>
+                  </div>
+                }
+              />
+            ) : (
+              <span className="bx-muted">{t('taskForm.cdcHint')}</span>
+            ))}
         </>
       )}
       <RetentionFields taskId={taskId} value={draft} onChange={updateDraft} />
@@ -234,7 +255,9 @@ export function TaskProtection({
           initiallyOpen={!!draft.replicationTargetIds.length}
           summary={
             draft.backupMode === 'repository'
-              ? t('taskForm.multiTarget')
+              ? draft.replicationTargetIds.length
+                ? t('taskForm.pendingChoice')
+                : t('taskForm.multiTarget')
               : draft.replicationTargetIds.length
                 ? t('taskForm.selectedCount', { count: draft.replicationTargetIds.length })
                 : t('common.disabled')

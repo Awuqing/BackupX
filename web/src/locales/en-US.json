@@ -1591,7 +1591,11 @@
     "policyShort": "Policy",
     "checkTargets": "Resolve the unavailable destinations first.",
     "invalidTargets": "Disabled or missing destinations include {{names}}. Re-enable them in storage settings or remove them from this draft.",
-    "removeUnavailable": "Remove unavailable targets"
+    "removeUnavailable": "Remove unavailable targets",
+    "cdcReview": "CDC requires complete repositories. Choose how to handle the current replicas at {{names}}. Unlinking keeps existing copies.",
+    "cdcWrite": "Use direct writes",
+    "cdcUnlink": "Unlink replicas",
+    "pendingChoice": "Review needed"
   },
   "databasePicker": {
     "placeholder": "Database names, separated by commas",

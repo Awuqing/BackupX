@@ -19,3 +19,10 @@ export function removeTargets(draft: Assignment, unavailable: number[]) {
     replicationTargetIds: draft.replicationTargetIds.filter(keep),
   }
 }
+
+export function writeReplicasDirectly(draft: Assignment) {
+  const storageTargetIds = Array.from(
+    new Set([...draft.storageTargetIds, ...draft.replicationTargetIds]),
+  )
+  return { storageTargetIds, storageTargetId: storageTargetIds[0] ?? 0, replicationTargetIds: [] }
+}

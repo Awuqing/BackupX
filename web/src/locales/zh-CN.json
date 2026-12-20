@@ -1591,7 +1591,11 @@
     "policyShort": "策略",
     "checkTargets": "请先处理不可用的存储目标。",
     "invalidTargets": "以下存储已停用或不存在：{{names}}。可在存储管理中重新启用，或从草稿移除。",
-    "removeUnavailable": "移除不可用目标"
+    "removeUnavailable": "移除不可用目标",
+    "cdcReview": "CDC 需要写入完整仓库。请决定如何处理原副本目标「{{names}}」。移除关联不会删除已有副本。",
+    "cdcWrite": "改为直接写入",
+    "cdcUnlink": "移除副本关联",
+    "pendingChoice": "待选择"
   },
   "databasePicker": {
     "placeholder": "数据库名称（多个以逗号分隔）",
