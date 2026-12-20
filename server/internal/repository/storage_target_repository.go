@@ -14,6 +14,7 @@ type StorageTargetRepository interface {
 	FindByName(context.Context, string) (*model.StorageTarget, error)
 	Create(context.Context, *model.StorageTarget) error
 	Update(context.Context, *model.StorageTarget) error
+	UpdateIfCurrent(context.Context, *model.StorageTarget, *model.StorageTarget) (bool, error)
 	SaveTestResult(context.Context, *model.StorageTarget) (bool, error)
 	ToggleStar(context.Context, uint) error
 	Delete(context.Context, uint) error
@@ -85,6 +86,18 @@ func (r *GormStorageTargetRepository) Update(ctx context.Context, item *model.St
 	return nil
 }
 
+// UpdateIfCurrent 将版本核对与保存放在同一条语句里。只改元数据时，保留并发连接测试的最新结果。
+func (r *GormStorageTargetRepository) UpdateIfCurrent(ctx context.Context, item, previous *model.StorageTarget) (bool, error) {
+	skip := []string{"ID", "CreatedAt", "Starred"}
+	if previous.ConfigCiphertext == item.ConfigCiphertext {
+		skip = append(skip, "LastTestedAt", "LastTestStatus", "LastTestMessage")
+	}
+	result := r.db.WithContext(ctx).Model(item).
+		Where("id = ? AND updated_at = ?", previous.ID, previous.UpdatedAt).
+		Select("*").Omit(skip...).Updates(item)
+	return result.RowsAffected > 0, result.Error
+}
+
 // SaveTestResult 仅更新本次测试的字段。连接配置已变、目标已删除或结果已过期时丢弃。
 func (r *GormStorageTargetRepository) SaveTestResult(ctx context.Context, item *model.StorageTarget) (bool, error) {
 	result := r.db.WithContext(ctx).Model(&model.StorageTarget{}).
@@ -95,7 +108,7 @@ func (r *GormStorageTargetRepository) SaveTestResult(ctx context.Context, item *
 }
 
 func (r *GormStorageTargetRepository) ToggleStar(ctx context.Context, id uint) error {
-	return r.db.WithContext(ctx).Model(&model.StorageTarget{}).Where("id = ?", id).Update("starred", gorm.Expr("NOT starred")).Error
+	return r.db.WithContext(ctx).Model(&model.StorageTarget{}).Where("id = ?", id).UpdateColumn("starred", gorm.Expr("NOT starred")).Error
 }
 
 func (r *GormStorageTargetRepository) Delete(ctx context.Context, id uint) error {

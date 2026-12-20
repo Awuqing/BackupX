@@ -147,3 +147,43 @@ func TestStorageTargetRepositoryCRUD(t *testing.T) {
 		t.Fatalf("expected target to be deleted, got %#v", deleted)
 	}
 }
+
+func TestStorageEditChecksRevisionAndPreservesConcurrentTest(t *testing.T) {
+	ctx, repo := t.Context(), newStorageTestRepository(t)
+	before := model.StorageTarget{Name: "disk", Type: "local_disk", ConfigCiphertext: "v1", Enabled: true}
+	if err := repo.Create(ctx, &before); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.ToggleStar(ctx, before.ID); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC()
+	test := before
+	test.LastTestedAt, test.LastTestStatus = &at, "success"
+	if ok, err := repo.SaveTestResult(ctx, &test); err != nil || !ok {
+		t.Fatalf("save test: %v %v", ok, err)
+	}
+	renamed := before
+	renamed.Name = "current"
+	if ok, err := repo.UpdateIfCurrent(ctx, &renamed, &before); err != nil || !ok {
+		t.Fatalf("save metadata: %v %v", ok, err)
+	}
+	other := before
+	other.ConfigCiphertext = "stale"
+	if ok, err := repo.UpdateIfCurrent(ctx, &other, &before); err != nil || ok {
+		t.Fatalf("stale edit: %v %v", ok, err)
+	}
+	stored, err := repo.FindByID(ctx, before.ID)
+	if err != nil || stored == nil || !stored.Starred || stored.LastTestStatus != "success" || stored.Name != "current" || stored.ConfigCiphertext != "v1" {
+		t.Fatalf("concurrent updates lost: %v", err)
+	}
+	next := *stored
+	next.ConfigCiphertext, next.LastTestedAt, next.LastTestStatus = "v2", nil, "unknown"
+	if ok, err := repo.UpdateIfCurrent(ctx, &next, stored); err != nil || !ok {
+		t.Fatalf("save configuration: %v %v", ok, err)
+	}
+	stored, err = repo.FindByID(ctx, before.ID)
+	if err != nil || stored == nil || stored.LastTestedAt != nil || stored.LastTestStatus != "unknown" {
+		t.Fatalf("test for old configuration retained: %v", err)
+	}
+}
