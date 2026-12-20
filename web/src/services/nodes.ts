@@ -1,6 +1,7 @@
 import { http, type ApiEnvelope, unwrapApiEnvelope } from './http'
 import type {
   NodeSummary,
+  NodeRemovalPreview,
   DirEntry,
   BatchCreateResult,
   InstallTokenInput,
@@ -34,8 +35,17 @@ export async function updateNode(id: number, data: NodeUpdateInput) {
   return unwrapApiEnvelope(response.data)
 }
 
-export async function deleteNode(id: number) {
-  const response = await http.delete<ApiEnvelope<null>>(`/nodes/${id}`)
+export async function previewNodeRemoval(id: number, signal?: AbortSignal) {
+  const response = await http.get<ApiEnvelope<NodeRemovalPreview>>(`/nodes/${id}/delete-preview`, {
+    signal,
+  })
+  return unwrapApiEnvelope(response.data)
+}
+
+export async function deleteNode(id: number, expectedName?: string) {
+  const response = await http.delete<ApiEnvelope<null>>(`/nodes/${id}`, {
+    params: { expectedName },
+  })
   return unwrapApiEnvelope(response.data)
 }
 

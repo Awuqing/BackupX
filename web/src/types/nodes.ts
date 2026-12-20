@@ -1,3 +1,15 @@
+export interface NodeRemovalPreview {
+  id: number
+  name: string
+  isLocal: boolean
+  canDelete: boolean
+  taskCount: number
+  backupCount: number
+  runningCount: number
+  restoreCount: number
+  commandCount: number
+}
+
 export interface NodeSummary {
   id: number
   name: string
