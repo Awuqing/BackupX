@@ -25,6 +25,7 @@ export interface StorageTargetDetail extends StorageTargetSummary {
 }
 
 export interface StorageTargetPayload {
+  expectedUpdatedAt?: string
   name: string
   type: StorageTargetType
   description: string

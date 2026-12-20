@@ -39,7 +39,7 @@ it('identifies a saved connection test and keeps fractional quota values', async
     starred: true,
     description: '',
     lastTestStatus: 'unknown',
-    updatedAt: '',
+    updatedAt: '2026-12-15T00:00:00.123456789Z',
     quotaBytes: 2 ** 29,
   } satisfies StorageTargetDetail
   const props = open(initial)
@@ -48,4 +48,9 @@ it('identifies a saved connection test and keeps fractional quota values', async
   expect(props.onTest).toHaveBeenCalledWith(expect.objectContaining({ quotaBytes: 2 ** 29 }), 3)
   fireEvent.change(screen.getByLabelText('基础目录'), { target: { value: '/new' } })
   expect(screen.queryByText('已完成测试')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  expect(props.onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({ expectedUpdatedAt: initial.updatedAt, config: { basePath: '/new' } }),
+    3,
+  )
 })

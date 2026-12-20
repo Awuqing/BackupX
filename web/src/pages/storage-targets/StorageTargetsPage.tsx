@@ -104,8 +104,6 @@ export function StorageTargetsPage() {
       Message.success(t(targetId ? 'storage.updated' : 'storage.created'))
       closeDrawer()
       await refresh()
-    } catch (reason) {
-      Message.error(resolveErrorMessage(reason))
     } finally {
       setSubmitting(false)
     }

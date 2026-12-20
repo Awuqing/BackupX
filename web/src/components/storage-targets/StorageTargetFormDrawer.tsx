@@ -91,6 +91,7 @@ export function StorageTargetFormDrawer({
       return
     }
     setDraft({
+      expectedUpdatedAt: initialValue.updatedAt || undefined,
       name: initialValue.name,
       type: initialValue.type,
       description: initialValue.description,
@@ -347,7 +348,10 @@ export function StorageTargetFormDrawer({
       title={initialValue ? '编辑存储目标' : '新建存储目标'}
       visible={visible}
       onCancel={onCancel}
-      unmountOnExit={false}
+      escToExit={!loading}
+      maskClosable={!loading}
+      closable={!loading}
+      unmountOnExit
     >
       <Space direction="vertical" size="large" style={{ width: '100%' }}>
         <Alert
