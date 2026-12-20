@@ -9,8 +9,8 @@
 ARG USE_CHINA_MIRROR=false
 
 
-# ---- Stage 1: Build frontend ----
-FROM node:24-alpine AS web-builder
+# 前端静态文件与目标架构无关，多个平台共用同一份原生构建结果。
+FROM --platform=$BUILDPLATFORM node:24-alpine AS web-builder
 ARG USE_CHINA_MIRROR
 
 # 国内镜像：npm 使用淘宝源
@@ -25,10 +25,9 @@ COPY web/ ./
 RUN npm run build
 
 
-# ---- Stage 2: Build backend ----
-FROM golang:1.26-alpine AS server-builder
+# 使用原生 Go 工具链交叉编译，下载依赖的层不依赖目标架构或发布版本。
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS server-builder
 ARG USE_CHINA_MIRROR
-ARG VERSION=dev
 
 # 国内镜像：Go 模块使用七牛代理
 RUN if [ "$USE_CHINA_MIRROR" = "true" ]; then \
@@ -39,10 +38,14 @@ WORKDIR /build/server
 COPY server/go.mod server/go.sum ./
 RUN go mod download
 COPY server/ ./
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o backupx ./cmd/backupx
+ARG TARGETOS
+ARG TARGETARCH
+ARG VERSION=dev
+RUN CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" \
+    go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o backupx ./cmd/backupx
 
 
-# ---- Stage 3: Production image ----
+# 运行时及数据库客户端仍使用目标平台的 Alpine 镜像。
 FROM alpine:3.24
 ARG USE_CHINA_MIRROR
 

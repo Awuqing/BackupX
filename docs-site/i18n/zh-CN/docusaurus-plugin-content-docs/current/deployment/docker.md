@@ -85,6 +85,18 @@ environment:
 
 镜像内部端口固定为 `8340`，只通过 `BACKUPX_PORT` 修改宿主机发布端口。
 
+## 从源码构建双架构镜像
+
+使用支持 Linux amd64、arm64 和 OCI 导出的 BuildKit 构建器。在仓库根目录检查构建器支持的平台，再执行以下命令。请为归档选择未被占用的文件名。命令只生成本地归档，不推送镜像。
+
+```bash
+docker buildx inspect
+docker buildx build --platform linux/amd64,linux/arm64 \
+  --output type=oci,dest=../backupx-images.tar .
+```
+
+使用同一台构建机时，两个目标可以共用前端静态文件和 Go 模块下载层。Go 为每种架构交叉编译服务端。最后的 Alpine 阶段会安装对应架构的数据库客户端，执行其中的 `RUN` 指令仍需支持目标平台的原生构建节点或模拟器。详见 [Docker 多平台构建](https://docs.docker.com/build/building/multi-platform/)。
+
 ## 升级前提
 
 ```bash
