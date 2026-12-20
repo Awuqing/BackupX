@@ -196,8 +196,27 @@ func (r *GormBackupRecordRepository) FindRunningByTaskAndNode(ctx context.Contex
 	return &item, nil
 }
 
+var ErrBackupTaskChanged = errors.New("backup task changed before execution")
+
 func (r *GormBackupRecordRepository) Create(ctx context.Context, item *model.BackupRecord) error {
-	return r.db.WithContext(ctx).Create(item).Error
+	db := r.db.WithContext(ctx)
+	if item.TaskUpdatedAt == nil {
+		return db.Create(item).Error
+	}
+	// 先取得 SQLite 写锁。任务恰好被修改或删除时，回滚记录，避免启动过期的写入计划。
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Omit("Task", "StorageTarget").Create(item).Error; err != nil {
+			return err
+		}
+		var count int64
+		if err := tx.Model(&model.BackupTask{}).Where("id = ? AND updated_at = ?", item.TaskID, *item.TaskUpdatedAt).Count(&count).Error; err != nil {
+			return err
+		}
+		if count == 0 {
+			return ErrBackupTaskChanged
+		}
+		return nil
+	})
 }
 
 func updateRecord(query *gorm.DB, item *model.BackupRecord) *gorm.DB {

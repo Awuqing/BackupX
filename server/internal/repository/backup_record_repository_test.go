@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -333,5 +334,31 @@ func TestBackupRecordPreservesOriginalSourceDuringFinalization(t *testing.T) {
 	got, err := repo.FindByID(ctx, record.ID)
 	if err != nil || got == nil || got.SourceSnapshot != original || got.PlannedTargetIDs != "1,2" || got.TaskUpdatedAt != nil || got.Status != "success" {
 		t.Fatalf("creation metadata was replaced: %+v %v", got, err)
+	}
+}
+
+func TestBackupRecordCreationChecksReviewedTaskRevision(t *testing.T) {
+	repo := newBackupRecordTestRepository(t)
+	ctx := t.Context()
+	var task model.BackupTask
+	if err := repo.db.First(&task, 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	newRecord := func() *model.BackupRecord {
+		return &model.BackupRecord{
+			TaskID: task.ID, TaskUpdatedAt: &task.UpdatedAt, StorageTargetID: 1, Status: "running", StartedAt: time.Now().UTC(),
+		}
+	}
+	if err := repo.Create(ctx, newRecord()); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.db.Model(&model.BackupTask{}).Where("id = ?", task.ID).Update("updated_at", task.UpdatedAt.Add(time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Create(ctx, newRecord()); !errors.Is(err, ErrBackupTaskChanged) {
+		t.Fatalf("stale configuration: %v", err)
+	}
+	if count, err := repo.Count(ctx); err != nil || count != 1 {
+		t.Fatalf("stale record persisted: %d %v", count, err)
 	}
 }
