@@ -1391,7 +1391,9 @@
     "coverage": "匹配 {{matched}} / {{required}} 份",
     "notice": "依据写入记录筛选。恢复前会逐份下载校验，失败后停止，不会自动换源。",
     "retry": "刷新副本",
-    "selected": "指定副本"
+    "selected": "指定副本",
+    "pending": "待选择副本",
+    "fromCopy": "{{name}} · 副本 #{{id}}"
   },
   "taskList": {
     "status": "任务状态",

@@ -1391,7 +1391,9 @@
     "coverage": "{{matched}} of {{required}} archives",
     "notice": "Based on recorded writes. Each archive is downloaded and checked before restore. Failure stops the operation without switching storage.",
     "retry": "Refresh copies",
-    "selected": "Selected copy"
+    "selected": "Selected copy",
+    "pending": "No copy selected",
+    "fromCopy": "{{name}} · Copy #{{id}}"
   },
   "taskList": {
     "status": "Task status",

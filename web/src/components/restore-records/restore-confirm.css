@@ -39,8 +39,15 @@
 .bx-restore-summary dd {
   margin: 0;
 }
-.bx-restore-body > .bx-link {
-  justify-self: start;
+.bx-restore-origin {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.bx-restore-origin > span {
+  min-width: 0;
 }
 .bx-restore-copies,
 .bx-restore-copy-label {

@@ -2,7 +2,7 @@ import { Alert, Checkbox, Input, Modal, Radio, Tag } from '@arco-design/web-reac
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { BackupRecordDetail } from '../../types/backup-records'
-import type { RestoreOptions } from '../../types/restore-records'
+import type { RestoreOptions, RestoreSource } from '../../types/restore-records'
 import type { BackupTaskDetail } from '../../types/backup-tasks'
 import { formatUtcTime } from '../../utils/format'
 import { getBackupTaskTypeLabel } from '../backup-tasks/field-config'
@@ -67,7 +67,12 @@ export function RestoreConfirmModal({
   const [alternate, setAlternate] = useState<boolean>()
   const [targetPath, setTargetPath] = useState('')
   const [restoreTime, setRestoreTime] = useState('')
-  const [sourceTarget, setSourceTarget] = useState<number | null>()
+  // undefined 使用原存储，null 等待选择。摘要与提交共用同一份已选副本。
+  const [sourceTarget, setSourceTarget] = useState<RestoreSource | null>()
+  function selectSource(source: RestoreSource | null | undefined) {
+    setHanaReview(undefined)
+    setSourceTarget(source)
+  }
   const ready = !!record && !!task && record.taskId === task.id && record.status === 'success'
   const nodeId = record?.nodeId ?? task?.nodeId ?? 0
   const local = nodeId === 0 || record?.nodeLocal
@@ -106,7 +111,9 @@ export function RestoreConfirmModal({
   const hana = task?.type === 'saphana'
   const hanaBlocked = hana && hanaBlockedReason(task)
   const reviewKey =
-    hana && !hanaBlocked ? [record?.id, task.updatedAt, sourceTarget].join('/') : undefined
+    hana && !hanaBlocked
+      ? [record?.id, task.updatedAt, sourceTarget?.targetId].join('/')
+      : undefined
   const hanaConfirmed = !!reviewKey && hanaReview === reviewKey
   const allowCopies =
     !sourceBlocked && !hanaBlocked && !!local && record?.backupKind !== 'repository'
@@ -165,7 +172,7 @@ export function RestoreConfirmModal({
             confirmHanaClearLog: hanaConfirmed ? true : undefined,
             targetPath: useAlt ? targetPath.trim() : undefined,
             restoreTime: requested === null ? undefined : new Date(requested).toISOString(),
-            sourceTargetId: sourceTarget ?? undefined,
+            sourceTargetId: sourceTarget?.targetId,
           })
         }
       }}
@@ -202,12 +209,29 @@ export function RestoreConfirmModal({
             <dl className="bx-restore-summary">
               {!sourceBlocked && <BackupSourceFields record={record} />}
               <dt>{t('restoreSource.label')}</dt>
-              <dd>
-                {sourceTarget === undefined
-                  ? record.baseRecordId
-                    ? t('restoreSource.default')
-                    : record.storageTargetName || t('restoreSource.original')
-                  : t('restoreSource.selected') + (sourceTarget ? ' #' + sourceTarget : '')}
+              <dd className="bx-restore-origin" aria-live="polite">
+                <span>
+                  {sourceTarget === undefined
+                    ? record.baseRecordId
+                      ? t('restoreSource.default')
+                      : record.storageTargetName || t('restoreSource.original')
+                    : sourceTarget
+                      ? t('restoreSource.fromCopy', {
+                          name: sourceTarget.name,
+                          id: sourceTarget.targetId,
+                        })
+                      : t('restoreSource.pending')}
+                </span>
+                {allowCopies && sourceTarget === undefined && (
+                  <button
+                    className="bx-link"
+                    type="button"
+                    disabled={loading}
+                    onClick={() => selectSource(null)}
+                  >
+                    {t('restoreSource.choose')}
+                  </button>
+                )}
               </dd>
               <dt>{t('backup.node')}</dt>
               <dd>
@@ -228,14 +252,11 @@ export function RestoreConfirmModal({
                   : t('restoreDialog.all')}
               </dd>
             </dl>
-            {allowCopies && (
+            {allowCopies && sourceTarget !== undefined && (
               <RestoreSourcePicker
                 recordId={record.id}
                 value={sourceTarget}
-                onChange={(id) => {
-                  setHanaReview(undefined)
-                  setSourceTarget(id)
-                }}
+                onChange={selectSource}
                 disabled={loading}
               />
             )}

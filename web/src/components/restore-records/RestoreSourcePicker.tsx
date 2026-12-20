@@ -4,24 +4,16 @@ import { useTranslation } from 'react-i18next'
 import { listRestoreSources } from '../../services/restore-records'
 import type { RestoreSource } from '../../types/restore-records'
 
-// undefined 使用原存储，null 表示已主动切换到副本但尚未确认目标。
 interface Props {
   recordId: number
-  value: number | null | undefined
-  onChange: (id: number | null | undefined) => void
+  value: RestoreSource | null
+  onChange: (source: RestoreSource | null | undefined) => void
   disabled: boolean
 }
 
 export function RestoreSourcePicker({ recordId, value, onChange, disabled }: Props) {
   const { t } = useTranslation()
   const [version, setVersion] = useState(0)
-  if (value === undefined) {
-    return (
-      <button className="bx-link" type="button" disabled={disabled} onClick={() => onChange(null)}>
-        {t('restoreSource.choose')}
-      </button>
-    )
-  }
   return (
     <div className="bx-restore-copies">
       <div className="bx-actions">
@@ -87,11 +79,12 @@ function SourceRows({ recordId, value, onChange, disabled }: Props) {
     <>
       <Radio.Group
         aria-label={t('restoreSource.choose')}
-        value={value ?? 0}
+        value={value?.targetId ?? 0}
         disabled={disabled}
         direction="vertical"
         onChange={(id) => {
-          if (rows.some((item) => item.targetId === id && item.selectable)) onChange(id)
+          const row = rows.find((item) => item.targetId === id && item.selectable)
+          if (row) onChange(row)
         }}
       >
         {rows.map((row) => (
