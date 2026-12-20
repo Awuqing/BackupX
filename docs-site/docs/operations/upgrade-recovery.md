@@ -59,6 +59,8 @@ After schema migration, an administrator can select **Sign-in delivery** under N
 
 Review tasks that still reference disabled storage, including replication destinations. Re-enable the intended targets or remove them from the task draft. Pause tasks before updating the Master and Agents together. Connections already open and credentials already issued cannot be recalled by changing the enabled flag. Review historical access to sensitive rclone fields and replace provider credentials if exposure is suspected. Keep the BackupX data encryption key available for restores.
 
+Restart any Google Drive authorization in progress after upgrading. Existing saved grants are retained. Check older WebDAV, FTP and rclone password-based connections from the Master. If a saved password fails, enter the original password again in the updated form and test the draft before saving. The upgrade does not reinterpret stored passwords automatically. Treat older connection error records as confidential even though the console now hides raw errors.
+
 ## Snapshot a Docker deployment
 
 This example creates a consistent file-level copy without requiring access to Docker's volume directory:

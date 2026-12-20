@@ -23,6 +23,18 @@ BackupX aims to accept any place you'd want to drop a backup file.
 
 New local-disk targets enable **Relay remote backups through Master** by default. This makes the configured path belong to the Master, so a storage server mounted there can collect backups from many source Agents. Turn the switch off when the path intentionally belongs to each Agent. Existing targets retain their previous Agent-local behavior until explicitly changed.
 
+## Connect or update a target
+
+Test a new target or your edits before saving. Testing the saved connection updates its status. Testing a draft leaves the saved configuration and status untouched but may create a directory at the destination. When you change the server, account or bucket, review the highlighted fields and enter credentials again. Search advanced settings by name or help text, or show configured options only.
+
+For WebDAV and FTP, enter the actual password. FTPS uses explicit TLS on the configured FTP port. Keep secrets out of URLs. When the server returns a conflict, reopen the target and compare the latest settings before retrying.
+
+### Google Drive
+
+Register the public console origin followed by `/storage-targets/google-drive/callback` as the redirect URI for a web application. Use HTTPS in production. If you serve the frontend separately, set `Referrer-Policy: no-referrer` and `Cache-Control: no-store` on this route and exclude the query string from access logs.
+
+Choose **Continue to Google**, review the target name, then open Google in the new tab. Completing authorization saves the target. Keep the original tab open to update the list or add the new enabled target to an unfinished task. If tab synchronization is unavailable, refresh storage and select the target manually. To edit the draft instead, revoke the unused link. Closing the panel alone leaves the link valid until expiry.
+
 ## Storage capacity and backup quotas
 
 Physical storage usage is shown only when the backend returns total capacity and used bytes. S3-compatible storage, including MinIO, does not provide this through the standard S3 API or rclone About capability. Missing capacity is not treated as zero.
