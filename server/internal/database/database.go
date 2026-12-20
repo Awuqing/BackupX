@@ -17,6 +17,9 @@ import (
 )
 
 func Open(cfg config.DatabaseConfig, logger *zap.Logger) (*gorm.DB, error) {
+	if logger == nil {
+		logger = zap.NewNop()
+	}
 	if err := os.MkdirAll(filepath.Dir(cfg.Path), 0o755); err != nil {
 		return nil, fmt.Errorf("create database dir: %w", err)
 	}
@@ -39,12 +42,10 @@ func Open(cfg config.DatabaseConfig, logger *zap.Logger) (*gorm.DB, error) {
 		}
 		sqlDB, dbErr := db.DB()
 		if dbErr != nil {
-			if logger != nil {
-				logger.Warn("get database handle after initialization failure", zap.Error(dbErr))
-			}
+			logger.Warn("get database handle after initialization failure", zap.Error(dbErr))
 			return
 		}
-		if closeErr := sqlDB.Close(); closeErr != nil && logger != nil {
+		if closeErr := sqlDB.Close(); closeErr != nil {
 			logger.Warn("close database after initialization failure", zap.Error(closeErr))
 		}
 	}()
