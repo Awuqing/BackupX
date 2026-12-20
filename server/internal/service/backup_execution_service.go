@@ -448,8 +448,13 @@ func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async b
 	if len(tids) > 0 {
 		primaryTargetID = tids[0]
 	}
+	snapshot, err := captureBackupSource(task)
+	if err != nil {
+		return nil, err
+	}
 	record := &model.BackupRecord{
-		TaskID: task.ID, TaskUpdatedAt: &task.UpdatedAt, StorageTargetID: primaryTargetID,
+		SourceSnapshot: snapshot,
+		TaskID:         task.ID, TaskUpdatedAt: &task.UpdatedAt, StorageTargetID: primaryTargetID,
 		PlannedTargetIDs: encodeUintCSV(tids), NodeID: resolvedNodeID, Status: model.BackupRecordStatusRunning, StartedAt: startedAt,
 	}
 	if err := s.records.Create(ctx, record); err != nil {

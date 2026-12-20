@@ -40,6 +40,8 @@ type BackupRecordSummary struct {
 }
 
 type BackupRecordDetail struct {
+	Source            *BackupSource           `json:"source,omitempty"`
+	SourceInvalid     bool                    `json:"sourceInvalid,omitempty"`
 	TaskType          string                  `json:"taskType"`
 	StorageTargetType string                  `json:"storageTargetType"`
 	NodeID            uint                    `json:"nodeId"`
@@ -281,6 +283,13 @@ func toBackupRecordDetail(ctx context.Context, item *model.BackupRecord, logHub 
 		TaskType:             item.Task.Type, StorageTargetType: item.StorageTarget.Type,
 		NodeID: item.NodeID, NodeLocal: item.NodeID == 0,
 		BaseRecordID: item.BaseRecordID, HasManifest: strings.TrimSpace(item.Manifest) != "",
+	}
+	if source, err := readBackupSource(item); err != nil {
+		detail.SourceInvalid = true
+		detail.TaskType = ""
+	} else if source != nil {
+		detail.Source = source
+		detail.TaskType = source.Type
 	}
 	// 节点池的实际执行位置保存在记录上，任务的当前配置可能已变化。
 	if item.NodeID != 0 && nodes != nil {
