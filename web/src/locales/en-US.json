@@ -1835,6 +1835,8 @@
     "primary": "Install directly",
     "download": "Download to /tmp and install",
     "fallback": "Embedded fallback",
-    "regenerate": "Generate a new link"
+    "regenerate": "Generate a new link",
+    "export": "Export links ({{count}})",
+    "exportHint": "Keep the bundle private on the management host. Run (umask 077 && sh bundle.sh {{id}} > agent-{{id}}.sh) and transfer only the resulting script to that node."
   }
 }

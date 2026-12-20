@@ -1,6 +1,6 @@
 const INSTALL_MAGIC_MARKER = 'BACKUPX_AGENT_INSTALL_V1'
 
-function shellQuote(value: string) {
+export function shellQuote(value: string) {
   return `'${value.replace(/'/g, `'\\''`)}'`
 }
 

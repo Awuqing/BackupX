@@ -1835,6 +1835,8 @@
     "primary": "直接安装",
     "download": "下载至 /tmp 并安装",
     "fallback": "嵌入式备用命令",
-    "regenerate": "重新生成链接"
+    "regenerate": "重新生成链接",
+    "export": "导出命令集（{{count}}）",
+    "exportHint": "命令集包含所有有效链接，请只保存在管理机。执行 (umask 077 && sh 文件名.sh {{id}} > agent-{{id}}.sh)，仅将生成的单节点脚本交给对应主机。"
   }
 }

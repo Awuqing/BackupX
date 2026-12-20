@@ -2,16 +2,9 @@ import { secondsLeft, useInstallClock, formatRemaining } from './command-lifetim
 import { Table, Button, Space, Message, Typography, Tag } from '@arco-design/web-react'
 import { IconCopy, IconDownload, IconRefresh } from '../../components/icons'
 
+import { buildBatchExport, getExportableBatchRows, type BatchCommandRow } from './batch-export'
+import { useTranslation } from 'react-i18next'
 const { Text } = Typography
-
-export interface BatchCommandRow {
-  nodeId: number
-  nodeName: string
-  status: 'ready' | 'failed'
-  command: string
-  expiresAt: string
-  errorMessage?: string
-}
 
 interface Props {
   rows: BatchCommandRow[]
@@ -19,7 +12,9 @@ interface Props {
 }
 
 export function BatchCommandTable({ rows, onRetryNode }: Props) {
+  const { t } = useTranslation()
   const now = useInstallClock()
+  const available = getExportableBatchRows(rows, now)
 
   const copy = async (s: string) => {
     await navigator.clipboard.writeText(s)
@@ -27,14 +22,11 @@ export function BatchCommandTable({ rows, onRetryNode }: Props) {
   }
 
   const exportAll = () => {
-    const exportRows = getExportableBatchRows(rows)
-    const content = [
-      '#!/bin/sh',
-      '# BackupX Agent 批量部署脚本',
-      '# 使用方法：在目标机逐个执行下面对应节点命令',
-      '',
-      ...exportRows.map((r) => `# --- ${r.nodeName} ---\n${r.command}`),
-    ].join('\n\n')
+    const content = buildBatchExport(rows)
+    if (!content) {
+      Message.warning(t('deploy.expired'))
+      return
+    }
     const blob = new Blob([content], { type: 'text/x-shellscript' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -46,6 +38,9 @@ export function BatchCommandTable({ rows, onRetryNode }: Props) {
 
   return (
     <div>
+      {available.length > 0 && (
+        <div className="bx-install-note">{t('deploy.exportHint', { id: available[0].nodeId })}</div>
+      )}
       <Table
         size="small"
         pagination={false}
@@ -132,19 +127,11 @@ export function BatchCommandTable({ rows, onRetryNode }: Props) {
       />
       <div style={{ marginTop: 12, textAlign: 'right' }}>
         <Space>
-          <Button
-            icon={<IconDownload />}
-            onClick={exportAll}
-            disabled={getExportableBatchRows(rows).length === 0}
-          >
-            导出 .sh
+          <Button icon={<IconDownload />} onClick={exportAll} disabled={!available.length}>
+            {t('deploy.export', { count: available.length })}
           </Button>
         </Space>
       </div>
     </div>
   )
-}
-
-export function getExportableBatchRows(rows: BatchCommandRow[]) {
-  return rows.filter((row) => row.status === 'ready' && secondsLeft(row.expiresAt) > 0)
 }

@@ -7,7 +7,8 @@ import {
   type DeployOptions,
 } from './wizard/Step2DeployOptions'
 import { Step3CommandPreview } from './wizard/Step3CommandPreview'
-import { BatchCommandTable, type BatchCommandRow } from './BatchCommandTable'
+import { BatchCommandTable } from './BatchCommandTable'
+import type { BatchCommandRow } from './batch-export'
 import type { InstallTokenInput, InstallTokenResult } from '../../types/nodes'
 import { useAgentDeployFlow, type AgentDeployRow } from './useAgentDeployFlow'
 import { validateAgentConnection } from './wizard/AgentConnectionOptions'
