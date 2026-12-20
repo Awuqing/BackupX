@@ -24,6 +24,8 @@ export interface BackupRecordSummary {
   storageTargetId: number
   storageTargetName: string
   status: BackupRecordStatus
+  uploadedTargets?: number
+  failedTargets?: number
   fileName: string
   fileSize: number
   checksum: string

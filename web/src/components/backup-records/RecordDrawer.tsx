@@ -13,7 +13,10 @@ interface Props {
   visible: boolean
   width?: number
   detail: {
-    record?: Pick<BackupRecordSummary, 'status' | 'errorMessage'>
+    record?: Pick<
+      BackupRecordSummary,
+      'status' | 'errorMessage' | 'uploadedTargets' | 'failedTargets'
+    >
     loading: boolean
     error: string
     refresh: () => void
@@ -56,7 +59,7 @@ export function RecordDrawer({
         <>
           <div className="bx-panel-heading bx-detail-status">
             <div className="bx-actions">
-              <RecordStatus status={record.status} />
+              <RecordStatus {...record} />
               {badges}
               {record.status === 'running' && (
                 <span className="bx-muted">{t('operations.refreshHint')}</span>

@@ -386,7 +386,8 @@
     "deleteMetadata": "The record has no storage path. Only the record is removed. This cannot be undone.",
     "elapsed": "Running for ~{{duration}}",
     "awaitingArtifact": "Waiting for backup results",
-    "noArtifact": "No file information"
+    "noArtifact": "No file information",
+    "partialWrite": "Partial {{written}}/{{total}}"
   },
   "storage": {
     "title": "Storage",

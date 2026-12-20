@@ -157,7 +157,7 @@ export function RecentPanel({ items, failed }: { items?: BackupRecordSummary[]; 
           key={record.id}
           to={'/backup/records?taskId=' + record.taskId + '&recordId=' + record.id}
         >
-          <RecordStatus status={record.status} />
+          <RecordStatus {...record} />
           <span className="bx-activity-name" title={record.taskName}>
             {record.taskName || t('dashboard.taskFallback', { id: record.taskId })}
           </span>

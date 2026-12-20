@@ -386,7 +386,8 @@
     "deleteMetadata": "此记录没有存储路径，仅移除记录，无法撤销。",
     "elapsed": "已运行约 {{duration}}",
     "awaitingArtifact": "等待备份结果",
-    "noArtifact": "暂无文件信息"
+    "noArtifact": "暂无文件信息",
+    "partialWrite": "部分写入 {{written}}/{{total}}"
   },
   "storage": {
     "title": "存储管理",

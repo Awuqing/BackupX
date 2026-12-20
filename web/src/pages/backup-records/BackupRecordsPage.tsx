@@ -64,7 +64,7 @@ export function BackupRecordsPage() {
             {record.taskName || '#' + record.taskId}
           </Link>
           <div className="bx-actions">
-            <RecordStatus status={record.status} />
+            <RecordStatus {...record} />
             {record.locked && (
               <Tag color="orange" size="small">
                 {t('records.locked')}

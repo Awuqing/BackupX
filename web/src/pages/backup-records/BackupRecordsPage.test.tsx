@@ -71,6 +71,14 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
+it('distinguishes incomplete writes from completed and failed jobs', async () => {
+  const page = fixture()
+  Object.assign(page.items[0], { uploadedTargets: 2, failedTargets: 1 })
+  vi.mocked(getBackupRecordPage).mockResolvedValue(page)
+  openPage()
+  expect(await screen.findByText('部分写入 2/3')).toBeInTheDocument()
+})
+
 it('offers a way out of empty filters and directs a new installation to tasks', async () => {
   vi.mocked(getBackupRecordPage).mockResolvedValue({
     ...fixture(),
