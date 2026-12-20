@@ -2,7 +2,6 @@ import {
   Alert,
   Button,
   Collapse,
-  Divider,
   Drawer,
   Input,
   InputNumber,
@@ -17,6 +16,7 @@ import { StorageOption } from './StorageOption'
 import { connectionReview, isMask, updateStorageOption, usesStoredValue } from './storage-draft'
 import { resolveErrorMessage } from '../../utils/error'
 import '../common/edit-drawer.css'
+import './storage-form.css'
 import {
   getStorageTargetFieldConfigs,
   getStorageTargetTypeLabel,
@@ -304,7 +304,7 @@ export function StorageTargetFormDrawer({
 
   return (
     <Drawer
-      width="min(560px, 100vw)"
+      width="min(620px, 100vw)"
       className="bx-edit-drawer"
       footer={
         <>
@@ -343,112 +343,128 @@ export function StorageTargetFormDrawer({
       closable={!loading}
       unmountOnExit
     >
-      <Space direction="vertical" size="large" style={{ width: '100%' }}>
-        <Alert
-          type={changed && needsEntry.length ? 'warning' : 'info'}
-          content={
-            changed && needsEntry.length
-              ? t('storageForm.credentials', { fields: needsEntry.map(fieldLabel).join(', ') })
-              : initialValue
-                ? t('storageForm.editHint')
-                : t('storageForm.newHint')
-          }
-        />
-        <div>
-          <Typography.Text>{t('common.name')}</Typography.Text>
-          <Input
-            aria-label={t('common.name')}
-            value={draft.name}
-            placeholder={t('storageForm.example')}
-            onChange={(v) => setDraft((c) => ({ ...c, name: v }))}
-          />
-        </div>
+      <div className="bx-storage-form">
+        <section aria-label={t('storageForm.basics')}>
+          <div className="bx-storage-section-head">
+            <span>{t('storageForm.basics')}</span>
+            <div className="bx-storage-enabled">
+              <span>{t('storageForm.enabled')}</span>
+              <Switch
+                aria-label={t('storageForm.enabled')}
+                checked={draft.enabled}
+                onChange={(enabled) => setDraft((c) => ({ ...c, enabled }))}
+              />
+            </div>
+          </div>
+          <div className="bx-storage-grid">
+            <div className="bx-storage-input">
+              <span>{t('common.name')}</span>
+              <Input
+                aria-label={t('common.name')}
+                maxLength={128}
+                value={draft.name}
+                placeholder={t('storageForm.example')}
+                onChange={(v) => setDraft((c) => ({ ...c, name: v }))}
+              />
+            </div>
 
-        <div>
-          <Typography.Text>{t('storageForm.type')}</Typography.Text>
-          <Select
-            showSearch
-            aria-label={t('storageForm.type')}
-            disabled={!!initialValue}
-            value={draft.type || undefined}
-            placeholder={t('storageForm.search')}
-            filterOption={(input, option) => {
-              const label = String(option?.props?.children ?? option?.props?.label ?? '')
-              return label.toLowerCase().includes(input.toLowerCase())
-            }}
-            onChange={(value) => {
-              const config: StorageTargetPayload['config'] =
-                value === 'local_disk' ? { masterRelay: true } : {}
-              invalidateTest()
-              setDraft((c) => ({ ...c, type: value as string, config }))
-            }}
-          >
-            {Object.entries(groupedOptions).map(([group, options]) => (
-              <Select.OptGroup key={group} label={group}>
-                {options.map((opt) => (
-                  <Select.Option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </Select.Option>
+            <div className="bx-storage-input">
+              <span>{t('storageForm.type')}</span>
+              <Select
+                showSearch
+                aria-label={t('storageForm.type')}
+                disabled={!!initialValue}
+                value={draft.type || undefined}
+                placeholder={t('storageForm.search')}
+                filterOption={(input, option) => {
+                  const label = String(option?.props?.children ?? option?.props?.label ?? '')
+                  return label.toLowerCase().includes(input.toLowerCase())
+                }}
+                onChange={(value) => {
+                  const config: StorageTargetPayload['config'] =
+                    value === 'local_disk' ? { masterRelay: true } : {}
+                  invalidateTest()
+                  setDraft((c) => ({ ...c, type: value as string, config }))
+                }}
+              >
+                {Object.entries(groupedOptions).map(([group, options]) => (
+                  <Select.OptGroup key={group} label={group}>
+                    {options.map((opt) => (
+                      <Select.Option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </Select.Option>
+                    ))}
+                  </Select.OptGroup>
                 ))}
-              </Select.OptGroup>
-            ))}
-          </Select>
-        </div>
+              </Select>
+            </div>
+          </div>
+        </section>
+        <section aria-label={t('storageForm.settings')}>
+          <div className="bx-storage-section-head">
+            <span>{t('storageForm.settings')}</span>
+            <span className="bx-muted">{getStorageTargetTypeLabel(draft.type, t)}</span>
+          </div>
+          {changed && needsEntry.length > 0 ? (
+            <Alert
+              type="warning"
+              content={t('storageForm.credentials', {
+                fields: needsEntry.map(fieldLabel).join(', '),
+              })}
+            />
+          ) : null}
+          {isDynamicType ? (
+            renderDynamicFields()
+          ) : (
+            <div className="bx-storage-grid bx-storage-settings">
+              {staticFields.map(renderField)}
+            </div>
+          )}
+          {draft.type === 'google_drive' && (
+            <Button type="outline" onClick={handleGoogleDriveAuth}>
+              {initialValue ? t('storageForm.reauthorize') : t('storageForm.authorize')}
+            </Button>
+          )}
 
-        <div>
-          <Typography.Text>{t('common.description')}</Typography.Text>
-          <Input.TextArea
-            aria-label={t('common.description')}
-            value={draft.description}
-            placeholder={t('storageForm.note')}
-            onChange={(v) => setDraft((c) => ({ ...c, description: v }))}
-          />
-        </div>
-        <div>
-          <Typography.Text>{t('storageForm.quotaLabel')}</Typography.Text>
-          <InputNumber
-            style={{ width: '100%' }}
-            min={0}
-            aria-label={t('storageForm.quota')}
-            value={(draft.quotaBytes ?? 0) / (1024 * 1024 * 1024)}
-            onChange={(v) => {
-              const gb = Number(v ?? 0)
-              setDraft((c) => ({
-                ...c,
-                quotaBytes: gb > 0 ? Math.round(gb * 1024 * 1024 * 1024) : 0,
-              }))
-            }}
-          />
-          <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            {t('storageForm.quotaHint')}
-          </Typography.Paragraph>
-        </div>
+          <p className="bx-storage-test-note">
+            {initialValue ? t('storageForm.editHint') : t('storageForm.newHint')}
+          </p>
+        </section>
+        <section aria-label={t('storageForm.limits')}>
+          <div className="bx-storage-section-head">{t('storageForm.limits')}</div>
+          <div className="bx-storage-grid">
+            <div className="bx-storage-input">
+              <span>{t('storageForm.quotaLabel')}</span>
+              <InputNumber
+                style={{ width: '100%' }}
+                min={0}
+                aria-label={t('storageForm.quota')}
+                value={(draft.quotaBytes ?? 0) / (1024 * 1024 * 1024)}
+                onChange={(v) => {
+                  const gb = Number(v ?? 0)
+                  setDraft((c) => ({
+                    ...c,
+                    quotaBytes: gb > 0 ? Math.round(gb * 1024 * 1024 * 1024) : 0,
+                  }))
+                }}
+              />
+              <small>{t('storageForm.quotaHint')}</small>
+            </div>
 
-        <Space align="center" size="medium">
-          <Typography.Text>{t('storageForm.enabled')}</Typography.Text>
-          <Switch
-            checked={draft.enabled}
-            onChange={(v) => setDraft((c) => ({ ...c, enabled: v }))}
-          />
-        </Space>
-
-        <Divider orientation="left">{t('storageForm.settings')}</Divider>
-
-        <div>
-          <Typography.Title heading={6} style={{ marginTop: 0, color: 'var(--color-text-2)' }}>
-            {getStorageTargetTypeLabel(draft.type, t)}
-          </Typography.Title>
-          <Space direction="vertical" size="large" style={{ width: '100%' }}>
-            {isDynamicType ? renderDynamicFields() : staticFields.map(renderField)}
-          </Space>
-        </div>
-
-        {draft.type === 'google_drive' && (
-          <Button type="outline" onClick={handleGoogleDriveAuth}>
-            {initialValue ? t('storageForm.reauthorize') : t('storageForm.authorize')}
-          </Button>
-        )}
-      </Space>
+            <div className="bx-storage-input">
+              <span>{t('common.description')}</span>
+              <Input.TextArea
+                aria-label={t('common.description')}
+                maxLength={255}
+                rows={2}
+                value={draft.description}
+                placeholder={t('storageForm.note')}
+                onChange={(v) => setDraft((c) => ({ ...c, description: v }))}
+              />
+            </div>
+          </div>
+        </section>
+      </div>
     </Drawer>
   )
 }
