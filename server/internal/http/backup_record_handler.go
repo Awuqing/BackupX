@@ -280,6 +280,14 @@ func buildRecordFilter(c *gin.Context) (service.BackupRecordListInput, error) {
 		}
 		filter.TaskID = &parsed
 	}
+	if raw := strings.TrimSpace(c.Query("nodeId")); raw != "" {
+		parsed, err := strconv.ParseUint(raw, 10, 32)
+		if err != nil {
+			return filter, apperror.BadRequest("BACKUP_RECORD_FILTER_INVALID", "nodeId 不合法", err)
+		}
+		id := uint(parsed)
+		filter.NodeID = &id
+	}
 	filter.Status = strings.TrimSpace(c.Query("status"))
 	if dateFrom := strings.TrimSpace(c.Query("dateFrom")); dateFrom != "" {
 		parsed, err := time.Parse(time.RFC3339, dateFrom)
