@@ -12,6 +12,7 @@ import (
 type BackupRecordListOptions struct {
 	RecordID           *uint
 	TaskID             *uint
+	NodeID             *uint
 	StorageTargetID    *uint
 	AdditionalTargetID *uint
 	Locked             *bool
@@ -92,6 +93,14 @@ func (r *GormBackupRecordRepository) filteredRecords(ctx context.Context, option
 	}
 	if options.TaskID != nil {
 		query = query.Where("task_id = ?", *options.TaskID)
+	}
+	if options.NodeID != nil {
+		// 按实际执行记录筛选，任务迁移后仍能查到原节点的归档。
+		if *options.NodeID == 0 {
+			query = query.Where("(node_id = 0 OR node_id IS NULL)")
+		} else {
+			query = query.Where("node_id = ?", *options.NodeID)
+		}
 	}
 	if options.StorageTargetID != nil {
 		query = query.Where("storage_target_id = ?", *options.StorageTargetID)

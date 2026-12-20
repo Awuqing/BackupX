@@ -264,6 +264,40 @@ func TestBackupRecordRepositoryQueries(t *testing.T) {
 	}
 }
 
+func TestBackupRecordsFilterByOriginalExecutionNode(t *testing.T) {
+	repo := newBackupRecordTestRepository(t)
+	ctx := context.Background()
+	for _, row := range []struct {
+		nodeID uint
+		status string
+	}{{0, "success"}, {7, "success"}, {7, "failed"}, {8, "success"}, {0, "failed"}} {
+		item := &model.BackupRecord{TaskID: 1, StorageTargetID: 1, NodeID: row.nodeID, Status: row.status, StartedAt: time.Now()}
+		if err := repo.Create(ctx, item); err != nil {
+			t.Fatal(err)
+		}
+		if row.nodeID == 0 && row.status == "failed" {
+			if err := repo.db.Model(item).UpdateColumn("node_id", nil).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := repo.db.Model(&model.BackupTask{}).Where("id = 1").UpdateColumn("node_id", 8).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, nodeID := range []uint{7, 0} {
+		opts := BackupRecordListOptions{NodeID: &nodeID, Limit: 1, SummaryOnly: true}
+		counts, err := repo.CountByStatus(ctx, opts)
+		if err != nil || counts["success"] != 1 || counts["failed"] != 1 {
+			t.Fatalf("node %d: counts %v, err %v", nodeID, counts, err)
+		}
+		opts.Status = "success"
+		items, err := repo.List(ctx, opts)
+		if err != nil || len(items) != 1 || items[0].NodeID != nodeID || items[0].Status != "success" {
+			t.Fatalf("node %d: unexpected rows %+v, err %v", nodeID, items, err)
+		}
+	}
+}
+
 func TestCountByStatusUsesFiltersWithoutPagination(t *testing.T) {
 	repo := newBackupRecordTestRepository(t)
 	ctx := context.Background()
