@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next'
-import type { BackupTaskSummary } from '../../types/backup-tasks'
+import type { RetentionPolicy } from '../../services/backup-tasks'
 
-export function retentionLabel(task: BackupTaskSummary, t: TFunction) {
+export function retentionLabel(task: RetentionPolicy, t: TFunction) {
   const tiers = [task.keepDaily, task.keepWeekly, task.keepMonthly, task.keepYearly]
   const names = ['backup.gfsDay', 'backup.gfsWeek', 'backup.gfsMonth', 'backup.gfsYear']
   if (tiers.some(Boolean)) {

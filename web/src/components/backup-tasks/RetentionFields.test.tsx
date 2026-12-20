@@ -54,3 +54,16 @@ it('aborts a pending request and explains an unlimited policy for new tasks', ()
   expect(screen.queryByText('试算清理范围')).toBeNull()
   expect(screen.getByText(/不自动清理/)).toBeInTheDocument()
 })
+
+it('shows active tier settings and retains their summary when collapsed', () => {
+  const { container } = render(
+    <RetentionFields value={{ ...policy, keepDaily: 7, keepMonthly: 3 }} onChange={vi.fn()} />,
+  )
+  const group = container.querySelector('details')
+  expect(group).toHaveAttribute('open')
+  expect(screen.getByText('日 7 / 月 3')).toBeInTheDocument()
+  fireEvent.click(screen.getByText('分层保留（GFS）'))
+  expect(group).not.toHaveAttribute('open')
+  expect(screen.getByText('日 7 / 月 3')).toBeVisible()
+  expect(screen.getByLabelText('最大保留份数')).toBeDisabled()
+})

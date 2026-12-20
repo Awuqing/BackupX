@@ -1,0 +1,53 @@
+.bx-policy-section {
+  border-top: 1px solid var(--bx-line);
+  min-width: 0;
+}
+
+.bx-policy-section > summary,
+.bx-policy-heading {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: var(--bx-navy);
+}
+
+.bx-policy-section > summary {
+  list-style: none;
+  cursor: pointer;
+  padding-block: 12px;
+}
+
+.bx-policy-section > summary::-webkit-details-marker {
+  display: none;
+}
+
+.bx-policy-section > summary:hover,
+.bx-policy-section[open] > summary {
+  color: var(--color-primary-6);
+}
+.bx-policy-section[open] > summary > svg {
+  transform: rotate(180deg);
+}
+.bx-policy-summary {
+  text-align: right;
+  font-size: 12px;
+  color: var(--bx-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bx-policy-fields {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  padding-bottom: 14px;
+}
+
+@media (max-width: 480px) {
+  .bx-policy-section > summary {
+    grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+}

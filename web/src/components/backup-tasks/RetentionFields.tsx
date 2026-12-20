@@ -7,6 +7,8 @@ import {
   type RetentionPreview,
 } from '../../services/backup-tasks'
 import { resolveErrorMessage } from '../../utils/error'
+import { PolicySection } from './PolicySection'
+import { retentionLabel } from './retention-label'
 import { formatBytes } from '../../utils/format'
 
 const limits = ['retentionDays', 'maxBackups'] as const
@@ -41,15 +43,22 @@ export function RetentionFields({ taskId, value, onChange }: Props) {
   const policy = { retentionDays, maxBackups, keepDaily, keepWeekly, keepMonthly, keepYearly }
   return (
     <div className="bx-task-policy">
+      <div className="bx-policy-heading">
+        <span>{t('backup.retention')}</span>
+        <span className="bx-policy-summary">{retentionLabel(value, t)}</span>
+      </div>
       <div className="bx-policy-inputs">{limits.map((key) => field(key, tiered))}</div>
       {!tiered && <span className="bx-muted">{t('backupPolicy.simpleHint')}</span>}
-      <div className="bx-stack">
-        <span>{t('backupPolicy.tierTitle')}</span>
+      <PolicySection
+        title={t('backupPolicy.tierTitle')}
+        summary={t(tiered ? 'common.enabled' : 'common.disabled')}
+        initiallyOpen={tiered}
+      >
         <span className="bx-muted">
           {t(tiered ? 'backupPolicy.tierOn' : 'backupPolicy.tierHelp')}
         </span>
-      </div>
-      <div className="bx-policy-inputs bx-policy-tiers">{tiers.map((key) => field(key))}</div>
+        <div className="bx-policy-inputs bx-policy-tiers">{tiers.map((key) => field(key))}</div>
+      </PolicySection>
       {unlimited && <Alert type="warning" content={t('backupPolicy.unlimited')} />}
       {!!taskId && (
         <Projection
