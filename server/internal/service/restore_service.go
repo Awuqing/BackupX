@@ -236,6 +236,9 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 	if reviewed := options.ExpectedTaskUpdatedAt; reviewed != nil && !task.UpdatedAt.Equal(*reviewed) {
 		return nil, apperror.Conflict("RESTORE_TASK_CHANGED", "任务配置已变更，请关闭恢复窗口并重新核对目标", nil)
 	}
+	if err := checkRestoreSource(record, task, strings.TrimSpace(targetPath) != ""); err != nil {
+		return nil, err
+	}
 	if err := validateDatabaseScope(task.Type, task.DBName); err != nil {
 		return nil, err
 	}
@@ -826,6 +829,9 @@ func (s *RestoreService) GetAgentRestoreSpec(ctx context.Context, node *model.No
 	}
 	if restore.TaskUpdatedAt != nil && !task.UpdatedAt.Equal(*restore.TaskUpdatedAt) {
 		return nil, apperror.Conflict("RESTORE_TASK_CHANGED", "恢复排队后任务配置已变更，请重新核对恢复目标", nil)
+	}
+	if err := checkRestoreSource(backupRecord, task, false); err != nil {
+		return nil, err
 	}
 	if err := checkHANARecovery(task, restore.HANAClearLogConfirmed, restore.TaskUpdatedAt != nil); err != nil {
 		return nil, err

@@ -1,9 +1,16 @@
 package service
 
 import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"backupx/server/internal/apperror"
+	"backupx/server/internal/backup"
 	"backupx/server/internal/model"
 )
 
@@ -55,5 +62,94 @@ func TestBackupSourceSurvivesTaskEdit(t *testing.T) {
 	detail, err := records.Get(ctx, first.ID)
 	if err != nil || detail.TaskType != "file" || detail.Source == nil || len(detail.Source.SourcePaths) != 1 || detail.Source.SourcePaths[0] != source {
 		t.Fatalf("backup source: %+v %v", detail, err)
+	}
+}
+
+func TestRestoreSourceRequiresMatchingDatabaseBeforeDispatch(t *testing.T) {
+	for _, tc := range []struct{ from, to, db, extra, code string }{
+		{"mysql", "postgresql", "sales", "", "RESTORE_TYPE_CHANGED"},
+		{"mongodb", "mongodb", "other", "", "RESTORE_DATABASE_CHANGED"},
+		{"postgresql", "postgresql", "sales,archive", "", "RESTORE_DATABASE_CHANGED"},
+		{"saphana", "saphana", "sales", `{"backupLevel":"incremental"}`, "RESTORE_HANA_FULL_REQUIRED"},
+		{"saphana", "saphana", "sales", `{"backupType":"log"}`, "RESTORE_HANA_FULL_REQUIRED"},
+	} {
+		t.Run(tc.from+"-"+tc.to, func(t *testing.T) {
+			ctx := t.Context()
+			h := newRestoreTestHarness(t, true)
+			task, err := h.tasks.FindByID(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := captureBackupSource(&model.BackupTask{Type: tc.from, DBName: "sales", ExtraConfig: tc.extra})
+			if err != nil {
+				t.Fatal(err)
+			}
+			record := &model.BackupRecord{TaskID: 1, StorageTargetID: 1, NodeID: task.NodeID, Status: "success", SourceSnapshot: raw, StoragePath: "archive"}
+			if err := h.records.Create(ctx, record); err != nil {
+				t.Fatal(err)
+			}
+			task.Type, task.DBName = tc.to, tc.db
+			task.DBPasswordCiphertext = "invalid"
+			if err := h.tasks.Update(ctx, task); err != nil {
+				t.Fatal(err)
+			}
+			detail, err := h.service.Start(ctx, record.ID, "operator")
+			var appErr *apperror.AppError
+			if detail != nil || !errors.As(err, &appErr) || appErr.Code != tc.code || len(h.dispatcher.snapshot()) != 0 {
+				t.Fatalf("unexpected restore: %+v %v", detail, err)
+			}
+			if count, err := h.restores.Count(ctx); err != nil || count != 0 {
+				t.Fatalf("unexpected jobs: %d %v", count, err)
+			}
+		})
+	}
+}
+
+func TestRestoreSourceKeepsLegacyRecordsAndKnownFormatsSeparate(t *testing.T) {
+	now := time.Now().UTC()
+	task := &model.BackupTask{Type: "mysql", DBName: "sales, inventory"}
+	record := &model.BackupRecord{StartedAt: now, FileName: "archive.sql", StoragePath: backup.BuildStorageKey("postgresql", now, "archive.sql")}
+	if checkRestoreSource(record, task, false) == nil {
+		t.Fatal("recognized old engine mismatch ignored")
+	}
+	record.StoragePath = "custom/archive.sql"
+	if err := checkRestoreSource(record, task, false); err != nil {
+		t.Fatal(err)
+	}
+	record.SourceSnapshot = `{"type":"mysql","dbName":"sales,inventory"}`
+	if err := checkRestoreSource(record, task, false); err != nil {
+		t.Fatal(err)
+	}
+	record.SourceSnapshot = `{"type":"mysql"}`
+	if checkRestoreSource(record, task, false) == nil {
+		t.Fatal("accepted missing original database")
+	}
+}
+
+func TestRestoreRequiresExplicitAlternateWhenPathMoved(t *testing.T) {
+	h := newRestoreTestHarness(t, false)
+	ctx := t.Context()
+	h.service.async = func(job func(context.Context)) bool { job(ctx); return true }
+	record, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil || record.Status != "success" {
+		t.Fatalf("backup failed: %v", err)
+	}
+	task, err := h.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.SourcePath = filepath.Join(t.TempDir(), "moved")
+	if err := h.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	if detail, err := h.service.Start(ctx, record.ID, "operator"); detail != nil || err == nil {
+		t.Fatal("restored into edited location")
+	}
+	alternate := t.TempDir()
+	if _, err := h.service.StartSelective(ctx, record.ID, nil, alternate, "operator"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(alternate, filepath.Base(h.sourceDir), "index.html")); err != nil {
+		t.Fatal(err)
 	}
 }

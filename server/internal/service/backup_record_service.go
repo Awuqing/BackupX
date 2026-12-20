@@ -287,9 +287,9 @@ func toBackupRecordDetail(ctx context.Context, item *model.BackupRecord, logHub 
 	if source, err := readBackupSource(item); err != nil {
 		detail.SourceInvalid = true
 		detail.TaskType = ""
-	} else if source != nil {
+	} else if kind := recordedType(item, source); kind != "" {
 		detail.Source = source
-		detail.TaskType = source.Type
+		detail.TaskType = kind
 	}
 	// 节点池的实际执行位置保存在记录上，任务的当前配置可能已变化。
 	if item.NodeID != 0 && nodes != nil {
