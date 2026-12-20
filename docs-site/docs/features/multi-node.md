@@ -219,6 +219,12 @@ Monitor these Prometheus metrics:
 - `backupx_agent_command_timeout_total`
 - `backupx_node_online`
 
+### Retire a remote node
+
+As an administrator, open the node menu and select **Delete** to check dependencies. This first step only shows a preview. Follow the links to review fixed assignments (including disabled tasks), successful backups and active backups or restores. Pending or dispatched commands also block removal.
+
+Moving a task or changing its pool does not move historical backups. Keep the original node and its storage access while those archives are retained. To isolate a compromised agent, rotate its token with immediate revocation. When the preview is clear, check the node name and ID before confirming. Removing a node leaves the Agent software on the host. The local Master cannot be removed.
+
 ## CLI reference
 
 ```text

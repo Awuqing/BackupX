@@ -217,6 +217,12 @@ sudo /opt/backupx-agent/backupx agent --config /etc/backupx-agent/config.yaml
 - `backupx_agent_command_timeout_total`
 - `backupx_node_online`
 
+### 远程节点下线
+
+管理员在节点菜单选择「删除」后，会先看到关联检查。可点击列表中的链接，分别核对固定到该节点的任务（包括已停用任务）、历史成功备份、运行中的备份和恢复。排队或已下发的命令也会阻止删除。
+
+迁移任务或更改节点池不会迁移历史备份。保留这些归档期间，请保留原节点和对应的存储访问权限。如果需要隔离某个 Agent，可以轮换令牌并立即撤销旧令牌。所有依赖解除后，重新预览并核对节点名和编号，再确认删除。删除节点不会卸载主机上的 Agent。本机 Master 无法删除。
+
 ## CLI 参考
 
 ```text

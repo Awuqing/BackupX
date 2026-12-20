@@ -196,6 +196,7 @@ The four `/records/page` endpoints return `data.items`, `counts`, `total`, `page
 - `page` starts at 1. `pageSize` defaults to 20 and accepts 1–100.
 - Filter by `taskId`, `status` (`running`, `success`, `failed`) and inclusive RFC 3339 start times `dateFrom` and `dateTo`. Counts ignore only the status filter.
 - Backups accept `locked`, `storageTargetId`, `backupKind` (`full`, `differential`, `repository`, `binlog`) and literal `q` up to 128 characters for filename, checksum or error text.
+- The backup list and its paginated endpoint accept `nodeId` for the node that ran the backup. A positive ID matches exactly. Zero matches runs stored with a zero or missing node ID on the Master. Moving the task does not change this filter.
 - On `/api/backup/records/page`, `storageTargetId` selects the primary destination. `additionalTargetId` selects successful direct writes to another destination. For asynchronous copies, use `/api/replication/records/page?destTargetId=2`.
 - Use `partial=true` on the backup page to find successful jobs with both successful and failed direct writes. Omit `status` or use `success`. List, dashboard and detail responses expose `uploadedTargets` and `failedTargets` when nonzero. Older records may lack this information. Open the detail for the errors in `storageUploadResults`. Asynchronous replicas have their own history.
 - The other three lists accept `backupRecordId`. Restores also accept `nodeId` (0 for Master). Replications accept `destTargetId`.
@@ -330,10 +331,13 @@ Remote discovery and directory listings wait up to 15 seconds. Canceling the req
 | `POST` | `/api/nodes` | Admin | Create a node |
 | `POST` | `/api/nodes/batch` | Admin | Create up to 50 nodes |
 | `PUT` | `/api/nodes/:id` | Admin | Update a node |
+| `GET` | `/api/nodes/:id/delete-preview` | Admin | Check tasks, historical backups and pending work |
 | `DELETE` | `/api/nodes/:id` | Admin | Delete an unreferenced node |
 | `POST` | `/api/nodes/:id/install-tokens` | Admin | Create a one-time installer |
 | `GET` | `/api/nodes/:id/install-script-preview` | Admin | Preview generated install material |
 | `POST` | `/api/nodes/:id/rotate-token` | Admin | Rotate the long-lived node token |
+
+Read `/api/nodes/:id/delete-preview` and inspect `canDelete` before removing a remote node. Check `taskCount`, `backupCount`, `runningCount`, `restoreCount` and `commandCount` separately. Commands can overlap with running jobs. Send the URL-encoded preview name as `expectedName` on `DELETE /api/nodes/:id`. The server checks the name and dependencies again. Refresh the preview on conflict. See [retiring a node](/docs/features/multi-node).
 
 Use `includeEmbedded: false` in the JSON body of `POST /api/nodes/:id/install-tokens` to omit `scriptBase64`. Legacy callers that omit the option still receive this field containing a long-lived credential. A script download and the corresponding Docker Compose URL share one use. An expired, consumed or superseded link returns `410`. Installation and rotation apply to remote nodes only.
 

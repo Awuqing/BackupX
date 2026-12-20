@@ -196,6 +196,7 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 - `page` 从 1 开始。`pageSize` 默认 20，范围 1 至 100。
 - 支持 `taskId`、`status`（`running`、`success`、`failed`）和 RFC 3339 格式的开始时间范围 `dateFrom`、`dateTo`，含两端。各状态计数仅忽略状态筛选。
 - 备份还支持 `locked`、`storageTargetId`、`backupKind`（`full`、`differential`、`repository`、`binlog`），以及最多 128 字的 `q`，按字面匹配文件名、校验值或错误信息。
+- 备份记录列表和分页接口支持用 `nodeId` 筛选实际执行节点。正数精确匹配节点编号，0 匹配节点编号为 0 或空值的本机记录。任务迁移后仍按原节点筛选。
 - `/api/backup/records/page` 的 `storageTargetId` 筛选主存储，`additionalTargetId` 筛选成功写入的其他直写目标。异步副本请查询 `/api/replication/records/page?destTargetId=2`。
 - 备份分页可用 `partial=true` 查找直写目标有成功也有失败的记录。此时 `status` 留空或传 `success`。列表、仪表盘和详情会返回非零的 `uploadedTargets` 与 `failedTargets`。旧记录可能没有这些数据。各目标的失败原因见详情中的 `storageUploadResults`。异步副本仍单独统计。
 - 其他三类记录可按 `backupRecordId` 查询。恢复支持 `nodeId`，0 表示 Master。复制支持 `destTargetId`。
@@ -330,10 +331,13 @@ Master 本机的文件备份可先查看 `contents`，再按归档内的实际�
 | `POST` | `/api/nodes` | 管理员 | 创建节点 |
 | `POST` | `/api/nodes/batch` | 管理员 | 批量创建最多 50 个节点 |
 | `PUT` | `/api/nodes/:id` | 管理员 | 更新节点 |
+| `GET` | `/api/nodes/:id/delete-preview` | 管理员 | 检查关联任务、历史备份和未完成的操作 |
 | `DELETE` | `/api/nodes/:id` | 管理员 | 删除未被引用的节点 |
 | `POST` | `/api/nodes/:id/install-tokens` | 管理员 | 创建一次性安装器 |
 | `GET` | `/api/nodes/:id/install-script-preview` | 管理员 | 预览安装材料 |
 | `POST` | `/api/nodes/:id/rotate-token` | 管理员 | 轮换长期节点 Token |
+
+删除远程节点前调用 `/api/nodes/:id/delete-preview`，先检查 `canDelete`。分别核对 `taskCount`、`backupCount`、`runningCount`、`restoreCount` 和 `commandCount`，命令可能与运行中的作业重叠。将预览中的节点名做 URL 编码，作为 `DELETE /api/nodes/:id` 的 `expectedName` 查询参数。服务端会再次校验名称和依赖。发生冲突时重新预览。详见[节点下线](/docs/features/multi-node)。
 
 调用 `POST /api/nodes/:id/install-tokens` 时在 JSON 请求体传入 `includeEmbedded: false` 可省略 `scriptBase64`。为兼容旧版，省略此选项时仍返回该字段，内容包含长期凭据。脚本下载和对应的 Docker Compose 地址共享一次使用机会。过期、已使用或已失效的链接返回 `410`。安装和轮换仅适用于远程节点。
 
