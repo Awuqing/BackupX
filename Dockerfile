@@ -10,7 +10,7 @@ ARG USE_CHINA_MIRROR=false
 
 
 # 前端静态文件与目标架构无关，多个平台共用同一份原生构建结果。
-FROM --platform=$BUILDPLATFORM node:24-alpine AS web-builder
+FROM --platform=$BUILDPLATFORM node:25-alpine AS web-builder
 ARG USE_CHINA_MIRROR
 
 # 国内镜像：npm 使用淘宝源
@@ -26,7 +26,7 @@ RUN npm run build
 
 
 # 使用原生 Go 工具链交叉编译，下载依赖的层不依赖目标架构或发布版本。
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS server-builder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS server-builder
 ARG USE_CHINA_MIRROR
 
 # 国内镜像：Go 模块使用七牛代理
@@ -46,7 +46,7 @@ RUN CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" \
 
 
 # 运行时及数据库客户端仍使用目标平台的 Alpine 镜像。
-FROM alpine:3.24
+FROM alpine:3.25
 ARG USE_CHINA_MIRROR
 
 # 国内镜像：Alpine apk 使用阿里云源
