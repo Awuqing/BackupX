@@ -39,6 +39,8 @@ Before an upgrade, host migration, or security-key change:
 
 After upgrading Master, regenerate pending one-time installation links. Legacy links have no binding to the credential in effect when the link was issued. Existing Agents can keep their current tokens. Previously exported embedded commands contain long-lived tokens, so protect them even after a one-time link expires. Review the [rotation options](../features/multi-node#operations) if a command was shared.
 
+Older access logs may include the full path of a one-time link, including requests that failed before consumption. Restrict access to historical logs. Exclude or mask both `/install/` and `/api/install/` paths and authorization callback queries at proxies and log collectors. BackupX now logs HTTP route patterns, status and error types without raw URL parameters, exception values or request dumps.
+
 ### Backup history
 
 An upgrade leaves historical source metadata empty. Before restoring an older backup, confirm the original type, database or source paths, execution node and destination. Retain your original configuration and keys. The first differential file run without a matching recorded source creates a new full baseline. Allow time and space for that backup. A change to any source path also starts a new baseline.
