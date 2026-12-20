@@ -209,10 +209,21 @@ func (FTPFactory) New(ctx context.Context, rawConfig map[string]any) (storage.St
 	if err != nil {
 		return nil, err
 	}
+	remote, err := ftpRemote(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return newFs(ctx, storage.ProviderTypeFTP, remote)
+}
+
+func ftpRemote(cfg storage.FTPConfig) (string, error) {
 	if strings.TrimSpace(cfg.Host) == "" {
-		return nil, fmt.Errorf("FTP host is required")
+		return "", fmt.Errorf("FTP host is required")
 	}
 	port := cfg.Port
+	if port < 0 || port > 65535 {
+		return "", fmt.Errorf("invalid FTP port")
+	}
 	if port == 0 {
 		port = 21
 	}
@@ -224,14 +235,15 @@ func (FTPFactory) New(ctx context.Context, rawConfig map[string]any) (storage.St
 	b.WriteString(fmt.Sprintf(":ftp,host=%s,port=%d,user=%s,pass=%s",
 		quoteParam(cfg.Host), port, quoteParam(username), quoteParam(cfg.Password)))
 	if cfg.UseTLS {
-		b.WriteString(",tls=true,explicit_tls=true")
+		// 显式 FTPS 在常规 FTP 端口协商 TLS，不能同时开启隐式 FTPS。
+		b.WriteString(",explicit_tls=true")
 	}
 	b.WriteString(":")
 	basePath := strings.TrimSpace(cfg.BasePath)
 	if basePath != "" {
 		b.WriteString(basePath)
 	}
-	return newFs(ctx, storage.ProviderTypeFTP, b.String())
+	return b.String(), nil
 }
 
 // ---------------------------------------------------------------------------
