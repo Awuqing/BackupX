@@ -142,3 +142,35 @@ it('shows saved FTP ports and rejects invalid numbers before contacting the serv
   expect(screen.getByText(/FTP 端口必须/)).toBeVisible()
   expect(props.onTest).not.toHaveBeenCalled()
 })
+
+it('only sends an explicit null after opting to remove an optional credential', async () => {
+  const props = open({
+    ...savedWebDAV(),
+    type: 's3',
+    config: {
+      endpoint: 'https://s3.invalid',
+      region: 'eu',
+      bucket: 'vault',
+      accessKeyId: '********',
+      secretAccessKey: '********',
+      minioMetricsToken: '********',
+      minioCapacity: true,
+    },
+    maskedFields: ['accessKeyId', 'secretAccessKey', 'minioMetricsToken'],
+  })
+  const action = await screen.findByRole('checkbox', { name: '保存时清除MinIO 监控 Token' })
+  const token = screen.getByLabelText('MinIO 监控 Token')
+  expect(token).toHaveValue('')
+  fireEvent.click(action)
+  expect(token).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  expect(props.onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      config: expect.objectContaining({ minioMetricsToken: null, secretAccessKey: '********' }),
+    }),
+    5,
+  )
+  fireEvent.click(action)
+  expect(token).toBeEnabled()
+  expect(screen.getByRole('button', { name: '测试已保存配置' })).toBeEnabled()
+})

@@ -1688,7 +1688,9 @@
     "invalidPort": "FTP 端口必须是 1 到 65535 的整数",
     "changed": "连接已改变，请重新输入",
     "stored": "已保存，留空沿用",
-    "credentials": "连接信息已变更。测试或保存前，请重新填写{{fields}}。"
+    "credentials": "连接信息已变更。测试或保存前，请重新填写{{fields}}。",
+    "clear": "保存时清除{{field}}",
+    "clearPending": "将于保存时清除"
   },
   "storageFields": {
     "basePath": "基础目录",

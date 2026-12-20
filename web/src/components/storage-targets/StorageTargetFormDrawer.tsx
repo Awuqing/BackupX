@@ -13,6 +13,7 @@ import {
 } from '@arco-design/web-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { StorageOption } from './StorageOption'
 import { connectionReview, isMask, updateStorageOption, usesStoredValue } from './storage-draft'
 import { resolveErrorMessage } from '../../utils/error'
 import '../common/edit-drawer.css'
@@ -24,6 +25,7 @@ import {
 } from './field-config'
 import type {
   StorageConfig,
+  StorageTargetFieldConfig,
   StorageConnectionTestResult,
   StorageTester,
   StorageTargetDetail,
@@ -240,116 +242,29 @@ export function StorageTargetFormDrawer({
     }
   }
 
-  // 渲染静态字段（内置类型）
-  function renderStaticFields() {
-    return staticFields.map((field) => {
-      const value = draft.config[field.key]
-      const stored = usesStoredValue(initialValue, draft.config, field.key)
-      const requiredAgain = needsEntry.includes(field.key)
-      const normalized = stored ? '' : (value ?? '')
-      const placeholder = requiredAgain
-        ? t('storageForm.changed')
-        : stored
-          ? t('storageForm.stored')
-          : field.placeholder
-      return (
-        <div key={field.key}>
-          <Typography.Text>
-            {field.label}
-            {field.required ? ' *' : ''}
-          </Typography.Text>
-          {field.type === 'switch' ? (
-            <Space align="center" size="medium">
-              <Switch
-                aria-label={field.label}
-                checked={Boolean(normalized)}
-                onChange={(v) => updateConfig(field.key, v)}
-              />
-              {field.description && (
-                <Typography.Text type="secondary">{field.description}</Typography.Text>
-              )}
-            </Space>
-          ) : field.type === 'password' ? (
-            <Input.Password
-              autoComplete="new-password"
-              aria-label={field.label}
-              value={String(normalized)}
-              placeholder={placeholder}
-              aria-invalid={requiredAgain}
-              onChange={(v) => updateConfig(field.key, v)}
-            />
-          ) : (
-            <Input
-              aria-label={field.label}
-              value={String(normalized)}
-              placeholder={placeholder}
-              aria-invalid={requiredAgain}
-              onChange={(v) => updateConfig(field.key, v)}
-            />
-          )}
-          {field.description && field.type !== 'switch' && (
-            <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-              {field.description}
-            </Typography.Paragraph>
-          )}
-          {requiredAgain && <div className="bx-form-error">{t('storageForm.changed')}</div>}
-        </div>
-      )
-    })
+  function renderField(field: StorageTargetFieldConfig) {
+    return (
+      <StorageOption
+        key={field.key}
+        field={field}
+        config={draft.config}
+        initial={initialValue}
+        pending={needsEntry.includes(field.key)}
+        dynamic={isDynamicType}
+        onChange={updateConfig}
+      />
+    )
   }
 
-  // 渲染单个动态字段
   function renderDynamicOption(opt: RcloneBackendOption) {
-    return (
-      <div key={opt.key}>
-        <Typography.Text>
-          {opt.key}
-          {opt.required ? ' *' : ''}
-        </Typography.Text>
-        {opt.isPassword || opt.sensitive ? (
-          <Input.Password
-            aria-label={opt.key}
-            value={
-              usesStoredValue(initialValue, draft.config, opt.key)
-                ? ''
-                : String(draft.config[opt.key] ?? '')
-            }
-            aria-invalid={needsEntry.includes(opt.key)}
-            placeholder={
-              usesStoredValue(initialValue, draft.config, opt.key)
-                ? t(needsEntry.includes(opt.key) ? 'storageForm.changed' : 'storageForm.stored')
-                : opt.label
-            }
-            onChange={(v) => updateConfig(opt.key, v)}
-          />
-        ) : (
-          <Input
-            aria-label={opt.key}
-            value={
-              usesStoredValue(initialValue, draft.config, opt.key)
-                ? ''
-                : String(draft.config[opt.key] ?? '')
-            }
-            aria-invalid={needsEntry.includes(opt.key)}
-            placeholder={
-              usesStoredValue(initialValue, draft.config, opt.key)
-                ? t(needsEntry.includes(opt.key) ? 'storageForm.changed' : 'storageForm.stored')
-                : opt.label
-            }
-            onChange={(v) => updateConfig(opt.key, v)}
-          />
-        )}
-        {opt.label && (
-          <Typography.Paragraph
-            type="secondary"
-            style={{ marginBottom: 0, marginTop: 2, fontSize: 12 }}
-            ellipsis={{ rows: 2, expandable: true }}
-          >
-            {opt.label}
-          </Typography.Paragraph>
-        )}
-      </div>
-    )
+    return renderField({
+      key: opt.key,
+      label: opt.key,
+      required: opt.required,
+      type: opt.isPassword ? 'password' : 'input',
+      sensitive: opt.sensitive,
+      description: opt.label,
+    })
   }
 
   // 渲染动态字段（rclone 后端）— 必填优先，可选折叠
@@ -359,17 +274,13 @@ export function StorageTargetFormDrawer({
 
     return (
       <>
-        <div>
-          <Typography.Text>{t('storageForm.root')}</Typography.Text>
-          <Input
-            value={(draft.config.root as string) || ''}
-            placeholder={t('storageForm.rootExample')}
-            onChange={(v) => updateConfig('root', v)}
-          />
-          <Typography.Paragraph type="secondary" style={{ marginBottom: 0, marginTop: 4 }}>
-            {t('storageForm.rootHint')}
-          </Typography.Paragraph>
-        </div>
+        {renderField({
+          key: 'root',
+          label: t('storageForm.root'),
+          type: 'input',
+          placeholder: t('storageForm.rootExample'),
+          description: t('storageForm.rootHint'),
+        })}
         {requiredOptions.map(renderDynamicOption)}
         {optionalOptions.length > 0 && (
           <Collapse bordered={false} style={{ background: 'transparent' }}>
@@ -528,7 +439,7 @@ export function StorageTargetFormDrawer({
             {getStorageTargetTypeLabel(draft.type, t)}
           </Typography.Title>
           <Space direction="vertical" size="large" style={{ width: '100%' }}>
-            {isDynamicType ? renderDynamicFields() : renderStaticFields()}
+            {isDynamicType ? renderDynamicFields() : staticFields.map(renderField)}
           </Space>
         </div>
 

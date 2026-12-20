@@ -1688,7 +1688,9 @@
     "invalidPort": "Enter a whole number from 1 to 65535 for the FTP port.",
     "changed": "Connection changed. Enter a new value.",
     "stored": "Saved. Leave blank to keep it.",
-    "credentials": "The connection changed. Re-enter {{fields}} before testing or saving."
+    "credentials": "The connection changed. Re-enter {{fields}} before testing or saving.",
+    "clear": "Clear {{field}} on save",
+    "clearPending": "Will be cleared on save"
   },
   "storageFields": {
     "basePath": "Base directory",
