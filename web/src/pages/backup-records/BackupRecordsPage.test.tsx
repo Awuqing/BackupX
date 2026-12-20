@@ -5,12 +5,17 @@ import '../../i18n'
 import { useAuthStore } from '../../stores/auth'
 import { useEventStore } from '../../stores/events'
 import { BackupRecordsPage } from './BackupRecordsPage'
-import { getBackupRecordPage, setBackupRecordLock } from '../../services/backup-records'
+import {
+  getBackupRecordPage,
+  setBackupRecordLock,
+  listArchiveConflicts,
+} from '../../services/backup-records'
 import { listBackupTasks } from '../../services/backup-tasks'
 import type { BackupRecordPage } from '../../types/backup-records'
 
 vi.mock('../../services/backup-records', () => ({
   getBackupRecordPage: vi.fn(),
+  listArchiveConflicts: vi.fn(),
   setBackupRecordLock: vi.fn(),
 }))
 vi.mock('../../services/backup-tasks', () => ({ listBackupTasks: vi.fn() }))
@@ -270,4 +275,22 @@ it('keeps the storage role visible and clears just the selected scope', async ()
     }),
   )
   expect(screen.queryByRole('button', { name: /移除筛选 其他直写/ })).not.toBeInTheDocument()
+})
+
+it('checks paths on demand without polling the archive scan or resetting the current result page', async () => {
+  vi.mocked(listArchiveConflicts).mockResolvedValue({ page: 1, pageSize: 10, total: 0, items: [] })
+  openPage()
+  await screen.findByText('site')
+  expect(listArchiveConflicts).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '核对归档路径' }))
+  expect(await screen.findByText('未发现共用路径。')).toBeVisible()
+  expect(listArchiveConflicts).toHaveBeenCalledOnce()
+  fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+  await waitFor(() => expect(screen.queryByText('归档路径检查')).toBeNull())
+  expect(getBackupRecordPage).toHaveBeenCalledOnce()
+  expect(vi.mocked(getBackupRecordPage).mock.lastCall?.[0]).toMatchObject({
+    page: 2,
+    locked: false,
+    status: 'success',
+  })
 })

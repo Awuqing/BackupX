@@ -68,7 +68,11 @@ export function changeRecordFilter(
   changes: Record<string, string | number | undefined>,
 ) {
   const next = new URLSearchParams(params)
-  if (!['recordId', 'restoreId', 'verifyId', 'replicationId', 'page'].some((key) => key in changes))
+  if (
+    !['recordId', 'restoreId', 'verifyId', 'replicationId', 'conflicts', 'page'].some(
+      (key) => key in changes,
+    )
+  )
     next.delete('page')
   for (const [key, value] of Object.entries(changes)) {
     if (value == null || value === '' || (key === 'page' && value === 1)) next.delete(key)

@@ -7,7 +7,7 @@ import { RecordTimes } from '../../components/backup-records/RecordTimes'
 import { RecordStatus } from '../../components/backup-records/RecordStatus'
 import { RecordEmpty, RecordStatusTabs, RecordPagination } from './RecordControls'
 import { PageHeading } from '../../components/common/PageHeading'
-import { IconRefresh } from '../../components/icons'
+import { IconRefresh, IconSafe } from '../../components/icons'
 import { backupEvents } from '../../hooks/useEventRefresh'
 import { getBackupRecordPage, setBackupRecordLock } from '../../services/backup-records'
 import { useAuthStore } from '../../stores/auth'
@@ -18,6 +18,7 @@ import { canWrite } from '../../utils/permissions'
 import { changeRecordFilter, positiveId, recordPageQuery } from './record-filters'
 import { useRecordPage } from './useRecordPage'
 import { RecordFilters } from './RecordFilters'
+import { ArchiveConflictsDialog } from './ArchiveConflictsDialog'
 
 export function BackupRecordsPage() {
   const { t } = useTranslation()
@@ -27,6 +28,8 @@ export function BackupRecordsPage() {
   const selectedId = positiveId(params.get('recordId'))
   const listParams = new URLSearchParams(params)
   listParams.delete('recordId')
+  listParams.delete('conflicts')
+  const conflictPage = positiveId(params.get('conflicts'))
   const key = listParams.toString()
   const query = useMemo(() => recordPageQuery(new URLSearchParams(key)), [key])
   const { result, loading, error, refresh } = useRecordPage(
@@ -171,6 +174,9 @@ export function BackupRecordsPage() {
   return (
     <div className="bx-page">
       <PageHeading title={t('records.title')} description={t('records.intro')}>
+        <Button icon={<IconSafe />} onClick={() => change({ conflicts: 1 })}>
+          {t('archiveConflicts.open')}
+        </Button>
         <Button icon={<IconRefresh />} loading={loading} onClick={refresh}>
           {t('common.refresh')}
         </Button>
@@ -207,6 +213,13 @@ export function BackupRecordsPage() {
         )}
         <RecordPagination result={result} change={change} />
       </section>
+      {conflictPage && !selectedId && (
+        <ArchiveConflictsDialog
+          taskId={query.taskId}
+          page={conflictPage}
+          onPage={(conflicts) => change({ conflicts })}
+        />
+      )}
       <BackupRecordLogDrawer
         key={selectedId}
         visible={!!selectedId}
