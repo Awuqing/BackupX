@@ -40,12 +40,15 @@ func (s *VerificationService) verifyFiles(ctx context.Context, record *model.Bac
 		logger.Infof("演练进度 [%d/%d]：备份 #%d", i+1, len(chain), source.ID)
 		if source.BackupKind == model.BackupKindRepository {
 			store := backup.NewRepositoryStore(s.cipher.Key())
-			if err := store.Restore(ctx, provider, source.StoragePath, source.Checksum, spec, logger); err != nil {
+			err := store.Restore(ctx, provider, source.StoragePath, source.Checksum, spec, logger)
+			closeExecutionStorage(ctx, provider, logger)
+			if err != nil {
 				return "", err
 			}
 			continue
 		}
 		artifact, err := downloadPreparedArtifact(ctx, provider, s.cipher, source, sandbox, logger)
+		closeExecutionStorage(ctx, provider, logger)
 		if err != nil {
 			return "", fmt.Errorf("备份 #%d 预检失败：%w", source.ID, err)
 		}

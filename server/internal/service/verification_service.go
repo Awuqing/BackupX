@@ -365,6 +365,7 @@ func (s *VerificationService) executeLocally(ctx context.Context, verID uint, ta
 		logger.Errorf("获取存储目标失败：%v", err)
 		return
 	}
+	defer closeExecutionStorage(ctx, provider, logger)
 	if backupRecord.BackupKind == model.BackupKindRepository {
 		logger.Infof("验证 CDC 仓库快照及全部引用块：%s", backupRecord.StoragePath)
 		report, verifyErr := backup.NewRepositoryStore(s.cipher.Key()).Verify(ctx, provider, backupRecord.StoragePath, backupRecord.Checksum)

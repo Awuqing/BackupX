@@ -256,7 +256,13 @@ func TestDeepFileVerificationRestoresOnlyToSandbox(t *testing.T) {
 			if err := os.WriteFile(name, []byte("active"), 0600); err != nil {
 				t.Fatal(err)
 			}
+			clients := trackLocalProviders(h.verify.storageRegistry)
 			got, err := h.verify.Start(ctx, selected.ID, "deep", "operator")
+			if mode == model.BackupModeDifferential {
+				clients.checkReleased(t, 2)
+			} else {
+				clients.checkReleased(t, 1)
+			}
 			if err != nil || got.Status != "success" || !strings.Contains(got.Summary, "已核对") || !strings.Contains(got.LogContent, "deep") {
 				t.Fatalf("deep verification: %+v %v", got, err)
 			}

@@ -1,8 +1,10 @@
 package service
 
 import (
-	"backupx/server/internal/storage"
 	"context"
+
+	"backupx/server/internal/backup"
+	"backupx/server/internal/storage"
 	"go.uber.org/zap"
 )
 
@@ -13,5 +15,11 @@ func closeStorage(ctx context.Context, provider storage.StorageProvider, logger 
 			logger = zap.L()
 		}
 		logger.Warn("close storage provider failed", zap.String("provider", provider.Type()), zap.Error(err))
+	}
+}
+
+func closeExecutionStorage(ctx context.Context, provider storage.StorageProvider, logger *backup.ExecutionLogger) {
+	if err := storage.CloseProvider(ctx, provider); err != nil {
+		logger.Warnf("释放存储连接失败：%v", err)
 	}
 }
