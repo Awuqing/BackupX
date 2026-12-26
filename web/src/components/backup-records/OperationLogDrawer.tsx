@@ -82,6 +82,18 @@ export function OperationLogDrawer({ id, title, load, subscribe, onCancel, onSet
                 </dd>
               </>
             )}
+            {'selectedPathCount' in record && !!record.selectedPathCount && (
+              <>
+                <dt>{t('restoreDialog.scope')}</dt>
+                <dd>{t('restoreDialog.pathCount', { count: record.selectedPathCount })}</dd>
+              </>
+            )}
+            {'newDirectoryOnly' in record && record.newDirectoryOnly && (
+              <>
+                <dt>{t('restoreDialog.location')}</dt>
+                <dd>{t('restoreDialog.newDirectory')}</dd>
+              </>
+            )}
             {'targetPath' in record && record.targetPath && (
               <>
                 <dt>{t('operations.restoreDirectory')}</dt>
