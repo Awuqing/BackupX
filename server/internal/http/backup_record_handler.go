@@ -206,6 +206,9 @@ func (h *BackupRecordHandler) Restore(c *gin.Context) {
 		return
 	}
 	description := fmt.Sprintf("启动恢复 (备份记录 ID: %d, 恢复记录 ID: %d)", id, detail.ID)
+	if detail.NewDirectoryOnly {
+		description += "，仅写入新目录"
+	}
 	if detail.SelectedPathCount > 0 {
 		description += fmt.Sprintf("，按需恢复 %d 个路径", detail.SelectedPathCount)
 	}

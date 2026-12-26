@@ -18,12 +18,13 @@ func TestDecodeRestoreOptions(t *testing.T) {
 	if err != nil || copy.SourceTargetID != 9 || copy.TargetPath != "/srv/restore" || len(copy.SelectedPaths) != 1 {
 		t.Fatalf("selected source: %+v %v", copy, err)
 	}
-	for _, body := range []string{"", "{}", `{"targetPath":"/srv/copy.db"}`, `{"selectedPaths":["a/b"],"targetPath":"/srv/copy"}`, `{"restoreTime":"2026-01-01T00:01:02Z"}`} {
+	for _, body := range []string{"", "{}", `{"newDirectoryOnly":true,"targetPath":"/srv/new"}`, `{"targetPath":"/srv/copy.db"}`, `{"selectedPaths":["a/b"],"targetPath":"/srv/copy"}`, `{"restoreTime":"2026-01-01T00:01:02Z"}`} {
 		if _, err := decodeRestoreInput(strings.NewReader(body)); err != nil {
 			t.Errorf("%q: %v", body, err)
 		}
 	}
 	for _, body := range []string{
+		`{"newDirectoryOnly":null}`, `{"newDirectoryOnly":false}`, `{"newDirectoryOnly":true}`, `{"newDirectoryOnly":"false","targetPath":"/srv/new"}`,
 		`{"confirmHanaClearLog":false}`, `{"confirmHanaClearLog":"true"}`, `{"confirmHanaClearLog":null}`,
 		`{"expectedTaskUpdatedAt":null}`, `{"expectedTaskUpdatedAt":""}`, `{"expectedTaskUpdatedAt":"2026-01-01"}`,
 		`{"expectedTaskUpdatedAt":"0001-01-01T00:00:00Z"}`, `{"expectedTaskUpdatedAt":1234}`,

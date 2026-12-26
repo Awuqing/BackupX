@@ -108,6 +108,7 @@ func (s *RestoreService) SetEventDispatcher(dispatcher EventDispatcher) {
 
 // RestoreRecordSummary 列表项。
 type RestoreRecordSummary struct {
+	NewDirectoryOnly      bool       `json:"newDirectoryOnly,omitempty"`
 	SelectedPathCount     int        `json:"selectedPathCount,omitempty"`
 	HANAClearLogConfirmed bool       `json:"hanaClearLogConfirmed,omitempty"`
 	SourceTargetID        uint       `json:"sourceTargetId,omitempty"`
@@ -154,6 +155,7 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 }
 
 type RestoreOptions struct {
+	NewDirectoryOnly      bool
 	ConfirmHANAClearLog   bool
 	ExpectedTaskUpdatedAt *time.Time
 	SourceTargetID        uint
@@ -265,6 +267,9 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 	startedAt := s.now()
 
 	targetPath = strings.TrimSpace(targetPath)
+	if options.NewDirectoryOnly && (targetPath == "" || task.Type != model.BackupTaskTypeFile) {
+		return nil, apperror.BadRequest("RESTORE_NEW_DIRECTORY_REQUIRED", "请为文件备份指定一个新的恢复目录", nil)
+	}
 	if targetPath != "" {
 		if task.Type != model.BackupTaskTypeFile && task.Type != model.BackupTaskTypeSQLite {
 			return nil, apperror.BadRequest("RESTORE_TARGET_UNSUPPORTED", "仅文件或 SQLite 备份支持恢复到指定位置", nil)
@@ -274,6 +279,14 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 		}
 		if remoteNode != nil {
 			return nil, apperror.BadRequest("RESTORE_TARGET_REMOTE_UNSUPPORTED", "远程节点暂不支持指定恢复位置", nil)
+		}
+		if options.NewDirectoryOnly {
+			if err := backup.ValidateNewRestoreDirectory(targetPath); err != nil {
+				if errors.Is(err, os.ErrExist) {
+					return nil, apperror.Conflict("RESTORE_DIRECTORY_EXISTS", "目标已存在，请换一个未使用的目录", err)
+				}
+				return nil, apperror.BadRequest("RESTORE_TARGET_INVALID", "无法检查新的恢复目录，请核对路径和权限", err)
+			}
 		}
 		if task.Type == model.BackupTaskTypeSQLite {
 			if err := backup.ValidateNewSQLitePath(task.DBPath, targetPath); err != nil {
@@ -323,6 +336,7 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 		}
 	}
 	restore := &model.RestoreRecord{
+		NewDirectoryOnly:      options.NewDirectoryOnly,
 		HANAClearLogConfirmed: options.ConfirmHANAClearLog,
 		TaskUpdatedAt:         &task.UpdatedAt,
 		SourceTargetID:        source.TargetID,
@@ -489,6 +503,7 @@ func (s *RestoreService) executeLocally(ctx context.Context, restore model.Resto
 	}
 	if targetPath != "" {
 		spec.RestoreTargetPath = targetPath
+		spec.NewDirectoryOnly = restore.NewDirectoryOnly
 		logger.Infof("恢复到指定位置：%s", targetPath)
 	}
 	runner, runnerErr := s.runnerRegistry.Runner(spec.Type)
@@ -546,6 +561,13 @@ func (s *RestoreService) restoreChain(ctx context.Context, chain []model.BackupR
 			return fmt.Errorf("备份 #%d 恢复预检失败：%w", chain[i].ID, err)
 		}
 		paths[i] = artifact
+	}
+	if spec.NewDirectoryOnly {
+		fileRunner, ok := runner.(*backup.FileRunner)
+		if !ok {
+			return errors.New("该执行器不能保证仅写入新目录，已停止恢复")
+		}
+		return fileRunner.RestoreFiles(ctx, spec, paths, logger)
 	}
 	for i, artifact := range paths {
 		if err := ctx.Err(); err != nil {
@@ -1098,6 +1120,7 @@ func (s *RestoreService) getDetail(ctx context.Context, restoreID uint) (*Restor
 
 func toRestoreRecordSummary(item *model.RestoreRecord, nodeName string) RestoreRecordSummary {
 	summary := RestoreRecordSummary{
+		NewDirectoryOnly:      item.NewDirectoryOnly,
 		SelectedPathCount:     item.SelectedPathCount,
 		HANAClearLogConfirmed: item.HANAClearLogConfirmed,
 		SourceTargetID:        item.SourceTargetID,

@@ -35,6 +35,13 @@ func decodeRestoreInput(body io.Reader) (service.RestoreOptions, error) {
 		}
 		seen[key] = true
 		switch key {
+		case "newDirectoryOnly":
+			if err := decoder.Decode(&input.NewDirectoryOnly); err != nil {
+				return input, err
+			}
+			if !input.NewDirectoryOnly {
+				return input, fmt.Errorf("newDirectoryOnly requires true")
+			}
 		case "confirmHanaClearLog":
 			if err := decoder.Decode(&input.ConfirmHANAClearLog); err != nil {
 				return input, err
@@ -88,6 +95,9 @@ func decodeRestoreInput(body io.Reader) (service.RestoreOptions, error) {
 	}
 	if _, err := decoder.Token(); err != nil {
 		return input, err
+	}
+	if input.NewDirectoryOnly && input.TargetPath == "" {
+		return input, fmt.Errorf("newDirectoryOnly requires an explicit targetPath")
 	}
 	if _, err := decoder.Token(); err != io.EOF {
 		return input, fmt.Errorf("trailing restore options")
