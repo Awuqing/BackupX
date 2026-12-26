@@ -14,14 +14,18 @@ export function CatalogPagination({ page, onChange }: Props) {
   if (total <= recordPageSizes[0]) return null
   const first = (current - 1) * pageSize + 1
   const format = (n: number) => n.toLocaleString(i18n.language)
+  const range = {
+    first: format(first),
+    last: format(Math.min(current * pageSize, total)),
+    total: format(total),
+  }
   return (
     <nav className="bx-catalog-pages" aria-label={t('recovery.pages')}>
       <span className="bx-muted" aria-live="polite">
-        {t('recovery.range', {
-          first: format(first),
-          last: format(Math.min(current * pageSize, total)),
-          total: format(total),
-        })}
+        <span className="bx-catalog-range">{t('recovery.range', range)}</span>
+        <span className="bx-catalog-compact" aria-hidden="true">
+          {range.first}–{range.last} / {range.total}
+        </span>
       </span>
       <div className="bx-catalog-page-size">
         <Select

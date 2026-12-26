@@ -7,7 +7,7 @@
 }
 .bx-recovery-selection {
   position: sticky;
-  top: 0;
+  top: calc(0px - var(--bx-content-inset, 0px));
   z-index: 2;
   justify-content: space-between;
   padding: 10px 16px;

@@ -123,6 +123,22 @@
 .bx-catalog-pages > span {
   margin-right: auto;
 }
+.bx-catalog-compact {
+  display: none;
+}
+@container recovery (max-width:390px) {
+  .bx-catalog-range {
+    position: absolute;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .bx-catalog-compact {
+    display: inline;
+  }
+}
 .bx-catalog-page-size {
   width: 132px;
 }
