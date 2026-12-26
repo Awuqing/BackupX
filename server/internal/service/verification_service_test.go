@@ -226,6 +226,9 @@ func TestDeepFileVerificationRestoresOnlyToSandbox(t *testing.T) {
 				}
 				return result
 			}
+			if err := os.Symlink("./index.html", filepath.Join(task.SourcePath, "current")); err != nil {
+				t.Fatal(err)
+			}
 			changedType := filepath.Join(task.SourcePath, "kind")
 			if err := os.Mkdir(changedType, 0o750); err != nil {
 				t.Fatal(err)
@@ -395,5 +398,20 @@ func TestVerificationUsesOriginalArchiveAfterTaskEdit(t *testing.T) {
 	current, err := h.verify.tasks.FindByID(ctx, 1)
 	if err != nil || current.Type != "mongodb" {
 		t.Fatalf("modified live task: %v", err)
+	}
+}
+
+func TestCompareRestoredLinksChecksTargetWithoutReadingIt(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Symlink("target", filepath.Join(dir, "current")); err != nil {
+		t.Fatal(err)
+	}
+	item := backup.ManifestEntry{Path: "current", LinkTarget: "./target"}
+	if err := compareRestoredFiles(t.Context(), dir, backup.Manifest{Entries: []backup.ManifestEntry{item}}); err != nil {
+		t.Fatal(err)
+	}
+	item.LinkTarget = "another"
+	if err := compareRestoredFiles(t.Context(), dir, backup.Manifest{Entries: []backup.ManifestEntry{item}}); err == nil {
+		t.Fatal("accepted wrong link target")
 	}
 }

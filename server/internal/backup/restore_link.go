@@ -59,3 +59,9 @@ func restoreArchiveLink(root *os.Root, name, target string) error {
 	}
 	return nil
 }
+
+// MatchesLinkTarget 比较恢复后链接本身的指向，不跟随链接，也允许目标尚未恢复。
+func (entry ManifestEntry) MatchesLinkTarget(actual string) bool {
+	expected, err := archiveLinkTarget(entry.Path, entry.LinkTarget)
+	return err == nil && actual == expected
+}

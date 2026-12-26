@@ -73,7 +73,7 @@ func (s *VerificationService) verifyFiles(ctx context.Context, record *model.Bac
 	return fmt.Sprintf("隔离恢复通过（%d 个备份，已核对 %d 个条目）", len(chain), len(manifest.Entries)), nil
 }
 
-// 按实际目录遍历核对路径、类型和文件大小，避免将清单路径直接用作磁盘访问路径。
+// 按实际目录遍历核对路径、类型、链接目标和文件大小，避免将清单路径直接用作磁盘访问路径。
 func compareRestoredFiles(ctx context.Context, dir string, manifest backup.Manifest) error {
 	expected := make(map[string]backup.ManifestEntry, len(manifest.Entries))
 	for _, entry := range manifest.Entries {
@@ -82,7 +82,8 @@ func compareRestoredFiles(ctx context.Context, dir string, manifest backup.Manif
 		}
 		expected[entry.Path] = entry
 	}
-	err := fs.WalkDir(os.DirFS(dir), ".", func(name string, entry fs.DirEntry, err error) error {
+	restored := os.DirFS(dir)
+	err := fs.WalkDir(restored, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -100,7 +101,18 @@ func compareRestoredFiles(ctx context.Context, dir string, manifest backup.Manif
 		if !ok || item.IsDir != entry.IsDir() {
 			return fmt.Errorf("恢复内容与清单不一致：%s", name)
 		}
-		if entry.Type().IsRegular() {
+		if item.LinkTarget != "" {
+			if entry.Type()&os.ModeSymlink == 0 {
+				return fmt.Errorf("恢复条目不是清单中的符号链接：%s", name)
+			}
+			target, err := fs.ReadLink(restored, name)
+			if err != nil {
+				return err
+			}
+			if !item.MatchesLinkTarget(target) {
+				return fmt.Errorf("恢复链接目标与清单不一致：%s", name)
+			}
+		} else if entry.Type().IsRegular() {
 			info, err := entry.Info()
 			if err != nil {
 				return err
