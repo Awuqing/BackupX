@@ -7,7 +7,7 @@ Suppose a deployment removed `website/config/routes.json`. Find the last backup 
 
 ## Find the right version
 
-1. Open **File recovery** and choose the file task. From a backup record you can also choose **Browse full catalog and history**.
+1. Open **File recovery** and choose the file task. The **File recovery** link in a backup record opens that version directly. In **Browse files**, clear any selection to see **Browse full catalog and history**.
 2. Choose **Search versions** and enter `routes.json` or part of its path. Each batch checks eight successful backups and previews up to three matches per backup. Choose **Load older backups** to continue.
 3. Check the timestamp (UTC), execution node, source directory and full path. If the task changed sources, two unrelated files can have the same name. Open a match to locate the exact entry in that backup.
 4. If the file is already visible, choose **History** on its row to look up that exact path. Matching preserves case and leading or trailing spaces.
