@@ -48,3 +48,32 @@ func restoreRegularFile(ctx context.Context, root *os.Root, name string, mode os
 	}
 	return root.Rename(tmp, name)
 }
+
+// restoreSelection 在一次恢复中只构建一次索引。逐级查找父目录，成本随路径深度变化，
+// 无需为每个归档条目遍历全部选项。仅 nil 表示恢复整个归档。
+type restoreSelection map[string]struct{}
+
+func newRestoreSelection(paths []string) restoreSelection {
+	if len(paths) == 0 {
+		return nil
+	}
+	selected := make(restoreSelection, len(paths))
+	for _, name := range paths {
+		if ValidArchivePath(name) {
+			selected[name] = struct{}{}
+		}
+	}
+	return selected
+}
+
+func (s restoreSelection) includes(name string) bool {
+	if s == nil {
+		return true
+	}
+	for ; name != ""; name = archiveParent(name) {
+		if _, ok := s[name]; ok {
+			return true
+		}
+	}
+	return false
+}
