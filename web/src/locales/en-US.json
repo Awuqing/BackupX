@@ -2044,6 +2044,8 @@
     "openRecord": "Backup details",
     "emptyDirectory": "This folder is empty.",
     "node": "Node #{{id}}",
-    "noOrigin": "No recorded source. Version comparison is unavailable."
+    "noOrigin": "No recorded source. Version comparison is unavailable.",
+    "origin": "Source",
+    "metaCompare": "Metadata · #{{from}} → #{{to}}"
   }
 }

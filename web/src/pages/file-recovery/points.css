@@ -73,7 +73,7 @@
     grid-template-columns: auto minmax(180px, 1fr) auto;
     gap: 8px;
     align-items: center;
-    padding: 12px 16px;
+    padding: 10px 16px;
     border-bottom: 1px solid var(--bx-line);
     max-height: none;
   }
@@ -92,7 +92,16 @@
 }
 @container recovery (max-width: 580px) {
   .bx-file-points {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 12px;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: 8px 12px;
+  }
+  .bx-point-title {
+    display: grid;
+    gap: 0;
+    font-size: 13px;
+    max-width: 82px;
+  }
+  .bx-file-points > :nth-child(n + 4) {
+    grid-column: 1/-1;
   }
 }

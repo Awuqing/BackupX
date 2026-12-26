@@ -172,6 +172,7 @@ function RecoveryBrowser({
     pageSize: 20,
   })
   const [selected, setSelected] = useState<Selection>(() => new Map())
+  const [showSource, setShowSource] = useState(false)
   const [history, setHistory] = useState<FileHistoryQuery>()
   const [pending, setPending] = useState<Destination>()
   const {
@@ -209,7 +210,10 @@ function RecoveryBrowser({
 
   return (
     <div className="bx-page bx-file-recovery">
-      <PageHeading title={t('menu.fileRecovery')} description={t('recovery.intro')}>
+      <PageHeading
+        title={t('menu.fileRecovery')}
+        description={<span className="bx-recovery-wide">{t('recovery.intro')}</span>}
+      >
         <Button
           type="primary"
           icon={<IconSearch />}
@@ -228,7 +232,7 @@ function RecoveryBrowser({
             refresh()
           }}
         >
-          {t('common.refresh')}
+          <span className="bx-recovery-wide">{t('common.refresh')}</span>
         </Button>
       </PageHeading>
       <section className="bx-panel">
@@ -246,9 +250,20 @@ function RecoveryBrowser({
           </div>
           {!!recordId && (
             <div className="bx-recovery-origin">
-              <span>#{recordId}</span>
+              {!!page?.sourcePaths?.length && (
+                <button
+                  className="bx-link bx-recovery-source-toggle"
+                  type="button"
+                  aria-expanded={showSource}
+                  aria-controls="bx-file-source"
+                  onClick={() => setShowSource((value) => !value)}
+                >
+                  {t('recovery.origin')}
+                </button>
+              )}
+              <span className="bx-recovery-point-note">#{recordId}</span>
               {point && (
-                <span>
+                <span className="bx-recovery-point-note">
                   {t('records.' + point.backupKind)} · {formatUtcTime(point.startedAt)} UTC
                 </span>
               )}
@@ -285,7 +300,7 @@ function RecoveryBrowser({
             ) : (
               <>
                 {!!page?.sourcePaths?.length && (
-                  <div className="bx-file-source">
+                  <div className="bx-file-source" id="bx-file-source" data-expanded={showSource}>
                     <span>
                       {page.point.nodeId
                         ? t('recovery.node', { id: page.point.nodeId })

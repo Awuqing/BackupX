@@ -2044,6 +2044,8 @@
     "openRecord": "备份详情",
     "emptyDirectory": "此目录为空。",
     "node": "节点 #{{id}}",
-    "noOrigin": "未记录历史来源，无法进行版本对比。"
+    "noOrigin": "未记录历史来源，无法进行版本对比。",
+    "origin": "来源",
+    "metaCompare": "#{{from}} → #{{to}} · 元数据对比"
   }
 }

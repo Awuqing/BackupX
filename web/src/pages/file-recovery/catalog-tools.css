@@ -67,3 +67,26 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.bx-metadata-compare {
+  color: #546682;
+  font-size: 13px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.bx-metadata-compare summary {
+  cursor: pointer;
+  width: fit-content;
+  max-width: 100%;
+}
+.bx-metadata-compare[open] summary {
+  margin-bottom: 6px;
+}
+@container (max-width:520px) {
+  .bx-catalog-scope {
+    gap: 4px 8px;
+  }
+  .bx-folder-path {
+    gap: 4px;
+  }
+}

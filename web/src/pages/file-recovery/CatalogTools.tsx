@@ -135,7 +135,7 @@ export function CatalogTools({ query, points, page, onChange, onDirectory }: Pro
             }
             options={options.map((point) => ({
               value: point.id,
-              label: '#' + point.id + ' · ' + formatUtcTime(point.startedAt) + ' UTC',
+              label: '#' + point.id + ' · ' + formatUtcTime(point.startedAt).slice(0, 16),
             }))}
             onChange={(compareId) =>
               onChange({ compareId: compareId || undefined, change: compareId ? 'changed' : '' })
@@ -146,9 +146,14 @@ export function CatalogTools({ query, points, page, onChange, onDirectory }: Pro
       {query.compareId && (
         <>
           <div className="bx-catalog-scope">
-            <span className="bx-muted">
-              {t('recovery.comparisonHint', { from: query.compareId, to: query.recordId })}
-            </span>
+            <details className="bx-metadata-compare">
+              <summary>
+                {t('recovery.metaCompare', { from: query.compareId, to: query.recordId })}
+              </summary>
+              <span className="bx-muted">
+                {t('recovery.comparisonHint', { from: query.compareId, to: query.recordId })}
+              </span>
+            </details>
             <button
               className="bx-link"
               onClick={() => onChange({ compareId: undefined, change: '' })}
@@ -157,7 +162,6 @@ export function CatalogTools({ query, points, page, onChange, onDirectory }: Pro
             </button>
           </div>
           <FilterTabs
-            wrap
             value={query.change}
             label={t('recovery.changeKind')}
             options={changes.map((value) => ({
