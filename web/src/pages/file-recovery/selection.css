@@ -43,3 +43,25 @@
   color: #53759e;
   font-size: 18px;
 }
+
+.bx-selection-short {
+  display: none;
+}
+@container recovery (max-width:580px) {
+  .bx-selection-short {
+    display: inline;
+  }
+  .bx-recovery-selection {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .bx-selection-summary {
+    display: grid;
+    justify-items: start;
+    gap: 2px;
+    font-size: 13px;
+  }
+  .bx-selection-summary > span {
+    font-size: 12px;
+  }
+}

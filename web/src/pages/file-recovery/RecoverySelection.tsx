@@ -41,11 +41,25 @@ export function RecoverySelection({
         <span className="bx-muted">{details}</span>
       </div>
       <div className="bx-actions">
-        <Button size="small" type="text" disabled={preparing} onClick={onClear}>
-          {t('contents.clear')}
+        <Button
+          size="small"
+          type="text"
+          disabled={preparing}
+          onClick={onClear}
+          aria-label={t('contents.clear')}
+        >
+          <span className="bx-recovery-wide">{t('contents.clear')}</span>
+          <span className="bx-selection-short">{t('recovery.clear')}</span>
         </Button>
-        <Button type="primary" loading={preparing} disabled={disabled} onClick={onStart}>
-          {t('recovery.start')}
+        <Button
+          type="primary"
+          loading={preparing}
+          disabled={disabled}
+          onClick={onStart}
+          aria-label={t('recovery.start')}
+        >
+          <span className="bx-recovery-wide">{t('recovery.start')}</span>
+          <span className="bx-selection-short">{t('records.restore')}</span>
         </Button>
       </div>
       {review && (

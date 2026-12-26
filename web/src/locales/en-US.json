@@ -2052,6 +2052,7 @@
     "showFolder": "Show folder contents",
     "pages": "File pagination",
     "entries": "File list",
-    "range": "{{first}}–{{last}} of {{total}} items"
+    "range": "{{first}}–{{last}} of {{total}} items",
+    "clear": "Clear"
   }
 }

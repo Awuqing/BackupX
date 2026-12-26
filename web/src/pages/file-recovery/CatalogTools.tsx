@@ -126,29 +126,31 @@ export function CatalogTools({ query, points, page, onChange, onDirectory }: Pro
           ]}
           onChange={(order) => onChange({ order })}
         />
-        <div className="bx-compare-select">
-          <Select
-            prefix={<IconSwap />}
-            aria-label={t('recovery.compare')}
-            placeholder={t('recovery.compare')}
-            value={query.compareId}
-            showSearch
-            allowClear
-            disabled={
-              !query.compareId &&
-              (!options.length ||
-                current?.hasManifest === false ||
-                (page && !page.sourcePaths?.length))
-            }
-            options={options.map((point) => ({
-              value: point.id,
-              label: '#' + point.id + ' · ' + formatUtcTime(point.startedAt),
-            }))}
-            onChange={(compareId) =>
-              onChange({ compareId: compareId || undefined, change: compareId ? 'changed' : '' })
-            }
-          />
-        </div>
+        {query.compareId || options.length ? (
+          <div className="bx-compare-select">
+            <Select
+              prefix={<IconSwap />}
+              aria-label={t('recovery.compare')}
+              placeholder={t('recovery.compare')}
+              value={query.compareId}
+              showSearch
+              allowClear
+              disabled={
+                !query.compareId &&
+                (!options.length ||
+                  current?.hasManifest === false ||
+                  (page && !page.sourcePaths?.length))
+              }
+              options={options.map((point) => ({
+                value: point.id,
+                label: '#' + point.id + ' · ' + formatUtcTime(point.startedAt),
+              }))}
+              onChange={(compareId) =>
+                onChange({ compareId: compareId || undefined, change: compareId ? 'changed' : '' })
+              }
+            />
+          </div>
+        ) : null}
       </div>
       {query.compareId && (
         <>

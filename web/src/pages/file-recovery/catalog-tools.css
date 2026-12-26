@@ -51,7 +51,13 @@
 .bx-compare-select {
   min-width: 0;
 }
+.bx-catalog-filters:not(:has(.bx-compare-select)) {
+  grid-template-columns: minmax(0, 1fr) 118px 132px;
+}
 @container (max-width:730px) {
+  .bx-catalog-filters:not(:has(.bx-compare-select)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .bx-catalog-filters {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
