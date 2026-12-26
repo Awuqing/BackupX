@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -13,11 +14,16 @@ import (
 // archiveLinkTarget 用归档中的位置解析相对目标，再转换为本机相对路径。
 // 不读取目标文件，也不将源机器的绝对路径带入恢复目录。
 func archiveLinkTarget(name, target string) (string, error) {
-	relative := strings.ReplaceAll(target, "\\", "/")
-	if !ValidArchivePath(name) || target == "" || strings.ContainsRune(target, 0) || path.IsAbs(relative) || filepath.IsAbs(target) || filepath.VolumeName(target) != "" {
+	portable := strings.ReplaceAll(target, "\\", "/")
+	if !ValidArchivePath(name) || target == "" || strings.ContainsRune(target, 0) || path.IsAbs(portable) || filepath.IsAbs(target) || filepath.VolumeName(target) != "" {
 		return "", fmt.Errorf("invalid archive symlink %q", name)
 	}
-	resolved := path.Join(path.Dir(name), relative)
+	// 同时按两种分隔符检查归档边界。还原时只转换宿主的路径分隔符，
+	// Unix 上的反斜杠可能是文件名的一部分，不能把它改成另一条路径。
+	if target != portable && !fs.ValidPath(path.Join(path.Dir(name), portable)) {
+		return "", fmt.Errorf("symlink %q must stay inside the archive", name)
+	}
+	resolved := path.Join(path.Dir(name), filepath.ToSlash(target))
 	local, err := filepath.Localize(resolved)
 	if err != nil || !filepath.IsLocal(local) {
 		return "", fmt.Errorf("symlink %q must stay inside the archive", name)

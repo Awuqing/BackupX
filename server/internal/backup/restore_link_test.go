@@ -124,3 +124,31 @@ func TestFileRunnerChainDiscardsSupersededLinks(t *testing.T) {
 		}
 	}
 }
+
+func TestFileRunnerPreservesLiteralBackslashInLinkTarget(t *testing.T) {
+	if filepath.Separator != '/' {
+		t.Skip("requires a filesystem where a backslash is part of a filename")
+	}
+	src := filepath.Join(t.TempDir(), "site")
+	const target = "data\\draft"
+	diffWrite(t, filepath.Join(src, target), "literal name")
+	diffWrite(t, filepath.Join(src, "data", "draft"), "nested name")
+	if err := os.Symlink(target, filepath.Join(src, "current")); err != nil {
+		t.Fatal(err)
+	}
+	runner := NewFileRunner()
+	result, err := runner.Run(t.Context(), TaskSpec{Type: "file", Name: "site", SourcePath: src, TempDir: t.TempDir()}, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "fresh")
+	task := TaskSpec{NewDirectoryOnly: true, RestoreTargetPath: dst}
+	if err := runner.Restore(t.Context(), task, result.ArtifactPath, NopLogWriter{}); err != nil {
+		t.Fatal(err)
+	}
+	diffAssertContent(t, filepath.Join(dst, "site", "current"), "literal name")
+	entry := result.Manifest.index()["site/current"]
+	if !entry.MatchesLinkTarget(target) || entry.MatchesLinkTarget("data/draft") {
+		t.Fatalf("link target changed during verification: %q", entry.LinkTarget)
+	}
+}
