@@ -226,10 +226,20 @@ func TestDeepFileVerificationRestoresOnlyToSandbox(t *testing.T) {
 				}
 				return result
 			}
+			changedType := filepath.Join(task.SourcePath, "kind")
+			if err := os.Mkdir(changedType, 0o750); err != nil {
+				t.Fatal(err)
+			}
 			full := create()
 			selected := full
 			name := filepath.Join(task.SourcePath, "index.html")
 			if mode == model.BackupModeDifferential {
+				if err := os.Remove(changedType); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(changedType, []byte("now a file"), 0o600); err != nil {
+					t.Fatal(err)
+				}
 				if err := os.WriteFile(name, []byte("revision 2"), 0600); err != nil {
 					t.Fatal(err)
 				}

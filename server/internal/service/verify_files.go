@@ -22,9 +22,9 @@ func (s *VerificationService) verifyFiles(ctx context.Context, record *model.Bac
 	if err != nil {
 		return "", err
 	}
-	spec := backup.TaskSpec{Type: model.BackupTaskTypeFile, RestoreTargetPath: destination}
+	spec := backup.TaskSpec{Type: model.BackupTaskTypeFile, RestoreTargetPath: destination, NewDirectoryOnly: true}
 	logger.Infof("在独立临时目录演练文件恢复（恢复链含 %d 个备份）", len(chain))
-	runner := backup.NewFileRunner()
+	artifacts := make([]string, 0, len(chain))
 	for i := range chain {
 		if err := ctx.Err(); err != nil {
 			return "", err
@@ -52,8 +52,12 @@ func (s *VerificationService) verifyFiles(ctx context.Context, record *model.Bac
 		if err != nil {
 			return "", fmt.Errorf("备份 #%d 预检失败：%w", source.ID, err)
 		}
-		if err := runner.Restore(ctx, spec, artifact, logger); err != nil {
-			return "", fmt.Errorf("备份 #%d 恢复失败：%w", source.ID, err)
+		artifacts = append(artifacts, artifact)
+	}
+	if len(artifacts) > 0 {
+		// 与文件恢复页共用新目录模式，验证全部归档后再一次性应用恢复链。
+		if err := backup.NewFileRunner().RestoreFiles(ctx, spec, artifacts, logger); err != nil {
+			return "", fmt.Errorf("隔离恢复文件失败：%w", err)
 		}
 	}
 	if strings.TrimSpace(chain[0].Manifest) == "" || (len(chain) > 1 && strings.TrimSpace(record.Manifest) == "") {
