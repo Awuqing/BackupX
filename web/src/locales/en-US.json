@@ -1985,6 +1985,24 @@
     "folderSize": "{{count}} files · {{size}}",
     "points": "Restore points",
     "openPoint": "Open restore point #{{id}}",
-    "versionLabel": "Restore point #{{id}} · {{time}} UTC"
+    "versionLabel": "Restore point #{{id}} · {{time}} UTC",
+    "modifiedAt": "Modified",
+    "size": "Size",
+    "added": "Added",
+    "removed": "Only in comparison",
+    "modified": "Modified",
+    "unchanged": "Unchanged",
+    "changed": "All changes",
+    "history": "History",
+    "fromCompare": "View other",
+    "selectPath": "Select {{path}}",
+    "parentSelected": "Included in {{path}}",
+    "pathHistory": "History of {{path}}",
+    "previous": "Comparison",
+    "permissions": "Permissions",
+    "file": "File",
+    "entryName": "Name / Path",
+    "items": "{{count}} items",
+    "fileCount": "{{count}} files"
   }
 }

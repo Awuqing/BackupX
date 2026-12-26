@@ -1985,6 +1985,24 @@
     "folderSize": "{{count}} 个文件 · {{size}}",
     "points": "恢复点",
     "openPoint": "打开恢复点 #{{id}}",
-    "versionLabel": "恢复点 #{{id}} · {{time}} UTC"
+    "versionLabel": "恢复点 #{{id}} · {{time}} UTC",
+    "modifiedAt": "修改时间",
+    "size": "大小",
+    "added": "新增",
+    "removed": "仅对照版",
+    "modified": "已修改",
+    "unchanged": "未变",
+    "changed": "全部变化",
+    "history": "历史",
+    "fromCompare": "查看对照版",
+    "selectPath": "选择 {{path}}",
+    "parentSelected": "已包含在 {{path}} 中",
+    "pathHistory": "查看 {{path}} 的历史",
+    "previous": "对照版",
+    "permissions": "权限",
+    "file": "文件",
+    "entryName": "名称 / 路径",
+    "items": "{{count}} 项",
+    "fileCount": "{{count}} 个文件"
   }
 }
