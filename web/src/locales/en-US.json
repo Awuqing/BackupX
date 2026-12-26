@@ -2046,6 +2046,8 @@
     "noOrigin": "No recorded source. Version comparison is unavailable.",
     "origin": "Source",
     "metaCompare": "Metadata · #{{from}} → #{{to}}",
-    "openWorkspace": "Browse full catalog and history"
+    "openWorkspace": "Browse full catalog and history",
+    "link": "Symlink",
+    "linkHint": "Restoring a link does not include its target."
   }
 }

@@ -23,6 +23,7 @@ export {
   IconHistory,
   IconInfoCircle,
   IconLanguage,
+  IconLink,
   IconList,
   IconLock,
   IconMenuFold,

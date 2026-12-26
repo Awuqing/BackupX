@@ -1,7 +1,8 @@
 import { Alert, Button, Drawer, Input, Spin } from '@arco-design/web-react'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { IconFile, IconFolder, IconSearch } from '../../components/icons'
+import { IconSearch } from '../../components/icons'
+import { EntryIcon } from './EntryIcon'
 import { listFileHistory } from '../../services/file-recovery'
 import type { FileHistoryQuery, FileVersion } from '../../types/file-recovery'
 import { formatBytes, formatUtcTime } from '../../utils/format'
@@ -145,9 +146,14 @@ function Version({
           aria-label={t('recovery.openMatch', { id: point.id, path: match.path })}
           onClick={() => onOpen(point.id, match.path)}
         >
-          {match.isDir ? <IconFolder /> : <IconFile />}
+          <EntryIcon entry={match} />
           <span>
             <span className="bx-history-path">{match.path}</span>
+            {match.linkTarget && (
+              <span className="bx-history-path">
+                {t('recovery.link')} → <bdi>{match.linkTarget}</bdi>
+              </span>
+            )}
             <span className="bx-muted">
               {match.isDir
                 ? t('recovery.folderSize', { count: match.files, size: formatBytes(match.size) })

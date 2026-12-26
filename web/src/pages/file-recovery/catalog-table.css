@@ -84,6 +84,7 @@
 .bx-catalog-title .bx-entry-folder {
   color: #af7114;
 }
+.bx-catalog-title .bx-entry-link,
 .bx-catalog-title .bx-entry-archive {
   color: #8059c2;
 }

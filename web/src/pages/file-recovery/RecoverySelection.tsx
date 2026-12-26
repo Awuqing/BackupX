@@ -1,7 +1,8 @@
 import { Button, Drawer } from '@arco-design/web-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { IconDelete, IconFile, IconFolder } from '../../components/icons'
+import { IconDelete } from '../../components/icons'
+import { EntryIcon } from './EntryIcon'
 import type { CatalogEntry } from '../../types/file-recovery'
 import { formatBytes } from '../../utils/format'
 import type { Selection } from './selection'
@@ -60,13 +61,21 @@ export function RecoverySelection({
               {t('recovery.selected', { count: selected.size })} · {details}
             </span>
             <span className="bx-muted">{t('recovery.covered')}</span>
+            {Array.from(selected.values()).some((entry) => entry.linkTarget) && (
+              <span>{t('recovery.linkHint')}</span>
+            )}
           </div>
           <ul className="bx-selected-files">
             {Array.from(selected.values(), (entry) => (
               <li key={entry.path}>
-                {entry.isDir ? <IconFolder /> : <IconFile />}
+                <EntryIcon entry={entry} />
                 <div>
                   <bdi>{entry.path}</bdi>
+                  {entry.linkTarget && (
+                    <div className="bx-muted">
+                      {t('recovery.link')} → <bdi>{entry.linkTarget}</bdi>
+                    </div>
+                  )}
                   <div className="bx-muted">
                     {entry.isDir
                       ? t('recovery.folderSize', {

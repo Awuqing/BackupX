@@ -5,10 +5,15 @@ import { entry } from '../../test/recovery'
 import { CatalogTable } from './CatalogTable'
 
 afterEach(cleanup)
-function table(selectable = true, precise = false) {
+function table(selectable = true, precise = false, link = false) {
   const rows = [
     entry('site', { isDir: true }),
-    entry('site/a'),
+    entry(
+      'site/a',
+      link
+        ? { linkTarget: 'v2', previous: entry('site/a', { linkTarget: 'v1' }), change: 'modified' }
+        : {},
+    ),
     entry('gone', { change: 'removed' }),
     precise
       ? entry('b', {
@@ -62,4 +67,11 @@ it('reveals bytes and fractional seconds when formatted values would look identi
   expect(screen.getByText((10720).toLocaleString() + ' B')).toBeVisible()
   expect(screen.getByText('2026-10-12 06:07:00.123456789')).toBeVisible()
   expect(screen.getByText('2026-10-12 06:07:00.123456780')).toBeVisible()
+})
+
+it('shows both link destinations without treating a link as a folder', () => {
+  table(true, false, true)
+  expect(screen.getByText('v2')).toBeVisible()
+  expect(screen.getByText('v1').closest('s')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'a' })).toBeNull()
 })

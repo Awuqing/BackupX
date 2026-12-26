@@ -106,6 +106,7 @@ export function CatalogTools({ query, points, page, onChange, onDirectory }: Pro
             { value: 'all', label: t('recovery.allKinds') },
             { value: 'file', label: t('recovery.file') },
             { value: 'directory', label: t('contents.folder') },
+            { value: 'link', label: t('recovery.link') },
           ]}
           onChange={(kind) => onChange({ kind: kind === 'all' ? '' : kind })}
         />

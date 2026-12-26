@@ -1,39 +1,13 @@
 import { Checkbox } from '@arco-design/web-react'
 import { useTranslation } from 'react-i18next'
-import {
-  IconArchive,
-  IconCode,
-  IconFile,
-  IconFileAudio,
-  IconFileImage,
-  IconFilePdf,
-  IconFileVideo,
-  IconFolder,
-} from '../../components/icons'
+import { EntryIcon } from './EntryIcon'
 import type { CatalogEntry, CatalogRow } from '../../types/file-recovery'
 import { formatBytes, formatUtcTime } from '../../utils/format'
 import { parentPath, selectedParent, type Selection } from './selection'
 import './catalog-table.css'
 
-function EntryIcon({ entry }: { entry: CatalogEntry }) {
-  if (entry.isDir) return <IconFolder className="bx-entry-folder" />
-  const ext = entry.path.slice(entry.path.lastIndexOf('.') + 1).toLowerCase()
-  if (['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'svg', 'tiff'].includes(ext))
-    return <IconFileImage className="bx-entry-media" />
-  if (['mp4', 'mov', 'mkv', 'webm'].includes(ext))
-    return <IconFileVideo className="bx-entry-media" />
-  if (['wav', 'mp3', 'flac', 'm4a'].includes(ext))
-    return <IconFileAudio className="bx-entry-media" />
-  if (['tar', 'gz', 'zip', 'zst', '7z', 'bz2', 'xz'].includes(ext))
-    return <IconArchive className="bx-entry-archive" />
-  if (
-    ['ts', 'tsx', 'js', 'sql', 'json', 'go', 'css', 'yml', 'conf', 'yaml', 'html', 'py'].includes(
-      ext,
-    )
-  )
-    return <IconCode className="bx-entry-code" />
-  if (ext === 'pdf') return <IconFilePdf className="bx-entry-pdf" />
-  return <IconFile />
+function entryType(entry: CatalogEntry) {
+  return entry.isDir ? 'contents.folder' : entry.linkTarget ? 'recovery.link' : 'recovery.file'
 }
 
 // 时间戳精确到纳秒。秒级显示或常规字节格式无法区分前后值时，再展开原始精度。
@@ -159,19 +133,31 @@ export function CatalogTable({
                           <bdi>{folder}/</bdi>
                         </span>
                       )}
-                      {previous && (previous.mode !== row.mode || previous.isDir !== isDir) && (
+                      {row.linkTarget && (
                         <span className="bx-catalog-parent">
-                          {previous.isDir !== isDir
-                            ? t(previous.isDir ? 'contents.folder' : 'recovery.file') +
-                              ' → ' +
-                              t(isDir ? 'contents.folder' : 'recovery.file')
-                            : t('recovery.permissions') +
-                              ' ' +
-                              previous.mode.toString(8) +
-                              ' → ' +
-                              row.mode.toString(8)}
+                          {t('recovery.link')} → <bdi>{row.linkTarget}</bdi>
                         </span>
                       )}
+                      {previous?.linkTarget && row.linkTarget !== previous.linkTarget && (
+                        <span className="bx-catalog-parent">
+                          <span className="bx-recovery-sr">{t('recovery.previous')}</span>
+                          <s>
+                            <bdi>{previous.linkTarget}</bdi>
+                          </s>
+                        </span>
+                      )}
+                      {previous &&
+                        (previous.mode !== row.mode || entryType(previous) !== entryType(row)) && (
+                          <span className="bx-catalog-parent">
+                            {entryType(previous) !== entryType(row)
+                              ? t(entryType(previous)) + ' → ' + t(entryType(row))
+                              : t('recovery.permissions') +
+                                ' ' +
+                                previous.mode.toString(8) +
+                                ' → ' +
+                                row.mode.toString(8)}
+                          </span>
+                        )}
                     </div>
                   </div>
                 </td>

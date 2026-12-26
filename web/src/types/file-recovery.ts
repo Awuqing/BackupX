@@ -18,6 +18,7 @@ export interface CursorPage<T> {
 export interface CatalogEntry {
   path: string
   isDir: boolean
+  linkTarget?: string
   size: number
   files: number
   mode: number
@@ -37,7 +38,7 @@ export interface FileQuery {
   directory: string
   openSingleRoot?: boolean
   keyword: string
-  kind: '' | 'file' | 'directory'
+  kind: '' | 'file' | 'directory' | 'link'
   change: '' | 'changed' | FileChange
   order: 'path' | 'size' | 'modified'
   page: number

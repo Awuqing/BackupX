@@ -2046,6 +2046,8 @@
     "noOrigin": "未记录历史来源，无法进行版本对比。",
     "origin": "来源",
     "metaCompare": "#{{from}} → #{{to}} · 元数据对比",
-    "openWorkspace": "浏览完整目录和历史版本"
+    "openWorkspace": "浏览完整目录和历史版本",
+    "link": "符号链接",
+    "linkHint": "恢复链接不会自动恢复它指向的文件或目录。"
   }
 }
