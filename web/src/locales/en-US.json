@@ -2049,6 +2049,9 @@
     "openWorkspace": "Browse full catalog and history",
     "link": "Symlink",
     "linkHint": "Restoring a link does not include its target.",
-    "showFolder": "Show folder contents"
+    "showFolder": "Show folder contents",
+    "pages": "File pagination",
+    "entries": "File list",
+    "range": "{{first}}–{{last}} of {{total}} items"
   }
 }

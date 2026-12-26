@@ -195,3 +195,20 @@ it('opens the exact older name without placing the path in the URL and can show 
     exactName: false,
   })
 })
+
+it('shows the visible range and returns keyboard focus to results after a page change', async () => {
+  browse.mockImplementation(async (q) => ({
+    ...page(4),
+    total: 10101,
+    page: q.page,
+    pageSize: q.pageSize,
+  }))
+  open('?taskId=1&recordId=4')
+  expect(await screen.findByText('第 1–20 项，共 10,101 项')).toBeVisible()
+  const paging = screen.getByRole('navigation', { name: '文件分页' })
+  const next = paging.querySelector('.arco-pagination-item-next')
+  expect(next).toBeTruthy()
+  fireEvent.click(next!)
+  expect(await screen.findByText('第 21–40 项，共 10,101 项')).toBeVisible()
+  expect(screen.getByRole('region', { name: '文件列表' })).toHaveFocus()
+})

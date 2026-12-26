@@ -109,3 +109,29 @@
     padding: 12px 12px 0;
   }
 }
+
+.bx-catalog-pages {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 14px 16px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.bx-catalog-pages > span {
+  margin-right: auto;
+}
+.bx-catalog-page-size {
+  width: 132px;
+}
+@container recovery (max-width:580px) {
+  .bx-catalog-pages {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .bx-catalog-page-size {
+    width: 120px;
+  }
+}

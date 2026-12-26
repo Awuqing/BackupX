@@ -2049,6 +2049,9 @@
     "openWorkspace": "浏览完整目录和历史版本",
     "link": "符号链接",
     "linkHint": "恢复链接不会自动恢复它指向的文件或目录。",
-    "showFolder": "显示同目录内容"
+    "showFolder": "显示同目录内容",
+    "pages": "文件分页",
+    "entries": "文件列表",
+    "range": "第 {{first}}–{{last}} 项，共 {{total}} 项"
   }
 }
