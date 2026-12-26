@@ -776,7 +776,8 @@
     "newDirectory": "仅写入新目录",
     "newDirectoryHint": "恢复会在指定位置创建新目录。如果该路径已存在或在排队期间被占用，恢复会停止。",
     "example": "第一项将写入 {{path}}",
-    "pathCount": "按需恢复 · {{count}} 个路径"
+    "pathCount": "按需恢复 · {{count}} 个路径",
+    "writeMode": "写入方式"
   },
   "contents": {
     "title": "备份内容 #{{id}}",

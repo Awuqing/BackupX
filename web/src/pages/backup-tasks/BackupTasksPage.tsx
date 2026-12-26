@@ -471,6 +471,11 @@ export function BackupTasksPage() {
           <Link className="bx-link" to={`/backup/records?taskId=${task.id}`}>
             {t('taskList.records')}
           </Link>
+          {!writable && task.type === 'file' && (
+            <Link className="bx-link" to={`/restore/files?taskId=${task.id}`}>
+              {t('menu.fileRecovery')}
+            </Link>
+          )}
           {writable && (
             <>
               <Button
@@ -487,11 +492,15 @@ export function BackupTasksPage() {
                 droplist={
                   <Menu
                     onClickMenuItem={(key) => {
+                      if (key === 'files') navigate(`/restore/files?taskId=${task.id}`)
                       if (key === 'edit') void openEdit(task.id)
                       if (key === 'toggle') void handleToggle(task)
                       if (key === 'delete') setRemovalIds([task.id])
                     }}
                   >
+                    {task.type === 'file' && (
+                      <Menu.Item key="files">{t('menu.fileRecovery')}</Menu.Item>
+                    )}
                     <Menu.Item key="edit">{t('common.edit')}</Menu.Item>
                     <Menu.Item key="toggle">
                       {task.enabled ? t('taskList.disable') : t('backup.enable')}

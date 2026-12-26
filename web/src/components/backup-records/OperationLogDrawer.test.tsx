@@ -47,6 +47,10 @@ it('opens a restore with its actual node, custom directory and UTC times', async
   expect(await screen.findByText('/srv/test')).toBeInTheDocument()
   expect(screen.getByText('仅写入新目录')).toBeVisible()
   expect(screen.getByText('按需恢复 · 2 个路径')).toBeVisible()
+  expect(screen.getByRole('link', { name: '文件恢复' })).toHaveAttribute(
+    'href',
+    '/restore/files?taskId=1&recordId=4',
+  )
   expect(screen.getByText('Edge')).toHaveAttribute('href', '/nodes?nodeId=2')
   expect(screen.getByText('备份记录 #4')).toHaveAttribute('href', '/backup/records?recordId=4')
   expect(screen.getByText('2026-10-10 01:12:00')).toBeInTheDocument()
