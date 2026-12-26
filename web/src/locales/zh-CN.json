@@ -2020,6 +2020,15 @@
     "returnRoot": "返回根目录",
     "noChanges": "此范围内没有匹配的变化。",
     "allEntries": "所有条目",
-    "browseHint": "目录大小为内部文件的逻辑大小之和。"
+    "browseHint": "目录大小为内部文件的逻辑大小之和。",
+    "selected": "已选 {{count}} 项",
+    "selectedPaths": "已选路径",
+    "review": "核对选取范围",
+    "remove": "移除 {{path}}",
+    "start": "恢复选中项",
+    "covered": "目录包含其中全部文件和子目录。下方列出所有页面已选的路径。",
+    "discardTitle": "切换恢复来源？",
+    "discardMessage": "切换后将清除已选的 {{count}} 个路径。",
+    "discard": "清空并切换"
   }
 }

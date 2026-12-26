@@ -1,0 +1,93 @@
+import { Button, Drawer } from '@arco-design/web-react'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { IconDelete, IconFile, IconFolder } from '../../components/icons'
+import type { CatalogEntry } from '../../types/file-recovery'
+import { formatBytes } from '../../utils/format'
+import type { Selection } from './selection'
+import './selection.css'
+
+interface Props {
+  selected: Selection
+  files: number
+  size: number
+  preparing: boolean
+  disabled: boolean
+  onRemove: (entry: CatalogEntry) => void
+  onClear: () => void
+  onStart: () => void
+}
+
+export function RecoverySelection({
+  selected,
+  files,
+  size,
+  preparing,
+  disabled,
+  onRemove,
+  onClear,
+  onStart,
+}: Props) {
+  const { t } = useTranslation()
+  const [review, setReview] = useState(false)
+  const details = t('recovery.folderSize', { count: files, size: formatBytes(size) })
+  return (
+    <div className="bx-recovery-selection">
+      <div className="bx-selection-summary" aria-live="polite">
+        <button className="bx-link" onClick={() => setReview(true)} title={t('recovery.review')}>
+          {t('recovery.selected', { count: selected.size })}
+        </button>
+        <span className="bx-muted">{details}</span>
+      </div>
+      <div className="bx-actions">
+        <Button size="small" type="text" disabled={preparing} onClick={onClear}>
+          {t('contents.clear')}
+        </Button>
+        <Button type="primary" loading={preparing} disabled={disabled} onClick={onStart}>
+          {t('recovery.start')}
+        </Button>
+      </div>
+      {review && (
+        <Drawer
+          visible
+          width="min(490px,100vw)"
+          title={t('recovery.review')}
+          onCancel={() => setReview(false)}
+          footer={<Button onClick={() => setReview(false)}>{t('common.confirm')}</Button>}
+        >
+          <div className="bx-stack">
+            <span>
+              {t('recovery.selected', { count: selected.size })} · {details}
+            </span>
+            <span className="bx-muted">{t('recovery.covered')}</span>
+          </div>
+          <ul className="bx-selected-files">
+            {Array.from(selected.values(), (entry) => (
+              <li key={entry.path}>
+                {entry.isDir ? <IconFolder /> : <IconFile />}
+                <div>
+                  <bdi>{entry.path}</bdi>
+                  <div className="bx-muted">
+                    {entry.isDir
+                      ? t('recovery.folderSize', {
+                          count: entry.files,
+                          size: formatBytes(entry.size),
+                        })
+                      : formatBytes(entry.size)}
+                  </div>
+                </div>
+                <Button
+                  icon={<IconDelete />}
+                  type="text"
+                  disabled={preparing}
+                  aria-label={t('recovery.remove', { path: entry.path })}
+                  onClick={() => onRemove(entry)}
+                />
+              </li>
+            ))}
+          </ul>
+        </Drawer>
+      )}
+    </div>
+  )
+}

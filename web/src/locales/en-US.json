@@ -2020,6 +2020,15 @@
     "returnRoot": "Back to root",
     "noChanges": "No matching changes in this folder.",
     "allEntries": "All entries",
-    "browseHint": "Folder totals use the logical size of the files inside."
+    "browseHint": "Folder totals use the logical size of the files inside.",
+    "selected": "{{count}} selected",
+    "selectedPaths": "Selected paths",
+    "review": "Review selection",
+    "remove": "Remove {{path}}",
+    "start": "Restore selection",
+    "covered": "Folders include all files and subfolders. This list includes paths selected on other pages.",
+    "discardTitle": "Switch restore source?",
+    "discardMessage": "Switching will clear {{count}} selected paths.",
+    "discard": "Clear and switch"
   }
 }
