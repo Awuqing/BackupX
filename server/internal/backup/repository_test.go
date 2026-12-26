@@ -484,3 +484,32 @@ func TestRepositoryPlanExcludesItsOwnSpool(t *testing.T) {
 		t.Fatalf("unexpected backup contents: %+v", plan.Manifest.Entries)
 	}
 }
+
+func TestRepositoryPlanExplainsUnsupportedNameAndCleansSpool(t *testing.T) {
+	if filepath.Separator != '/' {
+		t.Skip("requires a filesystem where a backslash is part of a filename")
+	}
+	source := filepath.Join(t.TempDir(), "site")
+	diffWrite(t, filepath.Join(source, "data\\draft"), "literal name")
+	diffWrite(t, filepath.Join(source, "index"), "normal")
+	task := TaskSpec{ID: 1, SourcePath: source, TempDir: t.TempDir(), Compression: "none"}
+	store := NewRepositoryStore(nil)
+	_, err := store.BuildPlan(t.Context(), task, NopLogWriter{})
+	if err == nil || !strings.Contains(err.Error(), "反斜杠") || !strings.Contains(err.Error(), "draft") {
+		t.Fatalf("missing filename or reason: %v", err)
+	}
+	if files, err := os.ReadDir(task.TempDir); err != nil || len(files) != 0 {
+		t.Fatalf("incomplete plan left behind: %v, %v", files, err)
+	}
+	task.ExcludePatterns = []string{"*draft"}
+	plan, err := store.BuildPlan(t.Context(), task, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if plan.LogicalSize != 6 {
+		t.Fatalf("unexpected size after exclusion: %d", plan.LogicalSize)
+	}
+}

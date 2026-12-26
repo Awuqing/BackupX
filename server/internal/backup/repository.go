@@ -16,7 +16,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -257,6 +256,9 @@ func (s *RepositoryStore) BuildPlan(ctx context.Context, task TaskSpec, writer L
 					return filepath.SkipDir
 				}
 				return nil
+			}
+			if err := validateRepositoryEntryPath(archiveName); err != nil {
+				return err
 			}
 			if _, duplicated := seenPaths[archiveName]; duplicated {
 				return fmt.Errorf("duplicate repository entry %q from overlapping source paths", archiveName)
@@ -964,6 +966,17 @@ func (s *RepositoryStore) loadSnapshot(ctx context.Context, provider storage.Sto
 	return &snapshot, data, nil
 }
 
+// 读写使用同一套快照路径规则。扫描时先应用排除项，再在分块前报告不兼容的名称。
+func validateRepositoryEntryPath(name string) error {
+	if !ValidArchivePath(name) || path.Clean(name) != name {
+		return fmt.Errorf("invalid repository snapshot entry %q", name)
+	}
+	if strings.Contains(name, "\\") {
+		return fmt.Errorf("CDC 快照不支持名称中含反斜杠的条目 %q，请改用普通归档或重命名该条目", name)
+	}
+	return nil
+}
+
 func (*RepositoryStore) validateSnapshot(snapshot *repositorySnapshot) error {
 	if snapshot == nil {
 		return fmt.Errorf("repository snapshot is required")
@@ -977,7 +990,10 @@ func (*RepositoryStore) validateSnapshot(snapshot *repositorySnapshot) error {
 	seenPaths := make(map[string]struct{}, len(snapshot.Entries))
 	symlinkPaths := make(map[string]struct{})
 	for _, entry := range snapshot.Entries {
-		if entry.Path == "." || !fs.ValidPath(entry.Path) || path.Clean(entry.Path) != entry.Path || strings.Contains(entry.Path, "\\") || entry.Mode & ^uint32(0o777) != 0 || entry.Size < 0 {
+		if err := validateRepositoryEntryPath(entry.Path); err != nil {
+			return err
+		}
+		if entry.Mode & ^uint32(0o777) != 0 || entry.Size < 0 {
 			return fmt.Errorf("invalid repository snapshot entry %q", entry.Path)
 		}
 		if _, exists := seenPaths[entry.Path]; exists {
