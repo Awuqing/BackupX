@@ -222,3 +222,49 @@ func TestExclusiveFileRestoreRejectsMissingSelectedEntry(t *testing.T) {
 	}
 	diffAssertContent(t, filepath.Join(target.RestoreTargetPath, "site", "present"), "file")
 }
+
+func TestFileRunnerMergeDefersNewDirectoryPermissions(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "site")
+	private := filepath.Join(src, "private")
+	diffWrite(t, filepath.Join(private, "report"), "baseline")
+	diffWrite(t, filepath.Join(src, "obsolete", "old"), "removed")
+	dst := t.TempDir()
+	restored := filepath.Join(dst, "site", "private")
+	if err := os.Mkdir(filepath.Join(dst, "site"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(private, 0o550); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for _, dir := range []string{private, restored} {
+			if err := os.Chmod(dir, 0o750); err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Error(err)
+			}
+		}
+	})
+	runner := NewFileRunner()
+	spec := TaskSpec{Name: "docs", Type: "file", SourcePath: src, TempDir: t.TempDir()}
+	full, err := runner.Run(t.Context(), spec, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(src, "obsolete")); err != nil {
+		t.Fatal(err)
+	}
+	spec.BaseManifest, spec.Differential = *full.Manifest, true
+	diff, err := runner.Run(t.Context(), spec, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.RestoreFiles(t.Context(), TaskSpec{RestoreTargetPath: dst}, []string{full.ArtifactPath, diff.ArtifactPath}, NopLogWriter{}); err != nil {
+		t.Fatal(err)
+	}
+	diffAssertContent(t, filepath.Join(restored, "report"), "baseline")
+	diffAssertAbsent(t, filepath.Join(dst, "site", "obsolete"))
+	for name, mode := range map[string]os.FileMode{filepath.Join(dst, "site"): 0o700, restored: 0o550} {
+		if info, err := os.Stat(name); err != nil || info.Mode().Perm() != mode {
+			t.Fatalf("mode %s = %v, %v", name, info, err)
+		}
+	}
+}

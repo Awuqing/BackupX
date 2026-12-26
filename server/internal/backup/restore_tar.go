@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -22,7 +24,12 @@ func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []st
 	if len(paths) == 0 {
 		return errors.New("empty file restore chain")
 	}
-	state := tarRestore{selected: newRestoreSelection(task.SelectedPaths), fresh: task.NewDirectoryOnly, links: make(map[string]string)}
+	state := tarRestore{
+		selected:    newRestoreSelection(task.SelectedPaths),
+		fresh:       task.NewDirectoryOnly,
+		links:       make(map[string]string),
+		directories: make(map[string]directoryMetadata),
+	}
 	if state.fresh && len(paths) > 1 {
 		state.newer = make(map[string]struct{})
 	}
@@ -69,7 +76,7 @@ func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []st
 			return err
 		}
 	}
-	if err := restoreDirectoryMetadata(ctx, state.root, state.directories); err != nil {
+	if err := restoreDirectoryMetadata(ctx, state.root, slices.Collect(maps.Values(state.directories))); err != nil {
 		return err
 	}
 	writer.WriteLine("文件恢复完成")
@@ -82,7 +89,7 @@ type tarRestore struct {
 	selected    restoreSelection
 	fresh       bool
 	newer       map[string]struct{}
-	directories []directoryMetadata
+	directories map[string]directoryMetadata
 }
 
 func (s *tarRestore) extract(ctx context.Context, artifactFile *os.File, delta bool, writer LogWriter) error {
@@ -132,14 +139,24 @@ func (s *tarRestore) extract(ctx context.Context, artifactFile *os.File, delta b
 		delete(s.links, cleanName)
 		switch header.Typeflag {
 		case tar.TypeDir:
-			mode := os.FileMode(header.Mode).Perm()
-			if s.fresh {
-				s.directories = append(s.directories, directoryMetadata{path: targetPath, mode: mode, modified: header.ModTime})
-				mode = 0o700
+			// 合并到已有目录时不改变用户原有目录的权限和时间。对新建目录
+			// 等所有子项和差异归档写入后再恢复权限，以支持只读源目录。
+			if _, created := s.directories[cleanName]; !s.fresh && !created {
+				info, err := s.root.Lstat(targetPath)
+				if err == nil {
+					if !info.IsDir() {
+						return fmt.Errorf("restore target is not a directory: %s", cleanName)
+					}
+					continue
+				}
+				if !errors.Is(err, os.ErrNotExist) {
+					return err
+				}
 			}
-			if err := s.root.MkdirAll(targetPath, mode); err != nil {
+			if err := s.root.MkdirAll(targetPath, 0o700); err != nil {
 				return fmt.Errorf("create restore dir: %w", err)
 			}
+			s.directories[cleanName] = directoryMetadata{path: targetPath, mode: os.FileMode(header.Mode), modified: header.ModTime}
 		case tar.TypeSymlink:
 			if header.Linkname == "" {
 				writer.WriteLine(fmt.Sprintf("跳过旧归档中未记录目标的符号链接 %s", cleanName))
@@ -183,6 +200,7 @@ func (s *tarRestore) extract(ctx context.Context, artifactFile *os.File, delta b
 	}
 	for _, name := range pendingDeletions {
 		delete(s.links, name)
+		delete(s.directories, name)
 	}
 	return applyDeletions(ctx, s.root, pendingDeletions, writer)
 }
