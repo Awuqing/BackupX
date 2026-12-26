@@ -135,8 +135,13 @@ function Version({
           {t('recovery.' + (status === 'unavailable' ? 'unknown' : status))}
         </span>
       )}
-      {status === 'present' && 'keyword' in query && !!item.sourcePaths?.length && (
-        <span className="bx-muted">{item.sourcePaths.join(' · ')}</span>
+      {((status === 'present' && 'keyword' in query) || status === 'differentSource') && (
+        <span className="bx-muted bx-history-source">
+          <span>{point.nodeId ? t('recovery.node', { id: point.nodeId }) : t('backup.local')}</span>
+          {item.sourcePaths?.map((path) => (
+            <bdi key={path}>{path}</bdi>
+          ))}
+        </span>
       )}
       {matches?.map((match) => (
         <button
