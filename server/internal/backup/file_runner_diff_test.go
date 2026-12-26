@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 )
 
 func diffWrite(t *testing.T, p, content string) {
@@ -236,7 +237,11 @@ func TestRestoreRegularFileKeepsOriginalOnReadError(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	if err := restoreRegularFile(context.Background(), root, "index.html", io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(io.ErrUnexpectedEOF)), 0600); err == nil {
+	err = restoreRegularFile(t.Context(), root, "index.html", 0o600, time.Time{}, func(dst io.Writer) error {
+		_, copyErr := io.Copy(dst, io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(io.ErrUnexpectedEOF)))
+		return copyErr
+	})
+	if err == nil {
 		t.Fatal("accepted truncated input")
 	}
 	diffAssertContent(t, filepath.Join(dir, "index.html"), "original")
@@ -260,4 +265,43 @@ func TestRestoreDeletionKeepsUnrelatedFiles(t *testing.T) {
 	diffAssertContent(t, filepath.Join(dir, "docs", "local"), "new")
 	diffAssertAbsent(t, filepath.Join(dir, "docs", "stale"))
 	diffAssertAbsent(t, filepath.Join(dir, "empty"))
+}
+
+func TestFileRunnerRestorePreservesFileFingerprint(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "site")
+	file := filepath.Join(src, "config")
+	diffWrite(t, file, "content")
+	stamp := time.Unix(1743333333, 456789123)
+	if err := os.Chtimes(file, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	runner := NewFileRunner()
+	task := TaskSpec{Name: "web", Type: "file", SourcePath: src, TempDir: t.TempDir()}
+	full, err := runner.Run(t.Context(), task, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(file, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	task.Differential, task.BaseManifest = true, *full.Manifest
+	diff, err := runner.Run(t.Context(), task, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(diff.ManifestDelta.Changed) != 1 {
+		t.Fatalf("missing mode-only change: %+v", diff.ManifestDelta)
+	}
+	dst := filepath.Join(t.TempDir(), "restored")
+	spec := TaskSpec{NewDirectoryOnly: true, RestoreTargetPath: dst, SelectedPaths: []string{"site/config"}}
+	if err := runner.RestoreFiles(t.Context(), spec, []string{full.ArtifactPath, diff.ArtifactPath}, NopLogWriter{}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(dst, "site", "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := entryFromInfo("site/config", info), diff.ManifestDelta.Changed[0]; got != want {
+		t.Fatalf("restored fingerprint = %+v, want %+v", got, want)
+	}
 }

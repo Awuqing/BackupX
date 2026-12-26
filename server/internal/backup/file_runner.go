@@ -3,7 +3,6 @@ package backup
 import (
 	"archive/tar"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -145,6 +144,8 @@ func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (
 				return err
 			}
 			header.Name = archiveName
+			// 默认 tar 会把文件时间舍入到整秒，写回后会被下一次差异备份判为变更。
+			header.Format = tar.FormatPAX
 			if err := tw.WriteHeader(header); err != nil {
 				return err
 			}
@@ -276,7 +277,11 @@ func restoreTar(ctx context.Context, root *os.Root, selected restoreSelection, a
 				return fmt.Errorf("create restore dir: %w", err)
 			}
 		case tar.TypeReg, tar.TypeRegA:
-			if err := restoreRegularFile(ctx, root, targetPath, tr, os.FileMode(header.Mode).Perm()); err != nil {
+			err := restoreRegularFile(ctx, root, targetPath, os.FileMode(header.Mode).Perm(), header.ModTime, func(dst io.Writer) error {
+				_, copyErr := io.Copy(dst, tr)
+				return copyErr
+			})
+			if err != nil {
 				return fmt.Errorf("restore file %s: %w", cleanName, err)
 			}
 		}
@@ -321,39 +326,6 @@ func (s restoreSelection) includes(name string) bool {
 		}
 	}
 	return false
-}
-
-// 先写同目录临时文件，读到截断归档、写入失败或取消时保留原文件。
-func restoreRegularFile(ctx context.Context, root *os.Root, name string, src io.Reader, mode os.FileMode) (err error) {
-	dir := filepath.Dir(name)
-	if err := root.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	if info, statErr := root.Lstat(name); statErr == nil {
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("target is not a regular file: %s", name)
-		}
-	} else if !errors.Is(statErr, os.ErrNotExist) {
-		return statErr
-	}
-	tmp := filepath.Join(dir, ".backupx-restore-"+rand.Text())
-	file, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, root.Remove(tmp))
-		}
-	}()
-	_, copyErr := io.Copy(file, src)
-	if copyErr == nil {
-		copyErr = file.Chmod(mode)
-	}
-	if err := errors.Join(copyErr, file.Close(), ctx.Err()); err != nil {
-		return err
-	}
-	return root.Rename(tmp, name)
 }
 
 // writeDeletionsEntry 将差异备份的删除路径列表写入归档特殊条目。
