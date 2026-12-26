@@ -1,0 +1,75 @@
+package backup
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+)
+
+func TestCatalogSearchBeforePagination(t *testing.T) {
+	items := make([]ManifestEntry, 12010)
+	for i := range items {
+		items[i] = ManifestEntry{Path: fmt.Sprintf("docs/data/%05d.txt", i), Size: int64(i / 2)}
+	}
+	items = append(items, ManifestEntry{Path: "docs/Z/你好.TXT"}, ManifestEntry{Path: "docsz/你好.txt"}, ManifestEntry{Path: "docs/a"})
+	catalog := testCatalog(t, items...)
+	for _, tc := range []struct {
+		query       CatalogQuery
+		path        string
+		total, page int
+	}{
+		{CatalogQuery{Directory: "docs"}, "docs/Z", 3, 1},
+		{CatalogQuery{Directory: "docs", Keyword: "你好.txt"}, "docs/Z/你好.TXT", 1, 1},
+		{CatalogQuery{Directory: "docs", Keyword: "data/12009"}, "docs/data/12009.txt", 1, 1},
+		{CatalogQuery{Directory: "docs/data", Page: 1999, PageSize: 10}, "docs/data/12000.txt", 12010, 1201},
+		{CatalogQuery{Directory: "docs", Order: "size", Kind: "file", PageSize: 1, Page: 2}, "docs/data/12009.txt", 12012, 2},
+	} {
+		got, err := catalog.Browse(t.Context(), tc.query, nil)
+		if err != nil || got.Total != tc.total || got.Page != tc.page || len(got.Entries) == 0 || got.Entries[0].Path != tc.path || len(got.Entries) > got.PageSize {
+			t.Errorf("%+v: %+v, %v", tc.query, got, err)
+		}
+	}
+}
+
+func TestCatalogComparisonScope(t *testing.T) {
+	before := testCatalog(t, ManifestEntry{Path: "root/dir", IsDir: true, ModTimeNs: 10},
+		ManifestEntry{Path: "root/dir/removed"}, ManifestEntry{Path: "root/mode", Mode: 0o600},
+		ManifestEntry{Path: "root/time", ModTimeNs: 1}, ManifestEntry{Path: "root/type"}, ManifestEntry{Path: "root2/other"})
+	after := testCatalog(t, ManifestEntry{Path: "root/dir", IsDir: true, ModTimeNs: 20},
+		ManifestEntry{Path: "root/dir/added"}, ManifestEntry{Path: "root/mode", Mode: 0o644},
+		ManifestEntry{Path: "root/time", ModTimeNs: 2}, ManifestEntry{Path: "root/type", IsDir: true})
+	page, err := after.Browse(t.Context(), CatalogQuery{Directory: "root", Change: "changed"}, before)
+	if err != nil || page.Total != 5 || *page.Changes != (CatalogCounts{Added: 1, Removed: 1, Modified: 3, Unchanged: 1}) {
+		t.Fatalf("comparison: %+v, %v", page, err)
+	}
+	if page.Entries[0].Change != "added" || page.Entries[1].Change != "removed" || page.Entries[1].Path != "root/dir/removed" ||
+		page.Entries[2].Previous.Mode != 0o600 || page.Entries[3].Previous.ModifiedAt.UnixNano() != 1 || page.Entries[4].Previous.IsDir {
+		t.Fatalf("comparison rows: %+v", page.Entries)
+	}
+	page, err = after.Browse(t.Context(), CatalogQuery{Directory: "root", Kind: "file", Change: "removed"}, before)
+	if err != nil || page.Total != 1 || page.Changes.Modified != 2 || page.Changes.Added != 1 {
+		t.Fatalf("filter: %+v, %v", page, err)
+	}
+	page, err = after.Browse(t.Context(), CatalogQuery{Change: "changed"}, after)
+	if err != nil || page.Total != 0 || page.Entries == nil || page.Changes.Unchanged != 6 {
+		t.Fatalf("identical: %+v, %v", page, err)
+	}
+}
+
+func TestCatalogRejectsInvalidQueries(t *testing.T) {
+	catalog := testCatalog(t, ManifestEntry{Path: "a"})
+	for _, query := range []CatalogQuery{{Page: -1}, {PageSize: 201}, {Directory: "../"}, {Kind: "bad"}, {Order: "bad"}, {Change: "removed"}} {
+		if _, err := catalog.Browse(t.Context(), query, nil); !errors.Is(err, ErrCatalogQuery) {
+			t.Errorf("accepted %+v: %v", query, err)
+		}
+	}
+	if _, err := catalog.Browse(t.Context(), CatalogQuery{Directory: "a"}, nil); !errors.Is(err, ErrCatalogPath) {
+		t.Errorf("file as directory: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := catalog.Browse(ctx, CatalogQuery{}, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancellation: %v", err)
+	}
+}
