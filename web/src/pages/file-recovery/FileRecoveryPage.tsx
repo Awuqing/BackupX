@@ -205,8 +205,14 @@ function RecoveryBrowser({
   useLayoutEffect(() => {
     if (!moveToResults.current || (!page && !error)) return
     moveToResults.current = false
-    results.current?.focus({ preventScroll: true })
-    results.current?.scrollIntoView?.({ block: 'start' })
+    const target = results.current
+    if (!target) return
+    target.focus({ preventScroll: true })
+    // scrollIntoView 还会滚动外层布局，手机上可能把顶栏推离屏幕。
+    const viewport = target.closest('main')
+    viewport?.scrollBy?.({
+      top: target.getBoundingClientRect().top - viewport.getBoundingClientRect().top,
+    })
   }, [page, error])
 
   function change(filter: Partial<FileQuery>) {
