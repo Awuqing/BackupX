@@ -22,6 +22,7 @@ function table(selectable = true, precise = false) {
   const props = {
     rows,
     directory: '',
+    compareId: 72,
     selected: new Map([['site', rows[0]]]),
     partial: new Set<string>(),
     selectable,
@@ -42,7 +43,8 @@ it('prevents selecting removed files, explains inherited selections and opens hi
   expect(screen.getByText('6 B')).toBeVisible()
   fireEvent.click(screen.getByRole('checkbox', { name: '全选本页' }))
   expect(props.onSelect).toHaveBeenCalledWith([props.rows[0], props.rows[3]], true)
-  fireEvent.click(screen.getByText('查看对照版'))
+  expect(screen.getByText('仅见于 #72')).toBeVisible()
+  fireEvent.click(screen.getByText('查看 #72'))
   expect(props.onPrevious).toHaveBeenCalledWith('gone')
   fireEvent.click(screen.getByRole('button', { name: 'site' }))
   expect(props.onDirectory).toHaveBeenCalledWith('site')

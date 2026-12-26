@@ -135,7 +135,7 @@ export function CatalogTools({ query, points, page, onChange, onDirectory }: Pro
             }
             options={options.map((point) => ({
               value: point.id,
-              label: '#' + point.id + ' · ' + formatUtcTime(point.startedAt).slice(0, 16),
+              label: '#' + point.id + ' · ' + formatUtcTime(point.startedAt),
             }))}
             onChange={(compareId) =>
               onChange({ compareId: compareId || undefined, change: compareId ? 'changed' : '' })
@@ -162,11 +162,12 @@ export function CatalogTools({ query, points, page, onChange, onDirectory }: Pro
             </button>
           </div>
           <FilterTabs
+            wrap
             value={query.change}
             label={t('recovery.changeKind')}
             options={changes.map((value) => ({
               value,
-              label: t('recovery.' + value),
+              label: t('recovery.' + value, { id: query.compareId }),
               count:
                 counts &&
                 (value === 'changed'

@@ -97,19 +97,15 @@
     gap: 8px;
   }
   .bx-recovery-task {
+    gap: 8px;
     flex-basis: 100%;
   }
   .bx-recovery-origin {
     width: 100%;
     justify-content: space-between;
-  }
-  .bx-recovery-origin {
     column-gap: 8px;
   }
   .bx-file-source {
     padding: 12px 12px 0;
-  }
-  .bx-recovery-task {
-    gap: 8px;
   }
 }

@@ -41,7 +41,7 @@
 }
 .bx-catalog-filters {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 118px 132px minmax(152px, 25%);
+  grid-template-columns: minmax(0, 1fr) 118px 132px minmax(228px, 26%);
   align-items: center;
   gap: 8px;
 }
@@ -71,7 +71,7 @@
 .bx-metadata-compare {
   color: #546682;
   font-size: 13px;
-  flex: 1 1 160px;
+  flex: 1 1 140px;
   min-width: 0;
 }
 .bx-metadata-compare summary {

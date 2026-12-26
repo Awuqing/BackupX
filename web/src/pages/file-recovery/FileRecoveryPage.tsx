@@ -369,6 +369,7 @@ function RecoveryBrowser({
                   <>
                     <CatalogTable
                       rows={page.entries}
+                      compareId={query.compareId}
                       directory={query.directory}
                       selected={selected}
                       partial={summary.partial}

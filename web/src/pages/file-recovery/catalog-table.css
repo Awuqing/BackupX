@@ -97,13 +97,15 @@
   color: #be4d53;
 }
 .bx-catalog-change {
-  margin-left: 8px;
+  display: inline-block;
+  max-width: 100%;
+  margin-inline-start: 6px;
+  line-height: 1.35;
   padding: 2px 5px;
   font-size: 12px;
   border-radius: 2px;
   background: #eef1f6;
   color: #51627a;
-  box-decoration-break: clone;
 }
 .bx-catalog-change[data-change='added'] {
   background: #e7f7ef;
@@ -184,7 +186,7 @@
     font-size: 13px;
     padding-left: 30px;
   }
-  .bx-catalog-date > span:not(.bx-muted)::after {
+  .bx-catalog-date time::after {
     content: ' UTC';
   }
   .bx-catalog-action button {

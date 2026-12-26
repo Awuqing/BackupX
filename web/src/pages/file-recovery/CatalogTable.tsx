@@ -55,6 +55,7 @@ function bytes(value: number, other?: number) {
 interface Props {
   rows: CatalogRow[]
   directory: string
+  compareId?: number
   selected: Selection
   partial: Set<string>
   selectable: boolean
@@ -68,6 +69,7 @@ interface Props {
 export function CatalogTable({
   rows,
   directory,
+  compareId,
   selected,
   partial,
   selectable,
@@ -149,7 +151,7 @@ export function CatalogTable({
                       )}
                       {change && (
                         <span className="bx-catalog-change" data-change={change}>
-                          {t('recovery.' + change)}
+                          {t('recovery.' + change, { id: compareId })}
                         </span>
                       )}
                       {folder && folder !== directory && (
@@ -188,7 +190,15 @@ export function CatalogTable({
                   )}
                 </td>
                 <td className="bx-catalog-date">
-                  <span>{stamp(row.modifiedAt, previous?.modifiedAt)}</span>
+                  <span>
+                    {row.modifiedAt ? (
+                      <time dateTime={row.modifiedAt}>
+                        {stamp(row.modifiedAt, previous?.modifiedAt)}
+                      </time>
+                    ) : (
+                      '—'
+                    )}
+                  </span>
                   {previous?.modifiedAt && previous.modifiedAt !== row.modifiedAt && (
                     <span className="bx-muted">
                       <span className="bx-recovery-sr">{t('recovery.previous')}</span>
@@ -199,7 +209,7 @@ export function CatalogTable({
                 <td className="bx-catalog-action">
                   {absent ? (
                     <button type="button" className="bx-link" onClick={() => onPrevious(path)}>
-                      {t('recovery.fromCompare')}
+                      {t('recovery.fromCompare', { id: compareId })}
                     </button>
                   ) : (
                     <button
