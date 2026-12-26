@@ -78,6 +78,7 @@ func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (
 		manifest = &Manifest{Entries: make([]ManifestEntry, 0)}
 	}
 
+	roots := make(map[string]bool, len(sourcePaths))
 	totalFileCount := 0
 	totalDirCount := 0
 
@@ -118,13 +119,25 @@ func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (
 			if archiveName == deletionsEntryName {
 				return fmt.Errorf("归档路径 %s 与差异备份元数据同名，请调整源目录或排除该路径", archiveName)
 			}
-			if currentPath == sourcePath && currentInfo.IsDir() {
-				return nil
+			if currentPath == sourcePath {
+				// tar 的源目录通常只隐含在子路径中。不能让另一份源文件占用该目录名。
+				if isDir, exists := roots[archiveName]; exists && (!isDir || !currentInfo.IsDir()) {
+					return fmt.Errorf("多个备份源指向同一归档路径 %q，请拆分任务或更改源路径", archiveName)
+				}
+				roots[archiveName] = currentInfo.IsDir()
+				if currentInfo.IsDir() {
+					return nil
+				}
+			}
+			if differential || len(sourcePaths) > 1 {
+				if _, exists := seen[archiveName]; exists {
+					return fmt.Errorf("多个备份源包含同名归档条目 %q，请拆分任务或更改源路径", archiveName)
+				}
+				seen[archiveName] = struct{}{}
 			}
 
 			entry := entryFromInfo(archiveName, currentInfo)
 			if differential {
-				seen[entry.Path] = struct{}{}
 				if !changedSince(baseIndex, entry) {
 					return nil // 自全量以来未变更，跳过
 				}

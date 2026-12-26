@@ -305,3 +305,32 @@ func TestFileRunnerRestorePreservesFileFingerprint(t *testing.T) {
 		t.Fatalf("restored fingerprint = %+v, want %+v", got, want)
 	}
 }
+
+func TestFileRunnerRejectsCollidingArchiveEntries(t *testing.T) {
+	a := filepath.Join(t.TempDir(), "logs")
+	b := filepath.Join(t.TempDir(), "logs")
+	diffWrite(t, filepath.Join(a, "a.log"), "first")
+	diffWrite(t, filepath.Join(b, "b.log"), "second")
+	task := TaskSpec{Name: "logs", Type: "file", SourcePaths: []string{a, b}, TempDir: t.TempDir()}
+	runner := NewFileRunner()
+	full, err := runner.Run(t.Context(), task, NopLogWriter{})
+	if err != nil || len(full.Manifest.Entries) != 2 {
+		t.Fatalf("distinct entries: %v", err)
+	}
+	diffWrite(t, filepath.Join(b, "a.log"), "conflict")
+	task.BaseManifest = *full.Manifest
+	for _, differential := range []bool{false, true} {
+		task.Differential = differential
+		if _, err := runner.Run(t.Context(), task, NopLogWriter{}); err == nil || !strings.Contains(err.Error(), "logs/a.log") {
+			t.Fatalf("collision: %v", err)
+		}
+	}
+	sameNameFile := filepath.Join(t.TempDir(), "logs")
+	diffWrite(t, sameNameFile, "file")
+	for _, paths := range [][]string{{a, sameNameFile}, {sameNameFile, a}} {
+		task.SourcePaths = paths
+		if _, err := runner.Run(t.Context(), task, NopLogWriter{}); err == nil {
+			t.Fatal("file with same path as source directory")
+		}
+	}
+}
