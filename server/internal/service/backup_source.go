@@ -74,6 +74,12 @@ func readBackupSource(record *model.BackupRecord) (*BackupSource, error) {
 	return &source, nil
 }
 
+// 仅来源记录完整且目录顺序一致时才能断言两个快照来自同一组文件。
+func sameFileSource(a, b *BackupSource) bool {
+	return a != nil && b != nil && a.Type == model.BackupTaskTypeFile && b.Type == a.Type &&
+		len(a.SourcePaths) != 0 && slices.Equal(a.SourcePaths, b.SourcePaths)
+}
+
 // 旧记录仅在对象路径完整符合 BackupX 生成规则时取其类型，不能从当前任务推断原库名。
 func recordedType(record *model.BackupRecord, source *BackupSource) string {
 	if source != nil {

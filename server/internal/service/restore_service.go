@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"slices"
 	"strings"
@@ -389,7 +388,7 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 func validateRestoreSelection(chain []model.BackupRecord, selected []string) error {
 	pending := make(map[string]struct{}, len(selected))
 	for _, name := range selected {
-		if name == "." || !fs.ValidPath(name) || strings.ContainsRune(name, 0) {
+		if !backup.ValidArchivePath(name) {
 			return apperror.BadRequest("RESTORE_PATH_INVALID", "请选择清单中的归档相对路径", nil)
 		}
 		pending[name] = struct{}{}
@@ -568,6 +567,10 @@ func (s *RestoreService) buildRestoreChain(ctx context.Context, record *model.Ba
 // loadBackupChain 返回恢复某记录所需、按应用顺序排列的记录链：
 // 全量 → [自身]；差异 → [基线全量, 自身]。基线缺失/不可用时报错，杜绝残缺恢复。
 func loadBackupChain(ctx context.Context, records repository.BackupRecordRepository, record *model.BackupRecord) ([]model.BackupRecord, error) {
+	return resolveBackupChain(ctx, record, records.FindByID)
+}
+
+func resolveBackupChain(ctx context.Context, record *model.BackupRecord, lookup func(context.Context, uint) (*model.BackupRecord, error)) ([]model.BackupRecord, error) {
 	if record.BackupKind == model.BackupKindBinlog && record.BaseRecordID == 0 {
 		return nil, fmt.Errorf("MySQL 日志归档缺少全量基线")
 	}
@@ -577,7 +580,7 @@ func loadBackupChain(ctx context.Context, records repository.BackupRecordReposit
 	if record.BaseRecordID == 0 {
 		return nil, fmt.Errorf("差异备份缺少全量基线")
 	}
-	base, err := records.FindByID(ctx, record.BaseRecordID)
+	base, err := lookup(ctx, record.BaseRecordID)
 	if err != nil {
 		return nil, fmt.Errorf("读取基线全量 #%d 失败: %w", record.BaseRecordID, err)
 	}
@@ -590,8 +593,7 @@ func loadBackupChain(ctx context.Context, records repository.BackupRecordReposit
 	if record.BackupKind == model.BackupKindDifferential && (record.SourceSnapshot != "" || base.SourceSnapshot != "") {
 		from, baseErr := readBackupSource(base)
 		to, diffErr := readBackupSource(record)
-		if baseErr != nil || diffErr != nil || from == nil || to == nil || from.Type != model.BackupTaskTypeFile || to.Type != from.Type ||
-			len(from.SourcePaths) == 0 || !slices.Equal(from.SourcePaths, to.SourcePaths) {
+		if baseErr != nil || diffErr != nil || !sameFileSource(from, to) {
 			return nil, fmt.Errorf("基线全量 #%d 与差异归档的源路径不一致，无法恢复", record.BaseRecordID)
 		}
 	}

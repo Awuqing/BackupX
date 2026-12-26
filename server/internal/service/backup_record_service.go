@@ -182,7 +182,7 @@ func contentManifest(chain []model.BackupRecord) (backup.Manifest, uint, error) 
 
 // ListContents 合并差异变更后再排序和截断，避免漏掉基线截断范围之外的新文件。
 func (s *BackupRecordService) ListContents(ctx context.Context, id uint) (*BackupRecordContents, error) {
-	item, err := s.records.FindByID(ctx, id)
+	item, err := s.records.FindManifest(ctx, id)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_RECORD_GET_FAILED", "无法获取备份记录", err)
 	}
@@ -192,7 +192,7 @@ func (s *BackupRecordService) ListContents(ctx context.Context, id uint) (*Backu
 	if item.BackupKind == model.BackupKindBinlog {
 		return nil, apperror.New(422, "BACKUP_CONTENTS_UNAVAILABLE", "日志归档不支持文件浏览", nil)
 	}
-	chain, err := loadBackupChain(ctx, s.records, item)
+	chain, err := resolveBackupChain(ctx, item, s.records.FindManifest)
 	if err != nil {
 		return nil, apperror.New(422, "BACKUP_CONTENTS_CHAIN_INVALID", "无法读取差异备份的全量基线", err)
 	}
