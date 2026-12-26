@@ -35,6 +35,7 @@ type FileHistoryPage struct {
 }
 
 func (s *BackupRecordService) FileHistory(ctx context.Context, input FileHistoryInput) (*FileHistoryPage, error) {
+	reader := fileCatalogReader{records: s.records}
 	var anchor *model.BackupRecord
 	var origin *BackupSource
 	if input.Path != "" {
@@ -42,11 +43,11 @@ func (s *BackupRecordService) FileHistory(ctx context.Context, input FileHistory
 			return nil, apperror.BadRequest("FILE_HISTORY_INVALID", "请选择一个恢复点和清单中的相对路径", nil)
 		}
 		var err error
-		anchor, origin, err = s.fileOrigin(ctx, input.TaskID, input.AnchorID)
+		anchor, origin, err = reader.fileOrigin(ctx, input.TaskID, input.AnchorID)
 		if err != nil {
 			return nil, err
 		}
-		anchor.Manifest = ""
+		anchor = &model.BackupRecord{ID: anchor.ID, NodeID: anchor.NodeID}
 	} else if input.AnchorID != 0 || strings.TrimSpace(input.Keyword) == "" || len(input.Keyword) > 1024 {
 		return nil, apperror.BadRequest("FILE_HISTORY_INVALID", "请输入文件名或部分路径", nil)
 	}
@@ -62,7 +63,7 @@ func (s *BackupRecordService) FileHistory(ctx context.Context, input FileHistory
 		}
 		item := FileHistoryItem{Point: point, Status: "unavailable"}
 		if point.HasManifest {
-			err := s.matchFilePoint(ctx, input, anchor, origin, &item)
+			err := reader.matchFilePoint(ctx, input, anchor, origin, &item)
 			if err != nil {
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
@@ -79,8 +80,8 @@ func (s *BackupRecordService) FileHistory(ctx context.Context, input FileHistory
 	return result, nil
 }
 
-func (s *BackupRecordService) matchFilePoint(ctx context.Context, input FileHistoryInput, anchor *model.BackupRecord, origin *BackupSource, item *FileHistoryItem) error {
-	record, source, err := s.fileOrigin(ctx, input.TaskID, item.Point.ID)
+func (r *fileCatalogReader) matchFilePoint(ctx context.Context, input FileHistoryInput, anchor *model.BackupRecord, origin *BackupSource, item *FileHistoryItem) error {
+	record, source, err := r.fileOrigin(ctx, input.TaskID, item.Point.ID)
 	if err != nil {
 		return err
 	}
@@ -91,7 +92,7 @@ func (s *BackupRecordService) matchFilePoint(ctx context.Context, input FileHist
 		item.Status = "differentSource"
 		return nil
 	}
-	catalog, err := s.exactCatalog(ctx, record)
+	catalog, err := r.exactCatalog(ctx, record)
 	if err != nil {
 		return err
 	}

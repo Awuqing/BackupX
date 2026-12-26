@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"backupx/server/internal/model"
+	"backupx/server/internal/repository"
 )
 
 func TestFileHistoryDistinguishesMissingUnknownAndDifferentSource(t *testing.T) {
@@ -58,5 +59,49 @@ func TestFileHistoryBoundsWorkAndChecksInput(t *testing.T) {
 	cancel()
 	if _, err := s.FileHistory(ctx, q); !errors.Is(err, context.Canceled) {
 		t.Errorf("canceled: %v", err)
+	}
+}
+
+type countedCatalogReads struct {
+	repository.BackupRecordRepository
+	reads map[uint]int
+}
+
+func (r countedCatalogReads) FindManifest(ctx context.Context, id uint) (*model.BackupRecord, error) {
+	r.reads[id]++
+	return r.BackupRecordRepository.FindManifest(ctx, id)
+}
+
+func TestFileHistoryReusesOnlyTheCurrentBaselinePerRequest(t *testing.T) {
+	_, s, _, _, _, _, _ := newExecutionTestServices(t)
+	ctx := t.Context()
+	base := seedFilePoint(t, s, model.BackupRecord{SourceSnapshot: catalogSource, Manifest: catalogFiles})
+	var points []uint
+	for _, delta := range []string{`{"changed":[]}`, `{"changed":[],"deleted":["site/keep"]}`, `{"changed":[{"p":"site/keep","s":7}]}`, `{"changed":[]}`} {
+		points = append(points, seedFilePoint(t, s, model.BackupRecord{SourceSnapshot: catalogSource,
+			Manifest: delta, BackupKind: "differential", BaseRecordID: base}))
+	}
+	reads := make(map[uint]int)
+	s.records = countedCatalogReads{s.records, reads}
+	query := FileHistoryInput{TaskID: 1, AnchorID: base, Path: "site/keep"}
+	for i := 1; i <= 2; i++ {
+		result, err := s.FileHistory(ctx, query)
+		if err != nil || len(result.Items) != 5 {
+			t.Fatalf("history: %+v %v", result, err)
+		}
+		for j, size := range []int64{4, 7, 0, 4, 4} {
+			item := result.Items[j]
+			if size == 0 && item.Status != "absent" || size > 0 && (item.Status != "present" || item.Matches[0].Size != size) {
+				t.Errorf("unexpected history item %d: %+v", j, item)
+			}
+		}
+		if reads[base] != i {
+			t.Fatalf("baseline reads: got %d, want %d", reads[base], i)
+		}
+	}
+	clear(reads)
+	compare, err := s.BrowseFiles(ctx, points[2], BrowseFilesInput{TaskID: 1, CompareID: points[1]})
+	if err != nil || compare.Changes.Added != 1 || reads[base] != 1 {
+		t.Fatalf("comparison: %+v, reads: %v, error: %v", compare, reads, err)
 	}
 }

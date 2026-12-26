@@ -173,11 +173,19 @@ func contentManifest(chain []model.BackupRecord) (backup.Manifest, uint, error) 
 	if strings.TrimSpace(chain[1].Manifest) == "" {
 		return manifest, chain[0].ID, nil
 	}
-	var delta backup.ManifestDelta
-	if err := json.Unmarshal([]byte(chain[1].Manifest), &delta); err != nil || delta.Changed == nil {
-		return backup.Manifest{}, 0, apperror.Internal("BACKUP_CONTENTS_DECODE_FAILED", "解析差异清单失败", err)
+	delta, err := decodeManifestDelta(chain[1].Manifest)
+	if err != nil {
+		return backup.Manifest{}, 0, err
 	}
 	return manifest.ApplyDelta(delta), 0, nil
+}
+
+func decodeManifestDelta(raw string) (backup.ManifestDelta, error) {
+	var delta backup.ManifestDelta
+	if err := json.Unmarshal([]byte(raw), &delta); err != nil || delta.Changed == nil {
+		return backup.ManifestDelta{}, apperror.Internal("BACKUP_CONTENTS_DECODE_FAILED", "解析差异清单失败", err)
+	}
+	return delta, nil
 }
 
 // ListContents 合并差异变更后再排序和截断，避免漏掉基线截断范围之外的新文件。
