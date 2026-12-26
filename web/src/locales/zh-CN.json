@@ -1967,5 +1967,24 @@
     "next": "下一页",
     "close": "关闭",
     "page": "第 {{page}} / {{pages}} 页"
+  },
+  "recovery": {
+    "versions": "文件历史",
+    "across": "跨版本查找",
+    "findHint": "按文件名或路径查找，包括当前版本中已删除的文件。",
+    "historyHint": "仅匹配同一执行节点、同一来源中的完整相对路径。",
+    "keyword": "文件名或部分路径",
+    "older": "加载更早的恢复点",
+    "searched": "已查 {{count}} 个恢复点，{{found}} 个有匹配项",
+    "unknown": "无精确清单",
+    "differentSource": "来源不同或无法确认",
+    "absent": "无匹配项",
+    "allMatches": "查看全部 {{count}} 项",
+    "openMatch": "在 #{{id}} 中查看 {{path}}",
+    "noPoints": "此任务还没有成功的备份。",
+    "folderSize": "{{count}} 个文件 · {{size}}",
+    "points": "恢复点",
+    "openPoint": "打开恢复点 #{{id}}",
+    "versionLabel": "恢复点 #{{id}} · {{time}} UTC"
   }
 }

@@ -1967,5 +1967,24 @@
     "next": "Next",
     "close": "Close",
     "page": "{{page}} of {{pages}}"
+  },
+  "recovery": {
+    "versions": "File history",
+    "across": "Search versions",
+    "findHint": "Search by name or path, including files no longer in the current backup.",
+    "historyHint": "Matches the full relative path on the same node and backup source.",
+    "keyword": "File name or partial path",
+    "older": "Load older backups",
+    "searched": "Checked {{count}} restore points · {{found}} with matches",
+    "unknown": "No exact manifest",
+    "differentSource": "Different or unknown source",
+    "absent": "No match",
+    "allMatches": "View all {{count}} matches",
+    "openMatch": "View {{path}} in #{{id}}",
+    "noPoints": "No successful backups for this task yet.",
+    "folderSize": "{{count}} files · {{size}}",
+    "points": "Restore points",
+    "openPoint": "Open restore point #{{id}}",
+    "versionLabel": "Restore point #{{id}} · {{time}} UTC"
   }
 }
