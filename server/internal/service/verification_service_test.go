@@ -226,6 +226,21 @@ func TestDeepFileVerificationRestoresOnlyToSandbox(t *testing.T) {
 				}
 				return result
 			}
+			readOnly := filepath.Join(task.SourcePath, "release")
+			if err := os.Mkdir(readOnly, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(readOnly, "index"), []byte("release"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(readOnly, 0o550); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.Chmod(readOnly, 0o700); err != nil {
+					t.Error(err)
+				}
+			})
 			if err := os.Symlink("./index.html", filepath.Join(task.SourcePath, "current")); err != nil {
 				t.Fatal(err)
 			}
@@ -266,6 +281,9 @@ func TestDeepFileVerificationRestoresOnlyToSandbox(t *testing.T) {
 			}
 			if content, err := os.ReadFile(name); err != nil || string(content) != "active" {
 				t.Fatalf("source changed: %q %v", content, err)
+			}
+			if info, err := os.Stat(readOnly); err != nil || info.Mode().Perm() != 0o550 {
+				t.Fatalf("source permissions changed: %v %v", info, err)
 			}
 			if dirs, err := filepath.Glob(filepath.Join(h.verify.tempDir, "verify-*")); err != nil || len(dirs) != 0 {
 				t.Fatalf("leaked sandbox: %v %v", dirs, err)

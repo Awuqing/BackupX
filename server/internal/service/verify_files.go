@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -131,4 +132,27 @@ func compareRestoredFiles(ctx context.Context, dir string, manifest backup.Manif
 		return fmt.Errorf("恢复目录中缺少 %d 个清单条目", len(expected))
 	}
 	return nil
+}
+
+// 演练恢复的目录可能只读，第一次清理失败后仅处理本次沙箱中残留的目录。
+// WalkDir 先访问父目录且不跟随符号链接。源目录和正式恢复目录不进入此流程。
+func removeVerificationSandbox(sandbox string) error {
+	err := os.RemoveAll(sandbox)
+	if err == nil || !errors.Is(err, os.ErrPermission) {
+		return err
+	}
+	root, openErr := os.OpenRoot(sandbox)
+	if openErr != nil {
+		return errors.Join(err, openErr)
+	}
+	walkErr := fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.IsDir() {
+			return err
+		}
+		return root.Chmod(filepath.FromSlash(name), 0o700)
+	})
+	if cleanupErr := errors.Join(walkErr, root.Close()); cleanupErr != nil {
+		return errors.Join(err, cleanupErr)
+	}
+	return os.RemoveAll(sandbox)
 }
