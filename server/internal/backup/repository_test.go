@@ -461,3 +461,26 @@ func TestRepositoryRestoreReadFailureKeepsOriginal(t *testing.T) {
 		t.Fatalf("partial files %v, %v", files, err)
 	}
 }
+
+func TestRepositoryPlanExcludesItsOwnSpool(t *testing.T) {
+	root := t.TempDir()
+	diffWrite(t, filepath.Join(root, "data.txt"), "payload")
+	temp := filepath.Join(t.TempDir(), "work")
+	if err := os.Symlink(root, temp); err != nil {
+		t.Fatal(err)
+	}
+	store := NewRepositoryStore(nil)
+	task := TaskSpec{ID: 1, SourcePath: root, TempDir: temp, Compression: "none"}
+	plan, err := store.BuildPlan(t.Context(), task, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := plan.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if len(plan.Manifest.Entries) != 2 || len(plan.snapshot.Entries) != 2 || plan.LogicalSize != 7 {
+		t.Fatalf("unexpected backup contents: %+v", plan.Manifest.Entries)
+	}
+}

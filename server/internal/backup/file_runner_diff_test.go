@@ -208,7 +208,11 @@ func TestFileRunnerDifferentialWithoutBaseIsFull(t *testing.T) {
 func TestFileRunnerSkipsOwnArtifactAndCleansFailedRuns(t *testing.T) {
 	root := t.TempDir()
 	diffWrite(t, filepath.Join(root, "one.txt"), "only source")
-	task := TaskSpec{Name: "site", Type: "file", SourcePath: root, TempDir: root}
+	temp := filepath.Join(t.TempDir(), "work")
+	if err := os.Symlink(root, temp); err != nil {
+		t.Fatal(err)
+	}
+	task := TaskSpec{Name: "site", Type: "file", SourcePath: root, TempDir: temp}
 	result, err := NewFileRunner().Run(context.Background(), task, NopLogWriter{})
 	if err != nil || len(result.Manifest.Entries) != 1 {
 		t.Fatalf("backup included its own temporary output: %+v %v", result, err)

@@ -54,6 +54,10 @@ func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (
 			err = errors.Join(err, os.RemoveAll(tempDir))
 		}
 	}()
+	tempInfo, err := os.Stat(tempDir)
+	if err != nil {
+		return nil, fmt.Errorf("stat temporary directory: %w", err)
+	}
 	artifactFile, err := os.Create(artifactPath)
 	if err != nil {
 		return nil, fmt.Errorf("create tar artifact: %w", err)
@@ -101,7 +105,7 @@ func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (
 			if walkErr != nil {
 				return fmt.Errorf("read source entry %s: %w", currentPath, walkErr)
 			}
-			if currentInfo.IsDir() && filepath.Clean(currentPath) == filepath.Clean(tempDir) {
+			if currentInfo.IsDir() && os.SameFile(currentInfo, tempInfo) {
 				return filepath.SkipDir
 			}
 			relPath, err := filepath.Rel(baseParent, currentPath)

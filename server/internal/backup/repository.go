@@ -187,6 +187,10 @@ func (s *RepositoryStore) BuildPlan(ctx context.Context, task TaskSpec, writer L
 		}
 	}()
 
+	tempInfo, err := os.Stat(tempDir)
+	if err != nil {
+		return nil, fmt.Errorf("stat repository plan directory: %w", err)
+	}
 	spoolPath := filepath.Join(tempDir, "chunks.spool")
 	spool, err := os.Create(spoolPath)
 	if err != nil {
@@ -235,6 +239,10 @@ func (s *RepositoryStore) BuildPlan(ctx context.Context, task TaskSpec, writer L
 			}
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return ctxErr
+			}
+			// 临时目录可能位于备份源内，也可能经符号链接指向同一个位置。
+			if info.IsDir() && os.SameFile(info, tempInfo) {
+				return filepath.SkipDir
 			}
 			relative, relErr := filepath.Rel(baseParent, currentPath)
 			if relErr != nil {
