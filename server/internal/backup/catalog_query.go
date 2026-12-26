@@ -133,7 +133,8 @@ func (c *FileCatalog) Browse(ctx context.Context, q CatalogQuery, previous *File
 	}
 	limit := int64(page.Page) * int64(page.PageSize)
 	var cutoff CatalogRow
-	rows := make([]CatalogRow, 0, q.PageSize)
+	// 历史预览通常只需三条，先留一个小缓冲区，其他查询随实际命中数扩容。
+	rows := make([]CatalogRow, 0, 8)
 	add := func(current, old *CatalogEntry) {
 		entry := cmp.Or(current, old)
 		name, inside := strings.CutPrefix(entry.Path, prefix)

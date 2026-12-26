@@ -142,3 +142,17 @@ func TestCatalogPagesMatchCompleteOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestCatalogPageBoundsWithFewMatches(t *testing.T) {
+	catalog := testCatalog(t, ManifestEntry{Path: "entry.txt"})
+	for _, keyword := range []string{"entry", "missing"} {
+		q := CatalogQuery{Page: 100000000, PageSize: 200, Keyword: keyword}
+		page, err := catalog.Browse(t.Context(), q, nil)
+		if err != nil || page.Entries == nil || page.Page != 1 || page.PageSize != 200 {
+			t.Fatalf("query %+v: %+v %v", q, page, err)
+		}
+		if keyword == "missing" && page.Total != 0 || keyword == "entry" && page.Total != 1 {
+			t.Fatalf("wrong total for %s: %+v", keyword, page)
+		}
+	}
+}
