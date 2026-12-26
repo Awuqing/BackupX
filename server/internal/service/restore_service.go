@@ -562,12 +562,15 @@ func (s *RestoreService) restoreChain(ctx context.Context, chain []model.BackupR
 		}
 		paths[i] = artifact
 	}
-	if spec.NewDirectoryOnly {
-		fileRunner, ok := runner.(*backup.FileRunner)
-		if !ok {
-			return errors.New("该执行器不能保证仅写入新目录，已停止恢复")
+	// 合并恢复也要等差异归档应用后再落地链接和目录权限，不能对每份归档单独收尾。
+	if fileRunner, ok := runner.(*backup.FileRunner); ok {
+		if len(chain) > 1 {
+			logger.Infof("文件恢复链：全量 #%d，差异 #%d", chain[0].ID, chain[len(chain)-1].ID)
 		}
 		return fileRunner.RestoreFiles(ctx, spec, paths, logger)
+	}
+	if spec.NewDirectoryOnly {
+		return errors.New("该执行器不能保证仅写入新目录，已停止恢复")
 	}
 	for i, artifact := range paths {
 		if err := ctx.Err(); err != nil {

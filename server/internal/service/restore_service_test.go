@@ -728,6 +728,45 @@ func TestRestoreSelectionUsesSnapshotAndAlternateDirectory(t *testing.T) {
 	}
 }
 
+func TestRestoreMergesFileChainBeforePlacingLinks(t *testing.T) {
+	ctx := t.Context()
+	h := newRestoreTestHarness(t, false)
+	task, err := h.tasks.FindByID(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.BackupMode = model.BackupModeDifferential
+	if err := h.tasks.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(h.sourceDir, "current")
+	if err := os.Symlink("index.html", name); err != nil {
+		t.Fatal(err)
+	}
+	if full, err := h.execution.RunTaskByIDSync(ctx, 1); err != nil || full.Status != "success" {
+		t.Fatalf("full: %+v %v", full, err)
+	}
+	if err := os.Remove(name); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte("published"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	diff, err := h.execution.RunTaskByIDSync(ctx, 1)
+	if err != nil || diff.BackupKind != model.BackupKindDifferential || diff.Status != "success" {
+		t.Fatalf("diff: %+v %v", diff, err)
+	}
+	h.service.async = func(job func(context.Context)) bool { job(ctx); return true }
+	dest := t.TempDir()
+	detail, err := h.service.StartSelective(ctx, diff.ID, []string{"source/current"}, dest, "test")
+	if err != nil || detail.Status != "success" {
+		t.Fatalf("merge: %+v %v", detail, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dest, "source", "current")); err != nil || string(data) != "published" {
+		t.Fatalf("restored %q: %v", data, err)
+	}
+}
+
 func TestRestoreDoesNotApplyBaselineWhenDifferentialIsCorrupt(t *testing.T) {
 	h := newRestoreTestHarness(t, false)
 	ctx := context.Background()
