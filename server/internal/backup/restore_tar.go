@@ -55,15 +55,19 @@ func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []st
 			return err
 		}
 	}
+	if err := restoreDirectoryMetadata(ctx, state.root, state.directories); err != nil {
+		return err
+	}
 	writer.WriteLine("文件恢复完成")
 	return nil
 }
 
 type tarRestore struct {
-	root     *os.Root
-	selected restoreSelection
-	fresh    bool
-	newer    map[string]struct{}
+	root        *os.Root
+	selected    restoreSelection
+	fresh       bool
+	newer       map[string]struct{}
+	directories []directoryMetadata
 }
 
 func (s *tarRestore) extract(ctx context.Context, artifactFile *os.File, delta bool, writer LogWriter) error {
@@ -111,7 +115,12 @@ func (s *tarRestore) extract(ctx context.Context, artifactFile *os.File, delta b
 		}
 		switch header.Typeflag {
 		case tar.TypeDir:
-			if err := s.root.MkdirAll(targetPath, os.FileMode(header.Mode).Perm()); err != nil {
+			mode := os.FileMode(header.Mode).Perm()
+			if s.fresh {
+				s.directories = append(s.directories, directoryMetadata{path: targetPath, mode: mode, modified: header.ModTime})
+				mode = 0o700
+			}
+			if err := s.root.MkdirAll(targetPath, mode); err != nil {
 				return fmt.Errorf("create restore dir: %w", err)
 			}
 		case tar.TypeReg, tar.TypeRegA:

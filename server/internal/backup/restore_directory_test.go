@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestFileRestoreDirectoryRequiresExplicitDestinationOrSource(t *testing.T) {
@@ -160,4 +161,49 @@ func TestExclusiveFileRestoreTypeChanges(t *testing.T) {
 	diffAssertContent(t, filepath.Join(dst, "site", "tree", "was-dir"), "flat")
 	diffAssertContent(t, filepath.Join(dst, "site", "tree", "stay"), "keep")
 	diffAssertAbsent(t, filepath.Join(dst, "site", "outside"))
+}
+
+func TestExclusiveFileRestoreFinalizesDirectoryAfterBaselineChildren(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "site")
+	parent := filepath.Join(src, "docs")
+	diffWrite(t, filepath.Join(parent, "nested", "keep"), "baseline")
+	runner := NewFileRunner()
+	spec := TaskSpec{Name: "docs", Type: "file", SourcePath: src, TempDir: t.TempDir()}
+	full, err := runner.Run(t.Context(), spec, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(parent, 0o550); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "out")
+	restored := filepath.Join(dst, "site", "docs")
+	t.Cleanup(func() {
+		for _, dir := range []string{parent, restored} {
+			if err := os.Chmod(dir, 0o750); err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Error(err)
+			}
+		}
+	})
+	stamp := time.Unix(1761734500, 300000000)
+	if err := os.Chtimes(parent, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	spec.BaseManifest, spec.Differential = *full.Manifest, true
+	diff, err := runner.Run(t.Context(), spec, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	restore := TaskSpec{NewDirectoryOnly: true, RestoreTargetPath: dst}
+	if err := runner.RestoreFiles(t.Context(), restore, []string{full.ArtifactPath, diff.ArtifactPath}, NopLogWriter{}); err != nil {
+		t.Fatal(err)
+	}
+	diffAssertContent(t, filepath.Join(restored, "nested", "keep"), "baseline")
+	info, err := os.Stat(restored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o550 || !info.ModTime().Equal(stamp) {
+		t.Fatalf("directory metadata = %s %s", info.Mode(), info.ModTime())
+	}
 }

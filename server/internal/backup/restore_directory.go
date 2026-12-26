@@ -1,11 +1,14 @@
 package backup
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 )
 
 // ValidateRestoreDirectory 在清理路径前检查用户指定的目标，禁止父目录跳转。
@@ -130,4 +133,30 @@ func openRestoreRoot(target string, create bool) (*os.Root, error) {
 		}
 	}
 	return openRestoreChild(root, relative)
+}
+
+type directoryMetadata struct {
+	path     string
+	mode     os.FileMode
+	modified time.Time
+}
+
+// 目录只有在子项写完后才能恢复时间和只读权限。按归档名逆序确保子目录在前，
+// 不依赖全量和差异归档中目录出现的先后顺序。
+func restoreDirectoryMetadata(ctx context.Context, root *os.Root, dirs []directoryMetadata) error {
+	slices.SortFunc(dirs, func(a, b directoryMetadata) int { return strings.Compare(b.path, a.path) })
+	for _, dir := range dirs {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !dir.modified.IsZero() {
+			if err := root.Chtimes(dir.path, dir.modified, dir.modified); err != nil {
+				return fmt.Errorf("restore timestamp for %s: %w", dir.path, err)
+			}
+		}
+		if err := root.Chmod(dir.path, dir.mode.Perm()); err != nil {
+			return fmt.Errorf("restore mode for %s: %w", dir.path, err)
+		}
+	}
+	return nil
 }

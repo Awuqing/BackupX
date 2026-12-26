@@ -433,7 +433,7 @@ func (s *RepositoryStore) Restore(ctx context.Context, provider storage.StorageP
 
 	selected := newRestoreSelection(task.SelectedPaths)
 	restored := 0
-	directories := make([]repositoryEntry, 0)
+	var directories []directoryMetadata
 	for _, entry := range snapshot.Entries {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -459,10 +459,10 @@ func (s *RepositoryStore) Restore(ctx context.Context, provider storage.StorageP
 			} else if !errors.Is(statErr, os.ErrNotExist) {
 				return fmt.Errorf("inspect restore directory %s: %w", entry.Path, statErr)
 			}
-			if err := restoreRoot.MkdirAll(entryPath, os.FileMode(entry.Mode)); err != nil {
+			if err := restoreRoot.MkdirAll(entryPath, 0o700); err != nil {
 				return fmt.Errorf("create restore directory %s: %w", entry.Path, err)
 			}
-			directories = append(directories, entry)
+			directories = append(directories, directoryMetadata{path: entryPath, mode: os.FileMode(entry.Mode), modified: time.Unix(0, entry.ModTime)})
 		case "symlink":
 			resolvedLinkTarget := path.Clean(path.Join(path.Dir(entry.Path), strings.ReplaceAll(entry.LinkTarget, "\\", "/")))
 			localizedLinkTarget, localizeTargetErr := filepath.Localize(resolvedLinkTarget)
@@ -499,21 +499,8 @@ func (s *RepositoryStore) Restore(ctx context.Context, provider storage.StorageP
 		}
 		restored++
 	}
-	// Children modify their parent directory timestamps, so directory metadata
-	// is restored only after every selected file has been written.
-	for index := len(directories) - 1; index >= 0; index-- {
-		entry := directories[index]
-		entryPath, localizeErr := filepath.Localize(entry.Path)
-		if localizeErr != nil || !filepath.IsLocal(entryPath) {
-			return fmt.Errorf("unsafe repository restore path %q", entry.Path)
-		}
-		if err := restoreRoot.Chmod(entryPath, os.FileMode(entry.Mode)); err != nil {
-			return fmt.Errorf("restore mode for %s: %w", entry.Path, err)
-		}
-		modTime := time.Unix(0, entry.ModTime)
-		if err := restoreRoot.Chtimes(entryPath, modTime, modTime); err != nil {
-			return fmt.Errorf("restore timestamp for %s: %w", entry.Path, err)
-		}
+	if err := restoreDirectoryMetadata(ctx, restoreRoot, directories); err != nil {
+		return err
 	}
 	writer.WriteLine(fmt.Sprintf("CDC 仓库恢复完成：%d 个条目", restored))
 	return nil
