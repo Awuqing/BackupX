@@ -1,5 +1,5 @@
 import { Alert, Button, Empty, Modal, Select, Spin } from '@arco-design/web-react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 import { PageHeading } from '../../components/common/PageHeading'
@@ -15,12 +15,10 @@ import type { FileHistoryQuery, FilePoint } from '../../types/file-recovery'
 import { formatUtcTime } from '../../utils/format'
 import { canWrite } from '../../utils/permissions'
 import { positiveId } from '../backup-records/record-filters'
-import { CatalogPagination } from './CatalogPagination'
-import { CatalogTable } from './CatalogTable'
+import { CatalogResults } from './CatalogResults'
 import { CatalogTools } from './CatalogTools'
 import { FileHistoryDrawer } from './FileHistoryDrawer'
 import { RecoveryPoints } from './RecoveryPoints'
-import { RecoverySelection } from './RecoverySelection'
 import { useFileCatalog, type Destination } from './useFileCatalog'
 import { useRecoveryPages } from './useRecoveryPages'
 import './recovery.css'
@@ -152,29 +150,13 @@ function RecoveryBrowser({
   const taskId = task.id
   const writable = useAuthStore((state) => canWrite(state.user))
   const catalog = useFileCatalog(taskId, recordId, landing)
-  const { page, query, loading, error, refresh, summary, selected, change, directory } = catalog
+  const { page, query, loading, refresh, selected, change, directory } = catalog
   const [showSource, setShowSource] = useState(false)
   const [history, setHistory] = useState<FileHistoryQuery>()
   const [pending, setPending] = useState<Destination>()
   const point = page?.point ?? points.items.find((p) => p.id === recordId)
-  const selectable = writable && !!page?.nodeLocal
   const restore = useRestoreFlow({ recordId, taskId, enabled: !!recordId && writable })
   const busy = restore.loading || restore.preparing
-  const results = useRef<HTMLDivElement>(null)
-  const moveToResults = useRef(false)
-  useLayoutEffect(() => {
-    if (!moveToResults.current || (!page && !error)) return
-    moveToResults.current = false
-    const target = results.current
-    if (!target) return
-    target.focus({ preventScroll: true })
-    // scrollIntoView 还会滚动外层布局，手机上可能把顶栏推离屏幕。
-    const viewport = target.closest('main')
-    viewport?.scrollBy?.({
-      top: target.getBoundingClientRect().top - viewport.getBoundingClientRect().top,
-    })
-  }, [page, error])
-
   function jump(to: Destination) {
     if (busy) return
     setHistory(undefined)
@@ -298,88 +280,16 @@ function RecoveryBrowser({
                   onChange={change}
                   onDirectory={directory}
                 />
-                <div ref={results} tabIndex={-1} role="region" aria-label={t('recovery.entries')}>
-                  {writable && selected.size > 0 && (
-                    <RecoverySelection
-                      selected={selected}
-                      files={summary.files}
-                      size={summary.size}
-                      disabled={!selectable || busy || loading}
-                      preparing={restore.preparing}
-                      onRemove={(row) => catalog.select([row], false)}
-                      onClear={catalog.clear}
-                      onStart={() => void restore.open([...selected.keys()])}
-                    />
-                  )}
-                  {error ? (
-                    <div className="bx-recovery-empty">
-                      <Alert
-                        type="error"
-                        content={point?.hasManifest === false ? t('recovery.noManifest') : error}
-                      />
-                      <div className="bx-actions">
-                        <Button onClick={refresh}>{t('common.retry')}</Button>
-                        {query.directory && (
-                          <Button onClick={() => directory('')}>{t('recovery.returnRoot')}</Button>
-                        )}
-                        {!!point?.baseRecordId && (
-                          <Button onClick={() => jump({ taskId, recordId: point.baseRecordId })}>
-                            {t('recovery.base', { id: point.baseRecordId })}
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  ) : !page ? (
-                    <div className="bx-recovery-empty">
-                      <Spin tip={t('common.loading')} />
-                    </div>
-                  ) : page.entries.length ? (
-                    <>
-                      <CatalogTable
-                        rows={page.entries}
-                        compareId={page.compare?.id}
-                        directory={query.directory}
-                        selected={selected}
-                        partial={summary.partial}
-                        selectable={selectable}
-                        disabled={busy || loading}
-                        onSelect={catalog.select}
-                        onDirectory={directory}
-                        onHistory={(path) => setHistory({ taskId, anchorId: recordId, path })}
-                        onPrevious={(path) => jump({ taskId, recordId: page.compare?.id, path })}
-                      />
-                      <CatalogPagination
-                        page={page}
-                        onChange={(page, pageSize) => {
-                          moveToResults.current = true
-                          change({ page, pageSize })
-                        }}
-                      />
-                    </>
-                  ) : (
-                    <div className="bx-recovery-empty">
-                      <Empty
-                        description={t(
-                          query.keyword || query.kind
-                            ? 'contents.empty'
-                            : query.compareId
-                              ? 'recovery.noChanges'
-                              : 'recovery.emptyDirectory',
-                        )}
-                      />
-                      {(query.keyword || query.kind) && (
-                        <Button onClick={() => change({ keyword: '', kind: '' })}>
-                          {t('common.reset')}
-                        </Button>
-                      )}
-                      {query.keyword && (
-                        <Button onClick={() => setHistory({ taskId, keyword: query.keyword })}>
-                          {t('recovery.across')}
-                        </Button>
-                      )}
-                    </div>
-                  )}
-                </div>
+                <CatalogResults
+                  catalog={catalog}
+                  point={point}
+                  writable={writable}
+                  busy={busy}
+                  preparing={restore.preparing}
+                  onRestore={(paths) => void restore.open(paths)}
+                  onJump={jump}
+                  onHistory={setHistory}
+                />
               </>
             )}
           </div>
