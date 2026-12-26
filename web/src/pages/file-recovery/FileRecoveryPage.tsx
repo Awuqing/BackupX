@@ -1,5 +1,5 @@
 import { Alert, Button, Empty, Modal, Select, Spin } from '@arco-design/web-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 import { PageHeading } from '../../components/common/PageHeading'
@@ -8,10 +8,10 @@ import { RestoreConfirmModal } from '../../components/restore-records/RestoreCon
 import { useRestoreFlow } from '../../components/restore-records/useRestoreFlow'
 import { useLiveQuery } from '../../hooks/useLiveQuery'
 import { listBackupTasks } from '../../services/backup-tasks'
-import { browseFiles, listFilePoints } from '../../services/file-recovery'
+import { listFilePoints } from '../../services/file-recovery'
 import { useAuthStore } from '../../stores/auth'
 import type { BackupTaskSummary } from '../../types/backup-tasks'
-import type { FileHistoryQuery, FilePoint, FileQuery } from '../../types/file-recovery'
+import type { FileHistoryQuery, FilePoint } from '../../types/file-recovery'
 import { formatUtcTime } from '../../utils/format'
 import { canWrite } from '../../utils/permissions'
 import { positiveId } from '../backup-records/record-filters'
@@ -21,7 +21,7 @@ import { CatalogTools } from './CatalogTools'
 import { FileHistoryDrawer } from './FileHistoryDrawer'
 import { RecoveryPoints } from './RecoveryPoints'
 import { RecoverySelection } from './RecoverySelection'
-import { parentPath, selectionSummary, toggleSelection, type Selection } from './selection'
+import { useFileCatalog, type Destination } from './useFileCatalog'
 import { useRecoveryPages } from './useRecoveryPages'
 import './recovery.css'
 
@@ -30,9 +30,6 @@ const loadTasks = async (_: null, signal: AbortSignal) =>
   (await listBackupTasks(signal))
     .filter((task) => task.type === 'file')
     .sort((a, b) => (b.lastRunAt ?? '').localeCompare(a.lastRunAt ?? ''))
-const loadCatalog = (query: FileQuery, signal: AbortSignal) =>
-  query.recordId ? browseFiles(query, signal) : Promise.resolve(undefined)
-
 export default function FileRecoveryPage() {
   const { t } = useTranslation()
   const [params] = useSearchParams()
@@ -101,24 +98,6 @@ interface TaskProps {
   onRefreshTasks: () => void
 }
 
-interface Destination {
-  taskId: number
-  recordId?: number
-  keyword?: string
-  path?: string
-}
-
-function locationQuery(destination?: Destination) {
-  const path = destination?.path
-  if (path)
-    return {
-      directory: parentPath(path),
-      keyword: path.slice(path.lastIndexOf('/') + 1),
-      exactName: true,
-    }
-  return { directory: '', keyword: destination?.keyword ?? '', exactName: false }
-}
-
 function TaskRecovery({ task, tasks, requested, onRefreshTasks }: TaskProps) {
   const [, setParams] = useSearchParams()
   const load = useCallback(
@@ -172,34 +151,15 @@ function RecoveryBrowser({
   const { t } = useTranslation()
   const taskId = task.id
   const writable = useAuthStore((state) => canWrite(state.user))
-  const [request, setQuery] = useState<FileQuery>({
-    taskId,
-    recordId,
-    ...locationQuery(landing),
-    openSingleRoot: !landing?.keyword && !landing?.path,
-    kind: '',
-    order: 'path',
-    change: '',
-    page: 1,
-    pageSize: 20,
-  })
-  const [selected, setSelected] = useState<Selection>(() => new Map())
+  const catalog = useFileCatalog(taskId, recordId, landing)
+  const { page, query, loading, error, refresh, summary, selected, change, directory } = catalog
   const [showSource, setShowSource] = useState(false)
   const [history, setHistory] = useState<FileHistoryQuery>()
   const [pending, setPending] = useState<Destination>()
-  const {
-    result: page,
-    loading,
-    error,
-    refresh,
-  } = useLiveQuery(request, loadCatalog, noEvents, t('contents.loadFailed'))
-  const query =
-    request.openSingleRoot && page ? { ...request, directory: page.directory.path } : request
   const point = page?.point ?? points.items.find((p) => p.id === recordId)
   const selectable = writable && !!page?.nodeLocal
   const restore = useRestoreFlow({ recordId, taskId, enabled: !!recordId && writable })
   const busy = restore.loading || restore.preparing
-  const summary = useMemo(() => selectionSummary(selected), [selected])
   const results = useRef<HTMLDivElement>(null)
   const moveToResults = useRef(false)
   useLayoutEffect(() => {
@@ -215,30 +175,11 @@ function RecoveryBrowser({
     })
   }, [page, error])
 
-  function change(filter: Partial<FileQuery>) {
-    setQuery((prev) => ({
-      ...prev,
-      directory: page?.directory.path ?? prev.directory,
-      openSingleRoot: false,
-      exactName: filter.keyword === undefined && prev.exactName,
-      page: 1,
-      ...filter,
-    }))
-  }
-  function directory(name: string) {
-    change({ directory: name, keyword: '', kind: '' })
-  }
   function jump(to: Destination) {
     if (busy) return
     setHistory(undefined)
     if (to.taskId === taskId && to.recordId === recordId) {
-      change({
-        ...locationQuery(to),
-        kind: '',
-        compareId: undefined,
-        change: '',
-        order: 'path',
-      })
+      catalog.locate(to)
     } else if (selected.size) setPending(to)
     else onNavigate(to)
   }
@@ -365,8 +306,8 @@ function RecoveryBrowser({
                       size={summary.size}
                       disabled={!selectable || busy || loading}
                       preparing={restore.preparing}
-                      onRemove={(row) => setSelected((prev) => toggleSelection(prev, [row], false))}
-                      onClear={() => setSelected(new Map())}
+                      onRemove={(row) => catalog.select([row], false)}
+                      onClear={catalog.clear}
                       onStart={() => void restore.open([...selected.keys()])}
                     />
                   )}
@@ -402,9 +343,7 @@ function RecoveryBrowser({
                         partial={summary.partial}
                         selectable={selectable}
                         disabled={busy || loading}
-                        onSelect={(rows, checked) =>
-                          setSelected((prev) => toggleSelection(prev, rows, checked))
-                        }
+                        onSelect={catalog.select}
                         onDirectory={directory}
                         onHistory={(path) => setHistory({ taskId, anchorId: recordId, path })}
                         onPrevious={(path) => jump({ taskId, recordId: page.compare?.id, path })}
@@ -456,7 +395,7 @@ function RecoveryBrowser({
           onCancel={() => setPending(undefined)}
           onOk={() => {
             setPending(undefined)
-            setSelected(new Map())
+            catalog.clear()
             onNavigate(pending)
           }}
         >
