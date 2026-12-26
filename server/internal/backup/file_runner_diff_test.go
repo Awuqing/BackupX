@@ -133,18 +133,31 @@ func TestFileRunnerDifferentialRoundTrip(t *testing.T) {
 }
 
 func TestPathSelected(t *testing.T) {
-	sel := []string{"src/a.txt", "src/sub"}
+	sel := newRestoreSelection([]string{"src/a.txt", "src/sub", "空 格/末尾 "})
 	cases := map[string]bool{
-		"src/a.txt":     true,
-		"src/sub":       true,
-		"src/sub/c.txt": true,  // 选中目录下的子项
-		"src/b.txt":     false, // 未选中文件
-		"src/subother":  false, // 前缀相近但非子项，不应误判
+		"src/a.txt":          true,
+		"src/sub/deep/c.txt": true,
+		"空 格/末尾 ":            true,
+		"空 格/末尾":             false,
+		"src":                false,
+		"src/sub":            true,
+		"src/sub/c.txt":      true,  // 选中目录下的子项
+		"src/b.txt":          false, // 未选中文件
+		"src/subother":       false, // 前缀相近但非子项，不应误判
 	}
 	for name, want := range cases {
-		if got := pathSelected(name, sel); got != want {
+		if got := sel.includes(name); got != want {
 			t.Errorf("pathSelected(%q) = %v, want %v", name, got, want)
 		}
+	}
+}
+
+func TestRestoreSelectionScope(t *testing.T) {
+	if !newRestoreSelection(nil).includes("site/index.html") {
+		t.Fatal("empty selection must restore the whole archive")
+	}
+	if newRestoreSelection([]string{"", ".", "../site"}).includes("site/index.html") {
+		t.Fatal("invalid explicit selection must never expand to the whole archive")
 	}
 }
 

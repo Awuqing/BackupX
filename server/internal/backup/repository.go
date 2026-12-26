@@ -402,13 +402,14 @@ func (s *RepositoryStore) Restore(ctx context.Context, provider storage.StorageP
 		err = errors.Join(err, restoreRoot.Close())
 	}()
 
+	selected := newRestoreSelection(task.SelectedPaths)
 	restored := 0
 	directories := make([]repositoryEntry, 0)
 	for _, entry := range snapshot.Entries {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if len(task.SelectedPaths) > 0 && !pathSelected(entry.Path, task.SelectedPaths) {
+		if !selected.includes(entry.Path) {
 			continue
 		}
 		entryPath, localizeErr := filepath.Localize(entry.Path)

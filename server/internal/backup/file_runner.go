@@ -205,6 +205,7 @@ func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []st
 	if len(paths) == 0 {
 		return errors.New("empty file restore chain")
 	}
+	selected := newRestoreSelection(task.SelectedPaths)
 	var root *os.Root
 	for i, artifact := range paths {
 		if err := ctx.Err(); err != nil {
@@ -224,7 +225,7 @@ func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []st
 		if len(paths) > 1 {
 			writer.WriteLine(fmt.Sprintf("恢复链 [%d/%d]：应用文件归档", i+1, len(paths)))
 		}
-		if err := errors.Join(restoreTar(ctx, root, task, file, writer), file.Close()); err != nil {
+		if err := errors.Join(restoreTar(ctx, root, selected, file, writer), file.Close()); err != nil {
 			return err
 		}
 	}
@@ -232,7 +233,7 @@ func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []st
 	return nil
 }
 
-func restoreTar(ctx context.Context, root *os.Root, task TaskSpec, artifactFile *os.File, writer LogWriter) error {
+func restoreTar(ctx context.Context, root *os.Root, selected restoreSelection, artifactFile *os.File, writer LogWriter) error {
 	var pendingDeletions []string
 	tr := tar.NewReader(artifactFile)
 	for {
@@ -262,7 +263,7 @@ func restoreTar(ctx context.Context, root *os.Root, task TaskSpec, artifactFile 
 			continue
 		}
 		// 选择性恢复：仅提取被选中的文件/目录（及其子项）。
-		if len(task.SelectedPaths) > 0 && !pathSelected(cleanName, task.SelectedPaths) {
+		if !selected.includes(cleanName) {
 			continue
 		}
 		targetPath, err := filepath.Localize(cleanName)
@@ -281,35 +282,45 @@ func restoreTar(ctx context.Context, root *os.Root, task TaskSpec, artifactFile 
 		}
 	}
 	// 选择性恢复时仅对选中范围应用删除，避免误删未选中的文件。
-	if len(task.SelectedPaths) > 0 {
-		pendingDeletions = filterSelectedPaths(pendingDeletions, task.SelectedPaths)
+	if selected != nil {
+		filtered := pendingDeletions[:0]
+		for _, name := range pendingDeletions {
+			if selected.includes(name) {
+				filtered = append(filtered, name)
+			}
+		}
+		pendingDeletions = filtered
 	}
 	return applyDeletions(ctx, root, pendingDeletions, writer)
 }
 
-// pathSelected 判断归档条目名是否落在选中集合内（精确匹配或位于选中目录之下）。
-func pathSelected(name string, selected []string) bool {
-	for _, sel := range selected {
-		clean := path.Clean(sel)
-		if clean == "" || clean == "." {
-			continue
+// restoreSelection 在一次恢复中只构建一次索引。逐级查找父目录，成本随路径深度变化，
+// 无需为每个归档条目遍历全部选项。仅 nil 表示恢复整个归档。
+type restoreSelection map[string]struct{}
+
+func newRestoreSelection(paths []string) restoreSelection {
+	if len(paths) == 0 {
+		return nil
+	}
+	selected := make(restoreSelection, len(paths))
+	for _, name := range paths {
+		if ValidArchivePath(name) {
+			selected[name] = struct{}{}
 		}
-		if name == clean || strings.HasPrefix(name, clean+"/") {
+	}
+	return selected
+}
+
+func (s restoreSelection) includes(name string) bool {
+	if s == nil {
+		return true
+	}
+	for ; name != ""; name = archiveParent(name) {
+		if _, ok := s[name]; ok {
 			return true
 		}
 	}
 	return false
-}
-
-// filterSelectedPaths 仅保留落在选中集合内的路径。
-func filterSelectedPaths(paths []string, selected []string) []string {
-	filtered := make([]string, 0, len(paths))
-	for _, p := range paths {
-		if pathSelected(path.Clean(p), selected) {
-			filtered = append(filtered, p)
-		}
-	}
-	return filtered
 }
 
 // 先写同目录临时文件，读到截断归档、写入失败或取消时保留原文件。
