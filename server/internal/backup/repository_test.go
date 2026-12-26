@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
@@ -168,6 +169,14 @@ func TestRepositoryRoundTripDedupAndPrune(t *testing.T) {
 	}
 	if info, err := os.Stat(filepath.Join(restoreRoot, filepath.Base(sourceDir), "empty")); err != nil || !info.IsDir() {
 		t.Fatalf("empty directory was not restored: info=%v err=%v", info, err)
+	}
+
+	missing := restoreTask
+	missing.NewDirectoryOnly = true
+	missing.RestoreTargetPath = filepath.Join(tempDir, "missing")
+	missing.SelectedPaths = []string{"dataset/not-in-snapshot"}
+	if err := store.Restore(ctx, provider, secondKey, secondResult.Checksum, missing, NopLogWriter{}); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing selection: %v", err)
 	}
 
 	if err := provider.Delete(ctx, firstKey); err != nil {

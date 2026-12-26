@@ -77,3 +77,21 @@ func (s restoreSelection) includes(name string) bool {
 	}
 	return false
 }
+
+// 新目录初始为空。检查每个显式选项的实际落点，避免旧清单中的缺失条目被静默报为成功。
+// 在收紧目录权限前检查，目录可为归档中由文件隐含的父目录。
+func verifyRestoredSelection(ctx context.Context, root *os.Root, paths []string) error {
+	for _, name := range paths {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		local, err := filepath.Localize(name)
+		if err != nil || !ValidArchivePath(name) || !filepath.IsLocal(local) {
+			return fmt.Errorf("invalid selected path %q", name)
+		}
+		if _, err := root.Lstat(local); err != nil {
+			return fmt.Errorf("无法确认所选路径已恢复 %q: %w", name, err)
+		}
+	}
+	return ctx.Err()
+}

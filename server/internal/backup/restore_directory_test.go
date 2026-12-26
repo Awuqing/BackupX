@@ -207,3 +207,18 @@ func TestExclusiveFileRestoreFinalizesDirectoryAfterBaselineChildren(t *testing.
 		t.Fatalf("directory metadata = %s %s", info.Mode(), info.ModTime())
 	}
 }
+
+func TestExclusiveFileRestoreRejectsMissingSelectedEntry(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "site")
+	diffWrite(t, filepath.Join(src, "present"), "file")
+	runner := NewFileRunner()
+	full, err := runner.Run(t.Context(), TaskSpec{Name: "test", Type: "file", SourcePath: src, TempDir: t.TempDir()}, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := TaskSpec{NewDirectoryOnly: true, RestoreTargetPath: filepath.Join(t.TempDir(), "out"), SelectedPaths: []string{"site/present", "site/absent"}}
+	if err := runner.Restore(t.Context(), target, full.ArtifactPath, NopLogWriter{}); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing entry reported success: %v", err)
+	}
+	diffAssertContent(t, filepath.Join(target.RestoreTargetPath, "site", "present"), "file")
+}

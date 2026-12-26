@@ -499,6 +499,11 @@ func (s *RepositoryStore) Restore(ctx context.Context, provider storage.StorageP
 		}
 		restored++
 	}
+	if task.NewDirectoryOnly {
+		if err := verifyRestoredSelection(ctx, restoreRoot, task.SelectedPaths); err != nil {
+			return err
+		}
+	}
 	if err := restoreDirectoryMetadata(ctx, restoreRoot, directories); err != nil {
 		return err
 	}

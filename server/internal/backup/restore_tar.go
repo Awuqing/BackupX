@@ -55,6 +55,11 @@ func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []st
 			return err
 		}
 	}
+	if state.fresh {
+		if err := verifyRestoredSelection(ctx, state.root, task.SelectedPaths); err != nil {
+			return err
+		}
+	}
 	if err := restoreDirectoryMetadata(ctx, state.root, state.directories); err != nil {
 		return err
 	}
