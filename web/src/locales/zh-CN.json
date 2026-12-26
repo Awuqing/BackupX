@@ -57,7 +57,8 @@
     "security": "多因素认证",
     "viewer": "只读",
     "operator": "运维",
-    "administrator": "管理员"
+    "administrator": "管理员",
+    "fileRecovery": "文件恢复"
   },
   "auth": {
     "login": "登录",
@@ -2029,6 +2030,20 @@
     "covered": "目录包含其中全部文件和子目录。下方列出所有页面已选的路径。",
     "discardTitle": "切换恢复来源？",
     "discardMessage": "切换后将清除已选的 {{count}} 个路径。",
-    "discard": "清空并切换"
+    "discard": "清空并切换",
+    "intro": "选择恢复点，查找文件或目录，核对版本后按需恢复。",
+    "task": "文件任务",
+    "noTasks": "还没有文件备份任务。请先创建任务并完成一次备份。",
+    "invalid": "链接中的任务或恢复点无效，请重新选择。",
+    "reset": "重新选择",
+    "refresh": "刷新恢复点",
+    "remote": "此备份由远程节点执行，可浏览和对比文件。按需恢复只支持本机备份。",
+    "readOnly": "只读浏览",
+    "base": "查看全量基线 #{{id}}",
+    "noManifest": "这一版没有精确的文件清单，请选择其他恢复点。",
+    "openRecord": "备份详情",
+    "emptyDirectory": "此目录为空。",
+    "node": "节点 #{{id}}",
+    "noOrigin": "未记录历史来源，无法进行版本对比。"
   }
 }

@@ -57,7 +57,8 @@
     "security": "Multi-factor authentication",
     "viewer": "Viewer",
     "operator": "Operator",
-    "administrator": "Admin"
+    "administrator": "Admin",
+    "fileRecovery": "File recovery"
   },
   "auth": {
     "login": "Login",
@@ -2029,6 +2030,20 @@
     "covered": "Folders include all files and subfolders. This list includes paths selected on other pages.",
     "discardTitle": "Switch restore source?",
     "discardMessage": "Switching will clear {{count}} selected paths.",
-    "discard": "Clear and switch"
+    "discard": "Clear and switch",
+    "intro": "Choose a backup, find files or folders, then review the version before restoring.",
+    "task": "File task",
+    "noTasks": "Create a file backup task and run a backup to start browsing.",
+    "invalid": "The task or restore point in this link is unavailable. Select it again.",
+    "reset": "Choose again",
+    "refresh": "Refresh restore points",
+    "remote": "This backup ran on a remote node. You can browse and compare it. Selective restore requires a local backup.",
+    "readOnly": "Read only",
+    "base": "Open full backup #{{id}}",
+    "noManifest": "This restore point has no exact file manifest. Choose a different backup.",
+    "openRecord": "Backup details",
+    "emptyDirectory": "This folder is empty.",
+    "node": "Node #{{id}}",
+    "noOrigin": "No recorded source. Version comparison is unavailable."
   }
 }
