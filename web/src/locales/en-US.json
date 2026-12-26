@@ -2054,5 +2054,29 @@
     "entries": "File list",
     "range": "{{first}}–{{last}} of {{total}} items",
     "clear": "Clear"
+  },
+  "apiErrors": {
+    "FILE_POINTS_INVALID": "Check the task and restore point pagination settings.",
+    "FILE_POINTS_FAILED": "Could not load restore points. Try again later.",
+    "FILE_POINT_NOT_FOUND": "This task no longer has that restore point. Refresh and choose another.",
+    "FILE_POINT_UNAVAILABLE": "Choose a successful file backup.",
+    "FILE_POINT_MISMATCH": "Both restore points need a recorded source, the same node and the same source paths.",
+    "FILE_DIRECTORY_NOT_FOUND": "This folder is missing from the restore point. Return to All files.",
+    "FILE_HISTORY_INVALID": "Check the file name or path. Search terms can be up to 1,024 bytes.",
+    "FILE_MANIFEST_MISSING": "This point has no exact manifest. Choose another version or the full backup.",
+    "FILE_MANIFEST_INVALID": "The manifest is incomplete or contains conflicting paths. The file selection cannot be verified.",
+    "FILE_QUERY_FAILED": "Could not load the file list. Try again later.",
+    "FILE_QUERY_INVALID": "Check the task, restore point and filters. Search terms can be up to 1,024 bytes.",
+    "BACKUP_CONTENTS_CHAIN_INVALID": "The full backup for this differential is unavailable. Check the baseline record.",
+    "RESTORE_DIRECTORY_EXISTS": "The destination already exists. Choose a new directory.",
+    "RESTORE_TARGET_INVALID": "Check the absolute destination path, permissions and whether the destination is already in use.",
+    "RESTORE_PATH_INVALID": "Select relative paths from the backup manifest.",
+    "RESTORE_PATH_NOT_FOUND": "Some selected paths are missing from this backup. Refresh the list and try again.",
+    "RESTORE_SELECTIVE_REMOTE_UNSUPPORTED": "Selective restore requires a backup made on the local Master.",
+    "RESTORE_TARGET_REMOTE_UNSUPPORTED": "Remote nodes cannot restore to an alternate location.",
+    "RESTORE_NEW_DIRECTORY_REQUIRED": "Enter a new destination directory for this file backup.",
+    "RESTORE_TASK_CHANGED": "The task has changed. Close the restore dialog and review the destination again.",
+    "RESTORE_PATH_CHANGED": "The source path has changed. Check the original path or choose a new local destination.",
+    "RESTORE_TYPE_CHANGED": "The backup type differs from the current task. Check the original source."
   }
 }
