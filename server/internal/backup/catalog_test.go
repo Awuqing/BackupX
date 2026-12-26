@@ -55,6 +55,8 @@ func TestFileCatalogRejectsAmbiguousEntries(t *testing.T) {
 		{{Path: "."}},
 		{{Path: "a\x00"}},
 		{{Path: "a", Size: -1}},
+		{{Path: "a", LinkTarget: "../outside"}},
+		{{Path: "a", IsDir: true, LinkTarget: "other"}},
 		{{Path: "a", Size: math.MaxInt64}, {Path: "b", Size: 1}},
 	} {
 		if _, err := NewFileCatalog(t.Context(), Manifest{Entries: entries}); !errors.Is(err, ErrInvalidManifest) {
@@ -65,5 +67,21 @@ func TestFileCatalogRejectsAmbiguousEntries(t *testing.T) {
 	cancel()
 	if _, err := NewFileCatalog(ctx, Manifest{Entries: []ManifestEntry{{Path: "file"}}}); !errors.Is(err, context.Canceled) {
 		t.Errorf("cancellation: %v", err)
+	}
+}
+
+func TestFileCatalogDistinguishesLinksFromFiles(t *testing.T) {
+	file := ManifestEntry{Path: "site/v2", Size: 9}
+	link := ManifestEntry{Path: "site/latest", Size: 2, LinkTarget: "v2"}
+	current := testCatalog(t, file, link)
+	link.LinkTarget = "v1"
+	old := testCatalog(t, file, link)
+	page, err := current.Browse(t.Context(), CatalogQuery{Kind: "link", Change: "modified"}, old)
+	if err != nil || page.Total != 1 || page.Entries[0].LinkTarget != "v2" || page.Entries[0].Previous.LinkTarget != "v1" {
+		t.Fatalf("link change: %+v, %v", page, err)
+	}
+	files, err := current.Browse(t.Context(), CatalogQuery{Kind: "file"}, nil)
+	if err != nil || files.Total != 1 || files.Entries[0].Path != file.Path {
+		t.Fatalf("regular files: %+v, %v", files, err)
 	}
 }

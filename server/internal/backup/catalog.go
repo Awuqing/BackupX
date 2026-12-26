@@ -17,6 +17,7 @@ type FileCatalog struct {
 
 type CatalogEntry struct {
 	Path       string     `json:"path"`
+	LinkTarget string     `json:"linkTarget,omitempty"`
 	IsDir      bool       `json:"isDir"`
 	Size       int64      `json:"size"` // 目录按其下所有文件的逻辑字节数汇总
 	Files      int        `json:"files"`
@@ -43,8 +44,13 @@ func NewFileCatalog(ctx context.Context, manifest Manifest) (*FileCatalog, error
 		if !ValidArchivePath(item.Path) || item.Size < 0 || entries[item.Path] != nil {
 			return nil, ErrInvalidManifest
 		}
+		if item.LinkTarget != "" {
+			if _, err := archiveLinkTarget(item.Path, item.LinkTarget); err != nil || item.IsDir {
+				return nil, ErrInvalidManifest
+			}
+		}
 		modified := time.Unix(0, item.ModTimeNs).UTC()
-		entry := &CatalogEntry{Path: item.Path, IsDir: item.IsDir, Mode: item.Mode, ModifiedAt: &modified}
+		entry := &CatalogEntry{Path: item.Path, IsDir: item.IsDir, Mode: item.Mode, ModifiedAt: &modified, LinkTarget: item.LinkTarget}
 		if !item.IsDir {
 			entry.Size = item.Size
 			entry.Files = 1

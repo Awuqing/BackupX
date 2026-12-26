@@ -14,7 +14,7 @@ type CatalogQuery struct {
 	OpenSingleRoot bool   `json:"openSingleRoot"`
 	Directory      string `json:"directory"`
 	Keyword        string `json:"keyword"`
-	Kind           string `json:"kind"`   // file / directory
+	Kind           string `json:"kind"`   // file / directory / link
 	Change         string `json:"change"` // changed / added / modified / removed / unchanged
 	Order          string `json:"order"`  // path / size / modified
 	Page           int    `json:"page"`
@@ -48,7 +48,7 @@ func (q CatalogQuery) Valid(comparing bool) bool {
 		q.Page < 0 || q.Page > 100000000 || q.PageSize < 0 || q.PageSize > 200 {
 		return false
 	}
-	if q.Kind != "" && q.Kind != "file" && q.Kind != "directory" {
+	if q.Kind != "" && q.Kind != "file" && q.Kind != "directory" && q.Kind != "link" {
 		return false
 	}
 	if q.Order != "" && q.Order != "path" && q.Order != "size" && q.Order != "modified" {
@@ -110,7 +110,8 @@ func (c *FileCatalog) Browse(ctx context.Context, q CatalogQuery, previous *File
 		if !inside || name == "" || !recursive && strings.Contains(name, "/") {
 			return
 		}
-		if q.Kind == "file" && entry.IsDir || q.Kind == "directory" && !entry.IsDir ||
+		if q.Kind == "file" && (entry.IsDir || entry.LinkTarget != "") || q.Kind == "directory" && !entry.IsDir ||
+			q.Kind == "link" && entry.LinkTarget == "" ||
 			keyword != "" && !strings.Contains(strings.ToLower(name), keyword) {
 			return
 		}
@@ -190,7 +191,7 @@ func (c *FileCatalog) Browse(ctx context.Context, q CatalogQuery, previous *File
 // 目录时间、大小常因子项变动而改变。只计算目录自身权限或类型的变化。
 // 旧清单不含文件内容校验值，此处仅报告可从元数据确认的变化。
 func metadataChanged(entry, old *CatalogEntry) bool {
-	if entry.IsDir != old.IsDir {
+	if entry.IsDir != old.IsDir || entry.LinkTarget != old.LinkTarget {
 		return true
 	}
 	if entry.IsDir {
