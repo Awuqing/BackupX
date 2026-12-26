@@ -15,6 +15,7 @@ interface BackupRecordContentsModalProps {
   confirming?: boolean
   onClose: () => void
   onRestoreSelected?: (paths: string[]) => void
+  onExplore?: (recordId: number) => void
 }
 
 const pageSize = 30
@@ -29,6 +30,7 @@ function ContentsBrowser({
   recordId,
   onClose,
   onRestoreSelected,
+  onExplore,
   preparing,
   confirming,
 }: BackupRecordContentsModalProps & { recordId: number }) {
@@ -54,7 +56,7 @@ function ContentsBrowser({
       })
     return () => controller.abort()
   }, [recordId, attempt, t])
-  const canSelect = !!onRestoreSelected
+  const canSelect = !!onRestoreSelected && !contents?.basedOnFull
   const filtered = useMemo(() => {
     const kw = keyword.trim().toLowerCase()
     return (contents?.entries ?? []).filter(
@@ -122,6 +124,16 @@ function ContentsBrowser({
                 total: contents.total,
               })}
             />
+          )}
+          {onExplore && !selected.size && (
+            <Button
+              disabled={preparing}
+              onClick={() => onExplore(contents.basedOnFull || recordId)}
+            >
+              {contents.basedOnFull
+                ? t('recovery.base', { id: contents.basedOnFull })
+                : t('recovery.openWorkspace')}
+            </Button>
           )}
           <div className="bx-contents-tools">
             <Input
@@ -211,7 +223,7 @@ function ContentsBrowser({
               onChange={setPage}
             />
           )}
-          {onRestoreSelected && (
+          {canSelect && onRestoreSelected && (
             <div className="bx-contents-footer">
               <Button
                 size="small"

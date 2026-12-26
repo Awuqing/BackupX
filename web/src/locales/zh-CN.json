@@ -1985,7 +1985,6 @@
     "noPoints": "此任务还没有成功的备份。",
     "folderSize": "{{count}} 个文件 · {{size}}",
     "points": "恢复点",
-    "openPoint": "打开恢复点 #{{id}}",
     "versionLabel": "恢复点 #{{id}} · {{time}} UTC",
     "modifiedAt": "修改时间",
     "size": "大小",
@@ -2003,7 +2002,6 @@
     "permissions": "权限",
     "file": "文件",
     "entryName": "名称 / 路径",
-    "items": "{{count}} 项",
     "fileCount": "{{count}} 个文件",
     "root": "全部文件",
     "crumbs": "当前目录",
@@ -2020,7 +2018,6 @@
     "backToFiles": "结束对比",
     "returnRoot": "返回根目录",
     "noChanges": "此范围内没有匹配的变化。",
-    "allEntries": "所有条目",
     "browseHint": "目录大小为内部文件的逻辑大小之和。",
     "selected": "已选 {{count}} 项",
     "selectedPaths": "已选路径",
@@ -2046,6 +2043,7 @@
     "node": "节点 #{{id}}",
     "noOrigin": "未记录历史来源，无法进行版本对比。",
     "origin": "来源",
-    "metaCompare": "#{{from}} → #{{to}} · 元数据对比"
+    "metaCompare": "#{{from}} → #{{to}} · 元数据对比",
+    "openWorkspace": "浏览完整目录和历史版本"
   }
 }

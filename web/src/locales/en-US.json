@@ -1985,7 +1985,6 @@
     "noPoints": "No successful backups for this task yet.",
     "folderSize": "{{count}} files · {{size}}",
     "points": "Restore points",
-    "openPoint": "Open restore point #{{id}}",
     "versionLabel": "Restore point #{{id}} · {{time}} UTC",
     "modifiedAt": "Modified",
     "size": "Size",
@@ -2003,7 +2002,6 @@
     "permissions": "Permissions",
     "file": "File",
     "entryName": "Name / Path",
-    "items": "{{count}} items",
     "fileCount": "{{count}} files",
     "root": "All files",
     "crumbs": "Current directory",
@@ -2020,7 +2018,6 @@
     "backToFiles": "End comparison",
     "returnRoot": "Back to root",
     "noChanges": "No matching changes in this folder.",
-    "allEntries": "All entries",
     "browseHint": "Folder totals use the logical size of the files inside.",
     "selected": "{{count}} selected",
     "selectedPaths": "Selected paths",
@@ -2046,6 +2043,7 @@
     "node": "Node #{{id}}",
     "noOrigin": "No recorded source. Version comparison is unavailable.",
     "origin": "Source",
-    "metaCompare": "Metadata · #{{from}} → #{{to}}"
+    "metaCompare": "Metadata · #{{from}} → #{{to}}",
+    "openWorkspace": "Browse full catalog and history"
   }
 }

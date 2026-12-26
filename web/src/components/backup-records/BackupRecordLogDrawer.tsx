@@ -277,9 +277,19 @@ export function BackupRecordLogDrawer({
               </Button>
             )}
             {canBrowse && (
-              <Button disabled={disabled} onClick={() => setContentsVisible(true)}>
-                {t('records.contents')}
-              </Button>
+              <>
+                <Button disabled={disabled} onClick={() => setContentsVisible(true)}>
+                  {t('records.contents')}
+                </Button>
+                {record?.hasManifest && !disabled && (
+                  <Link
+                    className="bx-link"
+                    to={`/restore/files?taskId=${record.taskId}&recordId=${record.id}`}
+                  >
+                    {t('menu.fileRecovery')}
+                  </Link>
+                )}
+              </>
             )}
             {writable && success && !remoteDisk && canVerify && (
               <Button
@@ -503,6 +513,11 @@ export function BackupRecordLogDrawer({
         confirming={!!restore.dialog}
         recordId={recordId}
         onClose={() => setContentsVisible(false)}
+        onExplore={
+          record
+            ? (id) => navigate(`/restore/files?taskId=${record.taskId}&recordId=${id}`)
+            : undefined
+        }
         onRestoreSelected={
           writable && success && !remote ? (paths) => void handleOpenRestore(paths) : undefined
         }
