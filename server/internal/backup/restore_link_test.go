@@ -80,3 +80,47 @@ func TestFileRunnerSelectsLinkWithoutFollowingIt(t *testing.T) {
 		diffAssertAbsent(t, filepath.Join(dst, "site", version))
 	}
 }
+
+func TestFileRunnerChainDiscardsSupersededLinks(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "site")
+	diffWrite(t, filepath.Join(src, "target"), "base")
+	for _, name := range []string{"gone", "replaced", "kept"} {
+		if err := os.Symlink("target", filepath.Join(src, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runner := NewFileRunner()
+	spec := TaskSpec{Type: "file", Name: "site", SourcePath: src, TempDir: t.TempDir()}
+	full, err := runner.Run(t.Context(), spec, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"gone", "replaced"} {
+		if err := os.Remove(filepath.Join(src, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	diffWrite(t, filepath.Join(src, "replaced"), "changed")
+	spec.Differential, spec.BaseManifest = true, *full.Manifest
+	diff, err := runner.Run(t.Context(), spec, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fresh := range []bool{false, true} {
+		dst := t.TempDir()
+		if fresh {
+			dst = filepath.Join(dst, "fresh")
+		}
+		task := TaskSpec{NewDirectoryOnly: fresh, RestoreTargetPath: dst}
+		if err := runner.RestoreFiles(t.Context(), task, []string{full.ArtifactPath, diff.ArtifactPath}, NopLogWriter{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(filepath.Join(dst, "site", "gone")); !os.IsNotExist(err) {
+			t.Errorf("fresh=%t: deleted symlink reappeared: %v", fresh, err)
+		}
+		diffAssertContent(t, filepath.Join(dst, "site", "replaced"), "changed")
+		if got, err := os.Readlink(filepath.Join(dst, "site", "kept")); err != nil || got != "target" {
+			t.Fatalf("unchanged link %q, %v", got, err)
+		}
+	}
+}

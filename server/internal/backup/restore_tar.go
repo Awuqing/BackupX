@@ -22,7 +22,7 @@ func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []st
 	if len(paths) == 0 {
 		return errors.New("empty file restore chain")
 	}
-	state := tarRestore{selected: newRestoreSelection(task.SelectedPaths), fresh: task.NewDirectoryOnly}
+	state := tarRestore{selected: newRestoreSelection(task.SelectedPaths), fresh: task.NewDirectoryOnly, links: make(map[string]string)}
 	if state.fresh && len(paths) > 1 {
 		state.newer = make(map[string]struct{})
 	}
@@ -56,12 +56,12 @@ func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []st
 		}
 	}
 	// 常规内容落地之后再写链接，避免解包同一归档的后续条目时经过新链接。
-	for _, link := range state.links {
+	for name, target := range state.links {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := restoreArchiveLink(state.root, link.name, link.target); err != nil {
-			return fmt.Errorf("restore symlink %q: %w", link.name, err)
+		if err := restoreArchiveLink(state.root, name, target); err != nil {
+			return fmt.Errorf("restore symlink %q: %w", name, err)
 		}
 	}
 	if state.fresh {
@@ -76,10 +76,8 @@ func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []st
 	return nil
 }
 
-type archiveLink struct{ name, target string }
-
 type tarRestore struct {
-	links       []archiveLink
+	links       map[string]string
 	root        *os.Root
 	selected    restoreSelection
 	fresh       bool
@@ -130,6 +128,8 @@ func (s *tarRestore) extract(ctx context.Context, artifactFile *os.File, delta b
 		if err != nil || !filepath.IsLocal(targetPath) {
 			return fmt.Errorf("invalid restore path %q", cleanName)
 		}
+		// 链接最后统一落地。后续归档的同名条目应覆盖之前暂存的链接。
+		delete(s.links, cleanName)
 		switch header.Typeflag {
 		case tar.TypeDir:
 			mode := os.FileMode(header.Mode).Perm()
@@ -148,7 +148,7 @@ func (s *tarRestore) extract(ctx context.Context, artifactFile *os.File, delta b
 			if _, err := archiveLinkTarget(cleanName, header.Linkname); err != nil {
 				return err
 			}
-			s.links = append(s.links, archiveLink{cleanName, header.Linkname})
+			s.links[cleanName] = header.Linkname
 		case tar.TypeReg, tar.TypeRegA:
 			err := restoreRegularFile(ctx, s.root, targetPath, os.FileMode(header.Mode).Perm(), header.ModTime, func(dst io.Writer) error {
 				_, copyErr := io.Copy(dst, tr)
@@ -180,6 +180,9 @@ func (s *tarRestore) extract(ctx context.Context, artifactFile *os.File, delta b
 			}
 		}
 		pendingDeletions = filtered
+	}
+	for _, name := range pendingDeletions {
+		delete(s.links, name)
 	}
 	return applyDeletions(ctx, s.root, pendingDeletions, writer)
 }
