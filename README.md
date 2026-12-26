@@ -37,9 +37,13 @@ The screenshots use sample data. Select an image to view it at full size.
 <td><a href="screenshots/console/storage-targets.png"><img src="screenshots/console/storage-targets.png" alt="BackupX Storage targets"></a><br><sub><strong>Storage targets</strong> · Compare disk capacity and backup quotas, review connection tests and find incoming copies.</sub></td>
 <td><a href="screenshots/console/backup-records.png"><img src="screenshots/console/backup-records.png" alt="BackupX Backup records"></a><br><sub><strong>Backup records</strong> · Filter by execution node, date, storage or lock. Open a record to browse files, logs and recovery options.</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/console/file-recovery.png"><img src="screenshots/console/file-recovery.png" alt="BackupX file comparison showing a deleted route configuration"></a><br><sub>File recovery · Compare backups, locate a deleted file in the earlier version and review the paths to restore.</sub></td>
+<td><a href="screenshots/console/reports.png"><img src="screenshots/console/reports.png" alt="BackupX compliance report"></a><br><sub>Compliance report · Find tasks missing a recovery point and review the latest verification results.</sub></td>
+</tr>
 </table>
 
-[Sign in](screenshots/console/login.png) · [Compliance report](screenshots/console/reports.png) · [Mobile dashboard](screenshots/console/mobile-dashboard.png) · [Task filters](screenshots/console/mobile-tasks.png) · [Select files](screenshots/console/mobile-contents.png) · [Confirm restore](screenshots/console/mobile-restore.png) · [Restore from a copy](screenshots/console/mobile-replica.png) · [Maintenance windows](screenshots/console/mobile-windows.png) · [Protection policy](screenshots/console/mobile-policy.png)
+[Sign in](screenshots/console/login.png) · [Mobile dashboard](screenshots/console/mobile-dashboard.png) · [Task filters](screenshots/console/mobile-tasks.png) · [Search versions](screenshots/console/mobile-file-history.png) · [Select files](screenshots/console/mobile-contents.png) · [Confirm restore](screenshots/console/mobile-restore.png) · [Restore from a copy](screenshots/console/mobile-replica.png) · [Maintenance windows](screenshots/console/mobile-windows.png) · [Protection policy](screenshots/console/mobile-policy.png)
 
 ## Highlights
 
@@ -50,7 +54,7 @@ The screenshots use sample data. Select an image to view it at full size.
 | **70+ Storage Backends** | Alibaba OSS, Tencent COS, Qiniu, S3, Google Drive, WebDAV, FTP + SFTP, Azure Blob, Dropbox, OneDrive and dozens more via rclone |
 | **Scheduling** | Preview the next five triggers and see which miss the maintenance window. Keep backups by age, count or calendar period, preview cleanup and lock important copies. |
 | **Task management** | Filter by node, storage or tag. Preview dependencies before importing tasks and track each accepted run by record ID. |
-| **Recovery and verification** | Select files from the manifest and restore them to another directory. Deep checks stage a file restore or validate a SQLite snapshot in isolation. |
+| **Recovery and verification** | Search across backups, compare file metadata and restore selected paths to a new directory. Deep checks stage a file restore or validate a SQLite snapshot in isolation. |
 | **Reports** | Open a day from the 7, 14 or 30-day trend. Export a CSV filtered by RPO risk and the verification status of each latest backup. |
 | **Multi-Node Cluster** | Outbound-only Master-Agent polling with proxy, private-CA, and SSH-bastion support; Agents run tasks locally with no reverse connectivity required |
 | **Security** | JWT + bcrypt + AES-256-GCM encrypted config + optional backup encryption + full audit log |
@@ -109,6 +113,7 @@ Quick links:
 
 - [Quick Start](https://awuqing.github.io/BackupX/docs/getting-started/quick-start) — first backup in five minutes
 - [Installation](https://awuqing.github.io/BackupX/docs/getting-started/installation) — Docker / bare metal / source
+- [File recovery](https://awuqing.github.io/BackupX/docs/features/file-recovery) — find a deleted file and restore it to a separate directory
 - [Upgrade & Recovery](https://awuqing.github.io/BackupX/docs/operations/upgrade-recovery) — snapshots, upgrades, rollback, and disaster recovery
 - [Security Hardening](https://awuqing.github.io/BackupX/docs/operations/security) — production exposure, roles, and secrets
 - [Monitoring & Alerts](https://awuqing.github.io/BackupX/docs/operations/monitoring) — probes, metrics, and initial alerts
