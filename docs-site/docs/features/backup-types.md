@@ -73,7 +73,7 @@ Two modes are supported — see the dedicated [SAP HANA](./sap-hana) page.
 
 Quick verification checks the artifact format for files, SQLite, standard MySQL dumps, PostgreSQL and SAP HANA. Deep verification restores files to an isolated directory and checks the resulting entries, or runs `PRAGMA integrity_check(1)` on a read-only SQLite copy. Allow enough temporary space for the uncompressed data. For MySQL PITR, SQL Server and MongoDB, perform a separate restore drill.
 
-For a successful file backup on the Master, open its contents and select the entries to recover. Choose an empty destination directory and check the resolved paths before starting. Differential recovery requires the matching full backup. Older manifests may describe only the changes. Check the baseline information in the drawer.
+Use [File recovery](./file-recovery) to find deleted files, compare backups and select paths. Keep **Require a new directory** enabled and check the destination preview. A differential needs its full baseline. If an older differential lacks its change list, choose another recovery point.
 
 Historical restores follow the node recorded on the backup. Moving the task does not move its history. Selective recovery and alternate destinations are available on the Master only.
 
