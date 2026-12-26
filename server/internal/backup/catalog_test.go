@@ -85,3 +85,31 @@ func TestFileCatalogDistinguishesLinksFromFiles(t *testing.T) {
 		t.Fatalf("regular files: %+v, %v", files, err)
 	}
 }
+
+func TestFileCatalogExactNameKeepsHistorySelectionUnambiguous(t *testing.T) {
+	catalog := testCatalog(t,
+		ManifestEntry{Path: "site/a/Config"},
+		ManifestEntry{Path: "site/a/config"},
+		ManifestEntry{Path: "site/a/config "},
+		ManifestEntry{Path: "site/a/config.bak"},
+		ManifestEntry{Path: "site/a/more/config"},
+	)
+	query := CatalogQuery{Directory: "site/a", Keyword: "config", ExactName: true}
+	page, err := catalog.Browse(t.Context(), query, nil)
+	if err != nil || page.Total != 1 || page.Entries[0].Path != "site/a/config" {
+		t.Fatalf("exact path: %+v %v", page, err)
+	}
+	empty := testCatalog(t, ManifestEntry{Path: "site/a", IsDir: true})
+	page, err = empty.Browse(t.Context(), query, catalog)
+	if err != nil || page.Total != 1 || page.Entries[0].Change != "removed" {
+		t.Fatalf("removed: %+v %v", page, err)
+	}
+	query.Keyword = "more/config"
+	if _, err := catalog.Browse(t.Context(), query, nil); !errors.Is(err, ErrCatalogQuery) {
+		t.Fatalf("non-local name: %v", err)
+	}
+	query.Keyword, query.ExactName = "config", false
+	if page, err := catalog.Browse(t.Context(), query, nil); err != nil || page.Total != 5 {
+		t.Fatalf("keyword: %+v %v", page, err)
+	}
+}

@@ -14,6 +14,7 @@ type CatalogQuery struct {
 	OpenSingleRoot bool   `json:"openSingleRoot"`
 	Directory      string `json:"directory"`
 	Keyword        string `json:"keyword"`
+	ExactName      bool   `json:"exactName"`
 	Kind           string `json:"kind"`   // file / directory / link
 	Change         string `json:"change"` // changed / added / modified / removed / unchanged
 	Order          string `json:"order"`  // path / size / modified
@@ -46,6 +47,9 @@ type CatalogPage struct {
 func (q CatalogQuery) Valid(comparing bool) bool {
 	if q.Directory != "" && !ValidArchivePath(q.Directory) || len(q.Keyword) > 1024 ||
 		q.Page < 0 || q.Page > 100000000 || q.PageSize < 0 || q.PageSize > 200 {
+		return false
+	}
+	if q.ExactName && (!ValidArchivePath(q.Keyword) || strings.Contains(q.Keyword, "/")) {
 		return false
 	}
 	if q.Kind != "" && q.Kind != "file" && q.Kind != "directory" && q.Kind != "link" {
@@ -112,7 +116,7 @@ func (c *FileCatalog) Browse(ctx context.Context, q CatalogQuery, previous *File
 		}
 		if q.Kind == "file" && (entry.IsDir || entry.LinkTarget != "") || q.Kind == "directory" && !entry.IsDir ||
 			q.Kind == "link" && entry.LinkTarget == "" ||
-			keyword != "" && !strings.Contains(strings.ToLower(name), keyword) {
+			!q.ExactName && keyword != "" && !strings.Contains(strings.ToLower(name), keyword) {
 			return
 		}
 		row := CatalogRow{CatalogEntry: entry}
@@ -136,6 +140,19 @@ func (c *FileCatalog) Browse(ctx context.Context, q CatalogQuery, previous *File
 			}
 		}
 		rows = append(rows, row)
+	}
+	// 从历史记录定位时只返回该目录下的精确条目。大小写和首尾空格都是文件名的一部分。
+	if q.ExactName {
+		name := prefix + q.Keyword
+		var old *CatalogEntry
+		if previous != nil {
+			old = previous.Lookup(name)
+		}
+		if entry := c.Lookup(name); entry != nil || old != nil {
+			add(entry, old)
+		}
+		page.Page, page.Total, page.Entries = 1, len(rows), rows
+		return page, ctx.Err()
 	}
 	for name, entry := range c.entries {
 		if err := ctx.Err(); err != nil {
