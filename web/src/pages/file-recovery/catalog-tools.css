@@ -41,7 +41,7 @@
 }
 .bx-catalog-filters {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 118px 132px minmax(228px, 26%);
+  grid-template-columns: minmax(0, 1fr) 118px 132px minmax(270px, 30%);
   align-items: center;
   gap: 8px;
 }
@@ -54,7 +54,7 @@
 .bx-catalog-filters:not(:has(.bx-compare-select)) {
   grid-template-columns: minmax(0, 1fr) 118px 132px;
 }
-@container (max-width:730px) {
+@container (max-width:825px) {
   .bx-catalog-filters:not(:has(.bx-compare-select)) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
