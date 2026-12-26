@@ -49,6 +49,10 @@ func TestChangedSince(t *testing.T) {
 		{"mtime changed", ManifestEntry{Path: "a.txt", Size: 10, ModTimeNs: 200}, true},
 		{"new file", ManifestEntry{Path: "b.txt", Size: 1, ModTimeNs: 1}, true},
 		{"existing dir skipped", ManifestEntry{Path: "dir", IsDir: true, ModTimeNs: 999}, false},
+		{"file mode only", ManifestEntry{Path: "a.txt", Size: 10, ModTimeNs: 100, Mode: 0o640}, true},
+		{"directory mode only", ManifestEntry{Path: "dir", IsDir: true, ModTimeNs: 100, Mode: 0o750}, true},
+		{"directory replaced by file", ManifestEntry{Path: "dir", ModTimeNs: 100}, true},
+		{"file replaced by directory", ManifestEntry{Path: "a.txt", IsDir: true}, true},
 		{"new dir included", ManifestEntry{Path: "newdir", IsDir: true, ModTimeNs: 1}, true},
 	}
 	for _, tc := range cases {

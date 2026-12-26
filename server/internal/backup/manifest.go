@@ -87,12 +87,12 @@ func entryFromInfo(archiveName string, info os.FileInfo) ManifestEntry {
 }
 
 // changedSince 判断当前条目相对基线是否为「新增或变更」（即应纳入差异归档）。
-//   - 不在基线中 → 新增，纳入；
-//   - 已存在的目录 → 不携带数据，跳过（其下变更文件会各自判定）；
+//   - 新路径、类型或权限变化 → 纳入；
+//   - 其余目录 → 不重复记录子项引起的时间戳变化；
 //   - 文件大小或 mtime 变化 → 变更，纳入（rsync 风格启发式）。
 func changedSince(base map[string]ManifestEntry, cur ManifestEntry) bool {
 	prev, ok := base[cur.Path]
-	if !ok {
+	if !ok || prev.IsDir != cur.IsDir || prev.Mode != cur.Mode {
 		return true
 	}
 	if cur.IsDir {
