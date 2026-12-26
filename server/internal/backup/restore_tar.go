@@ -55,6 +55,15 @@ func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []st
 			return err
 		}
 	}
+	// 常规内容落地之后再写链接，避免解包同一归档的后续条目时经过新链接。
+	for _, link := range state.links {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := restoreArchiveLink(state.root, link.name, link.target); err != nil {
+			return fmt.Errorf("restore symlink %q: %w", link.name, err)
+		}
+	}
 	if state.fresh {
 		if err := verifyRestoredSelection(ctx, state.root, task.SelectedPaths); err != nil {
 			return err
@@ -67,7 +76,10 @@ func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []st
 	return nil
 }
 
+type archiveLink struct{ name, target string }
+
 type tarRestore struct {
+	links       []archiveLink
 	root        *os.Root
 	selected    restoreSelection
 	fresh       bool
@@ -128,6 +140,15 @@ func (s *tarRestore) extract(ctx context.Context, artifactFile *os.File, delta b
 			if err := s.root.MkdirAll(targetPath, mode); err != nil {
 				return fmt.Errorf("create restore dir: %w", err)
 			}
+		case tar.TypeSymlink:
+			if header.Linkname == "" {
+				writer.WriteLine(fmt.Sprintf("跳过旧归档中未记录目标的符号链接 %s", cleanName))
+				continue
+			}
+			if _, err := archiveLinkTarget(cleanName, header.Linkname); err != nil {
+				return err
+			}
+			s.links = append(s.links, archiveLink{cleanName, header.Linkname})
 		case tar.TypeReg, tar.TypeRegA:
 			err := restoreRegularFile(ctx, s.root, targetPath, os.FileMode(header.Mode).Perm(), header.ModTime, func(dst io.Writer) error {
 				_, copyErr := io.Copy(dst, tr)

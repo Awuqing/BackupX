@@ -35,3 +35,48 @@ func TestArchiveLinkRelativePlacement(t *testing.T) {
 		t.Fatalf("staging files %v, %v", files, err)
 	}
 }
+
+func TestFileRunnerSelectsLinkWithoutFollowingIt(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "site")
+	diffWrite(t, filepath.Join(src, "v1"), "first")
+	diffWrite(t, filepath.Join(src, "v2"), "second")
+	current := filepath.Join(src, "current")
+	if err := os.Symlink("v1", current); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(t.TempDir(), "absolute"), filepath.Join(src, "outside")); err != nil {
+		t.Fatal(err)
+	}
+	runner := NewFileRunner()
+	spec := TaskSpec{Type: "file", Name: "site", SourcePath: src, TempDir: t.TempDir()}
+	full, err := runner.Run(t.Context(), spec, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries := full.Manifest.index(); entries["site/current"].LinkTarget != "v1" || len(entries) != 3 {
+		t.Fatalf("links %+v", entries)
+	}
+	if err := os.Remove(current); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("v2", current); err != nil {
+		t.Fatal(err)
+	}
+	spec.Differential, spec.BaseManifest = true, *full.Manifest
+	diff, err := runner.Run(t.Context(), spec, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, version := range []string{"v1", "v2"} {
+		dst := filepath.Join(t.TempDir(), "restore")
+		task := TaskSpec{NewDirectoryOnly: true, RestoreTargetPath: dst, SelectedPaths: []string{"site/current"}}
+		chain := []string{full.ArtifactPath, diff.ArtifactPath}
+		if err := runner.RestoreFiles(t.Context(), task, chain[:i+1], NopLogWriter{}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.Readlink(filepath.Join(dst, "site", "current")); err != nil || got != version {
+			t.Fatalf("link %q, %v", got, err)
+		}
+		diffAssertAbsent(t, filepath.Join(dst, "site", version))
+	}
+}

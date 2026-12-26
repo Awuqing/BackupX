@@ -15,11 +15,12 @@ const deletionsEntryName = ".backupx/deletions.json"
 // 供差异备份比对「自全量以来的变化」。Path 为归档内相对名（slash 分隔，
 // 与 tar header.Name 一致）。字段使用短键以压缩清单体积。
 type ManifestEntry struct {
-	Path      string `json:"p"`
-	Size      int64  `json:"s"`
-	ModTimeNs int64  `json:"m"`
-	Mode      uint32 `json:"o"`
-	IsDir     bool   `json:"d,omitempty"`
+	Path       string `json:"p"`
+	Size       int64  `json:"s"`
+	ModTimeNs  int64  `json:"m"`
+	Mode       uint32 `json:"o"`
+	IsDir      bool   `json:"d,omitempty"`
+	LinkTarget string `json:"l,omitempty"`
 }
 
 // Manifest 是一次全量备份的完整条目清单（文件与目录）。
@@ -92,7 +93,7 @@ func entryFromInfo(archiveName string, info os.FileInfo) ManifestEntry {
 //   - 文件大小或 mtime 变化 → 变更，纳入（rsync 风格启发式）。
 func changedSince(base map[string]ManifestEntry, cur ManifestEntry) bool {
 	prev, ok := base[cur.Path]
-	if !ok || prev.IsDir != cur.IsDir || prev.Mode != cur.Mode {
+	if !ok || prev.IsDir != cur.IsDir || prev.Mode != cur.Mode || prev.LinkTarget != cur.LinkTarget {
 		return true
 	}
 	if cur.IsDir {

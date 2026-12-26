@@ -272,6 +272,7 @@ func (s *RepositoryStore) BuildPlan(ctx context.Context, task TaskSpec, writer L
 					return fmt.Errorf("read symlink %s: %w", currentPath, linkErr)
 				}
 				entry.LinkTarget = linkTarget
+				manifestEntry.LinkTarget = linkTarget
 			case info.Mode().IsRegular():
 				entry.Kind = "file"
 				plan.LogicalSize += info.Size()

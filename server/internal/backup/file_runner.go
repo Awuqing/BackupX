@@ -39,7 +39,7 @@ func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (
 	// 验证所有路径存在
 	for _, sp := range sourcePaths {
 		cleaned := filepath.Clean(strings.TrimSpace(sp))
-		if _, err := os.Stat(cleaned); err != nil {
+		if _, err := os.Lstat(cleaned); err != nil {
 			return nil, fmt.Errorf("stat source path %s: %w", cleaned, err)
 		}
 	}
@@ -84,7 +84,7 @@ func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (
 
 	for i, sp := range sourcePaths {
 		sourcePath := filepath.Clean(strings.TrimSpace(sp))
-		info, err := os.Stat(sourcePath)
+		info, err := os.Lstat(sourcePath)
 		if err != nil {
 			return nil, fmt.Errorf("stat source path: %w", err)
 		}
@@ -129,6 +129,28 @@ func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (
 					return nil
 				}
 			}
+			entry := entryFromInfo(archiveName, currentInfo)
+			switch {
+			case currentInfo.Mode()&os.ModeSymlink != 0:
+				link, err := os.Readlink(currentPath)
+				if err != nil {
+					return fmt.Errorf("read symlink %q: %w", archiveName, err)
+				}
+				if _, err := archiveLinkTarget(archiveName, link); err != nil {
+					if currentPath == sourcePath {
+						return err
+					}
+					writer.WriteLine(fmt.Sprintf("跳过目标不在归档内的符号链接 %s", archiveName))
+					return nil
+				}
+				entry.LinkTarget = link
+			case !currentInfo.IsDir() && !currentInfo.Mode().IsRegular():
+				if currentPath == sourcePath {
+					return fmt.Errorf("unsupported file type: %s", archiveName)
+				}
+				writer.WriteLine(fmt.Sprintf("跳过不支持的特殊文件 %s", archiveName))
+				return nil
+			}
 			if differential || len(sourcePaths) > 1 {
 				if _, exists := seen[archiveName]; exists {
 					return fmt.Errorf("多个备份源包含同名归档条目 %q，请拆分任务或更改源路径", archiveName)
@@ -136,7 +158,6 @@ func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (
 				seen[archiveName] = struct{}{}
 			}
 
-			entry := entryFromInfo(archiveName, currentInfo)
 			if differential {
 				if !changedSince(baseIndex, entry) {
 					return nil // 自全量以来未变更，跳过
@@ -151,7 +172,7 @@ func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (
 				writer.WriteLine(fmt.Sprintf("[DIR] 进入目录 %s", archiveName))
 			}
 
-			header, err := tar.FileInfoHeader(currentInfo, "")
+			header, err := tar.FileInfoHeader(currentInfo, entry.LinkTarget)
 			if err != nil {
 				return err
 			}
@@ -162,6 +183,9 @@ func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (
 				return err
 			}
 
+			if entry.LinkTarget != "" {
+				fileCount++
+			}
 			if currentInfo.Mode().IsRegular() {
 				// 每个文件在独立作用域内打开并关闭，避免在大目录树中累积打开的文件句柄。
 				if copyErr := func() error {
