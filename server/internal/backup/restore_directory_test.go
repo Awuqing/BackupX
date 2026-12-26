@@ -126,3 +126,38 @@ func TestExclusiveFileRestoreUsesOneRootForDifferential(t *testing.T) {
 	}
 	diffAssertContent(t, filepath.Join(dst, "site", "new"), "reviewed")
 }
+
+func TestExclusiveFileRestoreTypeChanges(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "site")
+	diffWrite(t, filepath.Join(src, "tree", "was-file"), "old")
+	diffWrite(t, filepath.Join(src, "tree", "was-dir", "old"), "old")
+	diffWrite(t, filepath.Join(src, "tree", "stay"), "keep")
+	diffWrite(t, filepath.Join(src, "outside"), "no")
+	spec := TaskSpec{Name: "type-switch", Type: "file", SourcePath: src, TempDir: t.TempDir()}
+	runner := NewFileRunner()
+	full, err := runner.Run(t.Context(), spec, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"was-file", "was-dir/old", "was-dir"} {
+		if err := os.Remove(filepath.Join(src, "tree", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	diffWrite(t, filepath.Join(src, "tree", "was-file", "new"), "nested")
+	diffWrite(t, filepath.Join(src, "tree", "was-dir"), "flat")
+	spec.BaseManifest, spec.Differential = *full.Manifest, true
+	diff, err := runner.Run(t.Context(), spec, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "restored")
+	target := TaskSpec{RestoreTargetPath: dst, NewDirectoryOnly: true, SelectedPaths: []string{"site/tree"}}
+	if err := runner.RestoreFiles(t.Context(), target, []string{full.ArtifactPath, diff.ArtifactPath}, NopLogWriter{}); err != nil {
+		t.Fatal(err)
+	}
+	diffAssertContent(t, filepath.Join(dst, "site", "tree", "was-file", "new"), "nested")
+	diffAssertContent(t, filepath.Join(dst, "site", "tree", "was-dir"), "flat")
+	diffAssertContent(t, filepath.Join(dst, "site", "tree", "stay"), "keep")
+	diffAssertAbsent(t, filepath.Join(dst, "site", "outside"))
+}

@@ -22,9 +22,18 @@ func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []st
 	if len(paths) == 0 {
 		return errors.New("empty file restore chain")
 	}
-	selected := newRestoreSelection(task.SelectedPaths)
-	var root *os.Root
-	for i, artifact := range paths {
+	state := tarRestore{selected: newRestoreSelection(task.SelectedPaths), fresh: task.NewDirectoryOnly}
+	if state.fresh && len(paths) > 1 {
+		state.newer = make(map[string]struct{})
+	}
+	for step := range paths {
+		index := step
+		// 仅在独占新目录时先写差异版，随后从全量归档补齐未变更的路径。
+		// 不把已删除、已替换的旧内容写入新目录，也无需删除任何落地文件。
+		if state.fresh {
+			index = len(paths) - 1 - step
+		}
+		artifact := paths[index]
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -32,17 +41,17 @@ func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []st
 		if openErr != nil {
 			return fmt.Errorf("open tar artifact: %w", openErr)
 		}
-		if root == nil {
-			root, openErr = openFileRestoreRoot(task)
+		if state.root == nil {
+			state.root, openErr = openFileRestoreRoot(task)
 			if openErr != nil {
 				return errors.Join(fmt.Errorf("open restore root: %w", openErr), file.Close())
 			}
-			defer func() { err = errors.Join(err, root.Close()) }()
+			defer func() { err = errors.Join(err, state.root.Close()) }()
 		}
 		if len(paths) > 1 {
-			writer.WriteLine(fmt.Sprintf("恢复链 [%d/%d]：应用文件归档", i+1, len(paths)))
+			writer.WriteLine(fmt.Sprintf("恢复链 [%d/%d]：应用第 %d 份归档", step+1, len(paths), index+1))
 		}
-		if err := errors.Join(restoreTar(ctx, root, selected, file, writer), file.Close()); err != nil {
+		if err := errors.Join(state.extract(ctx, file, index > 0, writer), file.Close()); err != nil {
 			return err
 		}
 	}
@@ -50,7 +59,14 @@ func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []st
 	return nil
 }
 
-func restoreTar(ctx context.Context, root *os.Root, selected restoreSelection, artifactFile *os.File, writer LogWriter) error {
+type tarRestore struct {
+	root     *os.Root
+	selected restoreSelection
+	fresh    bool
+	newer    map[string]struct{}
+}
+
+func (s *tarRestore) extract(ctx context.Context, artifactFile *os.File, delta bool, writer LogWriter) error {
 	var pendingDeletions []string
 	tr := tar.NewReader(artifactFile)
 	for {
@@ -80,8 +96,14 @@ func restoreTar(ctx context.Context, root *os.Root, selected restoreSelection, a
 			continue
 		}
 		// 选择性恢复：仅提取被选中的文件/目录（及其子项）。
-		if !selected.includes(cleanName) {
+		if !s.selected.includes(cleanName) {
 			continue
+		}
+		if _, replaced := s.newer[cleanName]; replaced {
+			continue
+		}
+		if s.fresh && delta {
+			s.newer[cleanName] = struct{}{}
 		}
 		targetPath, err := filepath.Localize(cleanName)
 		if err != nil || !filepath.IsLocal(targetPath) {
@@ -89,11 +111,11 @@ func restoreTar(ctx context.Context, root *os.Root, selected restoreSelection, a
 		}
 		switch header.Typeflag {
 		case tar.TypeDir:
-			if err := root.MkdirAll(targetPath, os.FileMode(header.Mode).Perm()); err != nil {
+			if err := s.root.MkdirAll(targetPath, os.FileMode(header.Mode).Perm()); err != nil {
 				return fmt.Errorf("create restore dir: %w", err)
 			}
 		case tar.TypeReg, tar.TypeRegA:
-			err := restoreRegularFile(ctx, root, targetPath, os.FileMode(header.Mode).Perm(), header.ModTime, func(dst io.Writer) error {
+			err := restoreRegularFile(ctx, s.root, targetPath, os.FileMode(header.Mode).Perm(), header.ModTime, func(dst io.Writer) error {
 				_, copyErr := io.Copy(dst, tr)
 				return copyErr
 			})
@@ -102,19 +124,32 @@ func restoreTar(ctx context.Context, root *os.Root, selected restoreSelection, a
 			}
 		}
 	}
+	if s.fresh {
+		for _, name := range pendingDeletions {
+			if !ValidArchivePath(name) {
+				return fmt.Errorf("invalid deletion path %q", name)
+			}
+			// 每个消失的目录和子项均有独立的删除记录，按完整归档名精确匹配。
+			if delta && s.selected.includes(name) {
+				s.newer[name] = struct{}{}
+			}
+		}
+		return nil
+	}
 	// 选择性恢复时仅对选中范围应用删除，避免误删未选中的文件。
-	if selected != nil {
+	if s.selected != nil {
 		filtered := pendingDeletions[:0]
 		for _, name := range pendingDeletions {
-			if selected.includes(name) {
+			if s.selected.includes(name) {
 				filtered = append(filtered, name)
 			}
 		}
 		pendingDeletions = filtered
 	}
-	return applyDeletions(ctx, root, pendingDeletions, writer)
+	return applyDeletions(ctx, s.root, pendingDeletions, writer)
 }
 
+// 只移除差异清单中明确列出的条目。子项先于父目录，保留目标目录中额外的文件。
 func applyDeletions(ctx context.Context, root *os.Root, deletions []string, writer LogWriter) error {
 	sort.Sort(sort.Reverse(sort.StringSlice(deletions)))
 	removed := 0

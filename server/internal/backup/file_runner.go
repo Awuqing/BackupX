@@ -212,7 +212,6 @@ func writeDeletionsEntry(tw *tar.Writer, deletions []string) error {
 	return nil
 }
 
-// 只移除差异清单中明确列出的条目。子项先于父目录，保留目标目录中额外的文件。
 func normalizeExcludePatterns(items []string) []string {
 	result := make([]string, 0, len(items))
 	for _, item := range items {
