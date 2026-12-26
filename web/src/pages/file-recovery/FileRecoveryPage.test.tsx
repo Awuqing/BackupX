@@ -1,0 +1,143 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, useLocation } from 'react-router-dom'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import '../../i18n'
+import { browseFiles, listFilePoints } from '../../services/file-recovery'
+import { startRestoreFromBackup } from '../../services/restore-records'
+import { useAuthStore } from '../../stores/auth'
+import { entry, point } from '../../test/recovery'
+import type { FilePage } from '../../types/file-recovery'
+import FileRecoveryPage from './FileRecoveryPage'
+
+vi.mock('../../services/backup-tasks', () => ({
+  listBackupTasks: async () => [
+    { id: 1, type: 'file', name: 'Portal' },
+    { id: 2, type: 'mysql', name: 'Other' },
+  ],
+  getBackupTask: async () => ({
+    id: 1,
+    type: 'file',
+    name: 'Portal',
+    sourcePaths: ['/srv/site'],
+    updatedAt: '2026-12-08T10:00:00Z',
+  }),
+}))
+vi.mock('../../services/backup-records', () => ({
+  getBackupRecord: async (id: number) => ({
+    id,
+    taskId: 1,
+    taskName: 'Portal',
+    status: 'success',
+    taskType: 'file',
+    source: { type: 'file', sourcePaths: ['/srv/site'] },
+    nodeLocal: true,
+    nodeId: 0,
+    backupKind: 'full',
+    fileName: 'site.tar',
+  }),
+}))
+vi.mock('../../services/file-recovery', () => ({ browseFiles: vi.fn(), listFilePoints: vi.fn() }))
+vi.mock('../../services/restore-records', () => ({
+  startRestoreFromBackup: vi.fn(async () => ({ id: 19 })),
+}))
+
+const browse = vi.mocked(browseFiles)
+const points = vi.mocked(listFilePoints)
+function Location() {
+  const { pathname, search } = useLocation()
+  return <output data-testid="path">{pathname + search}</output>
+}
+function open(suffix = '') {
+  render(
+    <MemoryRouter initialEntries={['/restore/files' + suffix]}>
+      <Location />
+      <FileRecoveryPage />
+    </MemoryRouter>,
+  )
+}
+function page(id: number): FilePage {
+  return {
+    point: point(id),
+    nodeLocal: true,
+    sourcePaths: ['/srv/site'],
+    directory: entry('', { isDir: true }),
+    page: 1,
+    pageSize: 20,
+    total: 1,
+    entries: [entry('site/name-' + id + '.txt')],
+  }
+}
+function setUser(role: string) {
+  useAuthStore.setState({ user: { id: 1, username: 'sam', displayName: 'Sam', role } })
+}
+beforeEach(() => {
+  setUser('operator')
+  points.mockResolvedValue({ items: [point(4), point(3)] })
+  browse.mockImplementation(async (query) => page(query.recordId))
+})
+afterEach(() => {
+  cleanup()
+  useAuthStore.setState({ user: null })
+  vi.clearAllMocks()
+})
+
+it('pins the first restore point on refresh and requires confirmation before changing a selection', async () => {
+  open()
+  fireEvent.click(await screen.findByRole('checkbox', { name: '选择 site/name-4.txt' }))
+  expect(screen.getByTestId('path')).toHaveTextContent('/restore/files?taskId=1&recordId=4')
+  points.mockResolvedValue({ items: [point(7), point(4), point(3)] })
+  fireEvent.click(screen.getByRole('button', { name: '刷新恢复点' }))
+  await screen.findByRole('button', { name: /恢复点 #7/ })
+  expect(await screen.findByRole('checkbox', { name: '选择 site/name-4.txt' })).toBeChecked()
+  fireEvent.click(screen.getByRole('button', { name: /恢复点 #3/ }))
+  fireEvent.click(await screen.findByRole('button', { name: '取消' }))
+  expect(screen.getByRole('checkbox', { name: '选择 site/name-4.txt' })).toBeChecked()
+  fireEvent.click(screen.getByRole('button', { name: /恢复点 #3/ }))
+  fireEvent.click(await screen.findByRole('button', { name: '清空并切换' }))
+  expect(await screen.findByRole('checkbox', { name: '选择 site/name-3.txt' })).not.toBeChecked()
+  expect(screen.queryByText('恢复选中项')).toBeNull()
+  expect(startRestoreFromBackup).not.toHaveBeenCalled()
+})
+
+it('submits only the reviewed selection and task revision to an unused directory', async () => {
+  open('?taskId=1&recordId=3')
+  fireEvent.click(await screen.findByRole('checkbox', { name: '选择 site/name-3.txt' }))
+  fireEvent.click(screen.getByText('恢复选中项'))
+  expect(await screen.findByRole('checkbox', { name: '仅写入新目录' })).toBeChecked()
+  const button = screen.getByRole('button', { name: '开始恢复' })
+  expect(button).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('恢复目录'), { target: { value: '/srv/review' } })
+  expect(screen.getByText('第一项将写入 /srv/review/site/name-3.txt')).toBeVisible()
+  fireEvent.click(button)
+  fireEvent.click(button)
+  await waitFor(() => expect(startRestoreFromBackup).toHaveBeenCalledOnce())
+  expect(startRestoreFromBackup).toHaveBeenCalledWith(3, {
+    expectedTaskUpdatedAt: '2026-12-08T10:00:00Z',
+    newDirectoryOnly: true,
+    selectedPaths: ['site/name-3.txt'],
+    targetPath: '/srv/review',
+  })
+  expect(screen.getByTestId('path')).toHaveTextContent('/restore/records?restoreId=19')
+})
+
+it('does not replace a missing point with the latest backup', async () => {
+  browse.mockRejectedValue(new Error('expired'))
+  open('?taskId=1&recordId=99')
+  expect(await screen.findByText('expired')).toBeVisible()
+  expect(browse.mock.calls.every(([query]) => query.recordId === 99)).toBe(true)
+  expect(screen.queryByRole('checkbox')).toBeNull()
+})
+it('refuses a malformed deep link without reading file names', async () => {
+  open('?taskId=1&recordId=bad')
+  expect(await screen.findByText(/链接中的任务或恢复点无效/)).toBeVisible()
+  expect(browse).not.toHaveBeenCalled()
+})
+it.each(['viewer', 'remote'])('keeps the catalog read-only for %s', async (kind) => {
+  if (kind === 'viewer') setUser('viewer')
+  else browse.mockResolvedValue({ ...page(4), nodeLocal: false })
+  open()
+  expect(await screen.findByText('name-4.txt')).toBeVisible()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(screen.queryByText('恢复选中项')).toBeNull()
+  expect(screen.getByRole('button', { name: '查看 site/name-4.txt 的历史' })).toBeEnabled()
+})
