@@ -95,3 +95,50 @@ func TestCatalogOpensSingleFolderOnlyOnRequest(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkCatalogHistoryPreview(b *testing.B) {
+	items := make([]ManifestEntry, 100000)
+	for i := range items {
+		items[i] = ManifestEntry{Path: fmt.Sprintf("site/docs/%06d.pdf", i)}
+	}
+	catalog, err := NewFileCatalog(b.Context(), Manifest{Entries: items})
+	if err != nil {
+		b.Fatal(err)
+	}
+	query := CatalogQuery{Keyword: ".pdf", PageSize: 3}
+	b.ReportAllocs()
+	for b.Loop() {
+		result, err := catalog.Browse(b.Context(), query, nil)
+		if err != nil || result.Total != len(items) || len(result.Entries) != 3 {
+			b.Fatalf("unexpected result: %v, %v", result, err)
+		}
+	}
+}
+
+func TestCatalogPagesMatchCompleteOrder(t *testing.T) {
+	items := make([]ManifestEntry, 97)
+	for i := range items {
+		items[i] = ManifestEntry{Path: fmt.Sprintf("root/%03d", i), Size: int64(i % 9), ModTimeNs: int64(i % 5)}
+	}
+	current, old := testCatalog(t, items[13:]...), testCatalog(t, items[:80]...)
+	for _, order := range []string{"path", "size", "modified"} {
+		query := CatalogQuery{Directory: "root", Order: order, PageSize: 200}
+		all, err := current.Browse(t.Context(), query, old)
+		if err != nil || all.Total != len(items) {
+			t.Fatalf("full result: %+v, %v", all, err)
+		}
+		query.PageSize = 7
+		for offset := 0; offset < all.Total; offset += query.PageSize {
+			query.Page++
+			page, err := current.Browse(t.Context(), query, old)
+			if err != nil || page.Total != all.Total || len(page.Entries) != min(query.PageSize, all.Total-offset) || *page.Changes != *all.Changes {
+				t.Fatalf("partial result: %+v, %v", page, err)
+			}
+			for i, entry := range page.Entries {
+				if entry != all.Entries[offset+i] {
+					t.Fatalf("%s page %d: %q != %q", order, query.Page, entry.Path, all.Entries[offset+i].Path)
+				}
+			}
+		}
+	}
+}

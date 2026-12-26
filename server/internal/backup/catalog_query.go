@@ -107,6 +107,32 @@ func (c *FileCatalog) Browse(ctx context.Context, q CatalogQuery, previous *File
 		prefix += "/"
 	}
 	recursive := keyword != "" || previous != nil || q.Kind != ""
+	compare := func(a, b CatalogRow) int {
+		if q.Order == "size" && a.Size != b.Size {
+			return cmp.Compare(b.Size, a.Size)
+		}
+		if q.Order == "modified" {
+			if a.ModifiedAt != nil && b.ModifiedAt != nil {
+				if diff := b.ModifiedAt.Compare(*a.ModifiedAt); diff != 0 {
+					return diff
+				}
+			} else if a.ModifiedAt != b.ModifiedAt {
+				if a.ModifiedAt == nil {
+					return 1
+				}
+				return -1
+			}
+		}
+		if !recursive && a.IsDir != b.IsDir {
+			if a.IsDir {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(a.Path, b.Path)
+	}
+	limit := int64(page.Page) * int64(page.PageSize)
+	var cutoff CatalogRow
 	rows := make([]CatalogRow, 0, q.PageSize)
 	add := func(current, old *CatalogEntry) {
 		entry := cmp.Or(current, old)
@@ -139,7 +165,18 @@ func (c *FileCatalog) Browse(ctx context.Context, q CatalogQuery, previous *File
 				return
 			}
 		}
+		page.Total++
+		// 只需保留排在本页末尾之前的候选项。分批裁剪，后续更靠后的条目
+		// 只参与计数。跨版本查找每个版本仅需三项，不必对全部命中排序。
+		if cutoff.CatalogEntry != nil && compare(row, cutoff) >= 0 {
+			return
+		}
 		rows = append(rows, row)
+		if int64(len(rows)) == 2*limit {
+			slices.SortFunc(rows, compare)
+			rows = rows[:limit]
+			cutoff = rows[limit-1]
+		}
 	}
 	// 从历史记录定位时只返回该目录下的精确条目。大小写和首尾空格都是文件名的一部分。
 	if q.ExactName {
@@ -151,7 +188,7 @@ func (c *FileCatalog) Browse(ctx context.Context, q CatalogQuery, previous *File
 		if entry := c.Lookup(name); entry != nil || old != nil {
 			add(entry, old)
 		}
-		page.Page, page.Total, page.Entries = 1, len(rows), rows
+		page.Page, page.Entries = 1, rows
 		return page, ctx.Err()
 	}
 	for name, entry := range c.entries {
@@ -174,31 +211,7 @@ func (c *FileCatalog) Browse(ctx context.Context, q CatalogQuery, previous *File
 			}
 		}
 	}
-	slices.SortFunc(rows, func(a, b CatalogRow) int {
-		if q.Order == "size" && a.Size != b.Size {
-			return cmp.Compare(b.Size, a.Size)
-		}
-		if q.Order == "modified" {
-			if a.ModifiedAt != nil && b.ModifiedAt != nil {
-				if diff := b.ModifiedAt.Compare(*a.ModifiedAt); diff != 0 {
-					return diff
-				}
-			} else if a.ModifiedAt != b.ModifiedAt {
-				if a.ModifiedAt == nil {
-					return 1
-				}
-				return -1
-			}
-		}
-		if !recursive && a.IsDir != b.IsDir {
-			if a.IsDir {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Compare(a.Path, b.Path)
-	})
-	page.Total = len(rows)
+	slices.SortFunc(rows, compare)
 	page.Page = min(page.Page, max(1, (page.Total+q.PageSize-1)/q.PageSize))
 	start := (page.Page - 1) * q.PageSize
 	page.Entries = slices.Clone(rows[start:min(start+q.PageSize, len(rows))])
