@@ -21,6 +21,73 @@ func ValidateRestoreDirectory(target string) error {
 	return nil
 }
 
+// ValidateNewRestoreDirectory 仅做无写入预检。排队期间其他任务仍可能占用该名称，
+// 执行时必须另外通过 Mkdir 独占创建最终一级，不能用预检结果代替创建。
+func ValidateNewRestoreDirectory(target string) (err error) {
+	if err := ValidateRestoreDirectory(target); err != nil {
+		return err
+	}
+	target = filepath.Clean(target)
+	if target == filepath.Dir(target) {
+		return os.ErrExist
+	}
+	parent, err := openRestoreRoot(filepath.Dir(target), false)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, parent.Close()) }()
+	_, err = parent.Lstat(filepath.Base(target))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err == nil {
+		return os.ErrExist
+	}
+	return err
+}
+
+func openFileRestoreRoot(task TaskSpec) (*os.Root, error) {
+	if !task.NewDirectoryOnly {
+		target, err := fileRestoreDirectory(task)
+		if err != nil {
+			return nil, err
+		}
+		return openRestoreRoot(target, true)
+	}
+	target := strings.TrimSpace(task.RestoreTargetPath)
+	if err := ValidateRestoreDirectory(target); err != nil {
+		return nil, err
+	}
+	target = filepath.Clean(target)
+	if target == filepath.Dir(target) {
+		return nil, os.ErrExist
+	}
+	parent, err := openRestoreRoot(filepath.Dir(target), true)
+	if err != nil {
+		return nil, err
+	}
+	name := filepath.Base(target)
+	if err := parent.Mkdir(name, 0o700); err != nil {
+		return nil, errors.Join(fmt.Errorf("无法创建新的恢复目录，目标可能已被占用：%w", err), parent.Close())
+	}
+	return openRestoreChild(parent, name)
+}
+
+func openRestoreChild(parent *os.Root, name string) (*os.Root, error) {
+	child, openErr := parent.OpenRoot(name)
+	closeErr := parent.Close()
+	if openErr != nil {
+		return nil, errors.Join(openErr, closeErr)
+	}
+	if closeErr != nil {
+		return nil, errors.Join(closeErr, child.Close())
+	}
+	return child, nil
+}
+
 func fileRestoreDirectory(task TaskSpec) (string, error) {
 	if target := strings.TrimSpace(task.RestoreTargetPath); target != "" {
 		if err := ValidateRestoreDirectory(target); err != nil {
@@ -62,13 +129,5 @@ func openRestoreRoot(target string, create bool) (*os.Root, error) {
 			return nil, errors.Join(fmt.Errorf("create restore directory: %w", err), root.Close())
 		}
 	}
-	child, openErr := root.OpenRoot(relative)
-	closeErr := root.Close()
-	if openErr != nil {
-		return nil, errors.Join(openErr, closeErr)
-	}
-	if closeErr != nil {
-		return nil, errors.Join(closeErr, child.Close())
-	}
-	return child, nil
+	return openRestoreChild(root, relative)
 }

@@ -48,3 +48,81 @@ func TestRestoreRootReadOnlyCheckAndNestedCreate(t *testing.T) {
 		t.Fatal("accepted a path outside the directory")
 	}
 }
+
+func TestExclusiveFileRestoreDirectory(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "恢复", "取回")
+	if err := ValidateNewRestoreDirectory(target); err != nil {
+		t.Fatal(err)
+	}
+	diffAssertAbsent(t, filepath.Dir(target))
+	if _, err := openFileRestoreRoot(TaskSpec{NewDirectoryOnly: true, SourcePath: base}); err == nil {
+		t.Fatal("fell back to original directory")
+	}
+
+	task := TaskSpec{NewDirectoryOnly: true, RestoreTargetPath: target}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			root, err := openFileRestoreRoot(task)
+			if err == nil {
+				err = errors.Join(root.WriteFile("file", []byte("once"), 0o600), root.Close())
+			}
+			results <- err
+		}()
+	}
+	success, conflict := 0, 0
+	for range 2 {
+		if err := <-results; err == nil {
+			success++
+		} else if errors.Is(err, os.ErrExist) {
+			conflict++
+		} else {
+			t.Fatal(err)
+		}
+	}
+	if success != 1 || conflict != 1 {
+		t.Fatalf("results: success=%d conflict=%d", success, conflict)
+	}
+	for _, path := range []string{target, filepath.Join(target, "file"), base, filepath.Dir(base)} {
+		if err := ValidateNewRestoreDirectory(path); !errors.Is(err, os.ErrExist) {
+			t.Fatalf("preflight accepted %q: %v", path, err)
+		}
+	}
+	diffAssertContent(t, filepath.Join(target, "file"), "once")
+}
+
+func TestExclusiveFileRestoreUsesOneRootForDifferential(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "site")
+	diffWrite(t, filepath.Join(src, "keep"), "keep")
+	diffWrite(t, filepath.Join(src, "delete"), "gone")
+	spec := TaskSpec{Name: "web", Type: "file", SourcePath: src, TempDir: t.TempDir()}
+	runner := NewFileRunner()
+	full, err := runner.Run(t.Context(), spec, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(src, "delete")); err != nil {
+		t.Fatal(err)
+	}
+	diffWrite(t, filepath.Join(src, "new"), "added")
+	spec.BaseManifest, spec.Differential = *full.Manifest, true
+	diff, err := runner.Run(t.Context(), spec, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(t.TempDir(), "review")
+	restore := TaskSpec{NewDirectoryOnly: true, RestoreTargetPath: dst, SelectedPaths: []string{"site"}}
+	paths := []string{full.ArtifactPath, diff.ArtifactPath}
+	if err := runner.RestoreFiles(t.Context(), restore, paths, NopLogWriter{}); err != nil {
+		t.Fatal(err)
+	}
+	diffAssertContent(t, filepath.Join(dst, "site", "keep"), "keep")
+	diffAssertContent(t, filepath.Join(dst, "site", "new"), "added")
+	diffAssertAbsent(t, filepath.Join(dst, "site", "delete"))
+	diffWrite(t, filepath.Join(dst, "site", "new"), "reviewed")
+	if err := runner.RestoreFiles(t.Context(), restore, paths, NopLogWriter{}); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("reused an existing target: %v", err)
+	}
+	diffAssertContent(t, filepath.Join(dst, "site", "new"), "reviewed")
+}

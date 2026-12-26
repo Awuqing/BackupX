@@ -196,27 +196,43 @@ func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (
 	return &RunResult{ArtifactPath: artifactPath, FileName: filepath.Base(artifactPath), TempDir: tempDir, Manifest: manifest, ManifestDelta: delta}, nil
 }
 
-func (r *FileRunner) Restore(ctx context.Context, task TaskSpec, artifactPath string, writer LogWriter) (err error) {
-	if err := ctx.Err(); err != nil {
-		return err
+func (r *FileRunner) Restore(ctx context.Context, task TaskSpec, artifactPath string, writer LogWriter) error {
+	return r.RestoreFiles(ctx, task, []string{artifactPath}, writer)
+}
+
+// RestoreFiles 对已校验的全量和差异归档使用同一个目录句柄，整条恢复链只创建一次目标。
+func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []string, writer LogWriter) (err error) {
+	if len(paths) == 0 {
+		return errors.New("empty file restore chain")
 	}
-	artifactFile, err := os.Open(artifactPath)
-	if err != nil {
-		return fmt.Errorf("open tar artifact: %w", err)
+	var root *os.Root
+	for i, artifact := range paths {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		file, openErr := os.Open(artifact)
+		if openErr != nil {
+			return fmt.Errorf("open tar artifact: %w", openErr)
+		}
+		if root == nil {
+			root, openErr = openFileRestoreRoot(task)
+			if openErr != nil {
+				return errors.Join(fmt.Errorf("open restore root: %w", openErr), file.Close())
+			}
+			defer func() { err = errors.Join(err, root.Close()) }()
+		}
+		if len(paths) > 1 {
+			writer.WriteLine(fmt.Sprintf("恢复链 [%d/%d]：应用文件归档", i+1, len(paths)))
+		}
+		if err := errors.Join(restoreTar(ctx, root, task, file, writer), file.Close()); err != nil {
+			return err
+		}
 	}
-	defer func() { err = errors.Join(err, artifactFile.Close()) }()
-	targetParent, err := fileRestoreDirectory(task)
-	if err != nil {
-		return err
-	}
-	if strings.TrimSpace(task.RestoreTargetPath) != "" {
-		writer.WriteLine(fmt.Sprintf("恢复到指定目录：%s", targetParent))
-	}
-	root, err := openRestoreRoot(targetParent, true)
-	if err != nil {
-		return fmt.Errorf("open restore root: %w", err)
-	}
-	defer func() { err = errors.Join(err, root.Close()) }()
+	writer.WriteLine("文件恢复完成")
+	return nil
+}
+
+func restoreTar(ctx context.Context, root *os.Root, task TaskSpec, artifactFile *os.File, writer LogWriter) error {
 	var pendingDeletions []string
 	tr := tar.NewReader(artifactFile)
 	for {
@@ -268,11 +284,7 @@ func (r *FileRunner) Restore(ctx context.Context, task TaskSpec, artifactPath st
 	if len(task.SelectedPaths) > 0 {
 		pendingDeletions = filterSelectedPaths(pendingDeletions, task.SelectedPaths)
 	}
-	if err := applyDeletions(ctx, root, pendingDeletions, writer); err != nil {
-		return err
-	}
-	writer.WriteLine("文件恢复完成")
-	return nil
+	return applyDeletions(ctx, root, pendingDeletions, writer)
 }
 
 // pathSelected 判断归档条目名是否落在选中集合内（精确匹配或位于选中目录之下）。

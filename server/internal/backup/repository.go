@@ -394,11 +394,7 @@ func (s *RepositoryStore) Restore(ctx context.Context, provider storage.StorageP
 	if err != nil {
 		return err
 	}
-	targetRoot, err := fileRestoreDirectory(task)
-	if err != nil {
-		return err
-	}
-	restoreRoot, err := openRestoreRoot(targetRoot, true)
+	restoreRoot, err := openFileRestoreRoot(task)
 	if err != nil {
 		return fmt.Errorf("open repository restore root: %w", err)
 	}
