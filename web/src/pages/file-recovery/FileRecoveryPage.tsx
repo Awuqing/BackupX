@@ -160,10 +160,11 @@ function RecoveryBrowser({
   const { t } = useTranslation()
   const taskId = task.id
   const writable = useAuthStore((state) => canWrite(state.user))
-  const [query, setQuery] = useState<FileQuery>({
+  const [request, setQuery] = useState<FileQuery>({
     taskId,
     recordId,
     directory: '',
+    openSingleRoot: !keyword,
     keyword,
     kind: '',
     order: 'path',
@@ -180,14 +181,22 @@ function RecoveryBrowser({
     loading,
     error,
     refresh,
-  } = useLiveQuery(query, loadCatalog, noEvents, t('contents.loadFailed'))
+  } = useLiveQuery(request, loadCatalog, noEvents, t('contents.loadFailed'))
+  const query =
+    request.openSingleRoot && page ? { ...request, directory: page.directory.path } : request
   const point = page?.point ?? points.items.find((p) => p.id === recordId)
   const selectable = writable && !!page?.nodeLocal
   const restore = useRestoreFlow({ recordId, taskId, enabled: !!recordId && writable })
   const busy = restore.loading || restore.preparing
   const summary = useMemo(() => selectionSummary(selected), [selected])
   function change(filter: Partial<FileQuery>) {
-    setQuery((prev) => ({ ...prev, page: 1, ...filter }))
+    setQuery((prev) => ({
+      ...prev,
+      directory: page?.directory.path ?? prev.directory,
+      openSingleRoot: false,
+      page: 1,
+      ...filter,
+    }))
   }
   function directory(name: string) {
     change({ directory: name, keyword: '', kind: '' })

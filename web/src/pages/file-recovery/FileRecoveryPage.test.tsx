@@ -141,3 +141,25 @@ it.each(['viewer', 'remote'])('keeps the catalog read-only for %s', async (kind)
   expect(screen.queryByText('恢复选中项')).toBeNull()
   expect(screen.getByRole('button', { name: '查看 site/name-4.txt 的历史' })).toBeEnabled()
 })
+
+it('keeps the initial folder for searches and lets the user return to the archive root', async () => {
+  browse.mockResolvedValueOnce({ ...page(4), directory: entry('site', { isDir: true }) })
+  open('?taskId=1&recordId=4')
+  await screen.findByRole('button', { name: 'site' })
+  expect(browse.mock.calls[0][0].openSingleRoot).toBe(true)
+  fireEvent.change(screen.getByLabelText('在此目录和子目录中查找'), { target: { value: 'name-4' } })
+  fireEvent.click(screen.getByRole('button', { name: '搜索' }))
+  await waitFor(() => expect(browse).toHaveBeenCalledTimes(2))
+  expect(browse.mock.calls[1][0]).toMatchObject({
+    directory: 'site',
+    keyword: 'name-4',
+    openSingleRoot: false,
+  })
+  fireEvent.click(screen.getByRole('button', { name: '全部文件' }))
+  await waitFor(() => expect(browse).toHaveBeenCalledTimes(3))
+  expect(browse.mock.calls[2][0]).toMatchObject({
+    directory: '',
+    keyword: '',
+    openSingleRoot: false,
+  })
+})
