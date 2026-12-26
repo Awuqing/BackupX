@@ -771,7 +771,11 @@
     "hanaLogin": "In the task, select “Connect through SYSTEMDB”, check its port and enter the system credentials. Then reopen this dialog.",
     "hanaWarning": "Full backups only. CLEAR LOG permanently clears the target log area without replaying later changes.",
     "hanaConfirm": "Tenant {{tenant}} is offline. I agree to clear its log area.",
-    "hanaAccepted": "The operator confirmed the tenant was offline and consented to clearing the log area."
+    "hanaAccepted": "The operator confirmed the tenant was offline and consented to clearing the log area.",
+    "newDirectory": "Require a new directory",
+    "newDirectoryHint": "A new directory will be created at the specified path. Restore stops if the path already exists or is taken while waiting.",
+    "example": "The first item will be written to {{path}}",
+    "pathCount": "Selective restore · {{count}} paths"
   },
   "contents": {
     "title": "Backup contents #{{id}}",

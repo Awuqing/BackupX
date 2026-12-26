@@ -771,7 +771,11 @@
     "hanaLogin": "请在任务中选择“通过 SYSTEMDB 连接”，核对系统库端口并重新填写凭据，再打开恢复窗口。",
     "hanaWarning": "仅恢复完整备份。CLEAR LOG 将永久清空目标日志区，不回放后续日志。请先保留副本。",
     "hanaConfirm": "我已确认租户 {{tenant}} 已离线，同意清空其日志区。",
-    "hanaAccepted": "发起人已确认租户离线并同意清空日志区。"
+    "hanaAccepted": "发起人已确认租户离线并同意清空日志区。",
+    "newDirectory": "仅写入新目录",
+    "newDirectoryHint": "恢复会在指定位置创建新目录。如果该路径已存在或在排队期间被占用，恢复会停止。",
+    "example": "第一项将写入 {{path}}",
+    "pathCount": "按需恢复 · {{count}} 个路径"
   },
   "contents": {
     "title": "备份内容 #{{id}}",

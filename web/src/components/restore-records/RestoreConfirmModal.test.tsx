@@ -275,3 +275,35 @@ it('only permits an explicit local destination after a source move', () => {
   expect(screen.getByText(/远程任务的源路径已改变/)).toBeInTheDocument()
   expect(button).toBeDisabled()
 })
+
+it('defaults recovery to an unused directory and never sends this flag to the original location', () => {
+  const onConfirm = vi.fn()
+  render(
+    <RestoreConfirmModal
+      visible
+      loading={false}
+      preferNewDirectory
+      selectedPaths={['docs/readme.txt']}
+      backupRecord={{ ...record, backupKind: 'full', nodeId: 0, fileName: 'docs.tar' }}
+      task={{ ...task, type: 'file', sourcePaths: ['/var/data/docs'] }}
+      onCancel={vi.fn()}
+      onConfirm={onConfirm}
+    />,
+  )
+  const submit = screen.getByRole('button', { name: '开始恢复' })
+  expect(screen.getByRole('checkbox', { name: '仅写入新目录' })).toBeChecked()
+  expect(submit).toBeDisabled()
+  const change = (value: string) =>
+    fireEvent.change(screen.getByLabelText('恢复目录'), { target: { value } })
+  change('/')
+  expect(submit).toBeDisabled()
+  change('/srv/取回/')
+  expect(screen.getByText('第一项将写入 /srv/取回/docs/readme.txt')).toBeVisible()
+  fireEvent.click(submit)
+  expect(onConfirm).toHaveBeenLastCalledWith({ targetPath: '/srv/取回/', newDirectoryOnly: true })
+  fireEvent.click(screen.getByText('任务默认目录'))
+  expect(screen.queryByText('仅写入新目录')).toBeNull()
+  expect(screen.getByText(/同名数据会被覆盖/)).toBeVisible()
+  fireEvent.click(submit)
+  expect(onConfirm).toHaveBeenLastCalledWith({})
+})
