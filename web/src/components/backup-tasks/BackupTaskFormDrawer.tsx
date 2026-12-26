@@ -52,6 +52,21 @@ import {
   type SapHanaExtraConfig,
 } from './field-config'
 
+// 打包时按最后一级目录名写入归档。相同名称只有扫描后才能确认是否真的重叠。
+function sharedArchiveRoot(paths: string[]) {
+  const roots = new Set<string>()
+  for (const path of paths) {
+    const root = path
+      .trim()
+      .split('/')
+      .filter((part) => part && part !== '.')
+      .pop()
+    if (!root || root === '..') continue
+    if (roots.has(root)) return root
+    roots.add(root)
+  }
+}
+
 interface BackupTaskFormDrawerProps {
   visible: boolean
   loading: boolean
@@ -557,6 +572,7 @@ export function BackupTaskFormDrawer({
   function renderSourceStep() {
     const accountLast = draft.type === 'saphana' || draft.type === 'sqlserver'
     const paths = draft.sourcePaths?.length > 0 ? draft.sourcePaths : ['']
+    const sharedRoot = sharedArchiveRoot(paths)
     return (
       <Space direction="vertical" size={18} className="bx-task-fields">
         {hasPool && <Alert type="info" content={t('taskForm.poolManual')} />}
@@ -588,6 +604,16 @@ export function BackupTaskFormDrawer({
                     </Grid.Col>
                   </Grid.Row>
                 ))}
+                {sharedRoot && (
+                  <Alert
+                    type="warning"
+                    content={
+                      <span role="status" style={{ overflowWrap: 'anywhere' }}>
+                        {t('taskForm.sharedArchiveRoot', { name: sharedRoot })}
+                      </span>
+                    }
+                  />
+                )}
                 <Button type="dashed" long icon={<IconPlus />} onClick={addSourcePath}>
                   {t('taskForm.addPath')}
                 </Button>

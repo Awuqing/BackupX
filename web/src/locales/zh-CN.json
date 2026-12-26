@@ -1644,7 +1644,8 @@
     "cdcReview": "CDC 需要写入完整仓库。请决定如何处理原副本目标「{{names}}」。移除关联不会删除已有副本。",
     "cdcWrite": "改为直接写入",
     "cdcUnlink": "移除副本关联",
-    "pendingChoice": "待选择"
+    "pendingChoice": "待选择",
+    "sharedArchiveRoot": "多个源路径在归档中都叫「{{name}}」。同名条目会导致备份失败，建议拆成不同任务。"
   },
   "databasePicker": {
     "placeholder": "数据库名称（多个以逗号分隔）",
