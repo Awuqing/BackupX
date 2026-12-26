@@ -718,8 +718,8 @@ func TestRestoreSelectionUsesSnapshotAndAlternateDirectory(t *testing.T) {
 	if records, err := h.service.List(ctx, RestoreRecordListInput{}); err != nil || len(records) != 0 {
 		t.Fatalf("invalid selection created records: %+v %v", records, err)
 	}
-	detail, err := h.service.StartSelective(ctx, source.ID, []string{"source/index.html"}, dest, "test")
-	if err != nil || detail.Status != "success" {
+	detail, err := h.service.StartSelective(ctx, source.ID, []string{"source/index.html", "source/index.html"}, dest, "test")
+	if err != nil || detail.Status != "success" || detail.SelectedPathCount != 1 {
 		t.Fatalf("restore: %+v %v", detail, err)
 	}
 	files, err := os.ReadDir(filepath.Join(dest, "source"))

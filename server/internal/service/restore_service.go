@@ -108,6 +108,7 @@ func (s *RestoreService) SetEventDispatcher(dispatcher EventDispatcher) {
 
 // RestoreRecordSummary 列表项。
 type RestoreRecordSummary struct {
+	SelectedPathCount     int        `json:"selectedPathCount,omitempty"`
 	HANAClearLogConfirmed bool       `json:"hanaClearLogConfirmed,omitempty"`
 	SourceTargetID        uint       `json:"sourceTargetId,omitempty"`
 	SourceTargetName      string     `json:"sourceTargetName,omitempty"`
@@ -306,7 +307,8 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 		return nil, apperror.BadRequest("RESTORE_CHAIN_INVALID", err.Error(), err)
 	}
 	if len(selectedPaths) > 0 {
-		if err := validateRestoreSelection(chain, selectedPaths); err != nil {
+		selectedPaths, err = normalizeRestoreSelection(ctx, chain, selectedPaths)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -330,6 +332,7 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 		TaskID:                record.TaskID,
 		NodeID:                restoreNodeID,
 		TargetPath:            targetPath,
+		SelectedPathCount:     len(selectedPaths),
 		Status:                model.RestoreRecordStatusRunning,
 		StartedAt:             startedAt,
 		TriggeredBy:           strings.TrimSpace(triggeredBy),
@@ -385,36 +388,34 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 }
 
 // 只在有精确清单时校验成员关系。旧差异记录的基线无法列出备份后新增的路径。
-func validateRestoreSelection(chain []model.BackupRecord, selected []string) error {
-	pending := make(map[string]struct{}, len(selected))
+// normalizeRestoreSelection 按归档路径精确校验，选择目录时不重复执行或统计其子项。
+func normalizeRestoreSelection(ctx context.Context, chain []model.BackupRecord, selected []string) ([]string, error) {
 	for _, name := range selected {
 		if !backup.ValidArchivePath(name) {
-			return apperror.BadRequest("RESTORE_PATH_INVALID", "请选择清单中的归档相对路径", nil)
+			return nil, apperror.BadRequest("RESTORE_PATH_INVALID", "请选择清单中的归档相对路径", nil)
 		}
-		pending[name] = struct{}{}
 	}
 	if strings.TrimSpace(chain[0].Manifest) == "" || (len(chain) > 1 && strings.TrimSpace(chain[1].Manifest) == "") {
-		return nil
+		// 兼容升级前未写入精确清单的归档。
+		return selected, nil
 	}
 	manifest, _, err := contentManifest(chain)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	for _, entry := range manifest.Entries {
-		// 文件源根目录可能没有独立条目，也允许选择清单中的父目录。
-		for name := entry.Path; name != ""; {
-			delete(pending, name)
-			idx := strings.LastIndexByte(name, '/')
-			if idx < 0 {
-				break
-			}
-			name = name[:idx]
-		}
-		if len(pending) == 0 {
-			return nil
-		}
+	catalog, err := backup.NewFileCatalog(ctx, manifest)
+	if err != nil {
+		return nil, apperror.New(422, "FILE_MANIFEST_INVALID", "无法确认选取范围，请核对备份清单", err)
 	}
-	return apperror.BadRequest("RESTORE_PATH_NOT_FOUND", "部分路径不在本次备份中，请刷新清单后重试", nil)
+	items, err := catalog.Selection(selected)
+	if err != nil {
+		return nil, apperror.BadRequest("RESTORE_PATH_NOT_FOUND", "部分路径不在本次备份中，请刷新清单后重试", err)
+	}
+	paths := make([]string, len(items))
+	for i, item := range items {
+		paths[i] = item.Path
+	}
+	return paths, nil
 }
 
 // executeLocally 在 Master 本地执行恢复。
@@ -1097,6 +1098,7 @@ func (s *RestoreService) getDetail(ctx context.Context, restoreID uint) (*Restor
 
 func toRestoreRecordSummary(item *model.RestoreRecord, nodeName string) RestoreRecordSummary {
 	summary := RestoreRecordSummary{
+		SelectedPathCount:     item.SelectedPathCount,
 		HANAClearLogConfirmed: item.HANAClearLogConfirmed,
 		SourceTargetID:        item.SourceTargetID,
 		SourceTargetName:      item.SourceTargetName,
