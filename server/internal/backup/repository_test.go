@@ -412,3 +412,43 @@ func (p *memoryRepositoryProvider) List(_ context.Context, prefix string) ([]sto
 	sort.Slice(result, func(i, j int) bool { return result[i].Key < result[j].Key })
 	return result, nil
 }
+
+func TestRepositoryRestoreReadFailureKeepsOriginal(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	source := filepath.Join(dir, "site")
+	diffWrite(t, filepath.Join(source, "index.html"), "backup data")
+	store := NewRepositoryStore(nil)
+	provider := newMemoryRepositoryProvider()
+	task := TaskSpec{ID: 8, Name: "site", Type: "file", SourcePath: source, TempDir: dir, Compression: "none", StartedAt: time.Now()}
+	plan, err := store.BuildPlan(ctx, task, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := store.SnapshotKey(task.ID, 1, task.StartedAt)
+	result, uploadErr := store.Upload(ctx, provider, plan, key)
+	if err := plan.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if uploadErr != nil {
+		t.Fatal(uploadErr)
+	}
+	for name := range provider.objects {
+		if strings.HasSuffix(name, ".pack") {
+			if err := provider.Delete(ctx, name); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	task.RestoreTargetPath = filepath.Join(dir, "restore")
+	task.SelectedPaths = []string{"site/index.html"}
+	dst := filepath.Join(task.RestoreTargetPath, "site", "index.html")
+	diffWrite(t, dst, "original")
+	if err := store.Restore(ctx, provider, key, result.Checksum, task, NopLogWriter{}); err == nil {
+		t.Fatal("missing data pack should fail the restore")
+	}
+	diffAssertContent(t, dst, "original")
+	if files, err := os.ReadDir(filepath.Dir(dst)); err != nil || len(files) != 1 {
+		t.Fatalf("partial files %v, %v", files, err)
+	}
+}

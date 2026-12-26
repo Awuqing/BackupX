@@ -379,6 +379,35 @@ func (s *RepositoryStore) Upload(ctx context.Context, provider storage.StoragePr
 	}, nil
 }
 
+// writeEntry 在恢复和导出两条路径上核对分块与文件声明的总长度。
+func (s *RepositoryStore) writeEntry(ctx context.Context, provider storage.StorageProvider, entry repositoryEntry, locations map[string]repositoryChunkLocation, dst io.Writer) error {
+	var written int64
+	for _, chunkID := range entry.Chunks {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		raw, err := s.readChunk(ctx, provider, chunkID, locations)
+		if err != nil {
+			return err
+		}
+		if int64(len(raw)) > entry.Size-written {
+			return fmt.Errorf("file exceeds declared size of %d bytes", entry.Size)
+		}
+		count, err := dst.Write(raw)
+		if err != nil {
+			return err
+		}
+		if count != len(raw) {
+			return io.ErrShortWrite
+		}
+		written += int64(count)
+	}
+	if written != entry.Size {
+		return fmt.Errorf("restored size mismatch: expected %d, got %d", entry.Size, written)
+	}
+	return nil
+}
+
 func (s *RepositoryStore) Restore(ctx context.Context, provider storage.StorageProvider, snapshotKey, expectedChecksum string, task TaskSpec, writer LogWriter) (err error) {
 	if writer == nil {
 		writer = NopLogWriter{}
@@ -416,7 +445,7 @@ func (s *RepositoryStore) Restore(ctx context.Context, provider storage.StorageP
 		if localizeErr != nil || !filepath.IsLocal(entryPath) {
 			return fmt.Errorf("unsafe repository restore path %q", entry.Path)
 		}
-		if parent := filepath.Dir(entryPath); parent != "." {
+		if parent := filepath.Dir(entryPath); entry.Kind == "symlink" && parent != "." {
 			if err := restoreRoot.MkdirAll(parent, 0o755); err != nil {
 				return fmt.Errorf("create restore parent for %s: %w", entry.Path, err)
 			}
@@ -458,44 +487,12 @@ func (s *RepositoryStore) Restore(ctx context.Context, provider storage.StorageP
 				return fmt.Errorf("create restore symlink %s: %w", entry.Path, err)
 			}
 		case "file":
-			if info, statErr := restoreRoot.Lstat(entryPath); statErr == nil {
-				if info.Mode()&os.ModeSymlink != 0 {
-					return fmt.Errorf("restore file would overwrite existing symlink: %s", entry.Path)
-				}
-			} else if !errors.Is(statErr, os.ErrNotExist) {
-				return fmt.Errorf("inspect restore file %s: %w", entry.Path, statErr)
-			}
-			file, openErr := restoreRoot.OpenFile(entryPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, os.FileMode(entry.Mode))
-			if openErr != nil {
-				return fmt.Errorf("create restore file %s: %w", entry.Path, openErr)
-			}
-			var written int64
-			for _, chunkID := range entry.Chunks {
-				raw, readErr := s.readChunk(ctx, provider, chunkID, locations)
-				if readErr != nil {
-					return errors.Join(fmt.Errorf("restore %s: %w", entry.Path, readErr), file.Close())
-				}
-				count, writeErr := file.Write(raw)
-				written += int64(count)
-				if writeErr != nil {
-					return errors.Join(fmt.Errorf("write restore file %s: %w", entry.Path, writeErr), file.Close())
-				}
-				if count != len(raw) {
-					return errors.Join(io.ErrShortWrite, file.Close())
-				}
-			}
-			if written != entry.Size {
-				return errors.Join(fmt.Errorf("restored size mismatch for %s: expected %d, got %d", entry.Path, entry.Size, written), file.Close())
-			}
-			if err := file.Chmod(os.FileMode(entry.Mode)); err != nil {
-				return errors.Join(fmt.Errorf("restore mode for %s: %w", entry.Path, err), file.Close())
-			}
-			if closeErr := file.Close(); closeErr != nil {
-				return fmt.Errorf("close restore file %s: %w", entry.Path, closeErr)
-			}
 			modTime := time.Unix(0, entry.ModTime)
-			if err := restoreRoot.Chtimes(entryPath, modTime, modTime); err != nil {
-				return fmt.Errorf("restore timestamp for %s: %w", entry.Path, err)
+			err := restoreRegularFile(ctx, restoreRoot, entryPath, os.FileMode(entry.Mode), modTime, func(dst io.Writer) error {
+				return s.writeEntry(ctx, provider, entry, locations, dst)
+			})
+			if err != nil {
+				return fmt.Errorf("restore file %s: %w", entry.Path, err)
 			}
 		default:
 			return fmt.Errorf("unsupported repository entry kind %q", entry.Kind)
@@ -554,6 +551,7 @@ func (s *RepositoryStore) ExportTar(ctx context.Context, provider storage.Storag
 			return err
 		}
 		header := &tar.Header{
+			Format:  tar.FormatPAX,
 			Name:    entry.Path,
 			Mode:    int64(entry.Mode),
 			ModTime: time.Unix(0, entry.ModTime),
@@ -577,14 +575,8 @@ func (s *RepositoryStore) ExportTar(ctx context.Context, provider storage.Storag
 			return fmt.Errorf("write repository tar header: %w", err)
 		}
 		if entry.Kind == "file" {
-			for _, chunkID := range entry.Chunks {
-				raw, readErr := s.readChunk(ctx, provider, chunkID, locations)
-				if readErr != nil {
-					return readErr
-				}
-				if _, writeErr := tw.Write(raw); writeErr != nil {
-					return fmt.Errorf("write repository tar data: %w", writeErr)
-				}
+			if err := s.writeEntry(ctx, provider, entry, locations, tw); err != nil {
+				return fmt.Errorf("write repository tar data for %s: %w", entry.Path, err)
 			}
 		}
 	}
