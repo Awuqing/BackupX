@@ -73,3 +73,25 @@ func TestCatalogRejectsInvalidQueries(t *testing.T) {
 		t.Errorf("cancellation: %v", err)
 	}
 }
+
+func TestCatalogOpensSingleFolderOnlyOnRequest(t *testing.T) {
+	child := ManifestEntry{Path: "site/readme"}
+	for _, tc := range []struct {
+		name   string
+		items  []ManifestEntry
+		query  CatalogQuery
+		folder string
+	}{
+		{"direct", []ManifestEntry{child}, CatalogQuery{OpenSingleRoot: true}, "site"},
+		{"back to root", []ManifestEntry{child}, CatalogQuery{}, ""},
+		{"several sources", []ManifestEntry{child, {Path: "docs/other"}}, CatalogQuery{OpenSingleRoot: true}, ""},
+		{"file and folder", []ManifestEntry{child, {Path: "docs"}}, CatalogQuery{OpenSingleRoot: true}, ""},
+		{"empty folder", []ManifestEntry{{Path: "site", IsDir: true}}, CatalogQuery{OpenSingleRoot: true}, ""},
+		{"cross-folder search", []ManifestEntry{child}, CatalogQuery{OpenSingleRoot: true, Keyword: "site/"}, ""},
+	} {
+		result, err := testCatalog(t, tc.items...).Browse(t.Context(), tc.query, nil)
+		if err != nil || result.Directory.Path != tc.folder || result.Total < 1 {
+			t.Errorf("%s: %+v, %v", tc.name, result, err)
+		}
+	}
+}

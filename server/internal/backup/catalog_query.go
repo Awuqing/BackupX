@@ -11,13 +11,14 @@ import (
 var ErrCatalogQuery = errors.New("invalid file catalog query")
 
 type CatalogQuery struct {
-	Directory string `json:"directory"`
-	Keyword   string `json:"keyword"`
-	Kind      string `json:"kind"`   // file / directory
-	Change    string `json:"change"` // changed / added / modified / removed / unchanged
-	Order     string `json:"order"`  // path / size / modified
-	Page      int    `json:"page"`
-	PageSize  int    `json:"pageSize"`
+	OpenSingleRoot bool   `json:"openSingleRoot"`
+	Directory      string `json:"directory"`
+	Keyword        string `json:"keyword"`
+	Kind           string `json:"kind"`   // file / directory
+	Change         string `json:"change"` // changed / added / modified / removed / unchanged
+	Order          string `json:"order"`  // path / size / modified
+	Page           int    `json:"page"`
+	PageSize       int    `json:"pageSize"`
 }
 
 type CatalogRow struct {
@@ -68,6 +69,22 @@ func (q CatalogQuery) Valid(comparing bool) bool {
 func (c *FileCatalog) Browse(ctx context.Context, q CatalogQuery, previous *FileCatalog) (*CatalogPage, error) {
 	if !q.Valid(previous != nil) {
 		return nil, ErrCatalogQuery
+	}
+	// 首次打开只有一个顶层目录的归档时，直接展示其内容，仍允许通过面包屑返回根目录。
+	if q.OpenSingleRoot && previous == nil && q.Directory == "" && q.Keyword == "" && q.Kind == "" && len(c.entries) > 2 {
+		for name, entry := range c.entries {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if name == "" || strings.Contains(name, "/") {
+				continue
+			}
+			if q.Directory != "" || !entry.IsDir {
+				q.Directory = ""
+				break
+			}
+			q.Directory = name
+		}
 	}
 	dir := c.Lookup(q.Directory)
 	if dir == nil || !dir.IsDir {
