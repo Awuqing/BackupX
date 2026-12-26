@@ -1,0 +1,69 @@
+package backup
+
+import (
+	"context"
+	"errors"
+	"math"
+	"testing"
+)
+
+func testCatalog(t *testing.T, items ...ManifestEntry) *FileCatalog {
+	t.Helper()
+	catalog, err := NewFileCatalog(t.Context(), Manifest{Entries: items})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return catalog
+}
+
+func TestFileCatalogDirectoryTotalsAndSelection(t *testing.T) {
+	catalog := testCatalog(t,
+		ManifestEntry{Path: "docs/计划/ a ", Size: 8, ModTimeNs: 12, Mode: 0o600},
+		ManifestEntry{Path: "docs/计划", IsDir: true, Size: 4096},
+		ManifestEntry{Path: "docs/计划表", Size: 5},
+		ManifestEntry{Path: "docs/empty/sub", IsDir: true},
+		ManifestEntry{Path: "docs2/index", Size: 2},
+	)
+	if root := catalog.Lookup(""); root.Size != 15 || root.Files != 3 {
+		t.Fatalf("root: %+v", root)
+	}
+	if dir := catalog.Lookup("docs"); dir.Size != 13 || dir.Files != 2 || !dir.IsDir || dir.ModifiedAt != nil {
+		t.Fatalf("implicit parent: %+v", dir)
+	}
+	if dir := catalog.Lookup("docs/empty"); dir == nil || !dir.IsDir || dir.Size != 0 || dir.Files != 0 {
+		t.Fatalf("empty directory: %+v", dir)
+	}
+	if item := catalog.Lookup("docs/计划/ a "); item.Mode != 0o600 || item.ModifiedAt.UnixNano() != 12 {
+		t.Fatalf("file: %+v", item)
+	}
+	got, err := catalog.Selection([]string{"docs/计划/ a ", "docs2", "docs/计划", "docs/计划", "docs/计划表"})
+	if err != nil || len(got) != 3 || got[0].Path != "docs2" || got[1].Path != "docs/计划" || got[1].Size != 8 || got[2].Path != "docs/计划表" {
+		t.Fatalf("selection: %+v, %v", got, err)
+	}
+	for _, name := range []string{"", ".", "docs/计划/ a", "docs/missing", "../docs"} {
+		if _, err := catalog.Selection([]string{"docs", name}); !errors.Is(err, ErrCatalogPath) {
+			t.Errorf("accepted %q: %v", name, err)
+		}
+	}
+}
+
+func TestFileCatalogRejectsAmbiguousEntries(t *testing.T) {
+	for _, entries := range [][]ManifestEntry{
+		{{Path: "a"}, {Path: "a"}},
+		{{Path: "a/b"}, {Path: "a"}},
+		{{Path: "a/../b"}},
+		{{Path: "."}},
+		{{Path: "a\x00"}},
+		{{Path: "a", Size: -1}},
+		{{Path: "a", Size: math.MaxInt64}, {Path: "b", Size: 1}},
+	} {
+		if _, err := NewFileCatalog(t.Context(), Manifest{Entries: entries}); !errors.Is(err, ErrInvalidManifest) {
+			t.Errorf("accepted %+v: %v", entries, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := NewFileCatalog(ctx, Manifest{Entries: []ManifestEntry{{Path: "file"}}}); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancellation: %v", err)
+	}
+}
