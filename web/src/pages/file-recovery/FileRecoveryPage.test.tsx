@@ -110,14 +110,16 @@ it('submits only the reviewed selection and task revision to an unused directory
   expect(screen.getByText('第一项将写入 /srv/review/site/name-3.txt')).toBeVisible()
   fireEvent.click(button)
   fireEvent.click(button)
-  await waitFor(() => expect(startRestoreFromBackup).toHaveBeenCalledOnce())
+  await waitFor(() =>
+    expect(screen.getByTestId('path')).toHaveTextContent('/restore/records?restoreId=19'),
+  )
+  expect(startRestoreFromBackup).toHaveBeenCalledOnce()
   expect(startRestoreFromBackup).toHaveBeenCalledWith(3, {
     expectedTaskUpdatedAt: '2026-12-08T10:00:00Z',
     newDirectoryOnly: true,
     selectedPaths: ['site/name-3.txt'],
     targetPath: '/srv/review',
   })
-  expect(screen.getByTestId('path')).toHaveTextContent('/restore/records?restoreId=19')
 })
 
 it('does not replace a missing point with the latest backup', async () => {
