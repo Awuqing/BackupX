@@ -2003,6 +2003,23 @@
     "file": "文件",
     "entryName": "名称 / 路径",
     "items": "{{count}} 项",
-    "fileCount": "{{count}} 个文件"
+    "fileCount": "{{count}} 个文件",
+    "root": "全部文件",
+    "crumbs": "当前目录",
+    "search": "在此目录和子目录中查找",
+    "kind": "条目类型",
+    "allKinds": "所有类型",
+    "sort": "排序方式",
+    "byPath": "路径排序",
+    "bySize": "最大优先",
+    "byTime": "最新修改",
+    "compare": "对比版本",
+    "comparisonHint": "对照版 #{{from}} → 当前版 #{{to}}。递归对比路径、类型、大小、修改时间和权限。元数据相同的文件，内容仍可能不同。",
+    "changeKind": "变更类型",
+    "backToFiles": "结束对比",
+    "returnRoot": "返回根目录",
+    "noChanges": "此范围内没有匹配的变化。",
+    "allEntries": "所有条目",
+    "browseHint": "目录大小为内部文件的逻辑大小之和。"
   }
 }

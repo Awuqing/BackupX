@@ -2003,6 +2003,23 @@
     "file": "File",
     "entryName": "Name / Path",
     "items": "{{count}} items",
-    "fileCount": "{{count}} files"
+    "fileCount": "{{count}} files",
+    "root": "All files",
+    "crumbs": "Current directory",
+    "search": "Search this folder and subfolders",
+    "kind": "Entry type",
+    "allKinds": "All types",
+    "sort": "Sort order",
+    "byPath": "By path",
+    "bySize": "Largest first",
+    "byTime": "Newest first",
+    "compare": "Compare with",
+    "comparisonHint": "Comparison #{{from}} → current #{{to}}. Includes subfolders. Matching paths, types, sizes, timestamps and permissions do not guarantee identical content.",
+    "changeKind": "Change type",
+    "backToFiles": "End comparison",
+    "returnRoot": "Back to root",
+    "noChanges": "No matching changes in this folder.",
+    "allEntries": "All entries",
+    "browseHint": "Folder totals use the logical size of the files inside."
   }
 }
