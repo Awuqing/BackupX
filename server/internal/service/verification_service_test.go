@@ -236,6 +236,10 @@ func TestDeepFileVerificationRestoresOnlyToSandbox(t *testing.T) {
 			if err := os.Chmod(readOnly, 0o550); err != nil {
 				t.Fatal(err)
 			}
+			before, err := os.Stat(readOnly)
+			if err != nil {
+				t.Fatal(err)
+			}
 			t.Cleanup(func() {
 				if err := os.Chmod(readOnly, 0o700); err != nil {
 					t.Error(err)
@@ -282,7 +286,7 @@ func TestDeepFileVerificationRestoresOnlyToSandbox(t *testing.T) {
 			if content, err := os.ReadFile(name); err != nil || string(content) != "active" {
 				t.Fatalf("source changed: %q %v", content, err)
 			}
-			if info, err := os.Stat(readOnly); err != nil || info.Mode().Perm() != 0o550 {
+			if info, err := os.Stat(readOnly); err != nil || info.Mode().Perm() != before.Mode().Perm() {
 				t.Fatalf("source permissions changed: %v %v", info, err)
 			}
 			if dirs, err := filepath.Glob(filepath.Join(h.verify.tempDir, "verify-*")); err != nil || len(dirs) != 0 {

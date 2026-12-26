@@ -203,7 +203,7 @@ func TestExclusiveFileRestoreFinalizesDirectoryAfterBaselineChildren(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o550 || !info.ModTime().Equal(stamp) {
+	if info.Mode().Perm() != observedPermissions(t, parent) || !info.ModTime().Equal(stamp) {
 		t.Fatalf("directory metadata = %s %s", info.Mode(), info.ModTime())
 	}
 }
@@ -233,6 +233,7 @@ func TestFileRunnerMergeDefersNewDirectoryPermissions(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dst, "site"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	existingMode := observedPermissions(t, filepath.Join(dst, "site"))
 	if err := os.Chmod(private, 0o550); err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +263,7 @@ func TestFileRunnerMergeDefersNewDirectoryPermissions(t *testing.T) {
 	}
 	diffAssertContent(t, filepath.Join(restored, "report"), "baseline")
 	diffAssertAbsent(t, filepath.Join(dst, "site", "obsolete"))
-	for name, mode := range map[string]os.FileMode{filepath.Join(dst, "site"): 0o700, restored: 0o550} {
+	for name, mode := range map[string]os.FileMode{filepath.Join(dst, "site"): existingMode, restored: observedPermissions(t, private)} {
 		if info, err := os.Stat(name); err != nil || info.Mode().Perm() != mode {
 			t.Fatalf("mode %s = %v, %v", name, info, err)
 		}

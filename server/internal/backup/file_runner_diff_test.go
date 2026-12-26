@@ -285,7 +285,8 @@ func TestFileRunnerRestorePreservesFileFingerprint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(file, 0o640); err != nil {
+	// 只读位在 Unix 和 Windows 上都会改变文件指纹。
+	if err := os.Chmod(file, 0o440); err != nil {
 		t.Fatal(err)
 	}
 	task.Differential, task.BaseManifest = true, *full.Manifest

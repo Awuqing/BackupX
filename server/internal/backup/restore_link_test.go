@@ -27,7 +27,7 @@ func TestArchiveLinkRelativePlacement(t *testing.T) {
 		if err := restoreArchiveLink(root, name, target); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := os.Readlink(filepath.Join(dst, name)); err != nil || got != target {
+		if got, err := os.Readlink(filepath.Join(dst, name)); err != nil || got != filepath.FromSlash(target) {
 			t.Fatalf("link = %q, %v", got, err)
 		}
 	}
