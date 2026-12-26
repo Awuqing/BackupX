@@ -67,3 +67,27 @@ func TestFileRunnerRunAndRestore(t *testing.T) {
 		t.Fatalf("unexpected restored content: %s", string(content))
 	}
 }
+
+func TestFileRunnerKeepsEmptySourceDirectory(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "empty")
+	if err := os.Mkdir(src, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner := NewFileRunner()
+	spec := TaskSpec{Type: "file", Name: "empty", SourcePath: src, TempDir: t.TempDir()}
+	full, err := runner.Run(t.Context(), spec, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries := full.Manifest.index(); len(entries) != 1 || !entries["empty"].IsDir || entries["empty"].Mode != 0o700 {
+		t.Fatalf("empty directory not recorded: %+v", entries)
+	}
+	dst := filepath.Join(t.TempDir(), "restore")
+	restore := TaskSpec{RestoreTargetPath: dst, NewDirectoryOnly: true, SelectedPaths: []string{"empty"}}
+	if err := runner.Restore(t.Context(), restore, full.ArtifactPath, NopLogWriter{}); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(filepath.Join(dst, "empty")); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		t.Fatalf("restored directory: %v %v", info, err)
+	}
+}

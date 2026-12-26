@@ -53,7 +53,7 @@ func TestFileRunnerSelectsLinkWithoutFollowingIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if entries := full.Manifest.index(); entries["site/current"].LinkTarget != "v1" || len(entries) != 3 {
+	if entries := full.Manifest.index(); entries["site/current"].LinkTarget != "v1" || len(entries) != 4 {
 		t.Fatalf("links %+v", entries)
 	}
 	if err := os.Remove(current); err != nil {

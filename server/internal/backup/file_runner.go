@@ -36,9 +36,11 @@ func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (
 		return nil, fmt.Errorf("source path is required")
 	}
 
-	// 验证所有路径存在
+	// 预先识别同名源目录。多个来源合并时没有唯一的目录权限和时间戳。
+	rootCount := make(map[string]int, len(sourcePaths))
 	for _, sp := range sourcePaths {
 		cleaned := filepath.Clean(strings.TrimSpace(sp))
+		rootCount[filepath.Base(cleaned)]++
 		if _, err := os.Lstat(cleaned); err != nil {
 			return nil, fmt.Errorf("stat source path %s: %w", cleaned, err)
 		}
@@ -124,12 +126,12 @@ func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (
 				return fmt.Errorf("归档路径 %s 与差异备份元数据同名，请调整源目录或排除该路径", archiveName)
 			}
 			if currentPath == sourcePath {
-				// tar 的源目录通常只隐含在子路径中。不能让另一份源文件占用该目录名。
+				// 同名源目录允许合并不同子项，但不能同时作为源文件。
 				if isDir, exists := roots[archiveName]; exists && (!isDir || !currentInfo.IsDir()) {
 					return fmt.Errorf("多个备份源指向同一归档路径 %q，请拆分任务或更改源路径", archiveName)
 				}
 				roots[archiveName] = currentInfo.IsDir()
-				if currentInfo.IsDir() {
+				if currentInfo.IsDir() && (archiveName == "." || rootCount[archiveName] > 1) {
 					return nil
 				}
 			}
