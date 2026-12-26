@@ -20,7 +20,7 @@
 }
 .bx-catalog-table th,
 .bx-catalog-table td {
-  padding: 11px 8px;
+  padding: 9px 8px;
   border-bottom: 1px solid var(--bx-line);
   overflow-wrap: anywhere;
   text-align: inherit;
@@ -43,15 +43,19 @@
   background: #eef5ff;
 }
 .bx-catalog-check {
+  white-space: nowrap;
   width: 48px;
 }
 .bx-catalog-size {
   width: 102px;
 }
 .bx-catalog-date {
-  width: 164px;
+  width: 166px;
   font-size: 13px;
   color: var(--bx-muted);
+}
+.bx-catalog-date > span {
+  overflow-wrap: anywhere;
 }
 .bx-catalog-date > span,
 .bx-catalog-size > span,

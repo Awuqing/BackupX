@@ -5,12 +5,19 @@ import { entry } from '../../test/recovery'
 import { CatalogTable } from './CatalogTable'
 
 afterEach(cleanup)
-function table(selectable = true) {
+function table(selectable = true, precise = false) {
   const rows = [
     entry('site', { isDir: true }),
     entry('site/a'),
     entry('gone', { change: 'removed' }),
-    entry('b', { change: 'modified', previous: entry('b', { size: 6, mode: 384 }) }),
+    precise
+      ? entry('b', {
+          change: 'modified',
+          size: 10720,
+          modifiedAt: '2026-10-12T06:07:00.123456789Z',
+          previous: entry('b', { size: 10719, modifiedAt: '2026-10-12T06:07:00.123456780Z' }),
+        })
+      : entry('b', { change: 'modified', previous: entry('b', { size: 6, mode: 384 }) }),
   ]
   const props = {
     rows,
@@ -45,4 +52,12 @@ it('prevents selecting removed files, explains inherited selections and opens hi
 it('hides all mutation controls for viewers', () => {
   table(false)
   expect(screen.queryByRole('checkbox')).toBeNull()
+})
+
+it('reveals bytes and fractional seconds when formatted values would look identical', () => {
+  table(true, true)
+  expect(screen.getByText((10719).toLocaleString() + ' B')).toBeVisible()
+  expect(screen.getByText((10720).toLocaleString() + ' B')).toBeVisible()
+  expect(screen.getByText('2026-10-12 06:07:00.123456789')).toBeVisible()
+  expect(screen.getByText('2026-10-12 06:07:00.123456780')).toBeVisible()
 })

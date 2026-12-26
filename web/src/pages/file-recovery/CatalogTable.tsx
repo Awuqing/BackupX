@@ -36,6 +36,22 @@ function EntryIcon({ entry }: { entry: CatalogEntry }) {
   return <IconFile />
 }
 
+// 时间戳精确到纳秒。秒级显示或常规字节格式无法区分前后值时，再展开原始精度。
+function stamp(value?: string, other?: string) {
+  const text = formatUtcTime(value)
+  if (value && other && value !== other && text === formatUtcTime(other)) {
+    return text + (value.match(/\.\d+(?=Z$)/)?.[0] ?? '.000')
+  }
+  return text
+}
+
+function bytes(value: number, other?: number) {
+  const text = formatBytes(value)
+  return other !== undefined && other !== value && text === formatBytes(other)
+    ? value.toLocaleString() + ' B'
+    : text
+}
+
 interface Props {
   rows: CatalogRow[]
   directory: string
@@ -158,7 +174,7 @@ export function CatalogTable({
                   </div>
                 </td>
                 <td className="bx-catalog-size">
-                  <span>{formatBytes(row.size)}</span>
+                  <span>{bytes(row.size, previous?.size)}</span>
                   {isDir && (
                     <span className="bx-muted">
                       {t('recovery.fileCount', { count: row.files })}
@@ -167,16 +183,16 @@ export function CatalogTable({
                   {previous && previous.size !== row.size && (
                     <span className="bx-muted">
                       <span className="bx-recovery-sr">{t('recovery.previous')}</span>
-                      <s>{formatBytes(previous.size)}</s>
+                      <s>{bytes(previous.size, row.size)}</s>
                     </span>
                   )}
                 </td>
                 <td className="bx-catalog-date">
-                  <span>{formatUtcTime(row.modifiedAt)}</span>
+                  <span>{stamp(row.modifiedAt, previous?.modifiedAt)}</span>
                   {previous?.modifiedAt && previous.modifiedAt !== row.modifiedAt && (
                     <span className="bx-muted">
                       <span className="bx-recovery-sr">{t('recovery.previous')}</span>
-                      <s>{formatUtcTime(previous.modifiedAt)}</s>
+                      <s>{stamp(previous.modifiedAt, row.modifiedAt)}</s>
                     </span>
                   )}
                 </td>
