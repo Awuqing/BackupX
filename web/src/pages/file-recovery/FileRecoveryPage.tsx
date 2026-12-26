@@ -21,7 +21,7 @@ import { CatalogTools } from './CatalogTools'
 import { FileHistoryDrawer } from './FileHistoryDrawer'
 import { RecoveryPoints } from './RecoveryPoints'
 import { RecoverySelection } from './RecoverySelection'
-import { selectionSummary, toggleSelection, type Selection } from './selection'
+import { parentPath, selectionSummary, toggleSelection, type Selection } from './selection'
 import { useRecoveryPages } from './useRecoveryPages'
 import './recovery.css'
 
@@ -105,6 +105,18 @@ interface Destination {
   taskId: number
   recordId?: number
   keyword?: string
+  path?: string
+}
+
+function locationQuery(destination?: Destination) {
+  const path = destination?.path
+  if (path)
+    return {
+      directory: parentPath(path),
+      keyword: path.slice(path.lastIndexOf('/') + 1),
+      exactName: true,
+    }
+  return { directory: '', keyword: destination?.keyword ?? '', exactName: false }
 }
 
 function TaskRecovery({ task, tasks, requested, onRefreshTasks }: TaskProps) {
@@ -135,7 +147,7 @@ function TaskRecovery({ task, tasks, requested, onRefreshTasks }: TaskProps) {
       recordId={recordId ?? 0}
       points={points}
       onNavigate={navigate}
-      keyword={landing?.recordId === recordId ? landing?.keyword : undefined}
+      landing={landing?.recordId === recordId ? landing : undefined}
       onRefreshTasks={onRefreshTasks}
     />
   )
@@ -144,7 +156,7 @@ function TaskRecovery({ task, tasks, requested, onRefreshTasks }: TaskProps) {
 interface BrowserProps extends TaskProps {
   points: ReturnType<typeof useRecoveryPages<FilePoint>>
   recordId: number
-  keyword?: string
+  landing?: Destination
   onNavigate: (to: Destination) => void
 }
 
@@ -153,7 +165,7 @@ function RecoveryBrowser({
   tasks,
   recordId,
   points,
-  keyword = '',
+  landing,
   onNavigate,
   onRefreshTasks,
 }: BrowserProps) {
@@ -163,9 +175,8 @@ function RecoveryBrowser({
   const [request, setQuery] = useState<FileQuery>({
     taskId,
     recordId,
-    directory: '',
-    openSingleRoot: !keyword,
-    keyword,
+    ...locationQuery(landing),
+    openSingleRoot: !landing?.keyword && !landing?.path,
     kind: '',
     order: 'path',
     change: '',
@@ -194,6 +205,7 @@ function RecoveryBrowser({
       ...prev,
       directory: page?.directory.path ?? prev.directory,
       openSingleRoot: false,
+      exactName: filter.keyword === undefined && prev.exactName,
       page: 1,
       ...filter,
     }))
@@ -206,8 +218,7 @@ function RecoveryBrowser({
     setHistory(undefined)
     if (to.taskId === taskId && to.recordId === recordId) {
       change({
-        directory: '',
-        keyword: to.keyword ?? '',
+        ...locationQuery(to),
         kind: '',
         compareId: undefined,
         change: '',
@@ -369,7 +380,7 @@ function RecoveryBrowser({
                   <>
                     <CatalogTable
                       rows={page.entries}
-                      compareId={query.compareId}
+                      compareId={page.compare?.id}
                       directory={query.directory}
                       selected={selected}
                       partial={summary.partial}
@@ -380,9 +391,7 @@ function RecoveryBrowser({
                       }
                       onDirectory={directory}
                       onHistory={(path) => setHistory({ taskId, anchorId: recordId, path })}
-                      onPrevious={(path) =>
-                        jump({ taskId, recordId: page.compare?.id, keyword: path })
-                      }
+                      onPrevious={(path) => jump({ taskId, recordId: page.compare?.id, path })}
                     />
                     <RecordPagination
                       result={page}
@@ -443,7 +452,7 @@ function RecoveryBrowser({
         <FileHistoryDrawer
           query={history}
           onClose={() => setHistory(undefined)}
-          onOpen={(id, keyword) => jump({ taskId, recordId: id, keyword })}
+          onOpen={(id, target) => jump({ taskId, recordId: id, ...target })}
         />
       )}
       {restore.dialog && <RestoreConfirmModal {...restore.dialog} preferNewDirectory />}

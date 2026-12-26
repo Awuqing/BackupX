@@ -9,7 +9,7 @@ import { formatBytes, formatUtcTime } from '../../utils/format'
 import { useRecoveryPages } from './useRecoveryPages'
 import './history.css'
 
-type OpenVersion = (recordId: number, keyword: string) => void
+type OpenVersion = (recordId: number, target: { path: string } | { keyword: string }) => void
 
 interface Props {
   query: FileHistoryQuery
@@ -144,7 +144,7 @@ function Version({
           className="bx-history-match"
           key={match.path}
           aria-label={t('recovery.openMatch', { id: point.id, path: match.path })}
-          onClick={() => onOpen(point.id, match.path)}
+          onClick={() => onOpen(point.id, { path: match.path })}
         >
           <EntryIcon entry={match} />
           <span>
@@ -164,7 +164,7 @@ function Version({
         </button>
       ))}
       {'keyword' in query && item.total > (matches?.length ?? 0) && (
-        <button className="bx-link" onClick={() => onOpen(point.id, query.keyword)}>
+        <button className="bx-link" onClick={() => onOpen(point.id, { keyword: query.keyword })}>
           {t('recovery.allMatches', { count: item.total })}
         </button>
       )}

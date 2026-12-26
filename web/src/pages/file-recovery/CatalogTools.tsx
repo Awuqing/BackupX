@@ -84,18 +84,24 @@ export function CatalogTools({ query, points, page, onChange, onDirectory }: Pro
             )
           })}
         </nav>
-        {page && (
-          <span className="bx-muted" title={t('recovery.browseHint')}>
-            {t('recovery.folderSize', {
-              count: page.directory.files,
-              size: formatBytes(page.directory.size),
-            })}
-          </span>
+        {query.exactName ? (
+          <button type="button" className="bx-link" onClick={() => onDirectory(query.directory)}>
+            {t('recovery.showFolder')}
+          </button>
+        ) : (
+          page && (
+            <span className="bx-muted" title={t('recovery.browseHint')}>
+              {t('recovery.folderSize', {
+                count: page.directory.files,
+                size: formatBytes(page.directory.size),
+              })}
+            </span>
+          )
         )}
       </div>
       <div className="bx-catalog-filters">
         <FolderSearch
-          key={JSON.stringify([query.directory, query.keyword])}
+          key={JSON.stringify([query.directory, query.keyword, query.exactName])}
           keyword={query.keyword}
           onSearch={(keyword) => onChange({ keyword })}
         />

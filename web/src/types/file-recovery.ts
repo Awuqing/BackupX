@@ -37,6 +37,7 @@ export interface FileQuery {
   compareId?: number
   directory: string
   openSingleRoot?: boolean
+  exactName?: boolean
   keyword: string
   kind: '' | 'file' | 'directory' | 'link'
   change: '' | 'changed' | FileChange

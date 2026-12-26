@@ -2048,6 +2048,7 @@
     "metaCompare": "Metadata · #{{from}} → #{{to}}",
     "openWorkspace": "Browse full catalog and history",
     "link": "Symlink",
-    "linkHint": "Restoring a link does not include its target."
+    "linkHint": "Restoring a link does not include its target.",
+    "showFolder": "Show folder contents"
   }
 }

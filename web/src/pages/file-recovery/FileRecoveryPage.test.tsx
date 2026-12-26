@@ -163,3 +163,35 @@ it('keeps the initial folder for searches and lets the user return to the archiv
     openSingleRoot: false,
   })
 })
+
+it('opens the exact older name without placing the path in the URL and can show its siblings', async () => {
+  const path = 'site/a/Config.ini'
+  browse
+    .mockResolvedValueOnce({
+      ...page(4),
+      compare: point(3),
+      entries: [entry(path, { change: 'removed' })],
+    })
+    .mockResolvedValue({
+      ...page(3),
+      directory: entry('site/a', { isDir: true }),
+      entries: [entry(path)],
+    })
+  open('?taskId=1&recordId=4')
+  fireEvent.click(await screen.findByRole('button', { name: '查看 #3' }))
+  await screen.findByRole('checkbox', { name: '选择 ' + path })
+  expect(screen.getByTestId('path').textContent).toBe('/restore/files?taskId=1&recordId=3')
+  expect(browse.mock.calls[1][0]).toMatchObject({
+    directory: 'site/a',
+    keyword: 'Config.ini',
+    exactName: true,
+    openSingleRoot: false,
+  })
+  fireEvent.click(screen.getByRole('button', { name: '显示同目录内容' }))
+  await waitFor(() => expect(browse).toHaveBeenCalledTimes(3))
+  expect(browse.mock.calls[2][0]).toMatchObject({
+    directory: 'site/a',
+    keyword: '',
+    exactName: false,
+  })
+})

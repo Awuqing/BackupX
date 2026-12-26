@@ -44,9 +44,9 @@ it('searches versions only after submission and opens the exact older point', as
   expect(await screen.findByText('已查 3 个恢复点，1 个有匹配项')).toBeVisible()
   expect(load).toHaveBeenLastCalledWith({ taskId: 1, keyword: '说明' }, 4, expect.any(AbortSignal))
   fireEvent.click(screen.getByText('site/说明.txt'))
-  expect(open).toHaveBeenCalledWith(3, 'site/说明.txt')
+  expect(open).toHaveBeenCalledWith(3, { path: 'site/说明.txt' })
   fireEvent.click(screen.getByText('查看全部 7 项'))
-  expect(open).toHaveBeenLastCalledWith(3, '说明')
+  expect(open).toHaveBeenLastCalledWith(3, { keyword: '说明' })
 })
 
 it('anchors exact history to a record and shows a source mismatch separately', async () => {
