@@ -445,11 +445,6 @@ func (s *RepositoryStore) Restore(ctx context.Context, provider storage.StorageP
 		if localizeErr != nil || !filepath.IsLocal(entryPath) {
 			return fmt.Errorf("unsafe repository restore path %q", entry.Path)
 		}
-		if parent := filepath.Dir(entryPath); entry.Kind == "symlink" && parent != "." {
-			if err := restoreRoot.MkdirAll(parent, 0o755); err != nil {
-				return fmt.Errorf("create restore parent for %s: %w", entry.Path, err)
-			}
-		}
 		switch entry.Kind {
 		case "directory":
 			if info, statErr := restoreRoot.Lstat(entryPath); statErr == nil {
@@ -464,27 +459,8 @@ func (s *RepositoryStore) Restore(ctx context.Context, provider storage.StorageP
 			}
 			directories = append(directories, directoryMetadata{path: entryPath, mode: os.FileMode(entry.Mode), modified: time.Unix(0, entry.ModTime)})
 		case "symlink":
-			resolvedLinkTarget := path.Clean(path.Join(path.Dir(entry.Path), strings.ReplaceAll(entry.LinkTarget, "\\", "/")))
-			localizedLinkTarget, localizeTargetErr := filepath.Localize(resolvedLinkTarget)
-			if localizeTargetErr != nil || !filepath.IsLocal(localizedLinkTarget) {
-				return fmt.Errorf("unsafe repository symlink target %q", entry.LinkTarget)
-			}
-			linkTarget, relativeTargetErr := filepath.Rel(filepath.Dir(entryPath), localizedLinkTarget)
-			if relativeTargetErr != nil {
-				return fmt.Errorf("resolve restore symlink target %s: %w", entry.Path, relativeTargetErr)
-			}
-			if info, statErr := restoreRoot.Lstat(entryPath); statErr == nil {
-				if info.IsDir() {
-					return fmt.Errorf("refuse to replace restore directory with symlink: %s", entry.Path)
-				}
-				if err := restoreRoot.Remove(entryPath); err != nil {
-					return fmt.Errorf("replace restore symlink %s: %w", entry.Path, err)
-				}
-			} else if !errors.Is(statErr, os.ErrNotExist) {
-				return fmt.Errorf("inspect restore symlink %s: %w", entry.Path, statErr)
-			}
-			if err := restoreRoot.Symlink(linkTarget, entryPath); err != nil {
-				return fmt.Errorf("create restore symlink %s: %w", entry.Path, err)
+			if err := restoreArchiveLink(restoreRoot, entry.Path, entry.LinkTarget); err != nil {
+				return fmt.Errorf("restore symlink %s: %w", entry.Path, err)
 			}
 		case "file":
 			modTime := time.Unix(0, entry.ModTime)
@@ -1008,10 +984,8 @@ func (*RepositoryStore) validateSnapshot(snapshot *repositorySnapshot) error {
 			if entry.LinkTarget == "" || len(entry.Chunks) != 0 {
 				return fmt.Errorf("invalid repository symlink entry %q", entry.Path)
 			}
-			normalizedTarget := strings.ReplaceAll(entry.LinkTarget, "\\", "/")
-			resolvedTarget := path.Clean(path.Join(path.Dir(entry.Path), normalizedTarget))
-			if strings.ContainsRune(entry.LinkTarget, 0) || path.IsAbs(normalizedTarget) || filepath.IsAbs(entry.LinkTarget) || filepath.VolumeName(entry.LinkTarget) != "" || resolvedTarget == ".." || strings.HasPrefix(resolvedTarget, "../") {
-				return fmt.Errorf("repository symlink %q escapes the restore root", entry.Path)
+			if _, err := archiveLinkTarget(entry.Path, entry.LinkTarget); err != nil {
+				return err
 			}
 			symlinkPaths[entry.Path] = struct{}{}
 		case "file":
