@@ -5,6 +5,17 @@ description: Spot simultaneous backups, preview a time change and save one sched
 
 Open **Overview → Schedule calendar** (`/backup/calendar`). It shows upcoming triggers for 28 days from today in the Master's time zone, seven days at a time. Viewers can browse and export. Operators and administrators can also edit schedules.
 
+In **Backup Tasks**, select the next backup or check time to open that schedule. The task list uses your browser's local time. The calendar uses the Master's time zone. Repeated starts for one rule share a single set of actions. A preview compares the whole week.
+
+<details>
+<summary>Read a sample calendar with simultaneous starts and skipped backups</summary>
+
+![Two backups at 12:00, two checks at 12:20 and dashed red borders on slots with skipped backups](/img/console/en/schedule-calendar.png)
+
+In this example, the two 12:00 backups run on db-01 and db-02. Both 12:20 checks run on the Master. Simultaneous starts can involve different machines. A dashed red border marks a slot with at least one backup outside its maintenance window.
+
+</details>
+
 ## Stagger two daily backups
 
 Suppose the website and orders database both back up at 02:00 (`0 2 * * *`). After today's 02:45 website verification, move the website backup to 02:15.
