@@ -27,9 +27,9 @@ func TestTaskCalendarAuthenticatesViewersAndChecksQuery(t *testing.T) {
 	doAccountRequest(t, router, "", "POST", route+"/preview", "{}", 401)
 	doAccountRequest(t, router, reader.Token, "POST", route+"/preview", "{}", 403)
 	for _, query := range []string{
-		"offset=-1", "offset=28", "offset=", "offset=1&offset=2", "offset=27&days=2", "offset=22",
-		"days=0", "days=8", "days=", "days=1.5", "days=1&days=1", "days=%zz", "days=2;taskId=1",
-		"taskId=0", "taskId=", "taskId=abc", "taskId=-1", "taskId=1&taskId=2", "taskId=9223372036854775808", "taskID=1",
+		"offset=-0", "offset=-1", "offset=28", "offset=", "offset=1&offset=2", "offset=27&days=2", "offset=22",
+		"days=0", "days=8", "days=%2B1", "days=9223372036854775808", "days=", "days=1.5", "days=1&days=1", "days=%zz", "days=2;taskId=1",
+		"taskId=0", "taskId=%2B1", "taskId=", "taskId=abc", "taskId=-1", "taskId=1&taskId=2", "taskId=9223372036854775808", "taskID=1",
 	} {
 		rec := doAccountRequest(t, router, reader.Token, "GET", route+"?"+query, "", 400)
 		var result struct{ Code string }

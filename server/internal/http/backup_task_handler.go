@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"backupx/server/internal/apperror"
@@ -55,16 +56,21 @@ func (h *BackupTaskHandler) Calendar(c *gin.Context) {
 	offset, days := 0, 7
 	var taskID uint
 	for name, values := range query {
-		value, err := strconv.ParseUint(values[0], 10, strconv.IntSize-1)
-		if err != nil || len(values) != 1 {
+		// 日期和任务编号只接受无符号十进制文本，且不能超过本机 int 范围。
+		if len(values) != 1 || strings.HasPrefix(values[0], "+") || strings.HasPrefix(values[0], "-") {
+			response.Error(c, invalid)
+			return
+		}
+		value, err := strconv.Atoi(values[0])
+		if err != nil {
 			response.Error(c, invalid)
 			return
 		}
 		switch {
 		case name == "offset":
-			offset = int(value)
+			offset = value
 		case name == "days":
-			days = int(value)
+			days = value
 		case name == "taskId" && value > 0:
 			taskID = uint(value)
 		default:
