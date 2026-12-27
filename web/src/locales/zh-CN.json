@@ -1455,7 +1455,8 @@
     "listFailed": "加载备份任务失败",
     "exported": "已导出 {{count}} 个任务",
     "selectTask": "选择任务 {{name}}",
-    "selectPage": "选择本页"
+    "selectPage": "选择本页",
+    "nextLocal": "下次备份（本地）"
   },
   "cron": {
     "byMinutes": "每 {{count}} 分钟执行一次",

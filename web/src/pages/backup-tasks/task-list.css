@@ -42,3 +42,12 @@
     display: none;
   }
 }
+
+.bx-task-time {
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.bx-task-time time {
+  white-space: nowrap;
+}

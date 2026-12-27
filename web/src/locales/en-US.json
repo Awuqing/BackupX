@@ -1455,7 +1455,8 @@
     "listFailed": "Could not load backup tasks",
     "exported": "Tasks exported · {{count}}",
     "selectTask": "Select task {{name}}",
-    "selectPage": "Select this page"
+    "selectPage": "Select this page",
+    "nextLocal": "Next backup (local)"
   },
   "cron": {
     "byMinutes": "Runs every {{count}} minutes",

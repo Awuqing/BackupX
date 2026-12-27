@@ -141,7 +141,14 @@ it('shows the actual last run and verification even without an RPO target', asyn
   )
   expect(await screen.findByText('订单归档')).toBeInTheDocument()
   expect(screen.getByText('失败')).toBeInTheDocument()
-  expect(screen.getByText('定时验证')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: /定时验证.*计划日历/ })).toHaveAttribute(
+    'href',
+    '/backup/calendar?taskId=7&view=verify',
+  )
+  expect(screen.getByRole('link', { name: /下次备份.*计划日历/ })).toHaveAttribute(
+    'href',
+    '/backup/calendar?taskId=7&view=backup',
+  )
   expect(screen.getByRole('link', { name: 'Archive' })).toHaveAttribute(
     'href',
     '/storage-targets?storageTargetId=1',
