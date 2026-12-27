@@ -8,6 +8,9 @@
   "home.install": {"message": "安装 BackupX"},
   "home.guides": {"message": "按任务查指南"},
   "home.source": {"message": "基于 Apache 2.0 协议开源"},
+  "home.community": {"message": "参与 BackupX 项目"},
+  "home.contributors": {"message": "社区与贡献者"},
+  "home.issue": {"message": "反馈问题"},
 
   "guides.title": {"message": "按任务查指南"},
   "guides.filter": {"message": "按任务或技术名称筛选指南"},
