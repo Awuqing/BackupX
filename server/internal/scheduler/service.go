@@ -167,6 +167,46 @@ func (s *Service) SyncTask(_ context.Context, task *model.BackupTask) error {
 	return s.syncVerifyTaskLocked(task)
 }
 
+// PrepareTaskRule 提前完成可能失败的解析和执行器检查，不动当前调度。
+// 配置写入成功后才调用返回的函数，且只替换对应条目，保留另一条 @every 的起算点。
+func (s *Service) PrepareTaskRule(task *model.BackupTask, kind string) (func(), error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if task == nil || !task.Enabled {
+		return nil, fmt.Errorf("enabled task is required")
+	}
+	var expr string
+	var job cron.FuncJob
+	var entries map[uint]cron.EntryID
+	switch kind {
+	case "backup":
+		if s.runner == nil {
+			return nil, fmt.Errorf("backup runner is unavailable")
+		}
+		expr, job, entries = task.CronExpr, s.backupJob(task), s.entries
+	case "verify":
+		if !task.VerifyEnabled || s.verifyRunner == nil {
+			return nil, fmt.Errorf("verification is unavailable")
+		}
+		expr, job, entries = task.VerifyCronExpr, s.verifyJob(task), s.verifyEntries
+	default:
+		return nil, fmt.Errorf("unknown task schedule kind %q", kind)
+	}
+	schedule, err := (backup.TaskCronParser{}).Parse(expr)
+	if err != nil {
+		return nil, err
+	}
+	id := task.ID
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if previous, ok := entries[id]; ok {
+			s.cron.Remove(previous)
+		}
+		entries[id] = s.cron.Schedule(schedule, job)
+	}, nil
+}
+
 func (s *Service) RemoveTask(_ context.Context, taskID uint) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -192,13 +232,22 @@ func (s *Service) syncTaskLocked(task *model.BackupTask) error {
 	if !task.Enabled || task.CronExpr == "" {
 		return nil
 	}
+	entryID, err := s.cron.AddFunc(task.CronExpr, s.backupJob(task))
+	if err != nil {
+		return err
+	}
+	s.entries[task.ID] = entryID
+	return nil
+}
+
+func (s *Service) backupJob(task *model.BackupTask) cron.FuncJob {
 	taskID := task.ID
 	taskName := task.Name
 	taskNodeID := task.NodeID
 	cronExpr := task.CronExpr
 	maintenanceWindows := task.MaintenanceWindows
 	runCtx := s.runCtx
-	entryID, err := s.cron.AddFunc(cronExpr, func() {
+	return func() {
 		// 集群感知：若任务绑定了离线的远程节点，跳过本轮触发避免堆积 failed 记录
 		if taskNodeID > 0 && s.nodes != nil {
 			node, err := s.nodes.FindByID(runCtx, taskNodeID)
@@ -251,12 +300,7 @@ func (s *Service) syncTaskLocked(task *model.BackupTask) error {
 		if _, runErr := s.runner.RunTaskByID(runCtx, taskID); runErr != nil && s.logger != nil {
 			s.logger.Warn("scheduled backup run failed", zap.Uint("task_id", taskID), zap.Error(runErr))
 		}
-	})
-	if err != nil {
-		return err
 	}
-	s.entries[task.ID] = entryID
-	return nil
 }
 
 // syncVerifyTaskLocked 同步任务的验证演练 cron 条目。
@@ -276,12 +320,21 @@ func (s *Service) syncVerifyTaskLocked(task *model.BackupTask) error {
 	if !task.Enabled || !task.VerifyEnabled || task.VerifyCronExpr == "" {
 		return nil
 	}
+	entryID, err := s.cron.AddFunc(task.VerifyCronExpr, s.verifyJob(task))
+	if err != nil {
+		return err
+	}
+	s.verifyEntries[task.ID] = entryID
+	return nil
+}
+
+func (s *Service) verifyJob(task *model.BackupTask) cron.FuncJob {
 	taskID := task.ID
 	taskName := task.Name
 	mode := task.VerifyMode
 	verifyCron := task.VerifyCronExpr
 	runCtx := s.runCtx
-	entryID, err := s.cron.AddFunc(verifyCron, func() {
+	return func() {
 		if s.audit != nil {
 			s.audit.Record(servicepkg.AuditEntry{
 				Username: "system", Category: "backup_verify", Action: "scheduled_run",
@@ -292,10 +345,5 @@ func (s *Service) syncVerifyTaskLocked(task *model.BackupTask) error {
 		if _, runErr := s.verifyRunner.StartByTask(runCtx, taskID, mode, "system"); runErr != nil && s.logger != nil {
 			s.logger.Warn("scheduled verify run failed", zap.Uint("task_id", taskID), zap.Error(runErr))
 		}
-	})
-	if err != nil {
-		return err
 	}
-	s.verifyEntries[task.ID] = entryID
-	return nil
 }
