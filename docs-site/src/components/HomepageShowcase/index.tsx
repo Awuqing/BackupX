@@ -23,7 +23,7 @@ const workflows: Workflow[] = [
     screen: 'file-recovery',
     mobile: 'mobile-file-history',
     icon: 'restore',
-    label: translate({id: 'preview.restore', message: 'File recovery'}),
+    label: translate({id: 'preview.restore', message: 'Restore'}),
     alt: translate({
       id: 'preview.restore.alt',
       message: 'The file website/config/routes.json is present in backup #42 and missing from #43.',
@@ -38,7 +38,7 @@ const workflows: Workflow[] = [
   {
     screen: 'backup-tasks',
     mobile: 'mobile-tasks',
-    icon: 'clock',
+    icon: 'database',
     label: translate({id: 'preview.backup', message: 'Backups'}),
     alt: translate({
       id: 'preview.backup.alt',
@@ -55,7 +55,7 @@ const workflows: Workflow[] = [
     screen: 'reports',
     mobile: 'mobile-reports',
     icon: 'shield',
-    label: translate({id: 'preview.verify', message: 'Verification'}),
+    label: translate({id: 'preview.verify', message: 'Verify'}),
     alt: translate({
       id: 'preview.verify.alt',
       message: 'The compliance report links backup #43 to successful deep verification #33.',
@@ -69,6 +69,22 @@ const workflows: Workflow[] = [
       id: 'guides.verify.url',
       message: '/docs/features/backup-types#verification-and-recovery-drills',
     }),
+  },
+  {
+    screen: 'schedule-preview',
+    mobile: 'mobile-trial',
+    icon: 'clock',
+    label: translate({id: 'preview.schedule', message: 'Schedule'}),
+    alt: translate({
+      id: 'preview.schedule.alt',
+      message: 'Shifting the Orders database backup by 15 minutes keeps all 39 runs in the seven-day preview.',
+    }),
+    example: translate({
+      id: 'preview.schedule.example',
+      message: 'A 15-minute shift takes simultaneous starts from 13 to 0 for this task.',
+    }),
+    guide: translate({id: 'preview.schedule.guide', message: 'Preview a change'}),
+    to: '/docs/operations/schedule-calendar',
   },
 ];
 
