@@ -101,7 +101,11 @@ func TestListCalendarTasksIncludesUnscheduledTasksAndFiltersByID(t *testing.T) {
 	want := CalendarTask{ID: paused.ID, Name: "paused", Type: "file", NodeID: node.ID, NodeName: node.Name, NodeLocal: true,
 		CronExpr: "@daily", Tags: "prod", VerifyEnabled: true, VerifyCronExpr: "@weekly", VerifyMode: "quick", MaintenanceWindows: "time=01:00-04:00"}
 	items, err := repo.ListCalendarTasks(ctx, 0)
-	if err != nil || len(items) != 2 || items[0] != want || !items[1].Enabled || items[1].NodePoolTag != "db" || items[1].NodeLocal {
+	if err != nil || len(items) != 2 || !items[0].UpdatedAt.Equal(paused.UpdatedAt) || items[0].UpdatedAt.IsZero() {
+		t.Fatalf("task revisions: %+v, %v", items, err)
+	}
+	want.UpdatedAt = items[0].UpdatedAt
+	if items[0] != want || !items[1].Enabled || items[1].NodePoolTag != "db" || items[1].NodeLocal {
 		t.Fatalf("all tasks: %+v, %v", items, err)
 	}
 	one, err := repo.ListCalendarTasks(ctx, manual.ID)

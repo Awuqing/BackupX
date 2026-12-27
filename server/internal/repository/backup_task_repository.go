@@ -40,20 +40,21 @@ type TaskSLASnapshot struct {
 
 // CalendarTask 只包含计划日历所需的任务和节点摘要。
 type CalendarTask struct {
-	ID                 uint   `json:"id"`
-	Name               string `json:"name"`
-	Type               string `json:"type"`
-	Enabled            bool   `json:"enabled"`
-	CronExpr           string `json:"cronExpr"`
-	VerifyEnabled      bool   `json:"verifyEnabled"`
-	VerifyCronExpr     string `json:"verifyCronExpr"`
-	VerifyMode         string `json:"verifyMode"`
-	MaintenanceWindows string `json:"maintenanceWindows"`
-	NodeID             uint   `json:"nodeId"`
-	NodeName           string `json:"nodeName,omitempty"`
-	NodeLocal          bool   `json:"nodeLocal,omitempty"`
-	NodePoolTag        string `json:"nodePoolTag,omitempty"`
-	Tags               string `json:"tags"`
+	ID                 uint      `json:"id"`
+	Name               string    `json:"name"`
+	Type               string    `json:"type"`
+	Enabled            bool      `json:"enabled"`
+	CronExpr           string    `json:"cronExpr"`
+	VerifyEnabled      bool      `json:"verifyEnabled"`
+	VerifyCronExpr     string    `json:"verifyCronExpr"`
+	VerifyMode         string    `json:"verifyMode"`
+	MaintenanceWindows string    `json:"maintenanceWindows"`
+	NodeID             uint      `json:"nodeId"`
+	NodeName           string    `json:"nodeName,omitempty"`
+	NodeLocal          bool      `json:"nodeLocal,omitempty"`
+	NodePoolTag        string    `json:"nodePoolTag,omitempty"`
+	Tags               string    `json:"tags"`
+	UpdatedAt          time.Time `json:"updatedAt"`
 }
 
 // RPOStatus 返回距上次成功的小时数及是否超时。新任务的首次保护期限从创建时起算。
@@ -104,7 +105,7 @@ func (r *GormBackupTaskRepository) ListCalendarTasks(ctx context.Context, taskID
 	query := r.db.WithContext(ctx).Table("backup_tasks AS t").
 		Select(`t.id, t.name, t.type, t.enabled, t.cron_expr, t.verify_enabled, t.verify_cron_expr,
 			t.verify_mode, t.maintenance_windows, t.node_id, n.name AS node_name,
-			n.is_local AS node_local, t.node_pool_tag, t.tags`).
+			n.is_local AS node_local, t.node_pool_tag, t.tags, t.updated_at`).
 		Joins("LEFT JOIN nodes AS n ON n.id = t.node_id")
 	if taskID != 0 {
 		query = query.Where("t.id = ?", taskID)
