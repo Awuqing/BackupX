@@ -2,7 +2,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import '../../i18n'
 import { saveBlob } from '../../services/download'
-import { getScheduleCalendar } from '../../services/schedule-calendar'
+import { useAuthStore } from '../../stores/auth'
+import {
+  getScheduleCalendar,
+  previewCalendarRule,
+  updateCalendarRule,
+} from '../../services/schedule-calendar'
 import { task, start, week } from './test-fixtures'
 import ScheduleCalendarPage from './ScheduleCalendarPage'
 
@@ -10,10 +15,12 @@ vi.mock('../../services/download', () => ({ saveBlob: vi.fn() }))
 vi.mock('../../services/schedule-calendar', () => ({
   getScheduleCalendar: vi.fn(),
   previewCalendarRule: vi.fn(),
+  updateCalendarRule: vi.fn(),
 }))
 const load = vi.mocked(getScheduleCalendar)
 afterEach(() => {
   cleanup()
+  useAuthStore.setState({ user: null })
   vi.resetAllMocks()
 })
 function Location() {
@@ -121,4 +128,71 @@ it('confirms the complete time selection across pages and skips outside-window b
   const [file, name] = vi.mocked(saveBlob).mock.calls[0]
   expect(file.type).toBe('text/calendar;charset=utf-8')
   expect(name).toBe('backupx-2026-11-01.ics')
+})
+
+const user = { id: 3, username: 'test', displayName: 'Operator', role: 'operator' }
+const preview = vi.mocked(previewCalendarRule)
+const update = vi.mocked(updateCalendarRule)
+async function tryRule() {
+  useAuthStore.setState({ user })
+  load.mockResolvedValue(week)
+  preview.mockResolvedValue({
+    ...week,
+    tasks: [{ ...task, cronExpr: '35 1 * * *' }],
+    events: [{ ...start, at: '2026-11-01T01:35:00-04:00' }],
+  })
+  open()
+  fireEvent.click(await screen.findByRole('button', { name: '试排' }))
+  fireEvent.click(await screen.findByRole('button', { name: '+5 分钟' }))
+  const edit = screen.getByRole('button', { name: '带入任务编辑' })
+  await waitFor(() => expect(edit).toBeEnabled())
+  expect(preview).toHaveBeenCalledWith(
+    { taskId: 1, kind: 'backup', cronExpr: '35 1 * * *', days: 7, offset: 0 },
+    expect.any(AbortSignal),
+  )
+  return edit
+}
+it('shows viewers only the read-only agenda and export actions', async () => {
+  useAuthStore.setState({ user: { ...user, role: 'viewer' } })
+  load.mockResolvedValue(week)
+  open()
+  expect(await screen.findByText(task.name)).toBeVisible()
+  expect(screen.queryByRole('button', { name: '试排' })).toBeNull()
+  expect(screen.getByRole('button', { name: '导出日历' })).toBeEnabled()
+})
+it('leaves the stored task alone when backing out of a trial', async () => {
+  fireEvent.click(await tryRule())
+  fireEvent.click(screen.getByRole('button', { name: '返回试排' }))
+  fireEvent.click(screen.getByRole('button', { name: '取消' }))
+  expect(update).not.toHaveBeenCalled()
+  expect(screen.queryByText('返回试排')).toBeNull()
+})
+it('only writes on explicit confirmation and refreshes on success', async () => {
+  const result = { taskId: 1, kind: 'backup' as const, cronExpr: '35 1 * * *' }
+  let finish!: (value: typeof result) => void
+  update.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+  )
+  fireEvent.click(await tryRule())
+  const save = screen.getByRole('button', { name: '保存任务' })
+  fireEvent.click(save, { detail: 2 })
+  expect(update).not.toHaveBeenCalled()
+  fireEvent.click(save)
+  fireEvent.click(save)
+  expect(update).toHaveBeenCalledTimes(1)
+  expect(update).toHaveBeenCalledWith({ ...result, updatedAt: task.updatedAt })
+  await act(async () => finish(result))
+  expect(load).toHaveBeenCalledTimes(2)
+  expect(screen.queryByText('保存任务')).toBeNull()
+})
+it('requires a refresh if saving conflicts with a newer revision', async () => {
+  update.mockRejectedValueOnce(new Error('任务已更改'))
+  fireEvent.click(await tryRule())
+  fireEvent.click(screen.getByRole('button', { name: '保存任务' }))
+  expect(await screen.findByText('任务已更改')).toBeVisible()
+  expect(screen.queryByRole('button', { name: '保存任务' })).toBeNull()
+  expect(update).toHaveBeenCalledTimes(1)
 })
