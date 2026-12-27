@@ -23,7 +23,7 @@ Operators and administrators can preview one rule at a time. Viewers can inspect
 1. Select the website's **backup** rule and choose **Preview changes**. For this example both tasks use Master time. Change `0 2 * * *` to `25 2 * * *` to try 02:25 daily.
 2. Compare the current and proposed triggers. Check that 02:25 falls inside the website's maintenance window and leaves enough time before 02:45. Verification uses the latest successful backup. If the new backup is still running, the check can cover an earlier one.
 3. Check the transition as well as the recurring schedule. Moving tomorrow's start from 02:00 to 02:25 leaves 24 hours and 25 minutes between planned starts. A 24-hour recovery point objective (RPO) could be missed before the next success.
-4. If the change fits, transfer it to the task editor. Review the task, the rule and its next triggers, then choose **Save task**. Previewing or opening the editor leaves the saved schedule unchanged.
+4. If the change fits, choose **Open task editor** to bring the proposed rule into the form. Review the task, the rule and its next triggers, then choose **Save task**. Previewing or opening the editor leaves the saved schedule unchanged.
 5. Refresh the calendar and check the next date. After the run, match the backup ID in **Backup Records** to the one checked in **Verification**. Compare actual load with the previous run in [Monitoring and Alerts](./monitoring).
 
 ## Explain a missing or unexpected trigger
@@ -34,8 +34,10 @@ Operators and administrators can preview one rule at a time. Viewers can inspect
 | A backup is marked outside its window | The Master skips that occurrence. A window from 01:00 to 03:00 includes 01:00 and excludes 03:00. The rule does not restrict verification. See [maintenance windows](../features/backup-types#schedule-and-maintenance-windows). |
 | Only verification appears | An enabled task can have a manual backup and a separate verification schedule. Disabled tasks have no scheduled triggers. Manual starts and upstream success events cannot be predicted. |
 | An interval has no next time | A saved `@every` rule needs the scheduler's next registered trigger. If it is missing, the calendar flags the rule and omits its occurrences. Check the task's registration. A preview starts a fresh interval from now. |
-| Results are incomplete | Each request returns up to 12,000 triggers, with a limit of 1,500 per rule per day on the Master. If the calendar reports truncation, request a forecast for one task and check for remaining warnings. That task's times alone cannot rule out simultaneous triggers elsewhere. |
+| Results are incomplete | Each request returns up to 12,000 triggers, with a limit of 1,500 per rule per day on the Master. If the calendar reports truncation, select a task, choose **Load this task only** and check for remaining warnings. That task's times alone cannot rule out simultaneous triggers elsewhere. |
 
 ## Share the schedule
 
-Check the date range and filters before exporting an `.ics` file. The snapshot contains the matching upcoming triggers, excluding backups that will be skipped outside their windows. Import it into a separate calendar so you can replace it after a schedule change. Imported events do not update automatically.
+1. Open the seven-day period you want to share. **Export calendar** includes matching upcoming triggers across all pages of the list within those seven days. It respects your filters and any selected day or heatmap slot. Clear those selections to include the full week.
+2. Review any truncation warning before exporting. A partial forecast cannot give you a complete calendar. Backups outside maintenance windows are always excluded.
+3. Choose **Export calendar** and import the `.ics` snapshot into a separate calendar. Imported events do not update automatically. After a schedule change, export again and replace the old snapshot.
