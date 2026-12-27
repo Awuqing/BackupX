@@ -1,0 +1,30 @@
+.bx-task-conflict {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.bx-task-conflict table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.bx-task-conflict th,
+.bx-task-conflict td {
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid var(--bx-line);
+  padding: 7px 4px;
+  text-align: start;
+  vertical-align: top;
+  white-space: pre-wrap;
+}
+.bx-task-conflict th {
+  color: var(--bx-muted);
+  font-size: 13px;
+}
+.bx-task-conflict tr > :first-child {
+  width: 26%;
+}

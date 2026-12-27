@@ -1652,7 +1652,16 @@
     "cdcWrite": "Use direct writes",
     "cdcUnlink": "Unlink replicas",
     "pendingChoice": "Review needed",
-    "sharedArchiveRoot": "Several sources share the archive name “{{name}}”. Duplicate entries will fail the backup. Consider separate tasks."
+    "sharedArchiveRoot": "Several sources share the archive name “{{name}}”. Duplicate entries will fail the backup. Consider separate tasks.",
+    "editConflict": "This task changed. Your edits are still unsaved.",
+    "reviewConflict": "Review latest version",
+    "draft": "Your draft",
+    "latest": "Saved",
+    "noPlanDiff": "The name, status and schedules match. Other settings may have changed.",
+    "discardHint": "Reloading discards all unsaved edits. Note any changes you want to keep.",
+    "keepDraft": "Keep draft",
+    "discardDraft": "Discard and reload",
+    "unavailableRevision": "Could not load the latest version. Your draft is intact."
   },
   "databasePicker": {
     "placeholder": "Database names, separated by commas",

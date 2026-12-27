@@ -779,6 +779,7 @@ export function BackupTasksPage() {
           setEditingTask(null)
         }}
         onSubmit={handleSubmit}
+        onReload={setEditingTask}
         onCreateStorageTarget={handleCreateStorageTarget}
         onTestStorageTarget={testStorageTarget}
         onStorageTargetCreated={reloadStorageTargets}

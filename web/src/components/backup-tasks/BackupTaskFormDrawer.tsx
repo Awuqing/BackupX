@@ -12,6 +12,7 @@ import {
   Typography,
   Grid,
 } from '@arco-design/web-react'
+import axios from 'axios'
 import { useTranslation } from 'react-i18next'
 import { supportsDeepMode, supportsVerification } from '../../utils/verification'
 import { IconDelete, IconPlus } from '../icons'
@@ -25,6 +26,7 @@ import './task-editor.css'
 import { MaintenanceWindows } from './MaintenanceWindows'
 import { PolicySection } from './PolicySection'
 import { unavailableTargets } from './task-destinations'
+import { TaskEditConflict } from './TaskEditConflict'
 import { TaskProtection } from './TaskProtection'
 import { SchedulePreview } from './SchedulePreview'
 import type {
@@ -80,6 +82,7 @@ interface BackupTaskFormDrawerProps {
   allTasks?: { id: number; name: string }[]
   onCancel: () => void
   onSubmit: (value: BackupTaskPayload, taskId?: number) => Promise<void>
+  onReload?: (latest: BackupTaskDetail) => void
   onCreateStorageTarget?: (value: StorageTargetPayload) => Promise<StorageTargetDetail>
   onTestStorageTarget?: StorageTester
   onStorageTargetCreated?: () => Promise<void>
@@ -142,6 +145,7 @@ export function BackupTaskFormDrawer({
   allTasks,
   onCancel,
   onSubmit,
+  onReload,
   onCreateStorageTarget,
   onTestStorageTarget,
   onStorageTargetCreated,
@@ -150,6 +154,7 @@ export function BackupTaskFormDrawer({
   const [excludePatternsText, setExcludePatternsText] = useState('')
   const [currentStep, setCurrentStep] = useState(0)
   const [error, setError] = useState('')
+  const [conflict, setConflict] = useState<'review' | 'kept'>()
   const [quickCreateVisible, setQuickCreateVisible] = useState(false)
   const [quickCreateLoading, setQuickCreateLoading] = useState(false)
   const draftId = useRef<number>()
@@ -183,6 +188,7 @@ export function BackupTaskFormDrawer({
     const id = initialValue?.id ?? 0
     if (draftId.current === id) return
     draftId.current = id
+    setConflict(undefined)
 
     if (!initialValue) {
       const nextDraft = createEmptyDraft(storageTargets)
@@ -402,6 +408,16 @@ export function BackupTaskFormDrawer({
     try {
       await onSubmit(nextValue, initialValue?.id)
     } catch (cause) {
+      if (
+        onReload &&
+        initialValue?.id &&
+        axios.isAxiosError(cause) &&
+        cause.response?.status === 409 &&
+        cause.response.data?.code === 'BACKUP_TASK_CHANGED'
+      ) {
+        setConflict('review')
+        return
+      }
       setError(
         resolveErrorMessage(cause, template ? t('template.saveFailed') : t('taskForm.saveFailed')),
       )
@@ -931,9 +947,9 @@ export function BackupTaskFormDrawer({
       unmountOnExit
       footer={
         <>
-          {error && (
+          {(error || conflict === 'kept') && (
             <div className="bx-form-error" role="alert">
-              {error}
+              {error || t('taskForm.editConflict')}
             </div>
           )}
           <div className="bx-edit-actions">
@@ -948,6 +964,10 @@ export function BackupTaskFormDrawer({
             {currentStep < 2 ? (
               <Button type="primary" onClick={() => changeStep(currentStep + 1)}>
                 {t('taskForm.next')}
+              </Button>
+            ) : conflict ? (
+              <Button type="primary" onClick={() => setConflict('review')}>
+                {t('taskForm.reviewConflict')}
               </Button>
             ) : (
               <Button type="primary" loading={loading} onClick={handleSubmit}>
@@ -988,6 +1008,18 @@ export function BackupTaskFormDrawer({
         />
       )}
 
+      {visible && conflict === 'review' && initialValue?.id && onReload && (
+        <TaskEditConflict
+          taskId={initialValue.id}
+          draft={draft}
+          keep={() => setConflict('kept')}
+          reload={(latest) => {
+            draftId.current = undefined
+            setConflict(undefined)
+            onReload(latest)
+          }}
+        />
+      )}
       {onCreateStorageTarget && (
         <StorageTargetFormDrawer
           visible={quickCreateVisible}
