@@ -182,7 +182,7 @@ export function UpcomingPanel({ tasks, failed, now }: TaskProps & { now: number 
       empty={t('dashboard.emptyTriggers')}
       detail={
         triggers?.length ? (
-          <span className="bx-muted" title={t('dashboard.scheduleHint')}>
+          <span className="bx-muted bx-trigger-zone" title={t('dashboard.scheduleHint')}>
             {t('dashboard.localTime')}
           </span>
         ) : null

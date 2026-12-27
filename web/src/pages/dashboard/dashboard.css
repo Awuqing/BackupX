@@ -10,7 +10,7 @@
   align-items: stretch;
   padding: 2px;
   background: #e7ecf4;
-  border-radius: 4px;
+  border-radius: 3px;
 }
 
 .bx-period button {
@@ -47,6 +47,7 @@
 @media (max-width: 740px) {
   .bx-period button {
     min-height: 30px;
+    padding-inline: 8px;
   }
   .bx-dashboard-grid {
     gap: 12px;

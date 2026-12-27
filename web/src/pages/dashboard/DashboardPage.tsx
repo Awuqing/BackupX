@@ -102,6 +102,18 @@ export function DashboardPage() {
           </Link>
         </aside>
       )}
+      <div className="bx-dashboard-grid">
+        <UpcomingPanel tasks={tasks.data} failed={tasks.failed} now={tasks.updatedAt ?? 0} />
+        <ProtectionPanel
+          tasks={tasks.data}
+          violated={sla.data?.violated}
+          offline={cluster.data?.offlineNodes}
+          canConfirm={Boolean(
+            !loading && !failed && stats.data?.enabledTasks && sla.data?.totalTasksWithSla,
+          )}
+          onInspect={inspect}
+        />
+      </div>
       <div className="bx-panel bx-metrics">
         <Metric
           icon={<IconList />}
@@ -134,16 +146,6 @@ export function DashboardPage() {
         />
       </div>
       <div className="bx-dashboard-grid">
-        <UpcomingPanel tasks={tasks.data} failed={tasks.failed} now={tasks.updatedAt ?? 0} />
-        <ProtectionPanel
-          tasks={tasks.data}
-          violated={sla.data?.violated}
-          offline={cluster.data?.offlineNodes}
-          canConfirm={Boolean(
-            !loading && !failed && stats.data?.enabledTasks && sla.data?.totalTasksWithSla,
-          )}
-          onInspect={inspect}
-        />
         <RecentPanel items={stats.data?.recentRecords} failed={stats.failed} />
         <BackupTrend points={points} failed={timeline.failed} />
       </div>

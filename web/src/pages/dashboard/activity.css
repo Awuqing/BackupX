@@ -96,7 +96,10 @@
   min-height: 36px;
   font-size: 13px;
 }
-@media (max-width: 420px) {
+@media (max-width: 374px) {
+  .bx-trigger-zone {
+    display: block;
+  }
   .bx-activity-list > .bx-trigger {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
