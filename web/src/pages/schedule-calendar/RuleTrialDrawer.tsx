@@ -6,6 +6,7 @@ import { describeCron } from '../../components/CronInput/schedule-labels'
 import { parseSimpleSchedule } from '../../components/CronInput/simple-schedule'
 import { updateCalendarRule } from '../../services/schedule-calendar'
 import { resolveErrorMessage } from '../../utils/error'
+import { utcOffset } from './calendar'
 import { targetLabel } from './calendar-labels'
 import { shiftRule } from './rule-comparison'
 import { RuleDiff } from './RuleDiff'
@@ -31,6 +32,7 @@ export default function RuleTrialDrawer({ trial, onCancel, onRefresh }: Props) {
   const comparison = outcome && 'comparison' in outcome ? outcome.comparison : undefined
   const parsed = parseSimpleSchedule(expr)
   const ready = comparison && !comparison.issues.some((issue) => issue.code !== 'limit')
+  const offset = utcOffset(source.generatedAt)
   const label = t(kind === 'backup' ? 'cron.backup' : 'cron.verify')
 
   async function save() {
@@ -106,6 +108,9 @@ export default function RuleTrialDrawer({ trial, onCancel, onRefresh }: Props) {
           <div className="bx-rule-name">{task.name}</div>
           <div className="bx-muted">
             {t('calendar.' + kind)} · {targetLabel(task, kind, t)} · {source.timeZone}
+            {offset !== source.timeZone && ' (' + offset + ')'}
+            {' · '}
+            {source.dates[0]} – {source.dates[source.dates.length - 1]}
           </div>
           {kind === 'backup' && task.maintenanceWindows && (
             <div className="bx-muted">
@@ -116,7 +121,7 @@ export default function RuleTrialDrawer({ trial, onCancel, onRefresh }: Props) {
         {failure ? (
           <Alert type="error" content={failure} />
         ) : review ? (
-          <div>{t('calendar.saveScope', { kind: t('calendar.' + kind) })}</div>
+          <div>{t('calendar.saveScope')}</div>
         ) : (
           <div className="bx-rule-editor">
             <div className="bx-actions">
@@ -183,6 +188,7 @@ export default function RuleTrialDrawer({ trial, onCancel, onRefresh }: Props) {
         ) : comparison ? (
           <RuleDiff
             single={trial.single}
+            offset={offset}
             result={comparison}
             review={review}
             original={original}

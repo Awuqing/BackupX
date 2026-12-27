@@ -5,12 +5,13 @@ import { utcOffset } from './calendar'
 import type { RuleComparison } from './rule-comparison'
 import './rule-diff.css'
 
-function Moment({ row }: { row?: CalendarRow }) {
+function Moment({ row, offset }: { row?: CalendarRow; offset: string }) {
   if (!row) return <>—</>
   return (
     <time dateTime={row.at} title={row.at}>
       {row.date.slice(5).replace('-', '/')} ·{' '}
       {row.at.slice(11, row.at.slice(17, 19) === '00' ? 16 : 19)}
+      {utcOffset(row.at) !== offset && ' ' + utcOffset(row.at)}
     </time>
   )
 }
@@ -18,12 +19,13 @@ function Moment({ row }: { row?: CalendarRow }) {
 interface Props {
   result: RuleComparison
   single: boolean
+  offset: string
   review: boolean
   original: string
   proposed: string
 }
 
-export function RuleDiff({ result, single, review, original, proposed }: Props) {
+export function RuleDiff({ result, single, review, original, proposed, offset }: Props) {
   const { t } = useTranslation()
   const { before, after, upcoming, limited, issues } = result
   const complete = !single && !limited
@@ -55,10 +57,10 @@ export function RuleDiff({ result, single, review, original, proposed }: Props) 
           <tr>
             <th scope="row">{t('calendar.first')}</th>
             <td>
-              <Moment row={before.first} />
+              <Moment row={before.first} offset={offset} />
             </td>
             <td>
-              <Moment row={after.first} />
+              <Moment row={after.first} offset={offset} />
             </td>
           </tr>
           {metrics.map((key) => {
@@ -89,9 +91,7 @@ export function RuleDiff({ result, single, review, original, proposed }: Props) 
           <summary>{t('calendar.nextFew', { total: upcoming.length })}</summary>
           {upcoming.map((row) => (
             <div key={row.at}>
-              <span>
-                <Moment row={row} /> <span className="bx-muted">{utcOffset(row.at)}</span>
-              </span>
+              <Moment row={row} offset={offset} />
               {row.outsideWindow ? (
                 <span className="bx-calendar-skipped">{t('calendar.skip')}</span>
               ) : row.simultaneous > 1 && complete ? (
