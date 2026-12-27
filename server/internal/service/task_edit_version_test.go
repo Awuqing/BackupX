@@ -33,13 +33,19 @@ func TestTaskEditRejectsScheduleChangeDuringValidation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}}
-	_, err := svc.Update(ctx, task.ID, BackupTaskUpsertInput{
+	input := BackupTaskUpsertInput{
 		Name: "changed", Type: task.Type, Enabled: true, SourcePath: "/new", CronExpr: task.CronExpr,
 		StorageTargetIDs: []uint{target.ID},
-	})
+	}
+	_, err := svc.Update(ctx, task.ID, input)
 	var conflict *apperror.AppError
 	if !errors.As(err, &conflict) || conflict.Status != 409 || conflict.Code != "BACKUP_TASK_CHANGED" {
 		t.Fatalf("expected edit conflict, got %v", err)
+	}
+	// 旧页面再次保存时，应在校验阶段之前直接拒绝。
+	_, err = svc.UpdateIfUnchanged(ctx, task.ID, input, &task.UpdatedAt)
+	if !errors.As(err, &conflict) || conflict.Status != 409 || conflict.Code != "BACKUP_TASK_CHANGED" {
+		t.Fatalf("expected stale page conflict, got %v", err)
 	}
 	stored, err := svc.tasks.FindByID(ctx, task.ID)
 	if err != nil || stored == nil || stored.CronExpr != "0 3 * * *" || stored.VerifyCronExpr != task.VerifyCronExpr ||

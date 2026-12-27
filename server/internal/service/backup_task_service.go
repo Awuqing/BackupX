@@ -431,6 +431,10 @@ func (s *BackupTaskService) saveScheduledTask(ctx context.Context, item, previou
 }
 
 func (s *BackupTaskService) Update(ctx context.Context, id uint, input BackupTaskUpsertInput) (*BackupTaskDetail, error) {
+	return s.UpdateIfUnchanged(ctx, id, input, nil)
+}
+
+func (s *BackupTaskService) UpdateIfUnchanged(ctx context.Context, id uint, input BackupTaskUpsertInput, expected *time.Time) (*BackupTaskDetail, error) {
 	release, err := acquireTaskUse(s.tasks, append([]uint{id}, input.DependsOnTaskIDs...)...)
 	if err != nil {
 		return nil, err
@@ -443,6 +447,9 @@ func (s *BackupTaskService) Update(ctx context.Context, id uint, input BackupTas
 	}
 	if existing == nil {
 		return nil, apperror.New(http.StatusNotFound, "BACKUP_TASK_NOT_FOUND", "备份任务不存在", fmt.Errorf("backup task %d not found", id))
+	}
+	if expected != nil && !existing.UpdatedAt.Equal(*expected) {
+		return nil, apperror.Conflict("BACKUP_TASK_CHANGED", "任务配置已更改，请刷新后重试", nil)
 	}
 	if err := s.validateInput(ctx, existing, input); err != nil {
 		return nil, err
