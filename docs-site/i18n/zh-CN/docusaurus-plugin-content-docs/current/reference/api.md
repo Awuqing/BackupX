@@ -123,6 +123,8 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 | --- | --- | --- | --- |
 | `GET` | `/api/backup/tasks` | 已认证 | 任务列表 |
 | `GET` | `/api/backup/tasks/tags` | 已认证 | 任务标签 |
+| `GET` | `/api/backup/tasks/calendar` | 已认证 | 查看未来的备份与验证触发时间 |
+| `POST` | `/api/backup/tasks/calendar/preview` | 运维 | 试排一条计划，不保存修改 |
 | `GET` | `/api/backup/tasks/export` | 已认证 | 下载全部任务 JSON，或用 `?ids=1,2` 选择任务 |
 | `POST` | `/api/backup/tasks/schedule-preview` | 运维 | 试算接下来五次触发及维护窗口匹配情况 |
 | `POST` | `/api/backup/tasks/:id/retention-preview` | 运维 | 对现有备份试算保留策略 |
@@ -139,6 +141,65 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 | `PUT` | `/api/backup/tasks/:id/toggle` | 运维 | 启用或停用 |
 | `POST` | `/api/backup/tasks/:id/run` | 运维 | 触发备份 |
 | `POST` | `/api/backup/tasks/:id/verify` | 运维 | 从任务触发验证 |
+
+### 计划日历
+
+所有已认证用户均可调用 `GET /api/backup/tasks/calendar?taskId=1&offset=1&days=1` 查询任务 1 明天的触发时间。查询和试排接口都只读，只计算触发时间，不保存配置、不注册调度，也不执行任务。
+
+| 查询参数 | 含义 |
+| --- | --- |
+| `offset` | 相对 Master 当地今天的自然日偏移，取值 0–27，默认 0。 |
+| `days` | 连续查询 1–7 个自然日，默认 7。`offset` 和 `days` 之和不能超过 28。 |
+| `taskId` | 可选的正整数任务编号。省略时查询全部任务，未匹配时任务和事件均返回空数组。 |
+
+任务摘要包含停用和仅手动执行的任务。只有已启用的定时计划会产生晚于 `generatedAt` 的事件，按触发时刻、任务编号、计划类型排序。下例中维护窗口为 01:00–04:00，中午的备份因窗口限制跳过。维护窗口只约束备份，04:30 的验证仍按计划触发。
+
+```json
+{
+  "code": "OK",
+  "message": "success",
+  "data": {
+    "generatedAt": "2026-12-27T21:11:29+08:00",
+    "timeZone": "Asia/Shanghai",
+    "dates": ["2026-12-28"],
+    "tasks": [{
+      "id": 1, "name": "orders", "type": "file", "enabled": true,
+      "cronExpr": "0 2,12 * * *", "verifyEnabled": true,
+      "verifyCronExpr": "30 4 * * *", "verifyMode": "quick",
+      "maintenanceWindows": "time=01:00-04:00",
+      "nodeId": 0, "tags": "prod", "updatedAt": "2026-12-27T21:11:29.584257+08:00"
+    }],
+    "events": [
+      {"taskId": 1, "kind": "backup", "at": "2026-12-28T02:00:00+08:00", "outsideWindow": false},
+      {"taskId": 1, "kind": "verify", "at": "2026-12-28T04:30:00+08:00", "outsideWindow": false},
+      {"taskId": 1, "kind": "backup", "at": "2026-12-28T12:00:00+08:00", "outsideWindow": true}
+    ],
+    "issues": [],
+    "truncated": false
+  }
+}
+```
+
+- `dates` 列出 Master 当地日期，按夏令时变化处理每日边界。`generatedAt` 和 `at` 均为 RFC 3339 格式，包含相应时刻的 Master 时区偏移。支持带秒或指定时区的 Cron。已有 `@every` 计划按调度器的下一次实际触发时间起算。
+- 固定节点可返回 `nodeName`，绑定本机时还会返回 `nodeLocal: true`。`nodeId` 为 0 时，备份使用 `nodePoolTag` 指定的节点池，未指定节点池时由 Master 执行。日历不检查节点是否在线，也不预测执行时长。
+- 每条规则每天最多返回 1,500 个事件，单次请求最多 12,000 个，按规则和日期轮流分配。`truncated` 为真时可缩短日期范围或指定任务。每条被截断的规则会在 `issues` 中出现一次，例如 `{"taskId":1,"kind":"backup","code":"limit"}`。其他提示为 `invalidSchedule`（计划无效）、`invalidWindow`（仍按历史兼容方式解析窗口）和 `missingAnchor`（无法取得下一次间隔触发时间）。
+
+#### 试排计划
+
+运维和管理员可向 `POST /api/backup/tasks/calendar/preview` 提交以下 JSON，试排将中午备份移到 03:00 的效果。
+
+```json
+{"taskId":1,"kind":"backup","cronExpr":"0 2,3 * * *","offset":1,"days":1}
+```
+
+必填项包括正整数 `taskId`、已启用的计划类型 `kind`（`backup` 或 `verify`）和不超过 64 个字符的非空 `cronExpr`。JSON 请求体上限为 4 KiB，日期参数沿用 GET 的规则。响应结构相同，仅包含该任务，另一条计划及保存时的 `updatedAt` 保持不变。草稿中的 `@every` 从 `generatedAt` 起算。在编辑器中应用草稿前，请用 `updatedAt` 核对任务版本。
+
+| HTTP 状态码 | 错误 |
+| --- | --- |
+| 400 | `BACKUP_TASK_CALENDAR_INVALID` 表示参数无效。`BACKUP_TASK_INVALID` 表示 Cron 表达式、时区错误或日期无法触发。 |
+| 401 / 403 | 未通过认证，或查看者无权试排。 |
+| 404 / 409 | 试排时任务不存在返回 `BACKUP_TASK_NOT_FOUND`，任务已停用或缺少对应的有效定时计划返回 `BACKUP_TASK_CHANGED`。请刷新日历。 |
+| 500 | `BACKUP_TASK_CALENDAR_FAILED` 表示读取任务列表失败。 |
 
 ### 调度与保留试算
 
