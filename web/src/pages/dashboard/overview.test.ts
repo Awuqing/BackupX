@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BackupTaskSummary } from '../../types/backup-tasks'
-import { nextTriggers, recordRange, summarizeTimeline } from './overview'
+import { nextTriggers, recordRange, summarizeTimeline, triggerPreview } from './overview'
 
 describe('dashboard overview', () => {
   it('excludes running records from the success denominator and keeps zero days accessible', () => {
@@ -47,5 +47,22 @@ describe('dashboard overview', () => {
       [4, 'verify', false],
       [4, 'backup', true],
     ])
+  })
+
+  it('keeps the next eligible backup visible after early verification and skipped triggers', () => {
+    const tasks = Array.from({ length: 6 }, (_, index) => ({
+      id: index + 1,
+      enabled: true,
+      name: 'task-' + index,
+      verifyEnabled: true,
+      nextVerifyAt: '2026-01-02T01:00:00Z',
+      nextBackupAt: '2026-01-02T02:00:00Z',
+      nextBackupOutsideWindow: index < 5,
+    })) as BackupTaskSummary[]
+    const entries = nextTriggers(tasks, Date.parse('2026-01-02T00:00:00Z'))
+    expect(triggerPreview(entries)).toEqual([entries[11], entries[0], entries[6]])
+    expect(triggerPreview(entries.slice(0, 11))).toEqual([entries[0], entries[6]])
+    expect(entries[0].kind).toBe('verify')
+    expect(triggerPreview([])).toEqual([])
   })
 })

@@ -78,13 +78,22 @@
   place-items: center;
   padding: 12px;
 }
-.bx-activity-caption {
-  padding: 4px 18px 14px;
-  font-size: 12px;
-}
 .bx-activity-list button {
   min-height: 36px;
   font-size: 13px;
+}
+@media (max-width: 420px) {
+  .bx-activity-list > .bx-trigger {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 3px 8px;
+  }
+  .bx-trigger .bx-activity-name {
+    grid-row: 2;
+  }
+  .bx-trigger > :last-child {
+    grid-area: 1 / 2 / 3;
+  }
 }
 @media (max-width: 640px) {
   .bx-activity-target,
