@@ -72,7 +72,8 @@ export default function ScheduleCalendarPage() {
                 {scope.matching.length > 0 && (
                   <ScheduleGrid
                     dates={data.dates}
-                    today={data.generatedAt.slice(0, 10)}
+                    generatedAt={data.generatedAt}
+                    timeZone={data.timeZone}
                     rows={scope.matching}
                     selection={scope.selection}
                     onSelect={(range) =>

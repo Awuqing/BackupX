@@ -1,12 +1,13 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { calendarGrid, type CalendarCounts, type CalendarRow } from './calendar'
+import { calendarGrid, utcOffset, type CalendarCounts, type CalendarRow } from './calendar'
 import { timeRange, type TimeSelection } from './calendar-query'
 import './schedule-grid.css'
 
 interface Props {
   dates: string[]
-  today: string
+  generatedAt: string
+  timeZone: string
   rows: CalendarRow[]
   selection?: TimeSelection
   onSelect: (range?: TimeSelection) => void
@@ -37,7 +38,7 @@ function moveFocus(event: KeyboardEvent<HTMLButtonElement>) {
   if (next != null) periods[next]?.focus()
 }
 
-export function ScheduleGrid({ dates, today, rows, selection, onSelect }: Props) {
+export function ScheduleGrid({ dates, generatedAt, timeZone, rows, selection, onSelect }: Props) {
   const { t, i18n } = useTranslation()
   const wrapper = useRef<HTMLDivElement>(null)
   const [span, setSpan] = useState<TimeSelection['span']>(1)
@@ -52,6 +53,8 @@ export function ScheduleGrid({ dates, today, rows, selection, onSelect }: Props)
     return () => observer.disconnect()
   }, [])
   const days = useMemo(() => calendarGrid(dates, rows, span), [dates, rows, span])
+  const today = generatedAt.slice(0, 10)
+  const offset = utcOffset(generatedAt)
   const weekday = new Intl.DateTimeFormat(i18n.language, { weekday: 'short', timeZone: 'UTC' })
   return (
     <div ref={wrapper} className="bx-schedule-grid">
@@ -130,13 +133,15 @@ export function ScheduleGrid({ dates, today, rows, selection, onSelect }: Props)
         </tbody>
       </table>
       <div className="bx-schedule-legend">
-        {(['backup', 'verify', 'mixed', 'simultaneous', 'outside'] as const).map((key) => (
-          <span key={key}>
-            <i data-tone={key} aria-hidden="true" />
-            {t('calendar.' + key)}
-          </span>
-        ))}
+        <span>
+          <i className="bx-calendar-swatch" data-tone="mixed" aria-hidden="true" />
+          {t('calendar.mixed')}
+        </span>
         <span>{t('calendar.gridHint', { hours: span })}</span>
+        <span title={t('calendar.asOf', { time: generatedAt.slice(0, 19).replace('T', ' ') })}>
+          Master · {timeZone}
+          {offset !== timeZone ? ' (' + offset + ')' : ''}
+        </span>
       </div>
     </div>
   )

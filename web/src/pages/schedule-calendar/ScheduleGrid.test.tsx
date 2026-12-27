@@ -16,7 +16,13 @@ it('exposes day and hour totals, skips empty cells with the keyboard, and toggle
     ],
   })
   const onSelect = vi.fn()
-  const props = { dates: week.dates, today: week.dates[0], rows, onSelect }
+  const props = {
+    dates: week.dates,
+    generatedAt: week.generatedAt,
+    timeZone: week.timeZone,
+    rows,
+    onSelect,
+  }
   const { rerender } = render(<ScheduleGrid {...props} />)
   const day = screen.getByRole('button', { name: /查看 2026-11-01 的计划，共 3 次/ })
   fireEvent.click(day)

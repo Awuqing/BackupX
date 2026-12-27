@@ -1,10 +1,10 @@
 import { Button, Select } from '@arco-design/web-react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FilterTabs } from '../../components/common/FilterTabs'
-import { IconCalendarClock, IconLeft, IconRight } from '../../components/icons'
+import { IconFilter, IconLeft, IconRight } from '../../components/icons'
 import type { ScheduleCalendar } from '../../types/schedule-calendar'
-import { targetKey, utcOffset, views, type CalendarCounts } from './calendar'
+import { targetKey, views, type CalendarCounts } from './calendar'
 import type { CalendarChange, calendarQuery } from './calendar-query'
 import { targetLabel } from './calendar-labels'
 import './calendar-toolbar.css'
@@ -21,7 +21,8 @@ interface Props {
 export function CalendarToolbar({ data, query, counts, filtered, change, reset }: Props) {
   const { t } = useTranslation()
   const { offset, taskId, target, view, single } = query
-  const { dates, generatedAt, timeZone, tasks } = data
+  const { dates, tasks } = data
+  const [expanded, setExpanded] = useState(false)
   const options = useMemo(
     () => tasks.map(({ name, id }) => ({ value: id, label: name + ' · #' + id })),
     [tasks],
@@ -35,7 +36,8 @@ export function CalendarToolbar({ data, query, counts, filtered, change, reset }
     }
     return Array.from(labels, ([value, label]) => ({ value, label }))
   }, [tasks, t])
-  const zone = utcOffset(generatedAt)
+  const range = dates[0] + ' – ' + dates[dates.length - 1]
+  const shortDate = (date: string) => date.slice(5).replace('-', '/')
   return (
     <>
       <div className="bx-calendar-toolbar">
@@ -47,8 +49,13 @@ export function CalendarToolbar({ data, query, counts, filtered, change, reset }
             disabled={!offset}
             onClick={() => change({ offset: offset - 7 })}
           />
-          <span aria-live="polite">
-            {dates[0]} – {dates[dates.length - 1]}
+          <span aria-live="polite" title={range}>
+            <span className="bx-calendar-year">{dates[0].slice(0, 4)}/</span>
+            {shortDate(dates[0])} –{' '}
+            {dates[0].slice(0, 4) !== dates[dates.length - 1].slice(0, 4) && (
+              <span className="bx-calendar-year">{dates[dates.length - 1].slice(0, 4)}/</span>
+            )}
+            {shortDate(dates[dates.length - 1])}
           </span>
           <Button
             icon={<IconRight />}
@@ -63,37 +70,42 @@ export function CalendarToolbar({ data, query, counts, filtered, change, reset }
             </Button>
           )}
         </div>
-        <div className="bx-calendar-clock bx-muted">
-          <span>
-            <IconCalendarClock /> Master · {timeZone}
-            {zone !== timeZone ? ' (' + zone + ')' : ''}
-          </span>
-          <time dateTime={generatedAt}>
-            {t('calendar.asOf', { time: generatedAt.slice(0, 19).replace('T', ' ') })}
-          </time>
+        <div className="bx-calendar-filter-toggle">
+          <Button
+            icon={<IconFilter />}
+            aria-label={t('calendar.filters')}
+            title={t('calendar.filters')}
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+            type={taskId || target || expanded ? 'primary' : 'secondary'}
+          />
         </div>
-      </div>
-      <div className="bx-calendar-selectors">
-        <Select
-          aria-label={t('records.allTasks')}
-          placeholder={t('records.allTasks')}
-          value={taskId}
-          allowClear
-          showSearch
-          options={options}
-          disabled={single}
-          onChange={(id) => change({ taskId: id, single: undefined, target: undefined })}
-        />
-        <Select
-          aria-label={t('calendar.anyTarget')}
-          placeholder={t('calendar.anyTarget')}
-          value={target || undefined}
-          allowClear
-          showSearch
-          options={targets}
-          onChange={(value) => change({ target: value })}
-        />
-        {filtered && <Button onClick={reset}>{t('common.reset')}</Button>}
+        <div className="bx-calendar-selectors" data-expanded={expanded}>
+          <Select
+            aria-label={t('records.allTasks')}
+            placeholder={t('records.allTasks')}
+            value={taskId}
+            allowClear
+            showSearch
+            options={options}
+            disabled={single}
+            onChange={(id) => change({ taskId: id, single: undefined, target: undefined })}
+          />
+          <Select
+            aria-label={t('calendar.anyTarget')}
+            placeholder={t('calendar.anyTarget')}
+            value={target || undefined}
+            allowClear
+            showSearch
+            options={targets}
+            onChange={(value) => change({ target: value })}
+          />
+        </div>
+        {filtered && (
+          <button type="button" onClick={reset} className="bx-link">
+            {t('common.reset')}
+          </button>
+        )}
       </div>
       <div className="bx-calendar-views">
         <FilterTabs
@@ -104,6 +116,10 @@ export function CalendarToolbar({ data, query, counts, filtered, change, reset }
             value,
             label: t('calendar.' + value),
             count: counts[value],
+            icon:
+              value === 'all' ? undefined : (
+                <i className="bx-calendar-swatch" data-tone={value} aria-hidden="true" />
+              ),
           }))}
           onChange={(value) => change({ view: value })}
         />

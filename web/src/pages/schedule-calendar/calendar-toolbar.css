@@ -1,8 +1,5 @@
 .bx-calendar-toolbar,
-.bx-calendar-weeks,
-.bx-calendar-clock,
-.bx-calendar-clock span,
-.bx-calendar-selectors {
+.bx-calendar-weeks {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -10,54 +7,62 @@
   min-width: 0;
 }
 .bx-calendar-toolbar {
-  justify-content: space-between;
-  padding: 16px 18px 12px;
+  padding: 14px 18px 6px;
   font-variant-numeric: tabular-nums;
 }
-.bx-calendar-weeks span {
+.bx-calendar-weeks {
+  margin-inline-end: auto;
+  white-space: nowrap;
+}
+.bx-calendar-weeks > span {
   color: var(--bx-navy);
   font-size: 16px;
-}
-.bx-calendar-clock {
-  gap: 4px 16px;
-  overflow-wrap: anywhere;
-}
-.bx-calendar-clock span {
-  gap: 5px;
-}
-.bx-calendar-selectors {
-  display: grid;
-  grid-template-columns: minmax(0, 300px) minmax(0, 215px) auto;
-  justify-content: start;
-  padding: 0 18px 6px;
 }
 .bx-calendar-views {
   padding: 0 18px;
 }
-@media (max-width: 720px) {
+.bx-calendar-selectors {
+  display: grid;
+  grid-template-columns: minmax(0, 270px) minmax(0, 205px);
+  gap: 8px;
+  flex: 1 1 430px;
+  justify-content: end;
+  min-width: 0;
+}
+.bx-calendar-filter-toggle {
+  display: none;
+}
+@media (max-width: 940px) {
   .bx-calendar-toolbar,
-  .bx-calendar-selectors,
   .bx-calendar-views {
     padding-inline: 12px;
   }
   .bx-calendar-weeks {
-    gap: 5px;
+    gap: 4px;
   }
-  .bx-calendar-weeks span {
+  .bx-calendar-weeks > span {
     font-size: 14px;
   }
-  .bx-calendar-selectors {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  .bx-calendar-filter-toggle {
+    display: flex;
   }
-  .bx-calendar-selectors > :last-child:nth-child(3) {
-    justify-self: start;
+  .bx-calendar-selectors {
+    order: 2;
+    flex-basis: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bx-calendar-selectors[data-expanded='false'] {
+    display: none;
   }
 }
-@media (max-width: 440px) {
+@media (max-width: 540px) {
+  .bx-calendar-toolbar {
+    padding-block: 10px 2px;
+  }
   .bx-calendar-selectors {
     grid-template-columns: minmax(0, 1fr);
   }
-  .bx-calendar-weeks span {
-    font-size: 13px;
+  .bx-calendar-year {
+    display: none;
   }
 }

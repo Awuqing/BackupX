@@ -19,6 +19,7 @@ export {
   IconFileImage,
   IconFilePdf,
   IconFileVideo,
+  IconFilter,
   IconFolder,
   IconFolderAdd,
   IconHistory,

@@ -2102,7 +2102,7 @@
     "outside": "Outside window",
     "cell": "{{range}} · Backups {{backup}} · Checks {{verify}} · Simultaneous {{simultaneous}} · Outside window {{outside}}",
     "day": "View {{date}} · {{total}} triggers",
-    "gridHint": "{{hours}}h per cell · Select a date or time for details",
+    "gridHint": "{{hours}}h per cell",
     "all": "All",
     "prev": "Previous 7 days",
     "next": "Next 7 days",
@@ -2139,6 +2139,7 @@
     "disabled": "This task is disabled.",
     "noTasks": "No backup tasks yet",
     "noMatches": "No triggers match this selection",
-    "noTriggers": "No upcoming triggers in these seven days"
+    "noTriggers": "No upcoming triggers in these seven days",
+    "filters": "Task and node filters"
   }
 }

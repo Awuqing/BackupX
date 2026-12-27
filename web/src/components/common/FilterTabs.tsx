@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import './filter-tabs.css'
 
 interface FilterTabsProps {
@@ -6,7 +6,7 @@ interface FilterTabsProps {
   value: string
   wrap?: boolean
   disabled?: boolean
-  options: { label: string; value: string; count?: number }[]
+  options: { label: string; value: string; count?: number; icon?: ReactNode }[]
   onChange: (value: string) => void
 }
 
@@ -48,6 +48,7 @@ export function FilterTabs({ label, value, options, onChange, wrap, disabled }: 
           aria-pressed={option.value === value}
           onClick={() => onChange(option.value)}
         >
+          {option.icon}
           {option.label}
           {option.count != null && <span>{option.count}</span>}
         </button>
