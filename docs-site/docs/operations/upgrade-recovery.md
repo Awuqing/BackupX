@@ -35,6 +35,10 @@ Before an upgrade, host migration, or security-key change:
 - Optionally export task definitions for human review. Task export excludes database passwords and storage credentials, so it is not a replacement for the database snapshot.
 - Define the rollback decision and maintenance-window deadline before starting.
 
+### Check schedules after a restart
+
+Before stopping the Master, note its time zone and the next backup and verification times for critical tasks. After startup, open the [Schedule calendar](./schedule-calendar) and compare the UTC offsets and maintenance windows with your notes. For `@every` rules, check the next trigger registered by the restarted scheduler. After the first scheduled run, confirm its result in **Backup Records** or **Verification**.
+
 ### File recovery after an upgrade
 
 When upgrading from v3.0, startup adds `selected_path_count` and `new_directory_only` to `restore_records`. Both default to zero or false for older records. Those defaults cannot tell you which files an earlier job restored. Existing backup objects stay in place.

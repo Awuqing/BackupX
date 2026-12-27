@@ -58,7 +58,7 @@ const config: Config = {
   ],
 
   themeConfig: {
-    image: 'img/social-card.png',
+    image: 'img/console/en/file-recovery.png',
     colorMode: {
       respectPrefersColorScheme: true,
     },
@@ -70,20 +70,39 @@ const config: Config = {
       },
       items: [
         {
-          type: 'docSidebar',
-          sidebarId: 'docs',
+          to: '/docs/intro',
           position: 'left',
           label: 'Docs',
         },
         {
-          to: '/docs/deployment/docker',
+          type: 'dropdown',
           label: 'Deployment',
+          position: 'left',
+          items: [
+            {label: 'Installation options', to: '/docs/getting-started/installation'},
+            {label: 'Docker Compose', to: '/docs/deployment/docker'},
+            {label: 'Linux with systemd', to: '/docs/deployment/bare-metal'},
+            {label: 'Nginx reverse proxy', to: '/docs/deployment/nginx'},
+            {label: 'Configuration', to: '/docs/deployment/configuration'},
+          ],
+        },
+        {
+          to: '/docs/features/file-recovery',
+          label: 'File recovery',
           position: 'left',
         },
         {
-          to: '/docs/operations/monitoring',
+          type: 'dropdown',
           label: 'Operations',
           position: 'left',
+          items: [
+            {label: 'Schedule calendar', to: '/docs/operations/schedule-calendar'},
+            {label: 'Monitoring', to: '/docs/operations/monitoring'},
+            {label: 'Notifications', to: '/docs/features/notifications'},
+            {label: 'Security', to: '/docs/operations/security'},
+            {label: 'Upgrade and rollback', to: '/docs/operations/upgrade-recovery'},
+            {label: 'Troubleshooting', to: '/docs/operations/troubleshooting'},
+          ],
         },
         {
           to: '/docs/reference/api',
@@ -113,8 +132,18 @@ const config: Config = {
           title: 'Documentation',
           items: [
             {label: 'Introduction', to: '/docs/intro'},
+            {label: 'Installation', to: '/docs/getting-started/installation'},
             {label: 'Quick Start', to: '/docs/getting-started/quick-start'},
             {label: 'Configuration', to: '/docs/deployment/configuration'},
+          ],
+        },
+        {
+          title: 'Backups',
+          items: [
+            {label: 'Backup types', to: '/docs/features/backup-types'},
+            {label: 'Storage targets', to: '/docs/features/storage-backends'},
+            {label: 'Remote agents', to: '/docs/features/multi-node'},
+            {label: 'File recovery', to: '/docs/features/file-recovery'},
           ],
         },
         {
@@ -122,6 +151,7 @@ const config: Config = {
           items: [
             {label: 'Monitoring', to: '/docs/operations/monitoring'},
             {label: 'Security', to: '/docs/operations/security'},
+            {label: 'Upgrade and rollback', to: '/docs/operations/upgrade-recovery'},
             {label: 'Troubleshooting', to: '/docs/operations/troubleshooting'},
           ],
         },
@@ -131,6 +161,7 @@ const config: Config = {
             {label: 'GitHub', href: 'https://github.com/Awuqing/BackupX'},
             {label: 'Releases', href: 'https://github.com/Awuqing/BackupX/releases'},
             {label: 'Community', to: '/community'},
+            {label: 'Sponsors', to: '/sponsors'},
           ],
         },
       ],

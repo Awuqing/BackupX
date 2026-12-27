@@ -6,15 +6,18 @@ export type DocIconName =
   | 'box'
   | 'check'
   | 'clock'
+  | 'close'
   | 'cloud'
   | 'database'
   | 'download'
+  | 'expand'
   | 'external'
   | 'github'
   | 'heart'
   | 'monitor'
   | 'network'
   | 'restore'
+  | 'search'
   | 'server'
   | 'shield'
   | 'storage'
@@ -56,6 +59,7 @@ const ICON_PATHS: Record<Exclude<DocIconName, 'github'>, ReactNode> = {
     </>
   ),
   cloud: <path d="M17.5 19H7a5 5 0 0 1-.6-9.96A6.5 6.5 0 0 1 18.7 8.2 5.5 5.5 0 0 1 17.5 19Z" />,
+  close: <path d="m6 6 12 12M18 6 6 18" />,
   database: (
     <>
       <ellipse cx="12" cy="5" rx="8" ry="3" />
@@ -70,6 +74,7 @@ const ICON_PATHS: Record<Exclude<DocIconName, 'github'>, ReactNode> = {
       <path d="M4 20h16" />
     </>
   ),
+  expand: <path d="M9 4H4v5M15 4h5v5M4 15v5h5m6 0h5v-5" />,
   external: (
     <>
       <path d="M14 4h6v6" />
@@ -98,6 +103,12 @@ const ICON_PATHS: Record<Exclude<DocIconName, 'github'>, ReactNode> = {
       <path d="M4 7v5h5" />
       <path d="M5.6 17a8 8 0 1 0 .4-10L4 9" />
       <path d="M12 8v4l3 2" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d="m15.5 15.5 5 5" />
     </>
   ),
   server: (

@@ -1,0 +1,40 @@
+.community {
+  background: var(--bx-surface-subtle);
+  border-top: 1px solid var(--bx-border);
+  padding: 1.25rem 0;
+}
+
+.links {
+  display: grid;
+  gap: 0.25rem 1.5rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.links a {
+  align-items: center;
+  color: var(--ifm-color-content);
+  display: inline-flex;
+  font-size: 0.9375rem;
+  gap: 0.5rem;
+  justify-self: start;
+  min-height: 44px;
+  text-underline-offset: 4px;
+}
+
+.links a:hover,
+.links a:focus-visible,
+.links svg {
+  color: var(--ifm-color-primary);
+}
+
+@media (max-width: 996px) {
+  .links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .links {
+    grid-template-columns: 1fr;
+  }
+}
