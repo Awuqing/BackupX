@@ -1,6 +1,7 @@
 package http
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -173,17 +174,28 @@ func (h *BackupTaskHandler) Update(c *gin.Context) {
 	if !ok {
 		return
 	}
-	input := service.DefaultBackupTaskInput()
+	// 版本只属于完整编辑请求，不写入创建参数或模板。区分省略与显式 null。
+	input := struct {
+		service.BackupTaskUpsertInput
+		ExpectedUpdatedAt json.RawMessage `json:"expectedUpdatedAt"`
+	}{BackupTaskUpsertInput: service.DefaultBackupTaskInput()}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.Error(c, apperror.BadRequest("BACKUP_TASK_INVALID", "备份任务参数不合法", err))
 		return
 	}
-	item, err := h.service.Update(c.Request.Context(), id, input)
+	var expected *time.Time
+	if input.ExpectedUpdatedAt != nil {
+		if err := json.Unmarshal(input.ExpectedUpdatedAt, &expected); err != nil || expected == nil || expected.IsZero() {
+			response.Error(c, apperror.BadRequest("BACKUP_TASK_INVALID", "任务版本时间无效", err))
+			return
+		}
+	}
+	item, err := h.service.UpdateIfUnchanged(c.Request.Context(), id, input.BackupTaskUpsertInput, expected)
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
-	updCronDesc, updStorageCount := describeTaskInput(input)
+	updCronDesc, updStorageCount := describeTaskInput(input.BackupTaskUpsertInput)
 	recordAudit(c, h.auditService, "backup_task", "update", "backup_task", fmt.Sprintf("%d", item.ID), item.Name,
 		fmt.Sprintf("更新备份任务「%s」，类型: %s, 调度: %s, 存储: %d 个目标", item.Name, input.Type, updCronDesc, updStorageCount))
 	response.Success(c, item)
