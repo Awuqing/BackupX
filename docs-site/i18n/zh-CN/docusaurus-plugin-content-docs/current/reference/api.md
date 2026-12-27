@@ -137,6 +137,7 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 | `GET` | `/api/backup/tasks/:id` | 已认证 | 读取任务 |
 | `POST` | `/api/backup/tasks` | 运维 | 创建任务 |
 | `PUT` | `/api/backup/tasks/:id` | 运维 | 更新任务 |
+| `PUT` | `/api/backup/tasks/:id/schedule` | 运维 | 单独替换已启用的备份或验证计划 |
 | `DELETE` | `/api/backup/tasks/:id` | 运维 | 删除任务 |
 | `PUT` | `/api/backup/tasks/:id/toggle` | 运维 | 启用或停用 |
 | `POST` | `/api/backup/tasks/:id/run` | 运维 | 触发备份 |
@@ -159,7 +160,7 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
   "code": "OK",
   "message": "success",
   "data": {
-    "generatedAt": "2026-12-27T21:11:29+08:00",
+    "generatedAt": "2026-12-27T21:37:27+08:00",
     "timeZone": "Asia/Shanghai",
     "dates": ["2026-12-28"],
     "tasks": [{
@@ -167,7 +168,7 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
       "cronExpr": "0 2,12 * * *", "verifyEnabled": true,
       "verifyCronExpr": "30 4 * * *", "verifyMode": "quick",
       "maintenanceWindows": "time=01:00-04:00",
-      "nodeId": 0, "tags": "prod", "updatedAt": "2026-12-27T21:11:29.584257+08:00"
+      "nodeId": 0, "tags": "prod", "updatedAt": "2026-12-27T21:37:27.713224+08:00"
     }],
     "events": [
       {"taskId": 1, "kind": "backup", "at": "2026-12-28T02:00:00+08:00", "outsideWindow": false},
@@ -192,7 +193,7 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 {"taskId":1,"kind":"backup","cronExpr":"0 2,3 * * *","offset":1,"days":1}
 ```
 
-必填项包括正整数 `taskId`、已启用的计划类型 `kind`（`backup` 或 `verify`）和不超过 64 个字符的非空 `cronExpr`。JSON 请求体上限为 4 KiB，日期参数沿用 GET 的规则。响应结构相同，仅包含该任务，另一条计划及保存时的 `updatedAt` 保持不变。草稿中的 `@every` 从 `generatedAt` 起算。在编辑器中应用草稿前，请用 `updatedAt` 核对任务版本。
+必填项包括正整数 `taskId`、已启用的计划类型 `kind`（`backup` 或 `verify`）和不超过 64 个字符的非空 `cronExpr`。JSON 请求体上限为 4 KiB，日期参数沿用 GET 的规则。响应结构相同，仅包含该任务，另一条计划及保存时的 `updatedAt` 保持不变。草稿中的 `@every` 从 `generatedAt` 起算。
 
 | HTTP 状态码 | 错误 |
 | --- | --- |
@@ -200,6 +201,24 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 | 401 / 403 | 未通过认证，或查看者无权试排。 |
 | 404 / 409 | 试排时任务不存在返回 `BACKUP_TASK_NOT_FOUND`，任务已停用或缺少对应的有效定时计划返回 `BACKUP_TASK_CHANGED`。请刷新日历。 |
 | 500 | `BACKUP_TASK_CALENDAR_FAILED` 表示读取任务列表失败。 |
+
+#### 保存单条计划
+
+确认试排结果后，运维或管理员可调用 `PUT /api/backup/tasks/1/schedule`。只提交以下三个字段。`updatedAt` 请从试排结果原样复制，保留小数秒和时区偏移。
+
+```json
+{"kind":"backup","cronExpr":"0 2,3 * * *","updatedAt":"2026-12-27T21:37:27.713224+08:00"}
+```
+
+成功响应会列出已保存的规则。请刷新日历，读取新版本和下次触发时间。
+
+```json
+{"code":"OK","message":"success","data":{"taskId":1,"kind":"backup","cronExpr":"0 2,3 * * *"}}
+```
+
+每次只替换选中的计划。另一条规则即使使用 `@every`，下次触发时间也保持不变。修改后的间隔计划从保存时重新登记的时刻起算。使用当前版本提交相同表达式会返回成功，版本和起算点保持不变，也不会重复记录变更审计。
+
+表达式、备份窗口无效或验证模式不受支持时返回 400。任务不存在时返回 404。版本有变化、任务已停用或对应计划不再启用时返回 409 `BACKUP_TASK_CHANGED`，请刷新并重新试排后再保存。调度准备失败时返回 500 `BACKUP_TASK_SCHEDULE_FAILED`，原计划继续生效。
 
 ### 调度与保留试算
 

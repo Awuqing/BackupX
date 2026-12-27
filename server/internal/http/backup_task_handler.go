@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/service"
@@ -185,6 +186,33 @@ func (h *BackupTaskHandler) Update(c *gin.Context) {
 	updCronDesc, updStorageCount := describeTaskInput(input)
 	recordAudit(c, h.auditService, "backup_task", "update", "backup_task", fmt.Sprintf("%d", item.ID), item.Name,
 		fmt.Sprintf("更新备份任务「%s」，类型: %s, 调度: %s, 存储: %d 个目标", item.Name, input.Type, updCronDesc, updStorageCount))
+	response.Success(c, item)
+}
+
+func (h *BackupTaskHandler) UpdateSchedule(c *gin.Context) {
+	id, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+	fields, ok := decodeStringObject(http.MaxBytesReader(c.Writer, c.Request.Body, 4<<10))
+	updatedAt, err := time.Parse(time.RFC3339Nano, fields["updatedAt"])
+	if !ok || len(fields) != 3 || err != nil {
+		response.Error(c, apperror.BadRequest("BACKUP_TASK_INVALID", "请提供计划类型、Cron 表达式和原任务版本", err))
+		return
+	}
+	item, err := h.service.UpdateSchedule(c.Request.Context(), id, fields["kind"], fields["cronExpr"], updatedAt)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	if item.Changed {
+		label := "备份"
+		if item.Kind == "verify" {
+			label = "验证"
+		}
+		recordAudit(c, h.auditService, "backup_task", "update", "backup_task", fmt.Sprintf("%d", id), item.TaskName,
+			fmt.Sprintf("更新任务「%s」的%s计划为 %s", item.TaskName, label, item.CronExpr))
+	}
 	response.Success(c, item)
 }
 

@@ -163,6 +163,7 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		backupTasks.POST("/schedule-preview", RequireNotViewer(), backupTaskHandler.PreviewSchedule)
 		backupTasks.POST("/:id/retention-preview", RequireNotViewer(), backupTaskHandler.PreviewRetention)
 		backupTasks.PUT("/:id", RequireNotViewer(), backupTaskHandler.Update)
+		backupTasks.PUT("/:id/schedule", RequireNotViewer(), backupTaskHandler.UpdateSchedule)
 		backupTasks.DELETE("/:id", RequireNotViewer(), backupTaskHandler.Delete)
 		backupTasks.PUT("/:id/toggle", RequireNotViewer(), backupTaskHandler.Toggle)
 		backupTasks.POST("/:id/run", RequireNotViewer(), backupRunHandler.Run)

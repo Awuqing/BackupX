@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -144,6 +145,7 @@ type TaskTriggers struct {
 
 type BackupTaskScheduler interface {
 	SyncTask(ctx context.Context, task *model.BackupTask) error
+	PrepareTaskRule(task *model.BackupTask, kind string) (func(), error)
 	RemoveTask(ctx context.Context, taskID uint) error
 	NextTriggers() map[uint]TaskTriggers
 }
@@ -155,6 +157,8 @@ type BackupTaskService struct {
 	nodes     repository.NodeRepository
 	cipher    *codec.ConfigCipher
 	scheduler BackupTaskScheduler
+	// 保持 SQLite 配置写入和调度替换顺序一致，避免旧的全量同步覆盖较新的单条变更。
+	scheduleMu sync.Mutex
 }
 
 func NewBackupTaskService(
@@ -387,21 +391,39 @@ func (s *BackupTaskService) Create(ctx context.Context, input BackupTaskUpsertIn
 	if err != nil {
 		return nil, err
 	}
-	if err := s.tasks.Create(ctx, item); err != nil {
+	if err := s.saveScheduledTask(ctx, item, true); err != nil {
+		return nil, err
+	}
+	return s.Get(ctx, item.ID)
+}
+
+func (s *BackupTaskService) saveScheduledTask(ctx context.Context, item *model.BackupTask, create bool) error {
+	s.scheduleMu.Lock()
+	defer s.scheduleMu.Unlock()
+	var err error
+	if create {
+		err = s.tasks.Create(ctx, item)
+	} else {
+		err = s.tasks.Update(ctx, item)
+	}
+	if err != nil {
 		if errors.Is(err, repository.ErrNodeMissing) {
-			return nil, apperror.Conflict("BACKUP_NODE_CHANGED", "执行节点已被移除，请刷新后重新选择", nil)
+			return apperror.Conflict("BACKUP_NODE_CHANGED", "执行节点已被移除，请刷新后重新选择", nil)
 		}
 		if errors.Is(err, repository.ErrTaskTargetMissing) {
-			return nil, apperror.Conflict("BACKUP_STORAGE_TARGET_CHANGED", "存储目标已被移除，请刷新后重新选择", err)
+			return apperror.Conflict("BACKUP_STORAGE_TARGET_CHANGED", "存储目标已被移除，请刷新后重新选择", err)
 		}
-		return nil, apperror.Internal("BACKUP_TASK_CREATE_FAILED", "无法创建备份任务", err)
+		if create {
+			return apperror.Internal("BACKUP_TASK_CREATE_FAILED", "无法创建备份任务", err)
+		}
+		return apperror.Internal("BACKUP_TASK_UPDATE_FAILED", "无法更新备份任务", err)
 	}
 	if s.scheduler != nil {
 		if err := s.scheduler.SyncTask(ctx, item); err != nil {
-			return nil, apperror.Internal("BACKUP_TASK_SCHEDULE_FAILED", "无法同步备份任务调度", err)
+			return apperror.Internal("BACKUP_TASK_SCHEDULE_FAILED", "无法同步备份任务调度", err)
 		}
 	}
-	return s.Get(ctx, item.ID)
+	return nil
 }
 
 func (s *BackupTaskService) Update(ctx context.Context, id uint, input BackupTaskUpsertInput) (*BackupTaskDetail, error) {
@@ -434,19 +456,8 @@ func (s *BackupTaskService) Update(ctx context.Context, id uint, input BackupTas
 	}
 	item.ID = existing.ID
 	item.CreatedAt = existing.CreatedAt
-	if err := s.tasks.Update(ctx, item); err != nil {
-		if errors.Is(err, repository.ErrNodeMissing) {
-			return nil, apperror.Conflict("BACKUP_NODE_CHANGED", "执行节点已被移除，请刷新后重新选择", nil)
-		}
-		if errors.Is(err, repository.ErrTaskTargetMissing) {
-			return nil, apperror.Conflict("BACKUP_STORAGE_TARGET_CHANGED", "存储目标已被移除，请刷新后重新选择", err)
-		}
-		return nil, apperror.Internal("BACKUP_TASK_UPDATE_FAILED", "无法更新备份任务", err)
-	}
-	if s.scheduler != nil {
-		if err := s.scheduler.SyncTask(ctx, item); err != nil {
-			return nil, apperror.Internal("BACKUP_TASK_SCHEDULE_FAILED", "无法同步备份任务调度", err)
-		}
+	if err := s.saveScheduledTask(ctx, item, false); err != nil {
+		return nil, err
 	}
 	return s.Get(ctx, item.ID)
 }
@@ -487,6 +498,8 @@ func (s *BackupTaskService) setEnabled(ctx context.Context, id uint, enabled boo
 			return nil, err
 		}
 	}
+	s.scheduleMu.Lock()
+	defer s.scheduleMu.Unlock()
 	updated, err := s.tasks.SetEnabled(ctx, id, item.UpdatedAt, enabled)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_TASK_UPDATE_FAILED", "无法更新备份任务状态", err)
