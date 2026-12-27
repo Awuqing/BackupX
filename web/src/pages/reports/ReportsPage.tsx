@@ -83,6 +83,7 @@ export function ReportsPage() {
       <ReportMetrics report={report} />
       <section className="bx-panel">
         <FilterTabs
+          wrap
           label={t('reports.risk')}
           value={risk ?? ''}
           onChange={(risk) => change({ risk })}
