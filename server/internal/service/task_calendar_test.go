@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -10,6 +11,17 @@ import (
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 )
+
+func TestTaskCalendarRejectsInvalidRangesBeforeBuildingDates(t *testing.T) {
+	for _, test := range []struct{ offset, days int }{
+		{-1, 1}, {0, 0}, {0, -1}, {0, 8}, {22, 7}, {28, 1}, {math.MaxInt, 7}, {0, math.MaxInt},
+	} {
+		got, err := buildTaskCalendar(t.Context(), time.Now(), test.offset, test.days, nil, nil)
+		if err == nil || got != nil {
+			t.Errorf("offset=%d days=%d: got %v, err %v", test.offset, test.days, got, err)
+		}
+	}
+}
 
 func TestTaskCalendarSchedulesUseMasterDaysAndSeparateVerification(t *testing.T) {
 	zone := time.FixedZone("Local", 8*3600)

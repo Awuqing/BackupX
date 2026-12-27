@@ -17,6 +17,8 @@ import (
 )
 
 const (
+	calendarMaxDays      = 7
+	calendarHorizon      = 28
 	calendarEventLimit   = 12000
 	calendarRuleDayLimit = 1500 // 覆盖夏令时回拨时每分钟一次的 25 小时。
 )
@@ -94,9 +96,16 @@ func (s *BackupTaskService) PreviewCalendar(ctx context.Context, input CalendarP
 	return buildTaskCalendar(ctx, now, input.Offset, input.Days, []repository.CalendarTask{task}, map[uint]TaskTriggers{task.ID: next})
 }
 
+func validateCalendarRange(offset, days int) error {
+	if days < 1 || days > calendarMaxDays || offset < 0 || offset > calendarHorizon-days {
+		return apperror.BadRequest("BACKUP_TASK_CALENDAR_INVALID", "仅可查询从今天起 28 天内连续 1 至 7 天的计划", nil)
+	}
+	return nil
+}
+
 func (s *BackupTaskService) calendarSource(ctx context.Context, offset, days int, taskID uint) ([]repository.CalendarTask, map[uint]TaskTriggers, error) {
-	if offset < 0 || offset > 27 || days < 1 || days > 7 || offset+days > 28 {
-		return nil, nil, apperror.BadRequest("BACKUP_TASK_CALENDAR_INVALID", "仅可查询从今天起 28 天内连续 1 至 7 天的计划", nil)
+	if err := validateCalendarRange(offset, days); err != nil {
+		return nil, nil, err
 	}
 	tasks, err := s.tasks.ListCalendarTasks(ctx, taskID)
 	if err != nil {
@@ -127,13 +136,16 @@ type calendarCursor struct {
 
 type calendarBuilder struct {
 	*TaskCalendar
-	bounds  []time.Time
+	bounds  [calendarMaxDays + 1]time.Time
 	cursors []calendarCursor
 	seen    map[CalendarIssue]bool
 }
 
 func buildTaskCalendar(ctx context.Context, now time.Time, offset, days int, tasks []repository.CalendarTask, anchors map[uint]TaskTriggers) (*TaskCalendar, error) {
 	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := validateCalendarRange(offset, days); err != nil {
 		return nil, err
 	}
 	if tasks == nil {
@@ -149,12 +161,11 @@ func buildTaskCalendar(ctx context.Context, now time.Time, offset, days int, tas
 	b := calendarBuilder{
 		TaskCalendar: &TaskCalendar{
 			GeneratedAt: now.Truncate(time.Second), TimeZone: zone, Tasks: tasks,
-			Dates: make([]string, days), Events: []CalendarEvent{}, Issues: []CalendarIssue{},
+			Dates: make([]string, 0, calendarMaxDays), Events: []CalendarEvent{}, Issues: []CalendarIssue{},
 		},
-		bounds: make([]time.Time, days+1),
-		seen:   make(map[CalendarIssue]bool),
+		seen: make(map[CalendarIssue]bool),
 	}
-	for i := range b.bounds {
+	for i := 0; i <= days; i++ {
 		// 从正午确定日期，避免跳过午夜的时区将 00:00 归到前一天。
 		date := time.Date(now.Year(), now.Month(), now.Day()+offset+i, 12, 0, 0, 0, now.Location())
 		start := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, now.Location())
@@ -167,7 +178,7 @@ func buildTaskCalendar(ctx context.Context, now time.Time, offset, days int, tas
 		}
 		b.bounds[i] = start
 		if i < days {
-			b.Dates[i] = date.Format(time.DateOnly)
+			b.Dates = append(b.Dates, date.Format(time.DateOnly))
 		}
 	}
 	for i := range tasks {
