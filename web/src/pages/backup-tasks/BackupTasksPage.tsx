@@ -601,11 +601,13 @@ export function BackupTasksPage() {
       <section className="bx-panel">
         <FilterTabs
           wrap
+          compactCounts
           label={t('taskList.status')}
           value={view}
           options={taskViews.map((item) => ({
             ...item,
             label: t(item.label),
+            collapseIfAll: item.value === 'enabled',
             count: scopedTasks.filter((task) => matchesTaskView(task, item.value)).length,
           }))}
           onChange={(value) => changeFilter('view', value)}

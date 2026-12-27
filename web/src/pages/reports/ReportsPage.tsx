@@ -84,6 +84,7 @@ export function ReportsPage() {
       <section className="bx-panel">
         <FilterTabs
           wrap
+          compactCounts
           label={t('reports.risk')}
           value={risk ?? ''}
           onChange={(risk) => change({ risk })}
@@ -92,6 +93,7 @@ export function ReportsPage() {
             ...risks.map((value) => ({
               value,
               label: t('reports.' + value),
+              collapseIfAll: value === 'ok',
               count: report && matches.filter((row) => row.risk === value).length,
             })),
           ]}
