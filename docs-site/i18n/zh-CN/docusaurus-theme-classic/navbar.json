@@ -1,7 +1,18 @@
 {
   "item.label.Docs": {"message": "文档"},
   "item.label.Deployment": {"message": "部署"},
+  "item.label.Installation options": {"message": "选择安装方式"},
+  "item.label.Docker Compose": {"message": "Docker Compose"},
+  "item.label.Linux with systemd": {"message": "Linux 与 systemd"},
+  "item.label.Nginx reverse proxy": {"message": "Nginx 反向代理"},
+  "item.label.Configuration": {"message": "配置说明"},
+  "item.label.File recovery": {"message": "文件恢复"},
   "item.label.Operations": {"message": "运维"},
+  "item.label.Monitoring": {"message": "监控"},
+  "item.label.Notifications": {"message": "通知"},
+  "item.label.Security": {"message": "安全加固"},
+  "item.label.Upgrade and rollback": {"message": "升级与回滚"},
+  "item.label.Troubleshooting": {"message": "故障排查"},
   "item.label.API": {"message": "API"},
   "item.label.Community": {"message": "社区"},
   "item.label.GitHub": {"message": "GitHub"}

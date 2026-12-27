@@ -1,14 +1,22 @@
 {
   "link.title.Documentation": {"message": "文档"},
+  "link.title.Backups": {"message": "备份与恢复"},
   "link.title.Operations": {"message": "运维"},
   "link.title.Project": {"message": "项目"},
   "link.item.label.Introduction": {"message": "简介"},
+  "link.item.label.Installation": {"message": "安装"},
   "link.item.label.Quick Start": {"message": "快速开始"},
   "link.item.label.Configuration": {"message": "配置"},
+  "link.item.label.Backup types": {"message": "备份类型"},
+  "link.item.label.Storage targets": {"message": "存储目标"},
+  "link.item.label.Remote agents": {"message": "远程节点"},
+  "link.item.label.File recovery": {"message": "文件恢复"},
   "link.item.label.Monitoring": {"message": "监控"},
   "link.item.label.Security": {"message": "安全"},
+  "link.item.label.Upgrade and rollback": {"message": "升级与回滚"},
   "link.item.label.Troubleshooting": {"message": "故障排查"},
   "link.item.label.GitHub": {"message": "GitHub"},
   "link.item.label.Releases": {"message": "发布版本"},
-  "link.item.label.Community": {"message": "社区"}
+  "link.item.label.Community": {"message": "社区"},
+  "link.item.label.Sponsors": {"message": "赞助项目"}
 }
