@@ -88,6 +88,7 @@ type BackupTaskRepository interface {
 	DistinctTags(context.Context) ([]string, error)
 	Create(context.Context, *model.BackupTask) error
 	Update(context.Context, *model.BackupTask) error
+	UpdateIfCurrent(context.Context, *model.BackupTask, *time.Time) error
 	UpdateRunStatus(context.Context, *model.BackupRecord) error
 	SetEnabled(context.Context, uint, time.Time, bool) (bool, error)
 	Delete(context.Context, uint) error
@@ -436,15 +437,27 @@ func (r *GormBackupTaskRepository) SetEnabled(ctx context.Context, id uint, upda
 }
 
 func (r *GormBackupTaskRepository) Update(ctx context.Context, item *model.BackupTask) error {
+	return r.UpdateIfCurrent(ctx, item, nil)
+}
+
+// UpdateIfCurrent 用同一条 UPDATE 核对草稿版本。未命中时退出事务，不替换存储关联。
+func (r *GormBackupTaskRepository) UpdateIfCurrent(ctx context.Context, item *model.BackupTask, expected *time.Time) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		query := tx.Model(item)
+		if expected != nil {
+			query = query.Where("updated_at = ?", *expected)
+		}
 		// 配置编辑与备份执行分开写入。保留零值，禁止 Save 对已删除的任务执行插入。
-		result := tx.Model(item).Select("*").
+		result := query.Select("*").
 			Omit("ID", "CreatedAt", "LastRunAt", "LastStatus", "StorageTarget", "StorageTargets", "Node").
 			Updates(item)
 		if result.Error != nil {
 			return result.Error
 		}
 		if result.RowsAffected == 0 {
+			if expected != nil {
+				return ErrBackupTaskChanged
+			}
 			return gorm.ErrRecordNotFound
 		}
 		if err := checkTaskTargets(tx, item); err != nil {
