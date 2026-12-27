@@ -228,7 +228,8 @@
     "allRecords": "{{count}} records in total",
     "firstTask": "Connect a storage target, then add your first backup task.",
     "setupStorage": "Set up storage",
-    "setupTask": "Add a backup task"
+    "setupTask": "Add a backup task",
+    "checksClear": "No issues found in these checks"
   },
   "backup": {
     "tasks": "Backup Tasks",

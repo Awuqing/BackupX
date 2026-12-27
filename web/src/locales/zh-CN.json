@@ -228,7 +228,8 @@
     "allRecords": "共 {{count}} 条记录",
     "firstTask": "先连接存储目标，再添加第一个备份任务。",
     "setupStorage": "配置存储",
-    "setupTask": "添加备份任务"
+    "setupTask": "添加备份任务",
+    "checksClear": "当前检查未发现异常"
   },
   "backup": {
     "tasks": "备份任务",
