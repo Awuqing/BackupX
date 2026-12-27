@@ -1,12 +1,12 @@
 ---
 sidebar_position: 2
 title: Quick Start
-description: Set up BackupX, add a storage target, create your first backup task.
+description: Back up a small folder on the Master, restore a file to a separate directory and check the result.
 ---
 
 # Quick Start
 
-After [installation](./installation), get a first backup running in five minutes.
+After [installation](./installation), try a backup and restore with a small test folder on the Master. This example uses `/srv/website` containing a file you recognize, `config/routes.json`. Keep the file unchanged until you have compared it with the restored copy.
 
 ## 1. Open the console
 
@@ -14,7 +14,7 @@ Browse to `http://your-server:8340`. The first time, you'll be guided through cr
 
 ## 2. Add a storage target
 
-Navigate to **Storage Targets → Add**. Pick a type and fill the required fields:
+Open **Storage targets → New target**. Choose a destination outside the source folder. For a local test, use a writable directory such as `/srv/backups`.
 
 | Type | Fields |
 |------|--------|
@@ -32,25 +32,38 @@ Navigate to **Storage Targets → Add**. Pick a type and fill the required field
 For mainland China cloud vendors you only fill Region and AccessKey — BackupX assembles the endpoint automatically. Rclone-style providers separate required fields from advanced ones, with advanced collapsed by default.
 :::
 
-Click **Test Connection** to verify.
+Save the target and choose **Test Connection**. For Docker, use paths inside the container. Mount the source read-only and give the Master separate writable mounts for local backups and restored files.
 
 ## 3. Create a backup task
 
-Go to **Backup Tasks → New**. Three steps:
+Open **Backup Tasks → New task**.
 
-1. **Basic info** — name, type, cron expression (leave empty for manual-only)
-2. **Source** — paths for file backup (multi-source supported), or connection info for databases
-3. **Storage & policy** — pick target(s), compression, retention days, encryption on/off
+1. In **Basics**, name the task, choose **Files and folders** and keep the source on the local Master. Choose **Manual only** for this test.
+2. In **Source**, enter `/srv/website`. To use a database instead, follow the instructions for your [backup type](../features/backup-types).
+3. In **Storage & policy**, select the tested target and review compression, retention and encryption. Choose **Save task**.
 
 For Agent-routed tasks, encryption must stay off because the Agent never receives the Master's encryption key. BackupX rejects remote-node or node-pool tasks with encryption enabled during create/update.
 
-Save, then click **Run Now** to trigger a test. Live logs stream on the **Backup Records** page.
+Choose **Run Now**. Open **Backup Records**, wait for success and note the backup ID. If you selected several targets, check each result. A successful backup may have reached only some of them.
 
 :::warning
 Disable the task to keep its history. Deleting it also removes its backup records and managed artifacts. Review [retention and deletion](/docs/features/backup-types) before confirming.
 :::
 
-## 4. Configure notifications (optional)
+## 4. Recover one file
+
+1. Open **File recovery** for the test task. Match the backup ID, browse to `website/config/routes.json` and select just that file.
+2. Choose **Restore selection → Another directory**. Keep **Require a new directory** checked. Use an existing writable parent such as `/srv/recovery` and enter a new path such as `/srv/recovery/test-01`. Leave `test-01` for BackupX to create.
+3. Check that the preview points to `/srv/recovery/test-01/website/config/routes.json`. If it points to the original file, cancel. Otherwise choose **Start restore**.
+4. Open **Restores**, confirm the job succeeded and compare the recovered file with your test file on the Master. For a retry, choose a fresh directory.
+
+See [File recovery](../features/file-recovery) to find an older version or compare backups.
+
+## 5. Schedule the next run
+
+After checking the restored copy, edit the task and replace **Manual only** with a schedule. Save it, then open the [Schedule calendar](../operations/schedule-calendar). Confirm the next backup falls inside its maintenance window. If you schedule verification, allow time for the backup to finish first.
+
+## 6. Configure notifications (optional)
 
 **Notifications** page supports email, webhook, and Telegram. Configure per-channel rules for success/failure events.
 

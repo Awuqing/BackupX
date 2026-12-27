@@ -18,6 +18,7 @@ Start with the first failing boundary and preserve evidence. Avoid deleting the 
 | Live logs stop updating | Nginx response buffering and timeout | SSE proxy path |
 | Relay upload stalls or proxy disk fills | Request buffering and body-size limit | Reverse proxy |
 | Agent offline | Agent service logs, final Master URL, proxy, DNS, CA | Agent-to-Master path |
+| No backup record at the expected time | Check the task is enabled and inspect its next occurrence in the [Schedule calendar](./schedule-calendar) | Master time zone, maintenance window or missing schedule |
 | Backup starts but fails | Record log, source path, native database tool | Task runner or permissions |
 | Restore fails | Record log, destination mount and write access | Storage read or destination permissions |
 

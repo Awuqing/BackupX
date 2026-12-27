@@ -135,6 +135,8 @@ Track these views together:
 
 Prometheus storage usage is based on BackupX record metadata, not necessarily the provider's billable capacity. Monitor provider quota and filesystem free space separately.
 
+If `backupx_task_running` or `backupx_agent_command_queue_depth` spikes at the same time every day, compare recent run durations with the next occurrence in the [Schedule calendar](./schedule-calendar). After staggering the starts, check both metrics again and confirm the latest successful backup still meets its RPO.
+
 ## Post-deployment validation
 
 After installation, upgrade, proxy changes, or recovery:

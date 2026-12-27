@@ -29,6 +29,7 @@ const sidebars: SidebarsConfig = {
         'operations/upgrade-recovery',
         'operations/security',
         'operations/monitoring',
+        'operations/schedule-calendar',
         'operations/troubleshooting',
       ],
     },
