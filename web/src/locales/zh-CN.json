@@ -2096,6 +2096,13 @@
     "outside": "窗口外",
     "cell": "{{range}}，备份 {{backup}}，验证 {{verify}}，同秒触发 {{simultaneous}}，窗口外 {{outside}}",
     "day": "查看 {{date}} 的计划，共 {{total}} 次",
-    "gridHint": "每格 {{hours}} 小时，选日期或时段查看明细"
+    "gridHint": "每格 {{hours}} 小时，选日期或时段查看明细",
+    "all": "全部",
+    "prev": "前七天",
+    "next": "后七天",
+    "asOf": "生成于 {{time}}",
+    "view": "按触发类型筛选",
+    "pool": "节点池 · {{tag}}",
+    "anyTarget": "全部节点和节点池"
   }
 }

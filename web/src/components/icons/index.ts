@@ -1,6 +1,7 @@
 export {
   IconArchive,
   IconBook,
+  IconCalendarClock,
   IconCheckCircle,
   IconCloud,
   IconCloudDownload,
@@ -23,6 +24,7 @@ export {
   IconHistory,
   IconInfoCircle,
   IconLanguage,
+  IconLeft,
   IconLink,
   IconList,
   IconLock,
