@@ -143,6 +143,12 @@ Use the initiating account or API key for both steps. Post only `state` and `cod
 | `POST` | `/api/backup/tasks/:id/run` | Operator | Trigger a backup |
 | `POST` | `/api/backup/tasks/:id/verify` | Operator | Trigger verification from a task |
 
+### Edit a task without overwriting a newer plan
+
+For `PUT /api/backup/tasks/:id`, add `expectedUpdatedAt` to the full task payload. Copy the exact `updatedAt` string from `GET /api/backup/tasks/:id` when the editor opens, including the offset and fractional seconds. A stale version returns HTTP 409 `BACKUP_TASK_CHANGED`. Read the latest detail and review the changes before saving again. Do not retry the old payload with a new timestamp.
+
+An empty, null or invalid timestamp returns HTTP 400. Older clients can omit the field. In that case the server only detects changes made while it handles the request. To adjust just one schedule, use [the single-rule endpoint](#save-a-single-schedule).
+
 ### Schedule calendar
 
 Any authenticated user can call `GET /api/backup/tasks/calendar?taskId=1&offset=1&days=1` to see tomorrow's triggers for task 1. Both calendar endpoints are read-only. They calculate trigger times without saving, registering or running jobs.

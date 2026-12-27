@@ -143,6 +143,12 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 | `POST` | `/api/backup/tasks/:id/run` | 运维 | 触发备份 |
 | `POST` | `/api/backup/tasks/:id/verify` | 运维 | 从任务触发验证 |
 
+### 编辑任务时保留其他人的修改
+
+调用 `PUT /api/backup/tasks/:id` 时，在完整任务参数中加入 `expectedUpdatedAt`。字段值取自打开编辑页时 `GET /api/backup/tasks/:id` 返回的 `updatedAt`，原样保留时区偏移和秒的小数部分。版本过期返回 HTTP 409 `BACKUP_TASK_CHANGED`。请读取最新详情，对比后重新编辑，避免只替换时间戳重试旧草稿。
+
+空字符串、null 或非法时间会返回 HTTP 400。旧客户端可省略该字段，此时服务端只能检测处理请求期间发生的并发修改。仅调整一项定时计划时，可以直接[保存单条计划](#保存单条计划)。
+
 ### 计划日历
 
 所有已认证用户均可调用 `GET /api/backup/tasks/calendar?taskId=1&offset=1&days=1` 查询任务 1 明天的触发时间。查询和试排接口都只读，只计算触发时间，不保存配置、不注册调度，也不执行任务。
