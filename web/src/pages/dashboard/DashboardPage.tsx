@@ -35,6 +35,7 @@ export function DashboardPage() {
   const { stats, tasks, timeline, sla, cluster, loading, failed, refresh, revision } =
     useDashboardData(days)
   const points = timeline.data
+  const enabledCount = tasks.data?.filter((task) => task.enabled).length
   const summary = points?.length ? summarizeTimeline(points) : undefined
   const range = points?.length
     ? recordRange(points[0].date, points[points.length - 1].date)
@@ -102,6 +103,23 @@ export function DashboardPage() {
           </Link>
         </aside>
       )}
+      <div className="bx-dashboard-grid">
+        <UpcomingPanel tasks={tasks.data} failed={tasks.failed} now={tasks.updatedAt ?? 0} />
+        <ProtectionPanel
+          tasks={tasks.data}
+          violated={sla.data?.violated}
+          offline={cluster.data?.offlineNodes}
+          loading={loading}
+          canConfirm={
+            !failed &&
+            enabledCount !== undefined &&
+            enabledCount === stats.data?.enabledTasks &&
+            enabledCount === sla.data?.totalTasksWithSla &&
+            enabledCount === sla.data.compliant
+          }
+          onInspect={inspect}
+        />
+      </div>
       <div className="bx-panel bx-metrics">
         <Metric
           icon={<IconList />}
@@ -134,15 +152,8 @@ export function DashboardPage() {
         />
       </div>
       <div className="bx-dashboard-grid">
-        <BackupTrend points={points} failed={timeline.failed} />
-        <ProtectionPanel
-          tasks={tasks.data}
-          violated={sla.data?.violated}
-          offline={cluster.data?.offlineNodes}
-          onInspect={inspect}
-        />
         <RecentPanel items={stats.data?.recentRecords} failed={stats.failed} />
-        <UpcomingPanel tasks={tasks.data} failed={tasks.failed} now={tasks.updatedAt ?? 0} />
+        <BackupTrend points={points} failed={timeline.failed} />
       </div>
       <section
         className="bx-panel bx-health"

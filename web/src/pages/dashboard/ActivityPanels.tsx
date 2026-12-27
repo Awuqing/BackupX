@@ -7,7 +7,7 @@ import { formatBytes, formatDateTime } from '../../utils/format'
 import type { BackupRecordSummary } from '../../types/backup-records'
 import type { BackupTaskSummary } from '../../types/backup-tasks'
 import { matchesProtection, matchesTaskView } from '../backup-tasks/task-filters'
-import { nextTriggers } from './overview'
+import { nextTriggers, triggerPreview } from './overview'
 import './activity.css'
 
 interface TaskProps {
@@ -15,18 +15,58 @@ interface TaskProps {
   failed: boolean
 }
 
+const nextLabels = { backup: 'backup.next', verify: 'backup.verifyNext' }
+
 interface ProtectionProps {
   tasks?: BackupTaskSummary[]
   violated?: number
   offline?: number
+  loading: boolean
+  canConfirm: boolean
   onInspect: (panel: 'sla' | 'nodes') => void
 }
 
-export function ProtectionPanel({ tasks, violated, offline, onInspect }: ProtectionProps) {
+type ProtectionCheck = {
+  key: string
+  count?: number
+  urgent?: boolean
+} & ({ to: string } | { inspect: () => void })
+
+export function ProtectionPanel({
+  tasks,
+  violated,
+  offline,
+  loading,
+  canConfirm,
+  onInspect,
+}: ProtectionProps) {
   const { t } = useTranslation()
-  const count = (value?: number, urgent = false) => (
-    <span className={value ? (urgent ? 'has-errors' : 'has-gaps') : ''}>{value ?? '—'}</span>
-  )
+  const [all, setAll] = useState(false)
+  const checks: ProtectionCheck[] = [
+    { key: 'rpoLate', count: violated, urgent: true, inspect: () => onInspect('sla') },
+    {
+      key: 'lastFailed',
+      count: tasks?.filter((task) => matchesTaskView(task, 'failed')).length,
+      urgent: true,
+      to: '/backup/tasks?view=failed',
+    },
+    { key: 'offline', count: offline, urgent: true, inspect: () => onInspect('nodes') },
+    ...['outsideWindow', 'noVerification', 'noRpo'].map((key) => ({
+      key,
+      count: tasks?.filter((task) => matchesProtection(task, key)).length,
+      to: '/backup/tasks?protection=' + key,
+    })),
+  ]
+  // 缺少计数与零次异常不同。任何未返回的检查项都必须保留。
+  const issues = checks.filter((check) => check.count !== 0)
+  const visible = all ? checks : issues
+  const summary = loading
+    ? 'common.loading'
+    : !canConfirm
+      ? 'dashboard.unavailable'
+      : tasks?.some((task) => task.enabled)
+        ? 'dashboard.checksClear'
+        : 'dashboard.slaEmpty'
   return (
     <section className="bx-panel">
       <header className="bx-panel-heading">
@@ -36,25 +76,44 @@ export function ProtectionPanel({ tasks, violated, offline, onInspect }: Protect
         </Link>
       </header>
       <div className="bx-risk-list">
-        <button type="button" onClick={() => onInspect('sla')}>
-          {t('dashboard.rpoLate')}
-          {count(violated, true)}
-        </button>
-        <Link to="/backup/tasks?view=failed">
-          {t('dashboard.lastFailed')}
-          {count(tasks?.filter((task) => matchesTaskView(task, 'failed')).length, true)}
-        </Link>
-        <button type="button" onClick={() => onInspect('nodes')}>
-          {t('dashboard.offline')}
-          {count(offline, true)}
-        </button>
-        {['outsideWindow', 'noVerification', 'noRpo'].map((filter) => (
-          <Link key={filter} to={'/backup/tasks?protection=' + filter}>
-            {t('dashboard.' + filter)}
-            {count(tasks?.filter((task) => matchesProtection(task, filter)).length)}
-          </Link>
-        ))}
+        {!visible.length && (
+          <span className={summary === 'dashboard.checksClear' ? 'bx-checks-clear' : 'bx-muted'}>
+            {t(summary)}
+          </span>
+        )}
+        {visible.map((check) => {
+          const { key, count, urgent } = check
+          const content = (
+            <>
+              {t('dashboard.' + key)}
+              <span className={count ? (urgent ? 'has-errors' : 'has-gaps') : ''}>
+                {count ?? '—'}
+              </span>
+            </>
+          )
+          return 'to' in check ? (
+            <Link key={key} to={check.to}>
+              {content}
+            </Link>
+          ) : (
+            <button key={key} type="button" onClick={check.inspect}>
+              {content}
+            </button>
+          )
+        })}
       </div>
+      {issues.length < checks.length && (
+        <div className="bx-risk-toggle">
+          <button
+            type="button"
+            className="bx-link"
+            aria-expanded={all}
+            onClick={() => setAll(!all)}
+          >
+            {all ? t('dashboard.less') : t('dashboard.showAll', { count: checks.length })}
+          </button>
+        </div>
+      )}
     </section>
   )
 }
@@ -62,35 +121,51 @@ export function ProtectionPanel({ tasks, violated, offline, onInspect }: Protect
 interface ActivityProps<T> {
   title: string
   link: string
+  linkLabel: string
   empty: string
   failed: boolean
   items?: T[]
-  renderItem: (item: T) => ReactNode
-  caption?: ReactNode
+  preview?: T[]
+  renderItem: (item: T, collapsed: boolean) => ReactNode
+  detail?: ReactNode
 }
 
-function Activity<T>({ title, link, items, empty, failed, renderItem, caption }: ActivityProps<T>) {
+function Activity<T>({
+  title,
+  link,
+  linkLabel,
+  items,
+  preview = items?.slice(0, 5),
+  empty,
+  failed,
+  renderItem,
+  detail,
+}: ActivityProps<T>) {
   const { t } = useTranslation()
   const [all, setAll] = useState(false)
+  const expandable = !!items && !!preview && items.length > preview.length
+  const expanded = expandable && all
   return (
     <section className="bx-panel">
       <header className="bx-panel-heading">
-        <h2>{title}</h2>
+        <h2>
+          {title} {detail}
+        </h2>
         <Link className="bx-link" to={link}>
-          {t('common.viewAll')}
+          {linkLabel}
         </Link>
       </header>
       {items?.length ? (
         <div className="bx-activity-list">
-          {(all ? items : items.slice(0, 5)).map(renderItem)}
-          {items.length > 5 && (
+          {(expanded ? items : (preview ?? items)).map((item) => renderItem(item, !expanded))}
+          {expandable && (
             <button
               type="button"
               className="bx-link"
-              aria-expanded={all}
+              aria-expanded={expanded}
               onClick={() => setAll((value) => !value)}
             >
-              {all ? t('dashboard.less') : t('dashboard.showAll', { count: items.length })}
+              {expanded ? t('dashboard.less') : t('dashboard.showAll', { count: items.length })}
             </button>
           )}
         </div>
@@ -99,7 +174,6 @@ function Activity<T>({ title, link, items, empty, failed, renderItem, caption }:
           {failed ? t('dashboard.unavailable') : items ? empty : t('common.loading')}
         </div>
       )}
-      {caption && <div className="bx-activity-caption bx-muted">{caption}</div>}
     </section>
   )
 }
@@ -110,14 +184,23 @@ export function UpcomingPanel({ tasks, failed, now }: TaskProps & { now: number 
   return (
     <Activity
       title={t('dashboard.triggers')}
-      link="/backup/tasks?view=enabled"
+      link="/backup/calendar"
+      linkLabel={t('menu.scheduleCalendar')}
       items={triggers}
+      preview={triggers && triggerPreview(triggers)}
       failed={failed}
       empty={t('dashboard.emptyTriggers')}
-      caption={triggers?.length ? t('dashboard.scheduleHint') : null}
-      renderItem={(trigger) => (
+      detail={
+        triggers?.length ? (
+          <span className="bx-muted bx-trigger-zone" title={t('dashboard.scheduleHint')}>
+            {t('dashboard.localTime')}
+          </span>
+        ) : null
+      }
+      renderItem={(trigger, collapsed) => (
         <Link
           key={trigger.taskId + '-' + trigger.kind}
+          className="bx-trigger"
           to={'/backup/tasks?taskId=' + trigger.taskId}
         >
           <time
@@ -135,7 +218,13 @@ export function UpcomingPanel({ tasks, failed, now }: TaskProps & { now: number 
               trigger.outsideWindow ? 'orange' : trigger.kind === 'verify' ? 'purple' : 'arcoblue'
             }
           >
-            {t(trigger.outsideWindow ? 'dashboard.outside' : 'dashboard.' + trigger.kind)}
+            {t(
+              trigger.outsideWindow
+                ? 'dashboard.outside'
+                : collapsed
+                  ? nextLabels[trigger.kind]
+                  : 'dashboard.' + trigger.kind,
+            )}
           </Tag>
         </Link>
       )}
@@ -149,6 +238,7 @@ export function RecentPanel({ items, failed }: { items?: BackupRecordSummary[]; 
     <Activity
       title={t('dashboard.latest')}
       link="/backup/records"
+      linkLabel={t('menu.backupRecords')}
       items={items}
       failed={failed}
       empty={t('records.empty')}

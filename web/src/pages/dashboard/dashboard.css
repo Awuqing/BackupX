@@ -1,12 +1,8 @@
 .bx-dashboard-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(335px, 1fr);
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
-}
-
-.bx-dashboard-grid > :nth-child(-n + 2) {
-  align-self: stretch;
 }
 
 .bx-period {
@@ -14,7 +10,7 @@
   align-items: stretch;
   padding: 2px;
   background: #e7ecf4;
-  border-radius: 4px;
+  border-radius: 3px;
 }
 
 .bx-period button {
@@ -51,6 +47,7 @@
 @media (max-width: 740px) {
   .bx-period button {
     min-height: 30px;
+    padding-inline: 8px;
   }
   .bx-dashboard-grid {
     gap: 12px;

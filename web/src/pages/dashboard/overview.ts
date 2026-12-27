@@ -58,3 +58,12 @@ export function nextTriggers(tasks: BackupTaskSummary[], now: number) {
   }
   return triggers.sort((a, b) => a.time - b.time || a.taskId - b.taskId)
 }
+
+// 窗口外的计划会跳过，单独提示，不能把它当成下一次备份。
+export function triggerPreview(triggers: Trigger[]) {
+  return [
+    triggers.find((trigger) => trigger.kind === 'backup' && !trigger.outsideWindow),
+    triggers.find((trigger) => trigger.kind === 'verify'),
+    triggers.find((trigger) => trigger.outsideWindow),
+  ].filter((trigger) => trigger !== undefined)
+}
