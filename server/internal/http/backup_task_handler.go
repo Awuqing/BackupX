@@ -2,6 +2,9 @@ package http
 
 import (
 	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/service"
@@ -40,6 +43,41 @@ func (h *BackupTaskHandler) List(c *gin.Context) {
 	response.Success(c, items)
 }
 
+func (h *BackupTaskHandler) Calendar(c *gin.Context) {
+	query, err := url.ParseQuery(c.Request.URL.RawQuery)
+	invalid := apperror.BadRequest("BACKUP_TASK_CALENDAR_INVALID", "请检查日期偏移、天数及任务编号", err)
+	if err != nil {
+		response.Error(c, invalid)
+		return
+	}
+	offset, days := 0, 7
+	var taskID uint
+	for name, values := range query {
+		value, err := strconv.ParseUint(values[0], 10, strconv.IntSize-1)
+		if err != nil || len(values) != 1 {
+			response.Error(c, invalid)
+			return
+		}
+		switch {
+		case name == "offset":
+			offset = int(value)
+		case name == "days":
+			days = int(value)
+		case name == "taskId" && value > 0:
+			taskID = uint(value)
+		default:
+			response.Error(c, invalid)
+			return
+		}
+	}
+	result, err := h.service.Calendar(c.Request.Context(), offset, days, taskID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
 // ListTags 返回系统内所有任务用过的唯一标签列表，供前端标签选择器的建议词。
 func (h *BackupTaskHandler) ListTags(c *gin.Context) {
 	tags, err := h.service.ListTags(c.Request.Context())
@@ -61,6 +99,21 @@ func (h *BackupTaskHandler) Get(c *gin.Context) {
 		return
 	}
 	response.Success(c, item)
+}
+
+func (h *BackupTaskHandler) PreviewCalendar(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<10)
+	input := service.CalendarPreviewInput{Days: 7}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.Error(c, apperror.BadRequest("BACKUP_TASK_CALENDAR_INVALID", "请检查任务日历试排参数", err))
+		return
+	}
+	result, err := h.service.PreviewCalendar(c.Request.Context(), input)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, result)
 }
 
 func (h *BackupTaskHandler) PreviewSchedule(c *gin.Context) {

@@ -123,6 +123,8 @@ Use the initiating account or API key for both steps. Post only `state` and `cod
 | --- | --- | --- | --- |
 | `GET` | `/api/backup/tasks` | Auth | List tasks |
 | `GET` | `/api/backup/tasks/tags` | Auth | List task tags |
+| `GET` | `/api/backup/tasks/calendar` | Auth | List upcoming backup and verification triggers |
+| `POST` | `/api/backup/tasks/calendar/preview` | Operator | Preview one schedule change without saving |
 | `GET` | `/api/backup/tasks/export` | Auth | Download all task definitions, or select them with `?ids=1,2` |
 | `POST` | `/api/backup/tasks/schedule-preview` | Operator | Check the next five triggers against maintenance windows |
 | `POST` | `/api/backup/tasks/:id/retention-preview` | Operator | Estimate retention against existing backups |
@@ -139,6 +141,65 @@ Use the initiating account or API key for both steps. Post only `state` and `cod
 | `PUT` | `/api/backup/tasks/:id/toggle` | Operator | Enable or disable a task |
 | `POST` | `/api/backup/tasks/:id/run` | Operator | Trigger a backup |
 | `POST` | `/api/backup/tasks/:id/verify` | Operator | Trigger verification from a task |
+
+### Schedule calendar
+
+Any authenticated user can call `GET /api/backup/tasks/calendar?taskId=1&offset=1&days=1` to see tomorrow's triggers for task 1. Both calendar endpoints are read-only. They calculate trigger times without saving, registering or running jobs.
+
+| Query parameter | Meaning |
+| --- | --- |
+| `offset` | Days from today on the Master, 0–27. Defaults to 0. |
+| `days` | Consecutive calendar days, 1–7. Defaults to 7. The sum of `offset` and `days` cannot exceed 28. |
+| `taskId` | Optional positive task ID. Omit for all tasks. An unmatched ID returns empty task and event arrays. |
+
+The response includes disabled and manual tasks. Only enabled schedules produce events after `generatedAt`, ordered by instant, task ID and kind. For example, a task with a 01:00–04:00 window skips its noon backup. Its 04:30 verification remains scheduled because maintenance windows apply only to backups.
+
+```json
+{
+  "code": "OK",
+  "message": "success",
+  "data": {
+    "generatedAt": "2026-12-27T21:11:29+08:00",
+    "timeZone": "Asia/Shanghai",
+    "dates": ["2026-12-28"],
+    "tasks": [{
+      "id": 1, "name": "orders", "type": "file", "enabled": true,
+      "cronExpr": "0 2,12 * * *", "verifyEnabled": true,
+      "verifyCronExpr": "30 4 * * *", "verifyMode": "quick",
+      "maintenanceWindows": "time=01:00-04:00",
+      "nodeId": 0, "tags": "prod", "updatedAt": "2026-12-27T21:11:29.584257+08:00"
+    }],
+    "events": [
+      {"taskId": 1, "kind": "backup", "at": "2026-12-28T02:00:00+08:00", "outsideWindow": false},
+      {"taskId": 1, "kind": "verify", "at": "2026-12-28T04:30:00+08:00", "outsideWindow": false},
+      {"taskId": 1, "kind": "backup", "at": "2026-12-28T12:00:00+08:00", "outsideWindow": true}
+    ],
+    "issues": [],
+    "truncated": false
+  }
+}
+```
+
+- `dates` lists local dates on the Master, including days with daylight saving changes. `generatedAt` and `at` use RFC 3339 with the applicable Master offset. The scheduler honors seconds and explicit Cron time zones. For an existing `@every` rule it uses the scheduler's next trigger as the starting point.
+- A task with a fixed node may include `nodeName` and, for the Master, `nodeLocal: true`. When `nodeId` is zero, a backup uses the pool named by `nodePoolTag` or runs on the Master if that tag is absent. The calendar does not test node availability or predict execution duration.
+- The response allows up to 1,500 events per rule per day and 12,000 overall, sharing capacity across rules and dates. When `truncated` is true, narrow the date range or filter by task. Each affected rule has one issue such as `{"taskId":1,"kind":"backup","code":"limit"}`. Other codes are `invalidSchedule`, `invalidWindow` (legacy window parsing still applies) and `missingAnchor` (no known next interval trigger).
+
+#### Try a schedule change
+
+Operators and administrators can send this JSON to `POST /api/backup/tasks/calendar/preview` to move the noon backup to 03:00 in the preview.
+
+```json
+{"taskId":1,"kind":"backup","cronExpr":"0 2,3 * * *","offset":1,"days":1}
+```
+
+Provide a positive `taskId`, an enabled schedule kind (`backup` or `verify`) and a nonempty `cronExpr` of up to 64 characters. The JSON body is limited to 4 KiB. The date parameters follow the GET rules. The response has the same shape for that task alone. The other rule and saved `updatedAt` stay unchanged. A draft `@every` interval starts at `generatedAt`. Check `updatedAt` against the current task before applying a draft in the editor.
+
+| HTTP status | Error |
+| --- | --- |
+| 400 | `BACKUP_TASK_CALENDAR_INVALID` for invalid parameters, or `BACKUP_TASK_INVALID` for an invalid Cron expression, time zone or impossible date. |
+| 401 / 403 | Authentication required, or viewer access to preview denied. |
+| 404 / 409 | Preview returns `BACKUP_TASK_NOT_FOUND` if the task is missing or `BACKUP_TASK_CHANGED` if the task is disabled or lacks the requested active schedule. Refresh the calendar. |
+| 500 | `BACKUP_TASK_CALENDAR_FAILED` if reading the task list fails. |
 
 ### Schedule and retention previews
 
