@@ -3,6 +3,7 @@ export {
   IconBook,
   IconCalendarClock,
   IconCheckCircle,
+  IconClose,
   IconCloud,
   IconCloudDownload,
   IconCode,

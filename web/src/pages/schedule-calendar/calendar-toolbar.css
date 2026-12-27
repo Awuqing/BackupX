@@ -29,7 +29,8 @@
   justify-content: end;
   min-width: 0;
 }
-.bx-calendar-filter-toggle {
+.bx-calendar-filter-toggle,
+.bx-calendar-active {
   display: none;
 }
 @media (max-width: 940px) {
@@ -45,6 +46,19 @@
   }
   .bx-calendar-filter-toggle {
     display: flex;
+  }
+  .bx-calendar-active {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    font-size: 13px;
+  }
+  .bx-calendar-active svg {
+    flex: none;
+  }
+  .bx-calendar-active + span {
+    display: none;
   }
   .bx-calendar-selectors {
     order: 2;

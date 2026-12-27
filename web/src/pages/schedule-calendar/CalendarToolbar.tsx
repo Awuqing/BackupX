@@ -2,7 +2,7 @@ import { Button, Select } from '@arco-design/web-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FilterTabs } from '../../components/common/FilterTabs'
-import { IconFilter, IconLeft, IconRight } from '../../components/icons'
+import { IconClose, IconFilter, IconLeft, IconRight } from '../../components/icons'
 import type { ScheduleCalendar } from '../../types/schedule-calendar'
 import { targetKey, views, type CalendarCounts } from './calendar'
 import type { CalendarChange, calendarQuery } from './calendar-query'
@@ -36,6 +36,14 @@ export function CalendarToolbar({ data, query, counts, filtered, change, reset }
     }
     return Array.from(labels, ([value, label]) => ({ value, label }))
   }, [tasks, t])
+  const active =
+    !expanded &&
+    [
+      taskId && options.find((item) => item.value === taskId)?.label,
+      target && targets.find((item) => item.value === target)?.label,
+    ]
+      .filter(Boolean)
+      .join(' · ')
   const range = dates[0] + ' – ' + dates[dates.length - 1]
   const shortDate = (date: string) => date.slice(5).replace('-', '/')
   return (
@@ -102,8 +110,19 @@ export function CalendarToolbar({ data, query, counts, filtered, change, reset }
           />
         </div>
         {filtered && (
-          <button type="button" onClick={reset} className="bx-link">
-            {t('common.reset')}
+          <button
+            type="button"
+            onClick={reset}
+            className="bx-link"
+            aria-label={active ? t('common.reset') + ' · ' + active : t('common.reset')}
+            title={active ? t('common.reset') + ' · ' + active : undefined}
+          >
+            {active && (
+              <span className="bx-calendar-active">
+                {active} <IconClose />
+              </span>
+            )}
+            <span>{t('common.reset')}</span>
           </button>
         )}
       </div>
