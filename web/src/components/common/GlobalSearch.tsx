@@ -47,6 +47,7 @@ export function GlobalSearch() {
   const term = query.trim()
   const quick: Option[] = [
     { kind: 'record', title: t('menu.fileRecovery'), url: '/restore/files' },
+    { kind: 'task', title: t('menu.scheduleCalendar'), url: '/backup/calendar' },
     { kind: 'record', title: t('dashboard.failedRecords'), url: '/backup/records?status=failed' },
     {
       kind: 'task',

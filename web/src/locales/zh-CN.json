@@ -58,7 +58,8 @@
     "viewer": "只读",
     "operator": "运维",
     "administrator": "管理员",
-    "fileRecovery": "文件恢复"
+    "fileRecovery": "文件恢复",
+    "scheduleCalendar": "计划日历"
   },
   "auth": {
     "login": "登录",
@@ -2082,7 +2083,12 @@
     "RESTORE_NEW_DIRECTORY_REQUIRED": "请为文件备份指定一个新的恢复目录。",
     "RESTORE_TASK_CHANGED": "任务配置已变更，请关闭恢复窗口并重新核对目标。",
     "RESTORE_PATH_CHANGED": "任务源路径已改变，请核对原路径或指定新的本机恢复位置。",
-    "RESTORE_TYPE_CHANGED": "归档类型与当前任务不一致，请核对备份来源。"
+    "RESTORE_TYPE_CHANGED": "归档类型与当前任务不一致，请核对备份来源。",
+    "BACKUP_TASK_CALENDAR_INVALID": "请检查日期、任务编号和计划规则",
+    "BACKUP_TASK_CALENDAR_FAILED": "无法获取任务日历",
+    "BACKUP_TASK_CHANGED": "任务已更改，请刷新后重试",
+    "BACKUP_TASK_INVALID": "请检查任务配置和计划规则",
+    "BACKUP_TASK_NOT_FOUND": "找不到备份任务"
   },
   "calendar": {
     "grid": "七天触发分布",
@@ -2126,6 +2132,13 @@
     "invalidWindow": "维护窗口格式异常",
     "invalidSchedule": "无法计算下次触发时间",
     "missingAnchor": "未找到已注册的间隔计划",
-    "limit": "部分触发时间未显示"
+    "limit": "部分触发时间未显示",
+    "loadFailed": "无法加载计划日历",
+    "invalidFilter": "该筛选条件已失效，请重置后重新选择。",
+    "manual": "此任务仅手动或由其他任务触发。",
+    "disabled": "此任务已停用。",
+    "noTasks": "暂无备份任务",
+    "noMatches": "当前筛选下没有计划",
+    "noTriggers": "这七天没有新的定时触发"
   }
 }

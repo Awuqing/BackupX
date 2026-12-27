@@ -1,0 +1,99 @@
+import { Alert, Button, Spin } from '@arco-design/web-react'
+import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router-dom'
+import { PageHeading } from '../../components/common/PageHeading'
+import { IconRefresh } from '../../components/icons'
+import { useLiveQuery } from '../../hooks/useLiveQuery'
+import { getScheduleCalendar } from '../../services/schedule-calendar'
+import { CalendarAgenda } from './CalendarAgenda'
+import { CalendarNotices } from './CalendarNotices'
+import { CalendarToolbar } from './CalendarToolbar'
+import { ScheduleGrid } from './ScheduleGrid'
+import { calendarRows } from './calendar'
+import { calendarQuery, calendarParams, type CalendarChange } from './calendar-query'
+import { calendarScope } from './calendar-scope'
+
+const noEvents = new Set<string>()
+
+export default function ScheduleCalendarPage() {
+  const { t } = useTranslation()
+  const [params, setParams] = useSearchParams()
+  const { offset, taskId, single } = calendarQuery(params)
+  const requestId = single ? taskId : undefined
+  const request = useMemo(() => ({ offset, days: 7, taskId: requestId }), [offset, requestId])
+  const {
+    result: data,
+    loading,
+    error,
+    refresh,
+  } = useLiveQuery(request, getScheduleCalendar, noEvents, t('calendar.loadFailed'))
+  const rows = useMemo(() => (data ? calendarRows(data) : []), [data])
+  const scope = useMemo(() => data && calendarScope(data, rows, params), [data, rows, params])
+  const change: CalendarChange = (values) =>
+    setParams(calendarParams(params, values), { replace: true })
+  const reset = () =>
+    setParams(calendarParams(new URLSearchParams(), { offset }), { replace: true })
+  return (
+    <div className="bx-page">
+      <PageHeading title={t('menu.scheduleCalendar')}>
+        <Button icon={<IconRefresh />} loading={loading} onClick={refresh}>
+          {t('common.refresh')}
+        </Button>
+      </PageHeading>
+      {error && (
+        <Alert
+          type="error"
+          content={error}
+          action={<Button onClick={refresh}>{t('common.retry')}</Button>}
+        />
+      )}
+      {loading && !data && <Spin tip={t('common.loading')} />}
+      {data && scope && (
+        <>
+          {scope.invalid ? (
+            <Alert
+              type="warning"
+              content={t('calendar.invalidFilter')}
+              action={<Button onClick={reset}>{t('common.reset')}</Button>}
+            />
+          ) : (
+            <>
+              <section className="bx-panel">
+                <CalendarToolbar
+                  data={data}
+                  query={scope.query}
+                  counts={scope.counts}
+                  filtered={scope.filtered}
+                  change={change}
+                  reset={reset}
+                />
+                <CalendarNotices data={data} query={scope.query} change={change} />
+                {scope.matching.length > 0 && (
+                  <ScheduleGrid
+                    dates={data.dates}
+                    today={data.generatedAt.slice(0, 10)}
+                    rows={scope.matching}
+                    selection={scope.selection}
+                    onSelect={(range) =>
+                      change({ date: range?.date, hour: range?.hour, span: range?.span })
+                    }
+                  />
+                )}
+              </section>
+              <CalendarAgenda
+                rows={scope.visible}
+                allRows={rows}
+                generatedAt={data.generatedAt}
+                selection={scope.selection}
+                page={scope.query.page}
+                change={change}
+                empty={t('calendar.' + scope.empty)}
+              />
+            </>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

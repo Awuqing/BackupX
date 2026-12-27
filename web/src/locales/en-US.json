@@ -58,7 +58,8 @@
     "viewer": "Viewer",
     "operator": "Operator",
     "administrator": "Admin",
-    "fileRecovery": "File recovery"
+    "fileRecovery": "File recovery",
+    "scheduleCalendar": "Schedule calendar"
   },
   "auth": {
     "login": "Login",
@@ -2082,7 +2083,12 @@
     "RESTORE_NEW_DIRECTORY_REQUIRED": "Enter a new destination directory for this file backup.",
     "RESTORE_TASK_CHANGED": "The task has changed. Close the restore dialog and review the destination again.",
     "RESTORE_PATH_CHANGED": "The source path has changed. Check the original path or choose a new local destination.",
-    "RESTORE_TYPE_CHANGED": "The backup type differs from the current task. Check the original source."
+    "RESTORE_TYPE_CHANGED": "The backup type differs from the current task. Check the original source.",
+    "BACKUP_TASK_CALENDAR_INVALID": "Check the dates, task ID and schedule rule.",
+    "BACKUP_TASK_CALENDAR_FAILED": "Could not load the schedule calendar.",
+    "BACKUP_TASK_CHANGED": "This task has changed. Refresh and try again.",
+    "BACKUP_TASK_INVALID": "Check the task configuration and schedule rule.",
+    "BACKUP_TASK_NOT_FOUND": "Backup task not found."
   },
   "calendar": {
     "grid": "Seven-day schedule",
@@ -2126,6 +2132,13 @@
     "invalidWindow": "Check the window format",
     "invalidSchedule": "No next trigger could be calculated",
     "missingAnchor": "Interval registration unavailable",
-    "limit": "Some triggers were omitted"
+    "limit": "Some triggers were omitted",
+    "loadFailed": "Could not load the schedule calendar",
+    "invalidFilter": "This selection is no longer available. Reset the filters and try again.",
+    "manual": "This task only runs manually or after another task.",
+    "disabled": "This task is disabled.",
+    "noTasks": "No backup tasks yet",
+    "noMatches": "No triggers match this selection",
+    "noTriggers": "No upcoming triggers in these seven days"
   }
 }
