@@ -50,9 +50,12 @@
   background: #fff4de;
   color: #955315;
 }
-.bx-checks-clear {
+.bx-risk-list > span {
   grid-column: 1 / -1;
   padding: 12px 0;
+  line-height: 20px;
+}
+.bx-checks-clear {
   color: #19744c;
 }
 .bx-risk-toggle {

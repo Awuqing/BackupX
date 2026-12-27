@@ -35,6 +35,7 @@ export function DashboardPage() {
   const { stats, tasks, timeline, sla, cluster, loading, failed, refresh, revision } =
     useDashboardData(days)
   const points = timeline.data
+  const enabledCount = tasks.data?.filter((task) => task.enabled).length
   const summary = points?.length ? summarizeTimeline(points) : undefined
   const range = points?.length
     ? recordRange(points[0].date, points[points.length - 1].date)
@@ -108,9 +109,14 @@ export function DashboardPage() {
           tasks={tasks.data}
           violated={sla.data?.violated}
           offline={cluster.data?.offlineNodes}
-          canConfirm={Boolean(
-            !loading && !failed && stats.data?.enabledTasks && sla.data?.totalTasksWithSla,
-          )}
+          loading={loading}
+          canConfirm={
+            !failed &&
+            enabledCount !== undefined &&
+            enabledCount === stats.data?.enabledTasks &&
+            enabledCount === sla.data?.totalTasksWithSla &&
+            enabledCount === sla.data.compliant
+          }
           onInspect={inspect}
         />
       </div>

@@ -21,22 +21,22 @@ interface ProtectionProps {
   tasks?: BackupTaskSummary[]
   violated?: number
   offline?: number
+  loading: boolean
   canConfirm: boolean
   onInspect: (panel: 'sla' | 'nodes') => void
 }
 
-interface ProtectionCheck {
+type ProtectionCheck = {
   key: string
   count?: number
   urgent?: boolean
-  to?: string
-  inspect?: () => void
-}
+} & ({ to: string } | { inspect: () => void })
 
 export function ProtectionPanel({
   tasks,
   violated,
   offline,
+  loading,
   canConfirm,
   onInspect,
 }: ProtectionProps) {
@@ -59,9 +59,14 @@ export function ProtectionPanel({
   ]
   // 缺少计数与零次异常不同。任何未返回的检查项都必须保留。
   const issues = checks.filter((check) => check.count !== 0)
-  const clear = !issues.length && canConfirm && tasks?.some((task) => task.enabled)
-  const expandable = issues.length < checks.length && (clear || issues.length > 0)
-  const visible = all || !expandable ? checks : issues
+  const visible = all ? checks : issues
+  const summary = loading
+    ? 'common.loading'
+    : !canConfirm
+      ? 'dashboard.unavailable'
+      : tasks?.some((task) => task.enabled)
+        ? 'dashboard.checksClear'
+        : 'dashboard.slaEmpty'
   return (
     <section className="bx-panel">
       <header className="bx-panel-heading">
@@ -71,8 +76,13 @@ export function ProtectionPanel({
         </Link>
       </header>
       <div className="bx-risk-list">
-        {clear && !all && <span className="bx-checks-clear">{t('dashboard.checksClear')}</span>}
-        {visible.map(({ key, count, urgent, to, inspect }) => {
+        {!visible.length && (
+          <span className={summary === 'dashboard.checksClear' ? 'bx-checks-clear' : 'bx-muted'}>
+            {t(summary)}
+          </span>
+        )}
+        {visible.map((check) => {
+          const { key, count, urgent } = check
           const content = (
             <>
               {t('dashboard.' + key)}
@@ -81,18 +91,18 @@ export function ProtectionPanel({
               </span>
             </>
           )
-          return to ? (
-            <Link key={key} to={to}>
+          return 'to' in check ? (
+            <Link key={key} to={check.to}>
               {content}
             </Link>
           ) : (
-            <button key={key} type="button" onClick={inspect}>
+            <button key={key} type="button" onClick={check.inspect}>
               {content}
             </button>
           )
         })}
       </div>
-      {expandable && (
+      {issues.length < checks.length && (
         <div className="bx-risk-toggle">
           <button
             type="button"

@@ -70,6 +70,7 @@ it('keeps actionable and unknown checks visible and exposes zero-count diagnosti
         tasks={[{ ...protectedTask, lastStatus: 'failed' }]}
         violated={0}
         offline={undefined}
+        loading={false}
         canConfirm={false}
         onInspect={() => {}}
       />
@@ -90,11 +91,17 @@ it('keeps actionable and unknown checks visible and exposes zero-count diagnosti
 })
 
 it('reports clear checks only for confirmed, enabled tasks with complete protection data', () => {
-  const panel = (tasks: BackupTaskSummary[], canConfirm: boolean, offline?: number) => (
+  const panel = (
+    tasks: BackupTaskSummary[],
+    canConfirm: boolean,
+    offline?: number,
+    loading = false,
+  ) => (
     <MemoryRouter>
       <ProtectionPanel
         tasks={tasks}
         canConfirm={canConfirm}
+        loading={loading}
         offline={offline}
         violated={0}
         onInspect={() => {}}
@@ -104,6 +111,10 @@ it('reports clear checks only for confirmed, enabled tasks with complete protect
   const message = i18n.t('dashboard.checksClear')
   const { rerender } = render(panel([protectedTask], true, 0))
   expect(screen.getByText(message)).toBeVisible()
+  rerender(panel([protectedTask], true, 0, true))
+  expect(screen.getByText(i18n.t('common.loading'))).toBeVisible()
+  expect(screen.queryByText(message)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { expanded: false })).toBeVisible()
   for (const state of [
     panel([], true, 0),
     panel([{ ...protectedTask, enabled: false }], true, 0),
