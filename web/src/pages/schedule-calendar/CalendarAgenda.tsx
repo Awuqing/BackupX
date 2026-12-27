@@ -82,6 +82,43 @@ function TriggerTime({
   )
 }
 
+function RuleEntry({ row, onPreview }: { row: CalendarRow; onPreview?: Props['onPreview'] }) {
+  const { t } = useTranslation()
+  const { task, kind } = row
+  return (
+    <div className="bx-calendar-entry">
+      <TaskLink row={row} />
+      <div className="bx-stack">
+        <span title={rule(task, kind)}>
+          <span className="bx-calendar-kind" data-kind={kind}>
+            {t('calendar.' + kind)}
+          </span>
+          {' · '}
+          {targetLabel(task, kind, t)}
+        </span>
+        {row.outsideWindow && (
+          <span className="bx-calendar-skipped" title={task.maintenanceWindows}>
+            {t('calendar.skip')}
+          </span>
+        )}
+      </div>
+      <div className="bx-actions">
+        <Link
+          className="bx-link"
+          to={(kind === 'backup' ? '/backup' : '/verify') + '/records?taskId=' + task.id}
+        >
+          {t('calendar.history')}
+        </Link>
+        {onPreview && (
+          <button type="button" className="bx-link" onClick={() => onPreview(row)}>
+            {t('calendar.preview')}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function Peers({ rows, onClose }: { rows: CalendarRow[]; onClose: () => void }) {
   const { t } = useTranslation()
   const [page, setPage] = useState(1)
@@ -195,49 +232,9 @@ export function CalendarAgenda({
                   open={() => setInstant(group[0].instant)}
                 />
                 <div>
-                  {group.map((row) => {
-                    const { task, kind } = row
-                    return (
-                      <div key={kind + task.id} className="bx-calendar-entry">
-                        <TaskLink row={row} />
-                        <div className="bx-stack">
-                          <span title={rule(task, kind)}>
-                            <span className="bx-calendar-kind" data-kind={kind}>
-                              {t('calendar.' + kind)}
-                            </span>
-                            {' · '}
-                            {targetLabel(task, kind, t)}
-                          </span>
-                          {row.outsideWindow && (
-                            <span className="bx-calendar-skipped" title={task.maintenanceWindows}>
-                              {t('calendar.skip')}
-                            </span>
-                          )}
-                        </div>
-                        <div className="bx-actions">
-                          <Link
-                            className="bx-link"
-                            to={
-                              (kind === 'backup' ? '/backup' : '/verify') +
-                              '/records?taskId=' +
-                              task.id
-                            }
-                          >
-                            {t('calendar.history')}
-                          </Link>
-                          {onPreview && (
-                            <button
-                              type="button"
-                              className="bx-link"
-                              onClick={() => onPreview(row)}
-                            >
-                              {t('calendar.preview')}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    )
-                  })}
+                  {group.map((row) => (
+                    <RuleEntry key={row.kind + row.taskId} row={row} onPreview={onPreview} />
+                  ))}
                 </div>
               </li>
             ))}
