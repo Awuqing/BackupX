@@ -27,6 +27,11 @@ const groups: GuideGroup[] = [
         keywords: 'binary source 二进制 源码 裸机',
       },
       {
+        title: translate({id: 'guides.config', message: 'Configure the server'}),
+        to: '/docs/deployment/configuration',
+        keywords: 'config.yaml environment variables 环境变量',
+      },
+      {
         title: translate({id: 'guides.proxy', message: 'Set up an Nginx reverse proxy'}),
         to: '/docs/deployment/nginx',
         keywords: 'tls https 证书',
@@ -65,6 +70,11 @@ const groups: GuideGroup[] = [
         }),
         keywords: 'cron maintenance window 定时 计划',
       },
+      {
+        title: translate({id: 'guides.calendar', message: 'Preview changes in the calendar'}),
+        to: '/docs/operations/schedule-calendar',
+        keywords: 'schedule calendar cron verification ics .ics export overlap 试排 验证 同秒 冲突 导出',
+      },
     ],
   },
   {
@@ -83,6 +93,14 @@ const groups: GuideGroup[] = [
           message: '/docs/features/backup-types#verification-and-recovery-drills',
         }),
         keywords: 'deep verification sqlite 深度验证',
+      },
+      {
+        title: translate({id: 'guides.replica', message: 'Restore from a replica'}),
+        to: translate({
+          id: 'guides.replica.url',
+          message: '/docs/features/backup-types#recover-from-another-storage-target',
+        }),
+        keywords: 'copy storage replication 复制 存储',
       },
       {
         title: translate({id: 'guides.pitr', message: 'MySQL point-in-time recovery'}),
@@ -116,6 +134,11 @@ const groups: GuideGroup[] = [
         keywords: 'security access audit 权限 审计',
       },
       {
+        title: translate({id: 'guides.cli', message: 'Use the command line'}),
+        to: '/docs/reference/cli',
+        keywords: 'cli terminal shell 终端',
+      },
+      {
         title: translate({id: 'guides.troubleshoot', message: 'Troubleshoot failures'}),
         to: '/docs/operations/troubleshooting',
         keywords: 'errors logs 错误 日志 失败',
@@ -130,8 +153,9 @@ export default function HomepageFeatures(): ReactNode {
   const matches = groups.map(group => ({
     ...group,
     links: group.links.filter(link => {
-      const text = [group.title, link.title, link.keywords].join(' ').toLowerCase();
-      return terms.every(term => text.includes(term));
+      const text = [group.title, link.title].join(' ').toLowerCase();
+      const keywords = link.keywords?.split(' ');
+      return terms.every(term => text.includes(term) || keywords?.some(word => word.startsWith(term)));
     }),
   }));
   const count = matches.reduce((total, group) => total + group.links.length, 0);

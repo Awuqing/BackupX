@@ -8,6 +8,7 @@
   "item.label.Configuration": {"message": "配置说明"},
   "item.label.File recovery": {"message": "文件恢复"},
   "item.label.Operations": {"message": "运维"},
+  "item.label.Schedule calendar": {"message": "计划日历"},
   "item.label.Monitoring": {"message": "监控"},
   "item.label.Notifications": {"message": "通知"},
   "item.label.Security": {"message": "安全加固"},

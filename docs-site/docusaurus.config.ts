@@ -96,6 +96,7 @@ const config: Config = {
           label: 'Operations',
           position: 'left',
           items: [
+            {label: 'Schedule calendar', to: '/docs/operations/schedule-calendar'},
             {label: 'Monitoring', to: '/docs/operations/monitoring'},
             {label: 'Notifications', to: '/docs/features/notifications'},
             {label: 'Security', to: '/docs/operations/security'},
