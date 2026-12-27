@@ -1,7 +1,13 @@
 package http
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/service"
@@ -40,6 +46,46 @@ func (h *BackupTaskHandler) List(c *gin.Context) {
 	response.Success(c, items)
 }
 
+func (h *BackupTaskHandler) Calendar(c *gin.Context) {
+	query, err := url.ParseQuery(c.Request.URL.RawQuery)
+	invalid := apperror.BadRequest("BACKUP_TASK_CALENDAR_INVALID", "请检查日期偏移、天数及任务编号", err)
+	if err != nil {
+		response.Error(c, invalid)
+		return
+	}
+	offset, days := 0, 7
+	var taskID uint
+	for name, values := range query {
+		// 日期和任务编号只接受无符号十进制文本，且不能超过本机 int 范围。
+		if len(values) != 1 || strings.HasPrefix(values[0], "+") || strings.HasPrefix(values[0], "-") {
+			response.Error(c, invalid)
+			return
+		}
+		value, err := strconv.Atoi(values[0])
+		if err != nil {
+			response.Error(c, invalid)
+			return
+		}
+		switch {
+		case name == "offset":
+			offset = value
+		case name == "days":
+			days = value
+		case name == "taskId" && value > 0:
+			taskID = uint(value)
+		default:
+			response.Error(c, invalid)
+			return
+		}
+	}
+	result, err := h.service.Calendar(c.Request.Context(), offset, days, taskID)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, result)
+}
+
 // ListTags 返回系统内所有任务用过的唯一标签列表，供前端标签选择器的建议词。
 func (h *BackupTaskHandler) ListTags(c *gin.Context) {
 	tags, err := h.service.ListTags(c.Request.Context())
@@ -61,6 +107,21 @@ func (h *BackupTaskHandler) Get(c *gin.Context) {
 		return
 	}
 	response.Success(c, item)
+}
+
+func (h *BackupTaskHandler) PreviewCalendar(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<10)
+	input := service.CalendarPreviewInput{Days: 7}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.Error(c, apperror.BadRequest("BACKUP_TASK_CALENDAR_INVALID", "请检查任务日历试排参数", err))
+		return
+	}
+	result, err := h.service.PreviewCalendar(c.Request.Context(), input)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, result)
 }
 
 func (h *BackupTaskHandler) PreviewSchedule(c *gin.Context) {
@@ -119,19 +180,57 @@ func (h *BackupTaskHandler) Update(c *gin.Context) {
 	if !ok {
 		return
 	}
-	input := service.DefaultBackupTaskInput()
+	// 版本只属于完整编辑请求，不写入创建参数或模板。区分省略与显式 null。
+	input := struct {
+		service.BackupTaskUpsertInput
+		ExpectedUpdatedAt json.RawMessage `json:"expectedUpdatedAt"`
+	}{BackupTaskUpsertInput: service.DefaultBackupTaskInput()}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		response.Error(c, apperror.BadRequest("BACKUP_TASK_INVALID", "备份任务参数不合法", err))
 		return
 	}
-	item, err := h.service.Update(c.Request.Context(), id, input)
+	var expected *time.Time
+	if input.ExpectedUpdatedAt != nil {
+		if err := json.Unmarshal(input.ExpectedUpdatedAt, &expected); err != nil || expected == nil || expected.IsZero() {
+			response.Error(c, apperror.BadRequest("BACKUP_TASK_INVALID", "任务版本时间无效", err))
+			return
+		}
+	}
+	item, err := h.service.UpdateIfUnchanged(c.Request.Context(), id, input.BackupTaskUpsertInput, expected)
 	if err != nil {
 		response.Error(c, err)
 		return
 	}
-	updCronDesc, updStorageCount := describeTaskInput(input)
+	updCronDesc, updStorageCount := describeTaskInput(input.BackupTaskUpsertInput)
 	recordAudit(c, h.auditService, "backup_task", "update", "backup_task", fmt.Sprintf("%d", item.ID), item.Name,
 		fmt.Sprintf("更新备份任务「%s」，类型: %s, 调度: %s, 存储: %d 个目标", item.Name, input.Type, updCronDesc, updStorageCount))
+	response.Success(c, item)
+}
+
+func (h *BackupTaskHandler) UpdateSchedule(c *gin.Context) {
+	id, ok := parseUintParam(c, "id")
+	if !ok {
+		return
+	}
+	fields, ok := decodeStringObject(http.MaxBytesReader(c.Writer, c.Request.Body, 4<<10))
+	updatedAt, err := time.Parse(time.RFC3339Nano, fields["updatedAt"])
+	if !ok || len(fields) != 3 || err != nil {
+		response.Error(c, apperror.BadRequest("BACKUP_TASK_INVALID", "请提供计划类型、Cron 表达式和原任务版本", err))
+		return
+	}
+	item, err := h.service.UpdateSchedule(c.Request.Context(), id, fields["kind"], fields["cronExpr"], updatedAt)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	if item.Changed {
+		label := "备份"
+		if item.Kind == "verify" {
+			label = "验证"
+		}
+		recordAudit(c, h.auditService, "backup_task", "update", "backup_task", fmt.Sprintf("%d", id), item.TaskName,
+			fmt.Sprintf("更新任务「%s」的%s计划为 %s", item.TaskName, label, item.CronExpr))
+	}
 	response.Success(c, item)
 }
 

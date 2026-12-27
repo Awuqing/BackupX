@@ -5,7 +5,12 @@ export async function downloadExport(path: string, params: object, fallback: str
   const response = await http.get<Blob>(path, { params, responseType: 'blob', timeout: 60000 })
   const header = String(response.headers['content-disposition'] ?? '')
   const filename = header.match(/filename="?([^";/\\]+)"?(?:;|$)/i)?.[1] || fallback
-  const url = URL.createObjectURL(response.data)
+  saveBlob(response.data, filename)
+}
+
+// 给浏览器留出处理下载的时间，随后释放文件引用。
+export function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   try {
     link.href = url
@@ -14,6 +19,6 @@ export async function downloadExport(path: string, params: object, fallback: str
     link.click()
   } finally {
     link.remove()
-    URL.revokeObjectURL(url)
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 }

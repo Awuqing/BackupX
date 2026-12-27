@@ -1,6 +1,7 @@
 import axios from 'axios'
 import type { BackupRecordSummary } from '../types/backup-records'
 import { http } from './http'
+import { saveBlob } from './download'
 
 type Archive = Pick<BackupRecordSummary, 'id' | 'fileName' | 'fileSize' | 'backupKind'>
 type SaveWindow = Window & {
@@ -54,18 +55,6 @@ function measureDownload(total: number | undefined, report: (progress: DownloadP
       report({ loaded, total })
     },
   })
-}
-
-function saveBlob(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob)
-  try {
-    const link = document.createElement('a')
-    link.href = url
-    link.download = name
-    link.click()
-  } finally {
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
 }
 
 export async function saveBackupArchive(

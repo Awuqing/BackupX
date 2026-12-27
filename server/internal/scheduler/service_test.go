@@ -118,3 +118,48 @@ func TestNextTriggersSnapshotsActiveBackupAndVerification(t *testing.T) {
 		t.Fatalf("unexpected snapshot after removal: %#v", second)
 	}
 }
+
+func TestPrepareTaskRuleKeepsOtherIntervalAndRejectsInvalidDrafts(t *testing.T) {
+	s := NewService(&fakeTaskRepository{}, &fakeRunner{}, nil)
+	task := model.BackupTask{ID: 7, Enabled: true, CronExpr: "@every 3h", VerifyEnabled: true, VerifyCronExpr: "@every 4h"}
+	if _, err := s.PrepareTaskRule(&task, "verify"); err == nil {
+		t.Fatal("preview accepted verification without a runner")
+	}
+	s.SetVerifyRunner(previewVerifyRunner{})
+	if err := s.SyncTask(t.Context(), &task); err != nil {
+		t.Fatal(err)
+	}
+	s.cron.Start()
+	defer func() { <-s.cron.Stop().Done() }()
+	first := s.NextTriggers()[task.ID]
+	backupID, verifyID := s.entries[task.ID], s.verifyEntries[task.ID]
+	task.CronExpr = "TZ=UTC"
+	if _, err := s.PrepareTaskRule(&task, "backup"); err == nil {
+		t.Fatal("invalid backup schedule accepted")
+	}
+	task.CronExpr = "@every 5h"
+	applyBackup, err := s.PrepareTaskRule(&task, "backup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.NextTriggers()[task.ID]; got != first || got.Backup.IsZero() || got.Verify.IsZero() {
+		t.Fatalf("preparation affected live schedules: %+v", got)
+	}
+	applyBackup()
+	second := s.NextTriggers()[task.ID]
+	if s.entries[task.ID] == backupID || s.verifyEntries[task.ID] != verifyID || !second.Backup.After(first.Backup) || second.Verify != first.Verify {
+		t.Fatalf("backup change: %+v -> %+v", first, second)
+	}
+	backupID = s.entries[task.ID]
+	task.VerifyCronExpr = "@every 6h"
+	applyVerify, err := s.PrepareTaskRule(&task, "verify")
+	if err != nil {
+		t.Fatal(err)
+	}
+	applyVerify()
+	third := s.NextTriggers()[task.ID]
+	if s.entries[task.ID] != backupID || s.verifyEntries[task.ID] == verifyID || third.Backup != second.Backup ||
+		!third.Verify.After(second.Verify) || len(s.cron.Entries()) != 2 {
+		t.Fatalf("verification change: %+v -> %+v", second, third)
+	}
+}

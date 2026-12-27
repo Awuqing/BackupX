@@ -62,6 +62,8 @@ export interface BackupTaskDetail extends BackupTaskSummary {
 }
 
 export interface BackupTaskPayload {
+  /** 仅编辑任务时使用，保留打开草稿时的原始时间精度。 */
+  expectedUpdatedAt?: string
   name: string
   type: BackupTaskType
   enabled: boolean

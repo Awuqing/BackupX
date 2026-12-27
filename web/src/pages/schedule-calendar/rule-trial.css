@@ -1,0 +1,30 @@
+.bx-rule-trial,
+.bx-rule-editor,
+.bx-rule-trial header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.bx-rule-name {
+  font-size: 17px;
+  color: var(--bx-navy);
+}
+.bx-rule-editor {
+  gap: 10px;
+}
+.bx-rule-trial header {
+  gap: 3px;
+}
+.bx-rule-actions,
+.bx-rule-input {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+}
+.bx-rule-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}

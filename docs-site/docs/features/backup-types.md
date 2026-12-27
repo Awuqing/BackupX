@@ -20,6 +20,8 @@ In **Backup tasks → New task → Basics**, choose a schedule or enter a Cron e
 
 Review **Storage & policy** before saving. Switching to CDC with existing replicas requires a choice. Direct writes create a full repository on each destination. Unlinking keeps existing replicas.
 
+After saving, open the [Schedule calendar](../operations/schedule-calendar) to compare this task with other backups and checks. Filter for backups outside their windows to find occurrences the Master will skip.
+
 ## File / Directory
 
 File tasks offer three backup modes:

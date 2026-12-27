@@ -1,153 +1,182 @@
-import type {ReactNode} from 'react';
-import {useState} from 'react';
-import clsx from 'clsx';
-import Heading from '@theme/Heading';
+import {useRef, useState, type KeyboardEvent, type ReactNode} from 'react';
 import Translate, {translate} from '@docusaurus/Translate';
+import {PageMetadata} from '@docusaurus/theme-common';
 import useBaseUrl from '@docusaurus/useBaseUrl';
+import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import Link from '@docusaurus/Link';
 import DocIcon, {type DocIconName} from '@site/src/components/DocIcon';
 import styles from './styles.module.css';
 
-type Tab = {
-  id: string;
-  label: ReactNode;
+type Workflow = {
+  screen: string;
+  mobile: string;
   icon: DocIconName;
-  image: string;
-  imageAlt: string;
-  title: ReactNode;
-  description: ReactNode;
+  label: string;
+  alt: string;
+  example: string;
+  guide: string;
+  to: string;
 };
 
-function useTabs(): Tab[] {
-  return [
-    {
-      id: 'dashboard',
-      label: <Translate id="showcase.tab.dashboard">Dashboard</Translate>,
-      icon: 'monitor',
-      image: useBaseUrl('/img/screenshots/dashboard.png'),
-      imageAlt: translate({
-        id: 'showcase.dashboard.alt',
-        message: 'BackupX dashboard showing 30-day backup trends, storage distribution, task volume and cluster health',
-      }),
-      title: <Translate id="showcase.dashboard.title">Operations at a glance</Translate>,
-      description: (
-        <Translate id="showcase.dashboard.desc">
-          Track 30-day success and failure trends, storage distribution, task counts, data volume and recent runs from one live operations view.
-        </Translate>
-      ),
-    },
-    {
-      id: 'tasks',
-      label: <Translate id="showcase.tab.tasks">Backup Tasks</Translate>,
-      icon: 'database',
-      image: useBaseUrl('/img/screenshots/backup-tasks.png'),
-      imageAlt: translate({
-        id: 'showcase.tasks.alt',
-        message: 'BackupX task list showing schedules, storage targets, retention, tags, RPO goals and verification status',
-      }),
-      title: <Translate id="showcase.tasks.title">Policies you can scan</Translate>,
-      description: (
-        <Translate id="showcase.tasks.desc">
-          Review schedules, multi-target policies, retention, tags, RPO goals and verification status together, then act on any task in one click.
-        </Translate>
-      ),
-    },
-    {
-      id: 'storage',
-      label: <Translate id="showcase.tab.storage">Storage Targets</Translate>,
-      icon: 'storage',
-      image: useBaseUrl('/img/screenshots/storage-targets.png'),
-      imageAlt: translate({
-        id: 'showcase.storage.alt',
-        message: 'BackupX storage targets showing connection health, live capacity, favourites and redundancy roles',
-      }),
-      title: <Translate id="showcase.storage.title">Every target, one view</Translate>,
-      description: (
-        <Translate id="showcase.storage.desc">
-          Compare connection health, live capacity, favourites and redundancy roles across local disks and 70+ remote backends.
-        </Translate>
-      ),
-    },
-    {
-      id: 'nodes',
-      label: <Translate id="showcase.tab.nodes">Multi-Node</Translate>,
-      icon: 'network',
-      image: useBaseUrl('/img/screenshots/nodes.png'),
-      imageAlt: translate({
-        id: 'showcase.nodes.alt',
-        message: 'BackupX node list showing health, Agent versions, queue depth, labels and heartbeat times',
-      }),
-      title: <Translate id="showcase.nodes.title">Cluster health in one view</Translate>,
-      description: (
-        <Translate id="showcase.nodes.desc">
-          Monitor health, Agent versions, queue depth, labels and heartbeat time across the local Master and every remote node.
-        </Translate>
-      ),
-    },
-  ];
-}
+const workflows: Workflow[] = [
+  {
+    screen: 'file-recovery',
+    mobile: 'mobile-file-history',
+    icon: 'restore',
+    label: translate({id: 'preview.restore', message: 'Restore'}),
+    alt: translate({
+      id: 'preview.restore.alt',
+      message: 'The file website/config/routes.json is present in backup #42 and missing from #43.',
+    }),
+    example: translate({
+      id: 'preview.restore.example',
+      message: 'Missing routes.json in #43? Open #42 and restore the file to a new directory.',
+    }),
+    guide: translate({id: 'preview.restore.guide', message: 'Restore a file'}),
+    to: '/docs/features/file-recovery',
+  },
+  {
+    screen: 'backup-tasks',
+    mobile: 'mobile-tasks',
+    icon: 'database',
+    label: translate({id: 'preview.backup', message: 'Backups'}),
+    alt: translate({
+      id: 'preview.backup.alt',
+      message: 'The website task targets S3 every day at 02:00 and retains backups for 30 days.',
+    }),
+    example: translate({
+      id: 'preview.backup.example',
+      message: 'Back up the website to S3 at 02:00 each day and keep 30 days of backups.',
+    }),
+    guide: translate({id: 'preview.backup.guide', message: 'Create a task'}),
+    to: '/docs/getting-started/quick-start',
+  },
+  {
+    screen: 'reports',
+    mobile: 'mobile-reports',
+    icon: 'shield',
+    label: translate({id: 'preview.verify', message: 'Verify'}),
+    alt: translate({
+      id: 'preview.verify.alt',
+      message: 'The compliance report links backup #43 to successful deep verification #33.',
+    }),
+    example: translate({
+      id: 'preview.verify.example',
+      message: 'Deep verification restored backup #43 in isolation and checked the files.',
+    }),
+    guide: translate({id: 'preview.verify.guide', message: 'Test a restore'}),
+    to: translate({
+      id: 'guides.verify.url',
+      message: '/docs/features/backup-types#verification-and-recovery-drills',
+    }),
+  },
+  {
+    screen: 'schedule-preview',
+    mobile: 'mobile-trial',
+    icon: 'clock',
+    label: translate({id: 'preview.schedule', message: 'Schedule'}),
+    alt: translate({
+      id: 'preview.schedule.alt',
+      message: 'Shifting the Orders database backup by 15 minutes keeps all 39 runs in the seven-day preview.',
+    }),
+    example: translate({
+      id: 'preview.schedule.example',
+      message: 'A 15-minute shift takes simultaneous starts from 13 to 0 for this task.',
+    }),
+    guide: translate({id: 'preview.schedule.guide', message: 'Preview a change'}),
+    to: '/docs/operations/schedule-calendar',
+  },
+];
 
 export default function HomepageShowcase(): ReactNode {
-  const tabs = useTabs();
-  const [active, setActive] = useState(tabs[0].id);
-  const current = tabs.find(t => t.id === active) ?? tabs[0];
+  const {i18n} = useDocusaurusContext();
+  const directory = `/img/console/${i18n.currentLocale === 'zh-Hans' ? 'zh' : 'en'}`;
+  const images = useBaseUrl(directory);
+  const [active, setActive] = useState(0);
+  const tabs = useRef<HTMLDivElement>(null);
+  const viewer = useRef<HTMLDialogElement>(null);
+  const current = workflows[active];
+
+  function moveTab(event: KeyboardEvent<HTMLButtonElement>) {
+    const last = workflows.length - 1;
+    let next = active;
+    switch (event.key) {
+      case 'ArrowRight': next = active === last ? 0 : active + 1; break;
+      case 'ArrowLeft': next = active === 0 ? last : active - 1; break;
+      case 'Home': next = 0; break;
+      case 'End': next = last; break;
+      default: return;
+    }
+    event.preventDefault();
+    setActive(next);
+    tabs.current?.querySelectorAll('button')[next]?.focus();
+  }
+
+  const picture = (
+    <picture>
+      <source media="(max-width: 560px)" srcSet={`${images}/${current.mobile}.png`} width={390} height={844} />
+      <img src={`${images}/${current.screen}.png`} alt={current.alt} width={1440} height={960} />
+    </picture>
+  );
+
   return (
-    <section className={styles.section}>
-      <div className="container">
-        <div className={styles.sectionHead}>
-          <div>
-            <div className={styles.sectionTag}>
-              <Translate id="showcase.tag">Product interface</Translate>
-            </div>
-            <Heading as="h2" className={styles.sectionTitle}>
-              <Translate id="showcase.title">See the workflow before you deploy</Translate>
-            </Heading>
-          </div>
-          <p className={styles.sectionSubtitle}>
-            <Translate id="showcase.subtitle">
-              Screenshots stay connected to the guide that explains the underlying task, configuration, and operating model.
-            </Translate>
-          </p>
-        </div>
-        <div className={styles.tabs} role="tablist" aria-label={translate({id: 'showcase.tabs.label', message: 'BackupX product screens'})}>
-          {tabs.map(tab => (
-            <button
-              key={tab.id}
-              id={`showcase-tab-${tab.id}`}
-              type="button"
-              role="tab"
-              aria-selected={active === tab.id}
-              aria-controls="showcase-panel"
-              className={clsx(styles.tabBtn, active === tab.id && styles.tabBtnActive)}
-              onClick={() => setActive(tab.id)}>
-              <DocIcon name={tab.icon} size={17} />
-              {tab.label}
-            </button>
-          ))}
-        </div>
-        <div
-          id="showcase-panel"
-          role="tabpanel"
-          aria-labelledby={`showcase-tab-${current.id}`}
-          className={styles.stage}>
-          <div className={styles.preview}>
-            <div className={styles.previewBar}>
-              <span><DocIcon name="monitor" size={16} /><Translate id="showcase.preview.label">BackupX console</Translate></span>
-              <code>backupx.local</code>
-            </div>
-            <img src={current.image} alt={current.imageAlt} className={styles.screenshot} />
-          </div>
-          <div className={styles.caption}>
-            <div className={styles.captionKicker}>{current.label}</div>
-            <Heading as="h3" className={styles.captionTitle}>{current.title}</Heading>
-            <p className={styles.captionDesc}>{current.description}</p>
-            <Link to="/docs/getting-started/quick-start" className={styles.captionLink}>
-              <Translate id="showcase.cta">Explore the docs</Translate>
-              <DocIcon name="arrowRight" size={17} />
-            </Link>
-          </div>
+    <div className={styles.showcase}>
+      <PageMetadata image={`${directory}/${workflows[0].screen}.png`} />
+      <div ref={tabs} className={styles.tabs} role="tablist"
+        aria-label={translate({id: 'preview.label', message: 'BackupX console examples'})}>
+        {workflows.map((item, index) => (
+          <button
+            key={item.screen}
+            id={`tab-${item.screen}`}
+            className={styles.tab}
+            type="button"
+            role="tab"
+            aria-selected={active === index}
+            aria-controls="console-example"
+            tabIndex={active === index ? 0 : -1}
+            onClick={() => setActive(index)}
+            onKeyDown={moveTab}>
+            <DocIcon name={item.icon} size={17} />
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <div id="console-example" role="tabpanel" aria-labelledby={`tab-${current.screen}`}>
+        <button
+          className={styles.preview}
+          data-screen={current.screen}
+          type="button"
+          aria-haspopup="dialog"
+          aria-label={translate({id: 'preview.expand', message: 'Enlarge the console screenshot'})}
+          onClick={() => viewer.current?.showModal()}>
+          {picture}
+          <span className={styles.expand}><DocIcon name="expand" size={20} /></span>
+        </button>
+        <div className={styles.caption}>
+          <p>{current.example}</p>
+          <Link to={current.to}>
+            {current.guide}
+            <DocIcon name="arrowRight" size={16} />
+          </Link>
         </div>
       </div>
-    </section>
+      <dialog
+        ref={viewer}
+        className={styles.viewer}
+        aria-labelledby="viewer-title"
+        onClick={event => {
+          if (event.target === event.currentTarget) viewer.current?.close();
+        }}>
+        <form method="dialog" className={styles.toolbar}>
+          <span id="viewer-title">
+            {current.label} · <Translate id="preview.sample">Sample data</Translate>
+          </span>
+          <button type="submit" aria-label={translate({id: 'preview.close', message: 'Close screenshot'})}>
+            <DocIcon name="close" />
+          </button>
+        </form>
+        {picture}
+      </dialog>
+    </div>
   );
 }

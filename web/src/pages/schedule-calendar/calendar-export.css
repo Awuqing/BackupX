@@ -1,0 +1,11 @@
+.bx-calendar-export {
+  display: grid;
+  gap: 10px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 580px) {
+  .bx-calendar-action-text {
+    display: none;
+  }
+}

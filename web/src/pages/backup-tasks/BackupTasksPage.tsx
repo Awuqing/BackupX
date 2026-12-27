@@ -78,7 +78,8 @@ import type { StorageTargetPayload, StorageTargetSummary } from '../../types/sto
 import { useAuthStore } from '../../stores/auth'
 import { resolveErrorMessage } from '../../utils/error'
 import { canWrite } from '../../utils/permissions'
-import { formatDateTime } from '../../utils/format'
+import { TaskTags } from './TaskTags'
+import { TaskTime } from './TaskTime'
 import './task-list.css'
 
 const pageSize = 10
@@ -364,27 +365,24 @@ export function BackupTasksPage() {
               ? t('backup.poolName', { pool: task.nodePoolTag })
               : task.nodeName || t('taskList.host')}
           </div>
-          <div className="bx-actions">
-            {!task.enabled && <Tag size="small">{t('taskList.paused')}</Tag>}
-            {taskTags(task).map((tag) => (
-              <Tag key={tag} size="small">
-                {tag}
-              </Tag>
-            ))}
-          </div>
+          <TaskTags
+            tags={taskTags(task)}
+            selected={filters.getAll('tag')}
+            onChange={(values) => changeFilter('tag', values)}
+          />
         </div>
       ),
     },
     {
-      title: t('taskList.schedule'),
+      title: <span title={t('taskList.intro')}>{t('taskList.nextLocal')}</span>,
       dataIndex: 'cronExpr',
       render: (_: unknown, task: BackupTaskSummary) => (
         <div className="bx-stack">
-          <span className="bx-mobile-label">{t('backup.next')}</span>
-          {task.nextBackupAt ? (
-            <time dateTime={task.nextBackupAt}>{formatDateTime(task.nextBackupAt)}</time>
-          ) : !task.enabled ? (
+          <span className="bx-mobile-label">{t('taskList.nextLocal')}</span>
+          {!task.enabled ? (
             t('taskList.paused')
+          ) : task.nextBackupAt ? (
+            <TaskTime task={task} kind="backup" />
           ) : task.cronExpr ? (
             t('backup.noSchedule')
           ) : task.dependsOnTaskIds?.length ? (
@@ -392,8 +390,7 @@ export function BackupTasksPage() {
           ) : (
             t('taskList.manual')
           )}
-          {task.cronExpr && <code className="bx-muted">{task.cronExpr}</code>}
-          {task.nextBackupOutsideWindow && (
+          {task.enabled && task.nextBackupOutsideWindow && (
             <Tag size="small" color="orange">
               {t('taskList.outside')}
             </Tag>
@@ -430,16 +427,13 @@ export function BackupTasksPage() {
               {t('backup.isolatedCheck')}
             </span>
           ) : task.verifyEnabled && task.verifyCronExpr?.trim() ? (
-            <Tag size="small" color="green">
-              {t('backup.verify')}
-            </Tag>
+            task.enabled && task.nextVerifyAt ? (
+              <TaskTime task={task} kind="verify" />
+            ) : (
+              <span className="bx-muted">{t('backup.verify')}</span>
+            )
           ) : (
             !task.slaHoursRpo && <span className="bx-muted">{t('backup.unset')}</span>
-          )}
-          {task.nextVerifyAt && (
-            <time className="bx-muted" dateTime={task.nextVerifyAt}>
-              {formatDateTime(task.nextVerifyAt)}
-            </time>
           )}
         </div>
       ),
@@ -453,11 +447,7 @@ export function BackupTasksPage() {
           <Tag color={getBackupTaskStatusColor(task.lastStatus)} size="small">
             {getBackupTaskStatusLabel(task.lastStatus, t) || t('taskList.never')}
           </Tag>
-          {task.lastRunAt && (
-            <time className="bx-muted" dateTime={task.lastRunAt}>
-              {formatDateTime(task.lastRunAt)}
-            </time>
-          )}
+          <TaskTime task={task} kind="last" />
         </div>
       ),
     },
@@ -526,7 +516,7 @@ export function BackupTasksPage() {
 
   return (
     <div className="bx-page">
-      <PageHeading title={t('backup.tasks')} description={t('taskList.intro')}>
+      <PageHeading title={t('backup.tasks')}>
         <Button
           aria-label={t('taskList.refresh')}
           icon={<IconRefresh />}
@@ -610,11 +600,14 @@ export function BackupTasksPage() {
 
       <section className="bx-panel">
         <FilterTabs
+          wrap
+          compactCounts
           label={t('taskList.status')}
           value={view}
           options={taskViews.map((item) => ({
             ...item,
             label: t(item.label),
+            collapseIfAll: item.value === 'enabled',
             count: scopedTasks.filter((task) => matchesTaskView(task, item.value)).length,
           }))}
           onChange={(value) => changeFilter('view', value)}
@@ -786,6 +779,7 @@ export function BackupTasksPage() {
           setEditingTask(null)
         }}
         onSubmit={handleSubmit}
+        onReload={setEditingTask}
         onCreateStorageTarget={handleCreateStorageTarget}
         onTestStorageTarget={testStorageTarget}
         onStorageTargetCreated={reloadStorageTargets}

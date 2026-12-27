@@ -141,7 +141,14 @@ it('shows the actual last run and verification even without an RPO target', asyn
   )
   expect(await screen.findByText('订单归档')).toBeInTheDocument()
   expect(screen.getByText('失败')).toBeInTheDocument()
-  expect(screen.getByText('定时验证')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: /定时验证.*计划日历/ })).toHaveAttribute(
+    'href',
+    '/backup/calendar?taskId=7&view=verify',
+  )
+  expect(screen.getByRole('link', { name: /下次备份.*计划日历/ })).toHaveAttribute(
+    'href',
+    '/backup/calendar?taskId=7&view=backup',
+  )
   expect(screen.getByRole('link', { name: 'Archive' })).toHaveAttribute(
     'href',
     '/storage-targets?storageTargetId=1',
@@ -270,6 +277,10 @@ it('shows live triggers, GFS retention, legacy empty rules and related resources
     within(screen.getByLabelText('存储目标')).getByRole('link', { name: 'Archive' }),
   ).toHaveAttribute('href', '/storage-targets?storageTargetId=1')
   expect(screen.getByRole('link', { name: 'Edge A' })).toHaveAttribute('href', '/nodes?nodeId=5')
+  expect(screen.getByRole('link', { name: '计划日历' })).toHaveAttribute(
+    'href',
+    '/backup/calendar?taskId=7',
+  )
   expect(screen.getByRole('link', { name: '查看备份记录' })).toHaveAttribute(
     'href',
     '/backup/records?taskId=7',
@@ -320,4 +331,23 @@ it('does not reselect or silently retry tasks after losing the response', async 
   expect(screen.queryByText('批量执行')).toBeNull()
   expect(batchToggleTasks).toHaveBeenCalledExactlyOnceWith([7, 8], false)
   expect(screen.getAllByRole('link', { name: '查看任务' })).toHaveLength(2)
+})
+
+it('filters from row labels with tag intersection and lets users undo without opening the filter panel', async () => {
+  render(
+    <MemoryRouter>
+      <BackupTasksPage />
+    </MemoryRouter>,
+  )
+  const tag = await screen.findByRole('button', { name: '筛选标签 finance' })
+  fireEvent.click(tag)
+  expect(screen.queryByText('异地文件')).toBeNull()
+  expect(screen.getByRole('button', { name: '筛选标签 finance' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  fireEvent.click(screen.getByRole('button', { name: '筛选标签 live' }))
+  expect(screen.getByRole('button', { name: '筛选 (2)' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '筛选标签 finance' }))
+  expect(screen.getByText('异地文件')).toBeInTheDocument()
 })

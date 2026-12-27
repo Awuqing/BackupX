@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -80,6 +81,46 @@ func TestCreatePreservesDisabledBackupTask(t *testing.T) {
 	list, err := repo.ListSchedulable(ctx)
 	if err != nil || len(list) != 0 {
 		t.Fatalf("unexpected schedulable tasks: count=%d error=%v", len(list), err)
+	}
+}
+
+func TestListCalendarTasksIncludesUnscheduledTasksAndFiltersByID(t *testing.T) {
+	repo := newBackupTaskTestRepository(t)
+	node := model.Node{Name: "master", IsLocal: true, Token: "test-node"}
+	if err := repo.db.Create(&node).Error; err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	paused := model.BackupTask{Name: "paused", Type: "file", StorageTargetID: 1, NodeID: node.ID, CronExpr: "@daily",
+		Tags: "prod", VerifyEnabled: true, VerifyCronExpr: "@weekly", VerifyMode: "quick", MaintenanceWindows: "time=01:00-04:00"}
+	manual := model.BackupTask{Name: "manual", Type: "mysql", Enabled: true, StorageTargetID: 1, NodePoolTag: "db"}
+	for _, task := range []*model.BackupTask{&paused, &manual} {
+		if err := repo.Create(ctx, task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := CalendarTask{ID: paused.ID, Name: "paused", Type: "file", NodeID: node.ID, NodeName: node.Name, NodeLocal: true,
+		CronExpr: "@daily", Tags: "prod", VerifyEnabled: true, VerifyCronExpr: "@weekly", VerifyMode: "quick", MaintenanceWindows: "time=01:00-04:00"}
+	items, err := repo.ListCalendarTasks(ctx, 0)
+	if err != nil || len(items) != 2 || !items[0].UpdatedAt.Equal(paused.UpdatedAt) || items[0].UpdatedAt.IsZero() {
+		t.Fatalf("task revisions: %+v, %v", items, err)
+	}
+	want.UpdatedAt = items[0].UpdatedAt
+	if items[0] != want || !items[1].Enabled || items[1].NodePoolTag != "db" || items[1].NodeLocal {
+		t.Fatalf("all tasks: %+v, %v", items, err)
+	}
+	one, err := repo.ListCalendarTasks(ctx, manual.ID)
+	if err != nil || len(one) != 1 || one[0] != items[1] {
+		t.Fatalf("filtered tasks: %+v, %v", one, err)
+	}
+	empty, err := repo.ListCalendarTasks(ctx, manual.ID+1)
+	if err != nil || empty == nil || len(empty) != 0 {
+		t.Fatalf("missing task: %+v, %v", empty, err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := repo.ListCalendarTasks(canceled, 0); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled query: %v", err)
 	}
 }
 
@@ -367,6 +408,71 @@ func TestSetEnabledRejectsStaleTaskConfig(t *testing.T) {
 	stored, err := repo.FindByID(ctx, task.ID)
 	if err != nil || stored.Enabled || stored.CronExpr != changed.CronExpr {
 		t.Fatalf("stale toggle modified new config: %v", err)
+	}
+}
+
+func TestTaskScheduleProjectionAndConditionalUpdate(t *testing.T) {
+	repo := newBackupTaskTestRepository(t)
+	ctx := t.Context()
+	task := &model.BackupTask{Name: "site", Type: "file", Enabled: true, StorageTargetID: 1, CronExpr: "@daily",
+		VerifyEnabled: true, VerifyCronExpr: "@weekly", VerifyMode: "deep", MaintenanceWindows: "time=02:00-04:00",
+		Tags: "site", NodePoolTag: "docs", SourcePath: "/private", ExtraConfig: `{"unrelated":true}`, DBPasswordCiphertext: "test",
+		LastStatus: "success", RetentionDays: 70, ReplicationTargetIDs: "1"}
+	if err := repo.Create(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	load := func() *model.BackupTask {
+		t.Helper()
+		stored, err := repo.FindByID(ctx, task.ID)
+		if err != nil || stored == nil {
+			t.Fatalf("load task: %v", err)
+		}
+		return stored
+	}
+	before := load()
+	backup, err := repo.FindTaskSchedule(ctx, task.ID, "backup")
+	if err != nil || backup == nil || backup.CronExpr != task.CronExpr || backup.MaintenanceWindows != task.MaintenanceWindows ||
+		backup.VerifyEnabled || backup.SourcePath != "" || backup.ExtraConfig != "" || backup.DBPasswordCiphertext != "" || len(backup.StorageTargets) != 0 {
+		t.Fatalf("backup projection: %+v, %v", backup, err)
+	}
+	verify, err := repo.FindTaskSchedule(ctx, task.ID, "verify")
+	if err != nil || verify == nil || verify.VerifyCronExpr != task.VerifyCronExpr || verify.VerifyMode != task.VerifyMode ||
+		verify.CronExpr != "" || verify.SourcePath != "" || verify.ExtraConfig != "" || verify.DBPasswordCiphertext != "" {
+		t.Fatalf("verification projection: %+v, %v", verify, err)
+	}
+	if ok, err := repo.UpdateTaskSchedule(ctx, backup, "backup", "@hourly"); err != nil || !ok {
+		t.Fatalf("update backup: %v, %v", ok, err)
+	}
+	if ok, err := repo.UpdateTaskSchedule(ctx, verify, "verify", "@monthly"); err != nil || ok {
+		t.Fatalf("stale verification accepted: %v, %v", ok, err)
+	}
+	after := load()
+	if !after.UpdatedAt.After(before.UpdatedAt) {
+		t.Fatal("revision did not advance")
+	}
+	before.CronExpr, before.UpdatedAt = "@hourly", after.UpdatedAt
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("updating a schedule changed unrelated task fields or associations")
+	}
+	verify.UpdatedAt = after.UpdatedAt
+	for column, value := range map[string]any{"verify_cron_expr": "@yearly", "verify_enabled": false, "enabled": false} {
+		if err := repo.db.Model(task).UpdateColumn(column, value).Error; err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := repo.UpdateTaskSchedule(ctx, verify, "verify", "@monthly"); err != nil || ok {
+			t.Fatalf("missed concurrent change to %s: %v, %v", column, ok, err)
+		}
+		if err := repo.db.Model(task).UpdateColumns(map[string]any{"verify_cron_expr": "@weekly", "verify_enabled": true, "enabled": true}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ok, err := repo.UpdateTaskSchedule(ctx, verify, "verify", "@monthly"); err != nil || !ok {
+		t.Fatalf("update verification: %v, %v", ok, err)
+	}
+	after = load()
+	before.VerifyCronExpr, before.UpdatedAt = "@monthly", after.UpdatedAt
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("updating verification changed unrelated task fields or associations")
 	}
 }
 

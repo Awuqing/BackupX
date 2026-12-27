@@ -83,6 +83,8 @@ export function ReportsPage() {
       <ReportMetrics report={report} />
       <section className="bx-panel">
         <FilterTabs
+          wrap
+          compactCounts
           label={t('reports.risk')}
           value={risk ?? ''}
           onChange={(risk) => change({ risk })}
@@ -91,6 +93,7 @@ export function ReportsPage() {
             ...risks.map((value) => ({
               value,
               label: t('reports.' + value),
+              collapseIfAll: value === 'ok',
               count: report && matches.filter((row) => row.risk === value).length,
             })),
           ]}
@@ -110,7 +113,7 @@ export function ReportsPage() {
           <Select
             aria-label={t('reports.allChecks')}
             placeholder={t('reports.allChecks')}
-            style={{ width: 176 }}
+            style={{ width: 196 }}
             value={verification}
             options={checks.map((value) => ({ value, label: t('reports.' + value) }))}
             allowClear

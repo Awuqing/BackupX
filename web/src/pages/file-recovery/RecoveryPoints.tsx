@@ -18,11 +18,17 @@ export function RecoveryPoints({ points, recordId, current, onOpen }: Props) {
   const { items, loading, error, hasMore, loadMore } = points
   const list =
     current && !items.some((point) => point.id === current.id) ? [current, ...items] : items
+  const selected = list.find((point) => point.id === recordId)
   return (
     <aside className="bx-file-points" aria-label={t('recovery.points')}>
       <div className="bx-point-title">
         <span>{t('recovery.points')}</span>
         <span className="bx-muted">UTC</span>
+        {selected && (
+          <span className="bx-point-selected">
+            #{selected.id} · {t('records.' + selected.backupKind)}
+          </span>
+        )}
       </div>
       <div className="bx-point-compact">
         <Select
@@ -32,16 +38,22 @@ export function RecoveryPoints({ points, recordId, current, onOpen }: Props) {
           onChange={onOpen}
           placeholder={t('recovery.points')}
           loading={loading}
-          options={list.map((point) => ({
-            value: point.id,
-            label:
-              '#' +
-              point.id +
-              ' · ' +
-              formatUtcTime(point.startedAt) +
-              ' · ' +
-              t('records.' + point.backupKind),
-          }))}
+          renderFormat={() => (selected ? formatUtcTime(selected.startedAt) : '#' + recordId)}
+          filterOption={(input, option) => option.props.extra.includes(input.toLowerCase())}
+          options={list.map((point) => {
+            const time = formatUtcTime(point.startedAt)
+            const version = '#' + point.id + ' · ' + t('records.' + point.backupKind)
+            return {
+              value: point.id,
+              extra: (version + ' ' + time).toLowerCase(),
+              label: (
+                <span className="bx-point-summary">
+                  <span>{version}</span>
+                  <time dateTime={point.startedAt}>{time}</time>
+                </span>
+              ),
+            }
+          })}
         />
       </div>
       <div className="bx-point-options" role="group" aria-label={t('recovery.points')}>

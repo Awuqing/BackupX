@@ -41,7 +41,7 @@ func (h *SettingsHandler) AuditWebhook(c *gin.Context) {
 
 func (h *SettingsHandler) UpdateAuditWebhook(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
-	fields, ok := decodeSettings(c.Request.Body)
+	fields, ok := decodeStringObject(c.Request.Body)
 	for key := range fields {
 		switch key {
 		case "expectedRevision", "mode", "url", "secret":
@@ -73,7 +73,7 @@ func (h *SettingsHandler) UpdateAuditWebhook(c *gin.Context) {
 }
 
 func (h *SettingsHandler) Update(c *gin.Context) {
-	input, ok := decodeSettings(c.Request.Body)
+	input, ok := decodeStringObject(c.Request.Body)
 	if !ok {
 		response.Error(c, apperror.BadRequest("SETTINGS_INVALID", "设置参数不合法", nil))
 		return

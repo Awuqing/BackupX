@@ -1,6 +1,7 @@
 import '../../i18n'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import * as taskService from '../../services/backup-tasks'
 import type { BackupTaskDetail } from '../../types/backup-tasks'
 import type { StorageTargetDetail } from '../../types/storage-targets'
 import { BackupTaskFormDrawer } from './BackupTaskFormDrawer'
@@ -14,7 +15,10 @@ vi.mock('../storage-targets/StorageTargetFormDrawer', () => ({
     onSubmit: () => Promise<void>
   }) => (visible ? <button onClick={onSubmit}>完成快速创建</button> : null),
 }))
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 function target(id: number): StorageTargetDetail {
   return {
     id,
@@ -241,9 +245,8 @@ it('saves an independent deep file verification schedule', async () => {
   )
 })
 
-it('requires an explicit correction before saving an old multi-prefix HANA task', async () => {
-  const props = setup()
-  const value: BackupTaskDetail = {
+function savedTask(): BackupTaskDetail {
+  return {
     id: 27,
     dbPath: '',
     sourcePath: '',
@@ -271,7 +274,7 @@ it('requires an explicit correction before saving an old multi-prefix HANA task'
     alertOnConsecutiveFails: 1,
     maintenanceWindows: '',
     createdAt: '2026-01-02T03:04:05Z',
-    updatedAt: '2026-02-02T03:04:05Z',
+    updatedAt: '2026-02-02T03:04:05.987654321+08:00',
     type: 'saphana',
     name: 'Daily',
     dbName: 'FIN',
@@ -287,7 +290,12 @@ it('requires an explicit correction before saving an old multi-prefix HANA task'
     compression: 'none',
     enabled: false,
   }
-  render(<BackupTaskFormDrawer {...props} initialValue={value} />)
+}
+
+it('requires an explicit correction before saving an old multi-prefix HANA task', async () => {
+  const props = setup()
+  const value = savedTask()
+  const { rerender } = render(<BackupTaskFormDrawer {...props} initialValue={value} />)
   const next = () => fireEvent.click(screen.getByRole('button', { name: '下一步' }))
   await screen.findByDisplayValue('Daily')
   next()
@@ -299,6 +307,77 @@ it('requires an explicit correction before saving an old multi-prefix HANA task'
   expect(screen.getByLabelText('存储目标')).toBeInTheDocument()
   expect(value.extraConfig?.backupChannels).toBe(3)
   expect(props.onSubmit).not.toHaveBeenCalled()
+  rerender(
+    <BackupTaskFormDrawer
+      {...props}
+      initialValue={{ ...value, updatedAt: '2026-02-03T05:00:00Z' }}
+    />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '保存任务' }))
+  expect(props.onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({ expectedUpdatedAt: value.updatedAt }),
+    value.id,
+  )
+})
+
+it('keeps a stale draft until the user explicitly loads the reviewed task version', async () => {
+  const task: BackupTaskDetail = {
+    ...savedTask(),
+    type: 'file',
+    sourcePath: '/srv',
+    sourcePaths: ['/srv'],
+    extraConfig: undefined,
+  }
+  const latest = {
+    ...task,
+    updatedAt: '2026-02-03T05:00:00Z',
+    cronExpr: '15 2 * * *',
+    dbHost: 'private-field.invalid',
+  }
+  const fetchTask = vi
+    .spyOn(taskService, 'getBackupTask')
+    .mockRejectedValueOnce(new Error('read failed'))
+    .mockResolvedValue(latest)
+  const props = { ...setup(), onReload: vi.fn() }
+  props.onSubmit.mockRejectedValueOnce({
+    isAxiosError: true,
+    response: { status: 409, data: { code: 'BACKUP_TASK_CHANGED' } },
+  })
+  const { rerender } = render(<BackupTaskFormDrawer {...props} initialValue={task} />)
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  fireEvent.change(await screen.findByDisplayValue('Daily'), { target: { value: 'My changes' } })
+  click('下一步')
+  click('下一步')
+  click('保存任务')
+  expect(await screen.findByText('未能读取最新版本，草稿已保留。')).toBeVisible()
+  expect(screen.queryByText('放弃草稿并加载')).toBeNull()
+  click('重试')
+  expect(await screen.findByText('15 2 * * *')).toBeVisible()
+  expect(screen.getByText('My changes')).toBeVisible()
+  expect(document.body.textContent).not.toContain('private-field.invalid')
+  click('保留草稿')
+  expect(props.onReload).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: '保存任务' })).toBeNull()
+  click('上一步')
+  click('上一步')
+  expect(screen.getByLabelText('任务名称')).toHaveValue('My changes')
+  click('下一步')
+  click('下一步')
+  click('核对最新版本')
+  fireEvent.click(await screen.findByRole('button', { name: '放弃草稿并加载' }))
+  expect(fetchTask).toHaveBeenCalledWith(task.id, expect.any(AbortSignal))
+  expect(props.onReload).toHaveBeenCalledWith(latest)
+  expect(props.onSubmit).toHaveBeenCalledOnce()
+  vi.spyOn(taskService, 'previewSchedule').mockResolvedValue([])
+  rerender(<BackupTaskFormDrawer {...props} initialValue={latest} />)
+  expect(await screen.findByDisplayValue('Daily')).toBeVisible()
+  click('下一步')
+  click('下一步')
+  click('保存任务')
+  expect(props.onSubmit).toHaveBeenLastCalledWith(
+    expect.objectContaining({ expectedUpdatedAt: latest.updatedAt, cronExpr: latest.cronExpr }),
+    latest.id,
+  )
 })
 
 it('keeps chosen maintenance hours when reviewing the source before saving', async () => {

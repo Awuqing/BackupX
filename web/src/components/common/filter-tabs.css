@@ -40,6 +40,13 @@
   }
 }
 
+.bx-filter-tabs-toggle {
+  margin-inline-start: auto;
+}
+.bx-filter-tabs-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
 .bx-filter-tabs button:hover,
 .bx-filter-tabs button[aria-pressed='true'] {
   color: #1655ce;

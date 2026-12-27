@@ -2,6 +2,7 @@ import { lazy, type ReactElement, type ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
 import {
   IconBook,
+  IconCalendarClock,
   IconCopy,
   IconDashboard,
   IconDesktop,
@@ -55,6 +56,7 @@ const ReplicationRecordsPage = lazy(() =>
     default: module.ReplicationRecordsPage,
   })),
 )
+const ScheduleCalendarPage = lazy(() => import('../pages/schedule-calendar/ScheduleCalendarPage'))
 const ReportsPage = lazy(() =>
   import('../pages/reports/ReportsPage').then((module) => ({ default: module.ReportsPage })),
 )
@@ -105,6 +107,11 @@ export const appRoutes: readonly AppRouteDefinition[] = [
     path: 'dashboard',
     element: <DashboardPage />,
     menu: { group: 'overview', labelKey: 'dashboard', icon: <IconDashboard /> },
+  },
+  {
+    path: 'backup/calendar',
+    element: <ScheduleCalendarPage />,
+    menu: { group: 'overview', labelKey: 'scheduleCalendar', icon: <IconCalendarClock /> },
   },
   {
     path: 'reports',

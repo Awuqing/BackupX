@@ -135,6 +135,8 @@ groups:
 
 Prometheus 存储使用量来自 BackupX 记录元数据，不一定等同于提供商计费容量，应另行监控提供商配额和文件系统剩余空间。
 
+如果 `backupx_task_running` 或 `backupx_agent_command_queue_depth` 每天在同一时段出现峰值，先查近期任务耗时，再到[计划日历](./schedule-calendar)查看下一次有哪些计划集中触发。错开时间之后，重新查看这两个指标，并核对最近一次成功备份是否仍满足 RPO。
+
 ## 部署后验证
 
 安装、升级、代理变更或恢复后：
