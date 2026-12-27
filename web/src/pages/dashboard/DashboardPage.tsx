@@ -162,6 +162,7 @@ export function DashboardPage() {
         aria-label={t('dashboard.health')}
       >
         <FilterTabs
+          wrap
           label={t('dashboard.health')}
           value={panel}
           options={[
