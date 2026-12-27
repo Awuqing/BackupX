@@ -7,6 +7,7 @@ import { IconRefresh } from '../../components/icons'
 import { useLiveQuery } from '../../hooks/useLiveQuery'
 import { getScheduleCalendar } from '../../services/schedule-calendar'
 import { CalendarAgenda } from './CalendarAgenda'
+import { CalendarExport } from './CalendarExport'
 import { CalendarNotices } from './CalendarNotices'
 import { CalendarToolbar } from './CalendarToolbar'
 import { ScheduleGrid } from './ScheduleGrid'
@@ -37,9 +38,16 @@ export default function ScheduleCalendarPage() {
   return (
     <div className="bx-page">
       <PageHeading title={t('menu.scheduleCalendar')}>
-        <Button icon={<IconRefresh />} loading={loading} onClick={refresh}>
-          {t('common.refresh')}
+        <Button
+          icon={<IconRefresh />}
+          title={t('common.refresh')}
+          aria-label={t('common.refresh')}
+          loading={loading}
+          onClick={refresh}
+        >
+          <span className="bx-calendar-action-text">{t('common.refresh')}</span>
         </Button>
+        <CalendarExport data={loading ? undefined : data} scope={scope} />
       </PageHeading>
       {error && (
         <Alert

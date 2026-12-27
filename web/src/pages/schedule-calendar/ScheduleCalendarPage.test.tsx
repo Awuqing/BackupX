@@ -1,10 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import '../../i18n'
+import { saveBlob } from '../../services/download'
 import { getScheduleCalendar } from '../../services/schedule-calendar'
 import { task, start, week } from './test-fixtures'
 import ScheduleCalendarPage from './ScheduleCalendarPage'
 
+vi.mock('../../services/download', () => ({ saveBlob: vi.fn() }))
 vi.mock('../../services/schedule-calendar', () => ({
   getScheduleCalendar: vi.fn(),
   previewCalendarRule: vi.fn(),
@@ -67,7 +69,9 @@ it('isolates a truncated task on request and allows returning to the full calend
     })
     .mockResolvedValue(week)
   open('?taskId=1')
-  fireEvent.click(await screen.findByRole('button', { name: '仅加载此任务' }))
+  const one = await screen.findByRole('button', { name: '仅加载此任务' })
+  expect(screen.getByRole('button', { name: '导出日历' })).toBeDisabled()
+  fireEvent.click(one)
   fireEvent.click(await screen.findByRole('button', { name: '加载全部' }))
   await waitFor(() => expect(load).toHaveBeenCalledTimes(3))
   expect(load.mock.calls.map(([request]) => request.taskId)).toEqual([undefined, 1, undefined])
@@ -94,4 +98,27 @@ it('cancels a pending refresh when changing weeks and ignores its stale response
   await act(async () => finish(week))
   expect(screen.queryByText(task.name)).toBeNull()
   expect(load.mock.calls[2][0].offset).toBe(7)
+})
+
+it('confirms the complete time selection across pages and skips outside-window backups', async () => {
+  load.mockResolvedValue({
+    ...week,
+    events: [
+      ...Array.from({ length: 23 }, (_, i) => ({
+        ...start,
+        at: '2026-11-01T01:' + String(i).padStart(2, '0') + ':00-04:00',
+        outsideWindow: i === 0,
+      })),
+      { ...start, at: '2026-11-02T18:35:00-05:00' },
+    ],
+  })
+  open('?date=2026-11-01&hour=1&page=2')
+  expect(await screen.findAllByText(task.name)).toHaveLength(3)
+  fireEvent.click(screen.getByRole('button', { name: '导出日历' }))
+  expect(await screen.findByText(/导出符合当前筛选的 22 项/)).toBeVisible()
+  expect(saveBlob).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '下载 .ics' }))
+  const [file, name] = vi.mocked(saveBlob).mock.calls[0]
+  expect(file.type).toBe('text/calendar;charset=utf-8')
+  expect(name).toBe('backupx-2026-11-01.ics')
 })

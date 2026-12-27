@@ -2140,6 +2140,12 @@
     "noTasks": "No backup tasks yet",
     "noMatches": "No triggers match this selection",
     "noTriggers": "No upcoming triggers in these seven days",
-    "filters": "Task and node filters"
+    "filters": "Task and node filters",
+    "export": "Export calendar",
+    "exportScope": "Export {{total}} matching triggers across all pages. Backups outside their window are excluded.",
+    "snapshot": "The file includes task names and times. Imported events do not update automatically.",
+    "exportPartial": "Some rules need review. The file includes only the triggers that could be calculated.",
+    "download": "Download .ics",
+    "exportFailed": "Could not create the calendar file"
   }
 }

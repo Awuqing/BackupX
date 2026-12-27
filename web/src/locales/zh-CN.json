@@ -2140,6 +2140,12 @@
     "noTasks": "暂无备份任务",
     "noMatches": "当前筛选下没有计划",
     "noTriggers": "这七天没有新的定时触发",
-    "filters": "任务与节点筛选"
+    "filters": "任务与节点筛选",
+    "export": "导出日历",
+    "exportScope": "导出符合当前筛选的 {{total}} 项，包含所有分页，已排除窗口外的备份。",
+    "snapshot": "文件包含任务名和时间。导入后不会自动更新。",
+    "exportPartial": "部分规则需要检查，文件仅包含已计算出的时间。",
+    "download": "下载 .ics",
+    "exportFailed": "日历文件生成失败"
   }
 }
