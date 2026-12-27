@@ -1,4 +1,9 @@
-import type { CalendarPreview, CalendarQuery, ScheduleCalendar } from '../types/schedule-calendar'
+import type {
+  CalendarPreview,
+  CalendarQuery,
+  ScheduleCalendar,
+  ScheduleKind,
+} from '../types/schedule-calendar'
 import { http, type ApiEnvelope, unwrapApiEnvelope } from './http'
 
 export async function getScheduleCalendar(query: CalendarQuery, signal: AbortSignal) {
@@ -16,5 +21,26 @@ export async function previewCalendarRule(draft: CalendarPreview, signal: AbortS
     draft,
     { signal },
   )
+  return unwrapApiEnvelope(response.data)
+}
+
+interface SavedRule {
+  taskId: number
+  kind: ScheduleKind
+  cronExpr: string
+}
+
+// 仅发送选中的计划和试排时的任务版本。保存时由服务端检查并发修改。
+export async function updateCalendarRule({
+  taskId,
+  kind,
+  cronExpr,
+  updatedAt,
+}: SavedRule & { updatedAt: string }) {
+  const response = await http.put<ApiEnvelope<SavedRule>>('/backup/tasks/' + taskId + '/schedule', {
+    kind,
+    cronExpr,
+    updatedAt,
+  })
   return unwrapApiEnvelope(response.data)
 }
