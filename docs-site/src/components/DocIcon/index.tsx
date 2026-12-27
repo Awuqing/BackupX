@@ -15,6 +15,7 @@ export type DocIconName =
   | 'monitor'
   | 'network'
   | 'restore'
+  | 'search'
   | 'server'
   | 'shield'
   | 'storage'
@@ -98,6 +99,12 @@ const ICON_PATHS: Record<Exclude<DocIconName, 'github'>, ReactNode> = {
       <path d="M4 7v5h5" />
       <path d="M5.6 17a8 8 0 1 0 .4-10L4 9" />
       <path d="M12 8v4l3 2" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d="m15.5 15.5 5 5" />
     </>
   ),
   server: (
