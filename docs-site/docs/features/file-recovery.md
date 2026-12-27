@@ -30,7 +30,9 @@ Choose a comparison backup from the same task, execution node and recorded sourc
 4. Follow the restore record, then inspect the recovered contents, permissions and application behavior. Restoring a symbolic link alone leaves its target out. Select the target separately if needed.
 
 :::warning
-Merging into an existing directory can replace files and apply deletions recorded in a differential. If a job fails, files already restored can remain. Inspect the destination and use a new name for a retry.
+**Task default** uses the parent of the task's first source path as the extraction root. With `/srv/website` as the source, the root is `/srv`. Restoring `website/config/routes.json` there can overwrite the live file at `/srv/website/config/routes.json`. Check the root and the first item's full path every time, especially if you opened the restore dialog from **Backup Records**.
+
+For a drill, choose **Another directory** outside all source trees and enable **Require a new directory**. Merging into an existing directory can replace files and apply deletions recorded in a differential. If a job fails, files already restored can remain. Inspect the destination and use a new name for a retry.
 :::
 
 ## Scope and preparation
