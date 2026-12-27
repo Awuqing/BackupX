@@ -1,5 +1,6 @@
 import {useRef, useState, type KeyboardEvent, type ReactNode} from 'react';
 import Translate, {translate} from '@docusaurus/Translate';
+import {PageMetadata} from '@docusaurus/theme-common';
 import useBaseUrl from '@docusaurus/useBaseUrl';
 import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import Link from '@docusaurus/Link';
@@ -73,7 +74,8 @@ const workflows: Workflow[] = [
 
 export default function HomepageShowcase(): ReactNode {
   const {i18n} = useDocusaurusContext();
-  const images = useBaseUrl(`/img/console/${i18n.currentLocale === 'zh-Hans' ? 'zh' : 'en'}`);
+  const directory = `/img/console/${i18n.currentLocale === 'zh-Hans' ? 'zh' : 'en'}`;
+  const images = useBaseUrl(directory);
   const [active, setActive] = useState(0);
   const tabs = useRef<HTMLDivElement>(null);
   const viewer = useRef<HTMLDialogElement>(null);
@@ -103,6 +105,7 @@ export default function HomepageShowcase(): ReactNode {
 
   return (
     <div className={styles.showcase}>
+      <PageMetadata image={`${directory}/${workflows[0].screen}.png`} />
       <div ref={tabs} className={styles.tabs} role="tablist"
         aria-label={translate({id: 'preview.label', message: 'BackupX console examples'})}>
         {workflows.map((item, index) => (
