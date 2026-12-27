@@ -1,3 +1,4 @@
+import { Message } from '@arco-design/web-react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import '../../i18n'
@@ -21,6 +22,7 @@ const load = vi.mocked(getScheduleCalendar)
 afterEach(() => {
   cleanup()
   useAuthStore.setState({ user: null })
+  vi.restoreAllMocks()
   vi.resetAllMocks()
 })
 function Location() {
@@ -203,6 +205,7 @@ it('leaves the stored task alone when backing out of a trial', async () => {
   expect(screen.queryByText('返回试排')).toBeNull()
 })
 it('only writes on explicit confirmation and refreshes on success', async () => {
+  const success = vi.spyOn(Message, 'success').mockReturnValue(vi.fn())
   const result = { taskId: 1, kind: 'backup' as const, cronExpr: '35 1 * * *' }
   let finish!: (value: typeof result) => void
   update.mockImplementationOnce(
@@ -219,7 +222,9 @@ it('only writes on explicit confirmation and refreshes on success', async () => 
   fireEvent.click(save)
   expect(update).toHaveBeenCalledTimes(1)
   expect(update).toHaveBeenCalledWith({ ...result, updatedAt: task.updatedAt })
+  expect(success).not.toHaveBeenCalled()
   await act(async () => finish(result))
+  expect(success).toHaveBeenCalledExactlyOnceWith('任务计划已更新')
   expect(load).toHaveBeenCalledTimes(2)
   expect(screen.queryByText('保存任务')).toBeNull()
 })
