@@ -38,6 +38,24 @@ type TaskSLASnapshot struct {
 	LastSuccessAt *time.Time
 }
 
+// CalendarTask 只包含计划日历所需的任务和节点摘要。
+type CalendarTask struct {
+	ID                 uint   `json:"id"`
+	Name               string `json:"name"`
+	Type               string `json:"type"`
+	Enabled            bool   `json:"enabled"`
+	CronExpr           string `json:"cronExpr"`
+	VerifyEnabled      bool   `json:"verifyEnabled"`
+	VerifyCronExpr     string `json:"verifyCronExpr"`
+	VerifyMode         string `json:"verifyMode"`
+	MaintenanceWindows string `json:"maintenanceWindows"`
+	NodeID             uint   `json:"nodeId"`
+	NodeName           string `json:"nodeName,omitempty"`
+	NodeLocal          bool   `json:"nodeLocal,omitempty"`
+	NodePoolTag        string `json:"nodePoolTag,omitempty"`
+	Tags               string `json:"tags"`
+}
+
 // RPOStatus 返回距上次成功的小时数及是否超时。新任务的首次保护期限从创建时起算。
 func (s TaskSLASnapshot) RPOStatus(now time.Time) (hours float64, overdue bool) {
 	start := s.CreatedAt
@@ -54,6 +72,7 @@ type BackupTaskRepository interface {
 	List(context.Context, BackupTaskListOptions) ([]model.BackupTask, error)
 	RemovalStats(context.Context, []uint) (map[uint]TaskRemovalStats, error)
 	ListSLASnapshots(context.Context) ([]TaskSLASnapshot, error)
+	ListCalendarTasks(context.Context, uint) ([]CalendarTask, error)
 	FindByID(context.Context, uint) (*model.BackupTask, error)
 	FindByName(context.Context, string) (*model.BackupTask, error)
 	ListSchedulable(context.Context) ([]model.BackupTask, error)
@@ -78,6 +97,23 @@ type GormBackupTaskRepository struct {
 
 func NewBackupTaskRepository(db *gorm.DB) *GormBackupTaskRepository {
 	return &GormBackupTaskRepository{db: db}
+}
+
+// ListCalendarTasks 包含停用和仅手动的任务；不加载源配置、存储关联或节点凭据。
+func (r *GormBackupTaskRepository) ListCalendarTasks(ctx context.Context, taskID uint) ([]CalendarTask, error) {
+	query := r.db.WithContext(ctx).Table("backup_tasks AS t").
+		Select(`t.id, t.name, t.type, t.enabled, t.cron_expr, t.verify_enabled, t.verify_cron_expr,
+			t.verify_mode, t.maintenance_windows, t.node_id, n.name AS node_name,
+			n.is_local AS node_local, t.node_pool_tag, t.tags`).
+		Joins("LEFT JOIN nodes AS n ON n.id = t.node_id")
+	if taskID != 0 {
+		query = query.Where("t.id = ?", taskID)
+	}
+	items := []CalendarTask{}
+	if err := query.Order("t.id asc").Scan(&items).Error; err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 // ListSLASnapshots 一次查询启用 RPO 的任务及最近一次成功完成时间。

@@ -83,6 +83,42 @@ func TestCreatePreservesDisabledBackupTask(t *testing.T) {
 	}
 }
 
+func TestListCalendarTasksIncludesUnscheduledTasksAndFiltersByID(t *testing.T) {
+	repo := newBackupTaskTestRepository(t)
+	node := model.Node{Name: "master", IsLocal: true, Token: "test-node"}
+	if err := repo.db.Create(&node).Error; err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	paused := model.BackupTask{Name: "paused", Type: "file", StorageTargetID: 1, NodeID: node.ID, CronExpr: "@daily",
+		Tags: "prod", VerifyEnabled: true, VerifyCronExpr: "@weekly", VerifyMode: "quick", MaintenanceWindows: "time=01:00-04:00"}
+	manual := model.BackupTask{Name: "manual", Type: "mysql", Enabled: true, StorageTargetID: 1, NodePoolTag: "db"}
+	for _, task := range []*model.BackupTask{&paused, &manual} {
+		if err := repo.Create(ctx, task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := CalendarTask{ID: paused.ID, Name: "paused", Type: "file", NodeID: node.ID, NodeName: node.Name, NodeLocal: true,
+		CronExpr: "@daily", Tags: "prod", VerifyEnabled: true, VerifyCronExpr: "@weekly", VerifyMode: "quick", MaintenanceWindows: "time=01:00-04:00"}
+	items, err := repo.ListCalendarTasks(ctx, 0)
+	if err != nil || len(items) != 2 || items[0] != want || !items[1].Enabled || items[1].NodePoolTag != "db" || items[1].NodeLocal {
+		t.Fatalf("all tasks: %+v, %v", items, err)
+	}
+	one, err := repo.ListCalendarTasks(ctx, manual.ID)
+	if err != nil || len(one) != 1 || one[0] != items[1] {
+		t.Fatalf("filtered tasks: %+v, %v", one, err)
+	}
+	empty, err := repo.ListCalendarTasks(ctx, manual.ID+1)
+	if err != nil || empty == nil || len(empty) != 0 {
+		t.Fatalf("missing task: %+v, %v", empty, err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := repo.ListCalendarTasks(canceled, 0); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled query: %v", err)
+	}
+}
+
 func TestStorageReferencesIncludeReplicaOnlyAndLegacyTasks(t *testing.T) {
 	ctx := context.Background()
 	repo := newBackupTaskTestRepository(t)
