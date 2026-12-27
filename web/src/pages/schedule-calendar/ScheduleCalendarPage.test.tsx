@@ -67,6 +67,28 @@ it('keeps hidden tasks in simultaneous totals when selecting only one task', asy
   fireEvent.click(button)
   expect(await screen.findByText('Archive')).toBeVisible()
 })
+it('shares rule actions while keeping skips and simultaneous starts on their own times', async () => {
+  useAuthStore.setState({ user })
+  load.mockResolvedValue({
+    ...busy,
+    events: [...busy.events, { ...start, at: '2026-11-02T01:30:00-05:00', outsideWindow: true }],
+  })
+  open('?taskId=1&view=backup')
+  expect(await screen.findByText(task.name)).toBeVisible()
+  expect(screen.getByRole('link', { name: '记录' })).toHaveAttribute(
+    'href',
+    '/backup/records?taskId=1',
+  )
+  expect(screen.getByRole('button', { name: '试排' })).toBeEnabled()
+  const occurrences = screen.getAllByRole('listitem')
+  expect(occurrences).toHaveLength(2)
+  expect(occurrences[0]).toHaveTextContent('同秒 2 项')
+  expect(occurrences[0]).not.toHaveTextContent('窗口外')
+  expect(occurrences[1]).toHaveTextContent('窗口外，跳过')
+  fireEvent.click(screen.getByRole('button', { name: '同秒 2 项' }))
+  expect(await screen.findByText('Archive')).toBeVisible()
+})
+
 it('isolates a truncated task on request and allows returning to the full calendar', async () => {
   load
     .mockResolvedValueOnce({
@@ -120,7 +142,8 @@ it('confirms the complete time selection across pages and skips outside-window b
     ],
   })
   open('?date=2026-11-01&hour=1&page=2')
-  expect(await screen.findAllByText(task.name)).toHaveLength(3)
+  expect(await screen.findByText(task.name)).toBeVisible()
+  expect(screen.getAllByText(/^01:2[0-2]$/, { selector: 'time' })).toHaveLength(3)
   fireEvent.click(screen.getByRole('button', { name: '导出日历' }))
   expect(await screen.findByText(/导出符合当前筛选的 22 项/)).toBeVisible()
   expect(saveBlob).not.toHaveBeenCalled()

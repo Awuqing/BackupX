@@ -82,7 +82,24 @@ function TriggerTime({
   )
 }
 
-function RuleEntry({ row, onPreview }: { row: CalendarRow; onPreview?: Props['onPreview'] }) {
+function Skipped({ row }: { row: CalendarRow }) {
+  const { t } = useTranslation()
+  return row.outsideWindow ? (
+    <span className="bx-calendar-skipped" title={row.task.maintenanceWindows}>
+      {t('calendar.skip')}
+    </span>
+  ) : null
+}
+
+function RuleEntry({
+  row,
+  summary,
+  onPreview,
+}: {
+  row: CalendarRow
+  summary?: boolean
+  onPreview?: Props['onPreview']
+}) {
   const { t } = useTranslation()
   const { task, kind } = row
   return (
@@ -96,11 +113,7 @@ function RuleEntry({ row, onPreview }: { row: CalendarRow; onPreview?: Props['on
           {' · '}
           {targetLabel(task, kind, t)}
         </span>
-        {row.outsideWindow && (
-          <span className="bx-calendar-skipped" title={task.maintenanceWindows}>
-            {t('calendar.skip')}
-          </span>
-        )}
+        {!summary && <Skipped row={row} />}
       </div>
       <div className="bx-actions">
         <Link
@@ -177,6 +190,12 @@ export function CalendarAgenda({
     instant === undefined
       ? []
       : allRows.filter((row) => !row.outsideWindow && row.instant === instant)
+  // 只有整份筛选结果属于同一条规则时才能合并操作，不能仅凭当前页判断。
+  const commonRule =
+    rows.length > 1 &&
+    rows.every((row) => row.taskId === rows[0].taskId && row.kind === rows[0].kind)
+      ? rows[0]
+      : undefined
   const current = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)))
   const first = (current - 1) * pageSize
   function turn(value: number) {
@@ -214,28 +233,38 @@ export function CalendarAgenda({
         </div>
       ) : (
         <>
-          <div className="bx-calendar-columns" aria-hidden="true">
-            <span>{t('calendar.trigger')}</span>
-            <div className="bx-calendar-entry">
-              <span>{t('calendar.task')}</span>
-              <span>{t('calendar.where')}</span>
-              <span>{t('common.actions')}</span>
+          {commonRule ? (
+            <div className="bx-calendar-summary">
+              <RuleEntry row={commonRule} summary onPreview={onPreview} />
             </div>
-          </div>
-          <ul>
+          ) : (
+            <div className="bx-calendar-columns" aria-hidden="true">
+              <span>{t('calendar.trigger')}</span>
+              <div className="bx-calendar-entry">
+                <span>{t('calendar.task')}</span>
+                <span>{t('calendar.where')}</span>
+                <span>{t('common.actions')}</span>
+              </div>
+            </div>
+          )}
+          <ul className={commonRule ? 'bx-calendar-occurrences' : undefined}>
             {groupStarts(rows.slice(first, first + pageSize)).map((group) => (
-              <li key={group[0].instant} className="bx-calendar-row">
+              <li key={group[0].instant} className={commonRule ? undefined : 'bx-calendar-row'}>
                 <TriggerTime
                   group={group}
                   generatedAt={generatedAt}
                   selected={!!selection}
                   open={() => setInstant(group[0].instant)}
                 />
-                <div>
-                  {group.map((row) => (
-                    <RuleEntry key={row.kind + row.taskId} row={row} onPreview={onPreview} />
-                  ))}
-                </div>
+                {commonRule ? (
+                  <Skipped row={group[0]} />
+                ) : (
+                  <div>
+                    {group.map((row) => (
+                      <RuleEntry key={row.kind + row.taskId} row={row} onPreview={onPreview} />
+                    ))}
+                  </div>
+                )}
               </li>
             ))}
           </ul>
