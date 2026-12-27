@@ -137,6 +137,7 @@ Use the initiating account or API key for both steps. Post only `state` and `cod
 | `GET` | `/api/backup/tasks/:id` | Auth | Read a task |
 | `POST` | `/api/backup/tasks` | Operator | Create a task |
 | `PUT` | `/api/backup/tasks/:id` | Operator | Update a task |
+| `PUT` | `/api/backup/tasks/:id/schedule` | Operator | Replace one active backup or verification schedule |
 | `DELETE` | `/api/backup/tasks/:id` | Operator | Delete a task |
 | `PUT` | `/api/backup/tasks/:id/toggle` | Operator | Enable or disable a task |
 | `POST` | `/api/backup/tasks/:id/run` | Operator | Trigger a backup |
@@ -159,7 +160,7 @@ The response includes disabled and manual tasks. Only enabled schedules produce 
   "code": "OK",
   "message": "success",
   "data": {
-    "generatedAt": "2026-12-27T21:11:29+08:00",
+    "generatedAt": "2026-12-27T21:37:27+08:00",
     "timeZone": "Asia/Shanghai",
     "dates": ["2026-12-28"],
     "tasks": [{
@@ -167,7 +168,7 @@ The response includes disabled and manual tasks. Only enabled schedules produce 
       "cronExpr": "0 2,12 * * *", "verifyEnabled": true,
       "verifyCronExpr": "30 4 * * *", "verifyMode": "quick",
       "maintenanceWindows": "time=01:00-04:00",
-      "nodeId": 0, "tags": "prod", "updatedAt": "2026-12-27T21:11:29.584257+08:00"
+      "nodeId": 0, "tags": "prod", "updatedAt": "2026-12-27T21:37:27.713224+08:00"
     }],
     "events": [
       {"taskId": 1, "kind": "backup", "at": "2026-12-28T02:00:00+08:00", "outsideWindow": false},
@@ -192,7 +193,7 @@ Operators and administrators can send this JSON to `POST /api/backup/tasks/calen
 {"taskId":1,"kind":"backup","cronExpr":"0 2,3 * * *","offset":1,"days":1}
 ```
 
-Provide a positive `taskId`, an enabled schedule kind (`backup` or `verify`) and a nonempty `cronExpr` of up to 64 characters. The JSON body is limited to 4 KiB. The date parameters follow the GET rules. The response has the same shape for that task alone. The other rule and saved `updatedAt` stay unchanged. A draft `@every` interval starts at `generatedAt`. Check `updatedAt` against the current task before applying a draft in the editor.
+Provide a positive `taskId`, an enabled schedule kind (`backup` or `verify`) and a nonempty `cronExpr` of up to 64 characters. The JSON body is limited to 4 KiB. The date parameters follow the GET rules. The response has the same shape for that task alone. The other rule and saved `updatedAt` stay unchanged. A draft `@every` interval starts at `generatedAt`.
 
 | HTTP status | Error |
 | --- | --- |
@@ -200,6 +201,24 @@ Provide a positive `taskId`, an enabled schedule kind (`backup` or `verify`) and
 | 401 / 403 | Authentication required, or viewer access to preview denied. |
 | 404 / 409 | Preview returns `BACKUP_TASK_NOT_FOUND` if the task is missing or `BACKUP_TASK_CHANGED` if the task is disabled or lacks the requested active schedule. Refresh the calendar. |
 | 500 | `BACKUP_TASK_CALENDAR_FAILED` if reading the task list fails. |
+
+#### Save a single schedule
+
+After reviewing the preview, an operator or administrator can send `PUT /api/backup/tasks/1/schedule`. Submit only the three fields below. Copy `updatedAt` from the preview exactly, including fractional seconds and the UTC offset.
+
+```json
+{"kind":"backup","cronExpr":"0 2,3 * * *","updatedAt":"2026-12-27T21:37:27.713224+08:00"}
+```
+
+A successful response identifies the saved rule. Refresh the calendar to get its new revision and next trigger.
+
+```json
+{"code":"OK","message":"success","data":{"taskId":1,"kind":"backup","cronExpr":"0 2,3 * * *"}}
+```
+
+Only the selected schedule changes. The other rule keeps its next trigger, including for `@every`. A changed interval starts when it is registered at save time. Submitting the current expression with the current revision returns success without changing the revision, restarting the interval or logging another change.
+
+An invalid expression, backup window or unsupported verification mode returns 400. A missing task returns 404. If the version changed, the task was disabled or that schedule is no longer active, the server returns 409 `BACKUP_TASK_CHANGED`. Reload and preview again before saving. A 500 `BACKUP_TASK_SCHEDULE_FAILED` during preparation leaves the previous rule active.
 
 ### Schedule and retention previews
 
