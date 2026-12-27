@@ -58,7 +58,7 @@ const config: Config = {
   ],
 
   themeConfig: {
-    image: 'img/social-card.png',
+    image: 'img/console/en/file-recovery.png',
     colorMode: {
       respectPrefersColorScheme: true,
     },
