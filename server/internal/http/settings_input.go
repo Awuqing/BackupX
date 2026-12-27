@@ -5,8 +5,8 @@ import (
 	"io"
 )
 
-// 空字符串可清除配置。不能把 null、重复键或包含第二个对象的请求解释为清空。
-func decodeSettings(body io.Reader) (map[string]string, bool) {
+// decodeStringObject 只接受一个字符串值对象，拒绝 null、重复键和尾随内容。
+func decodeStringObject(body io.Reader) (map[string]string, bool) {
 	decoder := json.NewDecoder(body)
 	start, err := decoder.Token()
 	if err != nil || start != json.Delim('{') {
