@@ -30,20 +30,23 @@ The screenshots use sample data. Select an image to view it at full size.
 
 <table>
 <tr>
-<td width="50%"><a href="screenshots/console/dashboard.png"><img src="screenshots/console/dashboard.png" alt="BackupX Dashboard"></a><br><sub><strong>Dashboard</strong> · Open any day’s backup history, spot missed recovery points and check upcoming runs.</sub></td>
-<td width="50%"><a href="screenshots/console/backup-tasks.png"><img src="screenshots/console/backup-tasks.png" alt="BackupX Backup tasks"></a><br><sub><strong>Backup tasks</strong> · Check destinations, retention, maintenance windows and the next verification time.</sub></td>
+<td width="50%"><a href="docs-site/static/img/console/en/dashboard.png"><img src="docs-site/static/img/console/en/dashboard.png" alt="BackupX Dashboard"></a><br><sub>Dashboard · Check the next backup and verification, overdue tasks and offline nodes.</sub></td>
+<td width="50%"><a href="docs-site/static/img/console/en/schedule-calendar.png"><img src="docs-site/static/img/console/en/schedule-calendar.png" alt="BackupX Schedule calendar"></a><br><sub>Schedule calendar · Find simultaneous starts and backups outside the maintenance window.</sub></td>
 </tr>
 <tr>
-<td><a href="screenshots/console/storage-targets.png"><img src="screenshots/console/storage-targets.png" alt="BackupX Storage targets"></a><br><sub><strong>Storage targets</strong> · Compare disk capacity and backup quotas, review connection tests and find incoming copies.</sub></td>
-<td><a href="screenshots/console/backup-records.png"><img src="screenshots/console/backup-records.png" alt="BackupX Backup records"></a><br><sub><strong>Backup records</strong> · Filter by execution node, date, storage or lock. Open a record to browse files, logs and recovery options.</sub></td>
-</tr>
-<tr>
-<td><a href="screenshots/console/file-recovery.png"><img src="screenshots/console/file-recovery.png" alt="BackupX file comparison showing a deleted route configuration"></a><br><sub>File recovery · Compare backups, locate a deleted file in the earlier version and review the paths to restore.</sub></td>
-<td><a href="screenshots/console/reports.png"><img src="screenshots/console/reports.png" alt="BackupX compliance report"></a><br><sub>Compliance report · Find tasks missing a recovery point and review the latest verification results.</sub></td>
+<td><a href="docs-site/static/img/console/en/file-recovery.png"><img src="docs-site/static/img/console/en/file-recovery.png" alt="BackupX File recovery"></a><br><sub>File recovery · Compare two versions and select the files to restore.</sub></td>
+<td><a href="docs-site/static/img/console/en/reports.png"><img src="docs-site/static/img/console/en/reports.png" alt="BackupX Compliance"></a><br><sub>Compliance · Check the last recovery point and verification result for each task.</sub></td>
 </tr>
 </table>
 
-[Sign in](screenshots/console/login.png) · [Mobile dashboard](screenshots/console/mobile-dashboard.png) · [Task filters](screenshots/console/mobile-tasks.png) · [Search versions](screenshots/console/mobile-file-history.png) · [Select files](screenshots/console/mobile-contents.png) · [Confirm restore](screenshots/console/mobile-restore.png) · [Restore from a copy](screenshots/console/mobile-replica.png) · [Maintenance windows](screenshots/console/mobile-windows.png) · [Protection policy](screenshots/console/mobile-policy.png)
+[Backup tasks](docs-site/static/img/console/en/backup-tasks.png) · [Schedule preview](docs-site/static/img/console/en/schedule-preview.png) · [Storage targets](screenshots/console/storage-targets.png) · [Backup records](screenshots/console/backup-records.png) · [Sign in](screenshots/console/login.png)
+
+<details>
+<summary>View mobile screenshots</summary>
+
+[Overview](docs-site/static/img/console/en/mobile-dashboard.png) · [Task filters](docs-site/static/img/console/en/mobile-tasks.png) · [Schedule preview](docs-site/static/img/console/en/mobile-trial.png) · [Reports](docs-site/static/img/console/en/mobile-reports.png) · [Search versions](docs-site/static/img/console/en/mobile-file-history.png) · [Select files](screenshots/console/mobile-contents.png) · [Confirm restore](screenshots/console/mobile-restore.png) · [Restore from a copy](screenshots/console/mobile-replica.png) · [Maintenance windows](screenshots/console/mobile-windows.png) · [Protection policy](screenshots/console/mobile-policy.png)
+
+</details>
 
 ## Highlights
 
@@ -52,7 +55,8 @@ The screenshots use sample data. Select an image to view it at full size.
 | **Backup Types** | Files/directories (multi-source), MySQL, PostgreSQL, MongoDB, SQLite, SQL Server (VDI on Linux or Windows), SAP HANA (hdbsql or Backint) |
 | **SAP HANA Backint Agent** | Built-in Backint protocol — HANA's native interface routes data directly to any BackupX storage backend |
 | **70+ Storage Backends** | Alibaba OSS, Tencent COS, Qiniu, S3, Google Drive, WebDAV, FTP + SFTP, Azure Blob, Dropbox, OneDrive and dozens more via rclone |
-| **Scheduling** | Preview the next five triggers and see which miss the maintenance window. Keep backups by age, count or calendar period, preview cleanup and lock important copies. |
+| **Schedule calendar** | Browse the next 28 days of backups and checks by week. Preview a time shift, save a single rule or export the filtered schedule as an .ics file. |
+| **Retention** | Keep backups by age, count or calendar period, preview cleanup and lock important copies. |
 | **Task management** | Filter by node, storage or tag. Preview dependencies before importing tasks and track each accepted run by record ID. |
 | **Recovery and verification** | Search across backups, compare file metadata and restore selected paths to a new directory. Deep checks stage a file restore or validate a SQLite snapshot in isolation. |
 | **Reports** | Open a day from the 7, 14 or 30-day trend. Export a CSV filtered by RPO risk and the verification status of each latest backup. |
@@ -113,6 +117,7 @@ Quick links:
 
 - [Quick Start](https://awuqing.github.io/BackupX/docs/getting-started/quick-start) — first backup in five minutes
 - [Installation](https://awuqing.github.io/BackupX/docs/getting-started/installation) — Docker / bare metal / source
+- [Schedule calendar](https://awuqing.github.io/BackupX/docs/operations/schedule-calendar) — stagger two backups and check maintenance windows
 - [File recovery](https://awuqing.github.io/BackupX/docs/features/file-recovery) — find a deleted file and restore it to a separate directory
 - [Upgrade & Recovery](https://awuqing.github.io/BackupX/docs/operations/upgrade-recovery) — snapshots, upgrades, rollback, and disaster recovery
 - [Security Hardening](https://awuqing.github.io/BackupX/docs/operations/security) — production exposure, roles, and secrets

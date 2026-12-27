@@ -30,20 +30,23 @@
 
 <table>
 <tr>
-<td width="50%"><a href="screenshots/console/dashboard.png"><img src="screenshots/console/dashboard.png" alt="BackupX 仪表盘"></a><br><sub><strong>仪表盘</strong> · 按日查找失败备份，查看超过 RPO 的任务和下一次调度。</sub></td>
-<td width="50%"><a href="screenshots/console/backup-tasks.png"><img src="screenshots/console/backup-tasks.png" alt="BackupX 备份任务"></a><br><sub><strong>备份任务</strong> · 检查多目标存储、保留规则、维护窗口与下次验证时间。</sub></td>
+<td width="50%"><a href="docs-site/static/img/console/zh/dashboard.png"><img src="docs-site/static/img/console/zh/dashboard.png" alt="BackupX 仪表盘"></a><br><sub>仪表盘 · 先看下一次备份和验证，再处理 RPO 超时与离线节点。</sub></td>
+<td width="50%"><a href="docs-site/static/img/console/zh/schedule-calendar.png"><img src="docs-site/static/img/console/zh/schedule-calendar.png" alt="BackupX 计划日历"></a><br><sub>计划日历 · 按时段查看同秒触发的任务和维护窗口外的计划。</sub></td>
 </tr>
 <tr>
-<td><a href="screenshots/console/storage-targets.png"><img src="screenshots/console/storage-targets.png" alt="BackupX 存储目标"></a><br><sub><strong>存储目标</strong> · 区分实际磁盘容量与备份配额，查看连接状态和副本记录。</sub></td>
-<td><a href="screenshots/console/backup-records.png"><img src="screenshots/console/backup-records.png" alt="BackupX 备份记录"></a><br><sub><strong>备份记录</strong> · 按执行节点、时间、存储和保留锁筛选，打开记录查看文件、日志和恢复选项。</sub></td>
-</tr>
-<tr>
-<td><a href="screenshots/console/file-recovery.png"><img src="screenshots/console/file-recovery.png" alt="BackupX 文件恢复对比两个版本并标出误删的路由配置"></a><br><sub>文件恢复 · 对比两次备份，定位误删前的版本，跨目录核对要恢复的路径。</sub></td>
-<td><a href="screenshots/console/reports.png"><img src="screenshots/console/reports.png" alt="BackupX 合规报表"></a><br><sub>合规报表 · 找出缺少恢复点的任务，检查最近一次验证结果。</sub></td>
+<td><a href="docs-site/static/img/console/zh/file-recovery.png"><img src="docs-site/static/img/console/zh/file-recovery.png" alt="BackupX 文件恢复"></a><br><sub>文件恢复 · 对比两个版本，选出需要恢复的文件。</sub></td>
+<td><a href="docs-site/static/img/console/zh/reports.png"><img src="docs-site/static/img/console/zh/reports.png" alt="BackupX 合规报表"></a><br><sub>合规报表 · 核对每个任务的恢复点和最近一次验证结果。</sub></td>
 </tr>
 </table>
 
-[登录页](screenshots/console/login.png) · [手机概览](screenshots/console/mobile-dashboard.png) · [任务筛选](screenshots/console/mobile-tasks.png) · [跨版本查找](screenshots/console/mobile-file-history.png) · [勾选文件](screenshots/console/mobile-contents.png) · [确认恢复](screenshots/console/mobile-restore.png) · [副本恢复](screenshots/console/mobile-replica.png) · [维护窗口](screenshots/console/mobile-windows.png) · [保护策略](screenshots/console/mobile-policy.png)
+[备份任务](docs-site/static/img/console/zh/backup-tasks.png) · [错峰试排](docs-site/static/img/console/zh/schedule-preview.png) · [存储目标](screenshots/console/storage-targets.png) · [备份记录](screenshots/console/backup-records.png) · [登录页](screenshots/console/login.png)
+
+<details>
+<summary>查看手机端截图</summary>
+
+[手机概览](docs-site/static/img/console/zh/mobile-dashboard.png) · [任务筛选](docs-site/static/img/console/zh/mobile-tasks.png) · [计划试排](docs-site/static/img/console/zh/mobile-trial.png) · [合规报表](docs-site/static/img/console/zh/mobile-reports.png) · [跨版本查找](docs-site/static/img/console/zh/mobile-file-history.png) · [勾选文件](screenshots/console/mobile-contents.png) · [确认恢复](screenshots/console/mobile-restore.png) · [副本恢复](screenshots/console/mobile-replica.png) · [维护窗口](screenshots/console/mobile-windows.png) · [保护策略](screenshots/console/mobile-policy.png)
+
+</details>
 
 ## 功能亮点
 
@@ -52,7 +55,8 @@
 | **备份类型** | 文件/目录（多源路径）、MySQL、PostgreSQL、MongoDB、SQLite、SQL Server（VDI，需 Linux/Windows 原生组件）、SAP HANA（hdbsql 或 Backint） |
 | **SAP HANA Backint 代理** | 内置 SAP HANA Backint 协议代理，HANA 原生备份接口可直接把数据路由到 BackupX 支持的任意存储后端 |
 | **70+ 存储后端** | 内置阿里云 OSS / 腾讯云 COS / 七牛云 / S3 / Google Drive / WebDAV / FTP + 通过 rclone 集成 SFTP、Azure Blob、Dropbox、OneDrive 等 70+ 后端 |
-| **自动调度** | Cron 编辑器预览未来 5 次触发，标出维护窗口外的计划。按天数、份数与周期保留历史，支持清理预览和保留锁。 |
+| **计划日历** | 按周查看未来 28 天的备份和验证，试排错峰时间，确认后只更新一条规则。可将筛选结果导出为 .ics 日历。 |
+| **保留策略** | 按天数、份数或周期保留备份，预览清理结果，锁定重要副本。 |
 | **任务管理** | 按节点、存储与标签筛选。批量导入前可预检依赖关系，批量执行后可逐项追踪记录。 |
 | **恢复与验证** | 跨版本查找文件、对比元数据并把选中的路径恢复到新目录。深度验证会隔离恢复文件或检查 SQLite 快照完整性。 |
 | **运行报告** | 从 7、14 或 30 天趋势进入当日记录。按 RPO 风险与最新备份的验证结果筛选报表并导出 CSV。 |
@@ -113,6 +117,7 @@ Compose 快速开始为便于体验默认使用 `latest`。生产环境应把 `B
 
 - [快速开始](https://awuqing.github.io/BackupX/zh-Hans/docs/getting-started/quick-start) — 五分钟跑通第一个备份
 - [安装](https://awuqing.github.io/BackupX/zh-Hans/docs/getting-started/installation) — Docker / 裸机 / 源码
+- [计划日历](https://awuqing.github.io/BackupX/zh-Hans/docs/operations/schedule-calendar) — 错开两项定时备份并核对维护窗口
 - [文件恢复](https://awuqing.github.io/BackupX/zh-Hans/docs/features/file-recovery) — 找回误删文件并恢复到独立目录
 - [升级与恢复](https://awuqing.github.io/BackupX/zh-Hans/docs/operations/upgrade-recovery) — 快照、升级、回滚与灾难恢复
 - [安全加固](https://awuqing.github.io/BackupX/zh-Hans/docs/operations/security) — 生产暴露、角色与密钥
