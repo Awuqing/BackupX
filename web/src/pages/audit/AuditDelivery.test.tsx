@@ -1,3 +1,4 @@
+import { Message } from '@arco-design/web-react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import '../../i18n'
@@ -24,6 +25,7 @@ function open(role = 'admin') {
 afterEach(() => {
   cleanup()
   useAuthStore.setState({ token: '', user: null })
+  vi.restoreAllMocks()
   vi.resetAllMocks()
 })
 function enter(label: string, value: string) {
@@ -43,6 +45,7 @@ it('does not offer settings or request status to an operator', () => {
 it('starts blank and requires renewed consent after editing or switching off signing', async () => {
   vi.mocked(fetchAuditWebhook).mockResolvedValue({ ...status, encrypted: false })
   vi.mocked(updateAuditWebhook).mockResolvedValue(undefined)
+  const success = vi.spyOn(Message, 'success').mockReturnValue(vi.fn())
   open()
   expect(await screen.findByText(/旧配置以明文保存/)).toBeInTheDocument()
   expect(screen.getByLabelText('接收地址')).toHaveValue('')
@@ -60,17 +63,18 @@ it('starts blank and requires renewed consent after editing or switching off sig
   expect(save()).toBeDisabled()
   approve()
   fireEvent.click(save())
-  await waitFor(() =>
-    expect(updateAuditWebhook).toHaveBeenCalledWith({
-      expectedRevision: status.revision,
-      mode: 'unsigned',
-      url: 'https://sink.invalid',
-    }),
-  )
+  await waitFor(() => expect(success).toHaveBeenCalledWith('审计推送配置已更新'))
+  expect(updateAuditWebhook).toHaveBeenCalledWith({
+    expectedRevision: status.revision,
+    mode: 'unsigned',
+    url: 'https://sink.invalid',
+  })
+  expect(screen.queryByLabelText('接收地址')).toBeNull()
 })
 it('requires explicit confirmation for disable and clears both drafts when switching modes', async () => {
   vi.mocked(fetchAuditWebhook).mockResolvedValue(status)
   vi.mocked(updateAuditWebhook).mockResolvedValue(undefined)
+  const success = vi.spyOn(Message, 'success').mockReturnValue(vi.fn())
   open()
   await screen.findByLabelText('接收地址')
   enter('接收地址', 'https://sink.invalid')
@@ -84,12 +88,12 @@ it('requires explicit confirmation for disable and clears both drafts when switc
   fireEvent.click(screen.getByText('停用推送'))
   fireEvent.click(screen.getByText('我确认停用并清空凭据'))
   fireEvent.click(screen.getByText('停用并清空'))
-  await waitFor(() =>
-    expect(updateAuditWebhook).toHaveBeenCalledWith({
-      expectedRevision: status.revision,
-      mode: 'disabled',
-    }),
-  )
+  await waitFor(() => expect(success).toHaveBeenCalledWith('审计推送配置已更新'))
+  expect(updateAuditWebhook).toHaveBeenCalledWith({
+    expectedRevision: status.revision,
+    mode: 'disabled',
+  })
+  expect(screen.queryByLabelText('接收地址')).toBeNull()
 })
 it('blocks failed loads, clears conflicted drafts and fetches a fresh revision', async () => {
   vi.mocked(fetchAuditWebhook)
