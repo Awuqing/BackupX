@@ -2115,6 +2115,17 @@
     "task": "任务",
     "where": "计划与执行位置",
     "history": "记录",
-    "preview": "试排"
+    "preview": "试排",
+    "issues": "{{total}} 条计划需要检查",
+    "single": "仅加载了当前任务，无法判断其他任务是否同秒触发。",
+    "showAll": "加载全部",
+    "loadOne": "仅加载此任务",
+    "truncated": "结果不完整，同秒计数偏低。选择一个任务单独加载后再导出。",
+    "stillPartial": "当前任务仍超出上限，已暂停导出。",
+    "narrow": "仅显示前 12 条，按任务筛选可查看其他计划。",
+    "invalidWindow": "维护窗口格式异常",
+    "invalidSchedule": "无法计算下次触发时间",
+    "missingAnchor": "未找到已注册的间隔计划",
+    "limit": "部分触发时间未显示"
   }
 }

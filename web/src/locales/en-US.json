@@ -2115,6 +2115,17 @@
     "task": "Task",
     "where": "Rule and location",
     "history": "History",
-    "preview": "Preview changes"
+    "preview": "Preview changes",
+    "issues": "Rules to review ({{total}})",
+    "single": "Only this task is loaded. Triggers from other tasks are excluded.",
+    "showAll": "Load all tasks",
+    "loadOne": "Load this task only",
+    "truncated": "Incomplete results. Counts may be low. Load one task at a time before exporting.",
+    "stillPartial": "This task still exceeds the limit. Export is unavailable.",
+    "narrow": "Showing the first 12. Filter by task to review others.",
+    "invalidWindow": "Check the window format",
+    "invalidSchedule": "No next trigger could be calculated",
+    "missingAnchor": "Interval registration unavailable",
+    "limit": "Some triggers were omitted"
   }
 }
