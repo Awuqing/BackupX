@@ -24,11 +24,14 @@
   }
 }
 
-@media (max-width: 380px) {
+@media (max-width: 440px) {
   .bx-reports .bx-page-heading > .bx-actions {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .bx-reports .bx-page-heading .arco-select {
     grid-column: 1 / -1;
+  }
+  .bx-reports .bx-tools {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

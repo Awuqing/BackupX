@@ -111,7 +111,7 @@ export function ReportsPage() {
           <Select
             aria-label={t('reports.allChecks')}
             placeholder={t('reports.allChecks')}
-            style={{ width: 176 }}
+            style={{ width: 196 }}
             value={verification}
             options={checks.map((value) => ({ value, label: t('reports.' + value) }))}
             allowClear
