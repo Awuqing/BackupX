@@ -2156,6 +2156,17 @@
     "sameNode": "Same node and second",
     "partialComparison": "Only loaded triggers are compared. Some rules have incomplete results.",
     "allSkipped": "All backups in these seven days fall outside the maintenance window and will be skipped.",
-    "nextFew": "First {{total}} triggers"
+    "nextFew": "First {{total}} triggers",
+    "review": "Edit task schedule",
+    "saveScope": "Saving changes only the {{kind}} rule for this task.",
+    "openEditor": "Open task editor",
+    "back": "Back to preview",
+    "revert": "Reset rule",
+    "shift": "{{delta}} min",
+    "intervalHint": "The interval restarts at save time. This preview starts from now.",
+    "stale": "The task or date range has changed. Refresh the calendar and try again.",
+    "editHint": "Change the rule to compare seven days. Previewing does not save changes.",
+    "checkSaved": "Could not confirm the change. Refresh to check the saved rule.",
+    "saved": "Task schedule updated"
   }
 }

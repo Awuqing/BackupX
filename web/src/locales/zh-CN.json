@@ -2156,6 +2156,17 @@
     "sameNode": "同节点同秒",
     "partialComparison": "计划未完整加载，仅对比已返回的触发时间。",
     "allSkipped": "这七天的备份都在维护窗口外，将全部跳过。",
-    "nextFew": "查看前 {{total}} 个触发时间"
+    "nextFew": "查看前 {{total}} 个触发时间",
+    "review": "编辑任务计划",
+    "saveScope": "仅修改这项任务的{{kind}}计划，保存后生效。",
+    "openEditor": "带入任务编辑",
+    "back": "返回试排",
+    "revert": "恢复原计划",
+    "shift": "{{delta}} 分钟",
+    "intervalHint": "间隔从保存时重新计时，预览按当前时间估算。",
+    "stale": "任务或日期已变化，请刷新日历后重试。",
+    "editHint": "修改规则即可对比这七天的安排。试排不会保存。",
+    "checkSaved": "无法确认保存结果，请刷新日历核对。",
+    "saved": "任务计划已更新"
   }
 }

@@ -1,11 +1,15 @@
 import { Alert, Button, Spin } from '@arco-design/web-react'
-import { useMemo } from 'react'
+import { lazy, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
+import { DeferredContent } from '../../components/common/DeferredContent'
 import { PageHeading } from '../../components/common/PageHeading'
 import { IconRefresh } from '../../components/icons'
 import { useLiveQuery } from '../../hooks/useLiveQuery'
 import { getScheduleCalendar } from '../../services/schedule-calendar'
+import { useAuthStore } from '../../stores/auth'
+import { canWrite } from '../../utils/permissions'
+import type { RuleTrial } from './useRuleTrial'
 import { CalendarAgenda } from './CalendarAgenda'
 import { CalendarExport } from './CalendarExport'
 import { CalendarNotices } from './CalendarNotices'
@@ -15,10 +19,13 @@ import { calendarRows } from './calendar'
 import { calendarQuery, calendarParams, type CalendarChange } from './calendar-query'
 import { calendarScope } from './calendar-scope'
 
+const RuleTrialDrawer = lazy(() => import('./RuleTrialDrawer'))
 const noEvents = new Set<string>()
 
 export default function ScheduleCalendarPage() {
   const { t } = useTranslation()
+  const [trial, setTrial] = useState<RuleTrial>()
+  const writable = useAuthStore((state) => canWrite(state.user))
   const [params, setParams] = useSearchParams()
   const { offset, taskId, single } = calendarQuery(params)
   const requestId = single ? taskId : undefined
@@ -97,11 +104,28 @@ export default function ScheduleCalendarPage() {
                 selection={scope.selection}
                 page={scope.query.page}
                 change={change}
+                onPreview={
+                  writable && !loading
+                    ? (row) => setTrial({ source: data, row, offset, single })
+                    : undefined
+                }
                 empty={t('calendar.' + scope.empty)}
               />
             </>
           )}
         </>
+      )}
+      {trial && writable && (
+        <DeferredContent>
+          <RuleTrialDrawer
+            trial={trial}
+            onCancel={() => setTrial(undefined)}
+            onRefresh={() => {
+              setTrial(undefined)
+              refresh()
+            }}
+          />
+        </DeferredContent>
       )}
     </div>
   )
