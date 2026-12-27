@@ -207,6 +207,7 @@ export function BackupTaskFormDrawer({
           ? [initialValue.sourcePath]
           : ['']
     setDraft({
+      ...(initialValue.id ? { expectedUpdatedAt: initialValue.updatedAt } : {}),
       name: initialValue.name,
       type: initialValue.type,
       enabled: initialValue.enabled,

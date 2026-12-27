@@ -271,7 +271,7 @@ it('requires an explicit correction before saving an old multi-prefix HANA task'
     alertOnConsecutiveFails: 1,
     maintenanceWindows: '',
     createdAt: '2026-01-02T03:04:05Z',
-    updatedAt: '2026-02-02T03:04:05Z',
+    updatedAt: '2026-02-02T03:04:05.987654321+08:00',
     type: 'saphana',
     name: 'Daily',
     dbName: 'FIN',
@@ -287,7 +287,7 @@ it('requires an explicit correction before saving an old multi-prefix HANA task'
     compression: 'none',
     enabled: false,
   }
-  render(<BackupTaskFormDrawer {...props} initialValue={value} />)
+  const { rerender } = render(<BackupTaskFormDrawer {...props} initialValue={value} />)
   const next = () => fireEvent.click(screen.getByRole('button', { name: '下一步' }))
   await screen.findByDisplayValue('Daily')
   next()
@@ -299,6 +299,17 @@ it('requires an explicit correction before saving an old multi-prefix HANA task'
   expect(screen.getByLabelText('存储目标')).toBeInTheDocument()
   expect(value.extraConfig?.backupChannels).toBe(3)
   expect(props.onSubmit).not.toHaveBeenCalled()
+  rerender(
+    <BackupTaskFormDrawer
+      {...props}
+      initialValue={{ ...value, updatedAt: '2026-02-03T05:00:00Z' }}
+    />,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '保存任务' }))
+  expect(props.onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({ expectedUpdatedAt: value.updatedAt }),
+    value.id,
+  )
 })
 
 it('keeps chosen maintenance hours when reviewing the source before saving', async () => {
