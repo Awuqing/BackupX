@@ -112,15 +112,17 @@ export function CalendarToolbar({ data, query, counts, filtered, change, reset }
           label={t('calendar.view')}
           value={view}
           wrap
-          options={views.map((value) => ({
-            value,
-            label: t('calendar.' + value),
-            count: counts[value],
-            icon:
-              value === 'all' ? undefined : (
-                <i className="bx-calendar-swatch" data-tone={value} aria-hidden="true" />
-              ),
-          }))}
+          options={views
+            .filter((value) => value === 'all' || value === view || counts[value] > 0)
+            .map((value) => ({
+              value,
+              label: t('calendar.' + value),
+              count: counts[value],
+              icon:
+                value === 'all' ? undefined : (
+                  <i className="bx-calendar-swatch" data-tone={value} aria-hidden="true" />
+                ),
+            }))}
           onChange={(value) => change({ view: value })}
         />
       </div>

@@ -89,6 +89,18 @@ it('shares rule actions while keeping skips and simultaneous starts on their own
   expect(await screen.findByText('Archive')).toBeVisible()
 })
 
+it('hides empty categories except the selected view and removes the unused mixed legend', async () => {
+  load.mockResolvedValue(week)
+  open('?view=outside')
+  const outside = await screen.findByRole('button', { name: /^窗口外/ })
+  expect(outside).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.queryByRole('button', { name: /^同秒触发/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /^全部/ }))
+  expect(screen.queryByRole('button', { name: /^窗口外/ })).toBeNull()
+  expect(screen.getByText(task.name)).toBeVisible()
+  expect(screen.queryByText('混合')).toBeNull()
+})
+
 it('isolates a truncated task on request and allows returning to the full calendar', async () => {
   load
     .mockResolvedValueOnce({

@@ -53,6 +53,9 @@ export function ScheduleGrid({ dates, generatedAt, timeZone, rows, selection, on
     return () => observer.disconnect()
   }, [])
   const days = useMemo(() => calendarGrid(dates, rows, span), [dates, rows, span])
+  const hasMixed = days.some(({ periods }) =>
+    periods.some((period) => period.all && tone(period) === 'mixed'),
+  )
   const today = generatedAt.slice(0, 10)
   const offset = utcOffset(generatedAt)
   const weekday = new Intl.DateTimeFormat(i18n.language, { weekday: 'short', timeZone: 'UTC' })
@@ -133,10 +136,12 @@ export function ScheduleGrid({ dates, generatedAt, timeZone, rows, selection, on
         </tbody>
       </table>
       <div className="bx-schedule-legend">
-        <span>
-          <i className="bx-calendar-swatch" data-tone="mixed" aria-hidden="true" />
-          {t('calendar.mixed')}
-        </span>
+        {hasMixed && (
+          <span>
+            <i className="bx-calendar-swatch" data-tone="mixed" aria-hidden="true" />
+            {t('calendar.mixed')}
+          </span>
+        )}
         <span>{t('calendar.gridHint', { hours: span })}</span>
         <span title={t('calendar.asOf', { time: generatedAt.slice(0, 19).replace('T', ' ') })}>
           Master · {timeZone}
