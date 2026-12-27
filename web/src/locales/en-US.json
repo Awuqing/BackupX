@@ -26,7 +26,9 @@
     "retry": "Retry",
     "viewAll": "View all",
     "failedToLoad": "This section could not be displayed. Reload the page to try again.",
-    "reloadPage": "Reload page"
+    "reloadPage": "Reload page",
+    "moreStatuses": "More statuses",
+    "fewerStatuses": "Fewer statuses"
   },
   "menu": {
     "dashboard": "Dashboard",
