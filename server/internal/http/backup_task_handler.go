@@ -2,6 +2,7 @@ package http
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"strconv"
 
@@ -98,6 +99,21 @@ func (h *BackupTaskHandler) Get(c *gin.Context) {
 		return
 	}
 	response.Success(c, item)
+}
+
+func (h *BackupTaskHandler) PreviewCalendar(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<10)
+	input := service.CalendarPreviewInput{Days: 7}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.Error(c, apperror.BadRequest("BACKUP_TASK_CALENDAR_INVALID", "请检查任务日历试排参数", err))
+		return
+	}
+	result, err := h.service.PreviewCalendar(c.Request.Context(), input)
+	if err != nil {
+		response.Error(c, err)
+		return
+	}
+	response.Success(c, result)
 }
 
 func (h *BackupTaskHandler) PreviewSchedule(c *gin.Context) {

@@ -3,9 +3,12 @@ package service
 import (
 	"cmp"
 	"context"
+	"math"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/backup"
@@ -41,19 +44,68 @@ type CalendarIssue struct {
 	Code   string `json:"code"`
 }
 
+type CalendarPreviewInput struct {
+	TaskID   uint   `json:"taskId"`
+	Kind     string `json:"kind"`
+	CronExpr string `json:"cronExpr"`
+	Offset   int    `json:"offset"`
+	Days     int    `json:"days"`
+}
+
 // Calendar 按 Master 当地自然日预测已保存计划，不注册任务，也不检查节点在线状态。
 func (s *BackupTaskService) Calendar(ctx context.Context, offset, days int, taskID uint) (*TaskCalendar, error) {
+	tasks, anchors, err := s.calendarSource(ctx, offset, days, taskID)
+	if err != nil {
+		return nil, err
+	}
+	return buildTaskCalendar(ctx, time.Now(), offset, days, tasks, anchors)
+}
+
+// PreviewCalendar 只在副本上替换指定计划。试排 @every 假定此刻重新登记，另一条计划保留原锚点。
+func (s *BackupTaskService) PreviewCalendar(ctx context.Context, input CalendarPreviewInput) (*TaskCalendar, error) {
+	expr := strings.TrimSpace(input.CronExpr)
+	if input.TaskID == 0 || uint64(input.TaskID) > math.MaxInt64 || (input.Kind != "backup" && input.Kind != "verify") ||
+		expr == "" || utf8.RuneCountInString(input.CronExpr) > 64 {
+		return nil, apperror.BadRequest("BACKUP_TASK_CALENDAR_INVALID", "请检查试排的任务编号、计划类型及 Cron 表达式", nil)
+	}
+	tasks, anchors, err := s.calendarSource(ctx, input.Offset, input.Days, input.TaskID)
+	if err != nil {
+		return nil, err
+	}
+	if len(tasks) == 0 {
+		return nil, apperror.New(http.StatusNotFound, "BACKUP_TASK_NOT_FOUND", "备份任务不存在", nil)
+	}
+	task := tasks[0]
+	if !task.Enabled || (input.Kind == "backup" && strings.TrimSpace(task.CronExpr) == "") ||
+		(input.Kind == "verify" && (!task.VerifyEnabled || strings.TrimSpace(task.VerifyCronExpr) == "")) {
+		return nil, apperror.Conflict("BACKUP_TASK_CHANGED", "该任务已停用或没有启用对应的定时计划，请刷新日历", nil)
+	}
+	now := time.Now()
+	preview, err := scheduleTriggers(expr, "", now, 1, "")
+	if err != nil {
+		return nil, err
+	}
+	next := anchors[task.ID]
+	if input.Kind == "backup" {
+		task.CronExpr, next.Backup = expr, preview[0].At
+	} else {
+		task.VerifyCronExpr, next.Verify = expr, preview[0].At
+	}
+	return buildTaskCalendar(ctx, now, input.Offset, input.Days, []repository.CalendarTask{task}, map[uint]TaskTriggers{task.ID: next})
+}
+
+func (s *BackupTaskService) calendarSource(ctx context.Context, offset, days int, taskID uint) ([]repository.CalendarTask, map[uint]TaskTriggers, error) {
 	if offset < 0 || offset > 27 || days < 1 || days > 7 || offset+days > 28 {
-		return nil, apperror.BadRequest("BACKUP_TASK_CALENDAR_INVALID", "仅可查询从今天起 28 天内连续 1 至 7 天的计划", nil)
+		return nil, nil, apperror.BadRequest("BACKUP_TASK_CALENDAR_INVALID", "仅可查询从今天起 28 天内连续 1 至 7 天的计划", nil)
 	}
 	tasks, err := s.tasks.ListCalendarTasks(ctx, taskID)
 	if err != nil {
-		return nil, apperror.Internal("BACKUP_TASK_CALENDAR_FAILED", "无法获取任务日历", err)
+		return nil, nil, apperror.Internal("BACKUP_TASK_CALENDAR_FAILED", "无法获取任务日历", err)
 	}
 	var anchors map[uint]TaskTriggers
 	for i := range tasks {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		task := &tasks[i]
 		if task.Enabled && (strings.Contains(task.CronExpr, "@every") || task.VerifyEnabled && strings.Contains(task.VerifyCronExpr, "@every")) {
@@ -61,7 +113,7 @@ func (s *BackupTaskService) Calendar(ctx context.Context, offset, days int, task
 			break
 		}
 	}
-	return buildTaskCalendar(ctx, time.Now(), offset, days, tasks, anchors)
+	return tasks, anchors, nil
 }
 
 type calendarCursor struct {

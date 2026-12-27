@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,8 @@ func TestTaskCalendarAuthenticatesViewersAndChecksQuery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	doAccountRequest(t, router, "", "POST", route+"/preview", "{}", 401)
+	doAccountRequest(t, router, reader.Token, "POST", route+"/preview", "{}", 403)
 	for _, query := range []string{
 		"offset=-1", "offset=28", "offset=", "offset=1&offset=2", "offset=27&days=2", "offset=22",
 		"days=0", "days=8", "days=", "days=1.5", "days=1&days=1", "days=%zz", "days=2;taskId=1",
@@ -78,5 +81,58 @@ func TestTaskCalendarAuthenticatesViewersAndChecksQuery(t *testing.T) {
 				t.Errorf("unexpected task field %q", key)
 			}
 		}
+	}
+}
+
+func TestTaskCalendarPreviewChecksTaskRuleAndDraft(t *testing.T) {
+	router, auth := newTestHTTPRouter(t)
+	admin, err := auth.Setup(t.Context(), service.SetupInput{Username: "admin", Password: "password-123", DisplayName: "Admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const route = "/backup/tasks/calendar/preview"
+	doAccountRequest(t, router, admin.Token, "POST", "/storage-targets", fmt.Sprintf(`{"type":"local_disk","name":"test","config":{"basePath":%q}}`, t.TempDir()), 200)
+	for _, task := range []string{
+		`{"type":"file","name":"files","sourcePath":"/srv","storageTargetId":1,"cronExpr":"@daily","maintenanceWindows":"time=02:00-04:00"}`,
+		`{"type":"file","name":"paused","sourcePath":"/srv","storageTargetId":1,"cronExpr":"@daily","enabled":false}`,
+		`{"type":"file","name":"manual","sourcePath":"/srv","storageTargetId":1}`,
+	} {
+		doAccountRequest(t, router, admin.Token, "POST", "/backup/tasks", task, 200)
+	}
+	for _, tc := range []struct {
+		body   string
+		status int
+		code   string
+	}{
+		{`{`, 400, "BACKUP_TASK_CALENDAR_INVALID"},
+		{`{"kind":"backup","cronExpr":"@daily"}`, 400, "BACKUP_TASK_CALENDAR_INVALID"},
+		{`{"taskId":1,"kind":"other","cronExpr":"@daily"}`, 400, "BACKUP_TASK_CALENDAR_INVALID"},
+		{`{"taskId":1,"kind":"backup","cronExpr":" "}`, 400, "BACKUP_TASK_CALENDAR_INVALID"},
+		{`{"taskId":1,"kind":"backup","cronExpr":"` + strings.Repeat(" ", 65) + `@daily"}`, 400, "BACKUP_TASK_CALENDAR_INVALID"},
+		{`{"taskId":1,"kind":"backup","cronExpr":"@daily","offset":27,"days":2}`, 400, "BACKUP_TASK_CALENDAR_INVALID"},
+		{`{"taskId":1,"kind":"backup","cronExpr":"@daily","days":0}`, 400, "BACKUP_TASK_CALENDAR_INVALID"},
+		{`{"taskId":1,"kind":"backup","cronExpr":"TZ=Bad/Zone @daily"}`, 400, "BACKUP_TASK_INVALID"},
+		{`{"taskId":1,"kind":"backup","cronExpr":"0 0 31 2 *"}`, 400, "BACKUP_TASK_INVALID"},
+		{`{"taskId":1,"kind":"verify","cronExpr":"@daily"}`, 409, "BACKUP_TASK_CHANGED"},
+		{`{"taskId":2,"kind":"backup","cronExpr":"@daily"}`, 409, "BACKUP_TASK_CHANGED"},
+		{`{"taskId":3,"kind":"backup","cronExpr":"@daily"}`, 409, "BACKUP_TASK_CHANGED"},
+		{`{"taskId":4,"kind":"backup","cronExpr":"@daily"}`, 404, "BACKUP_TASK_NOT_FOUND"},
+	} {
+		rec := doAccountRequest(t, router, admin.Token, "POST", route, tc.body, tc.status)
+		var result struct{ Code string }
+		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || result.Code != tc.code {
+			t.Errorf("preview %q: %s, %v", tc.body, rec.Body, err)
+		}
+	}
+	rec := doAccountRequest(t, router, admin.Token, "POST", route, `{"taskId":1,"kind":"backup","cronExpr":"0 3,12 * * *","offset":1,"days":1}`, 200)
+	var result struct{ Data service.TaskCalendar }
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || len(result.Data.Tasks) != 1 || result.Data.Tasks[0].CronExpr != "0 3,12 * * *" ||
+		len(result.Data.Events) != 2 || result.Data.Events[0].OutsideWindow || !result.Data.Events[1].OutsideWindow {
+		t.Fatalf("preview: %s, %v", rec.Body, err)
+	}
+	rec = doAccountRequest(t, router, admin.Token, "POST", route, `{"taskId":1,"kind":"backup","cronExpr":"@every 2h"}`, 200)
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || len(result.Data.Dates) != 7 || len(result.Data.Events) == 0 ||
+		!result.Data.Events[0].At.Equal(result.Data.GeneratedAt.Add(2*time.Hour)) {
+		t.Fatalf("interval preview: %s, %v", rec.Body, err)
 	}
 }

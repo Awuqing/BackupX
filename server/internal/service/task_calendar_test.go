@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 )
 
@@ -188,5 +189,53 @@ func TestTaskCalendarManyRulesStillReportEachOmission(t *testing.T) {
 	want := []CalendarIssue{{calendarEventLimit + 1, "backup", "limit"}, {calendarEventLimit + 2, "backup", "limit"}}
 	if !got.Truncated || len(got.Events) != calendarEventLimit || len(got.Tasks) != len(tasks) || !slices.Equal(got.Issues, want) {
 		t.Fatalf("large calendar: %d tasks, %d events, %d issues", len(got.Tasks), len(got.Events), len(got.Issues))
+	}
+}
+
+func TestTaskCalendarPreviewUsesCopiesAndPreservesOtherAnchor(t *testing.T) {
+	ctx := t.Context()
+	svc, targets, tasks := newBackupTaskServiceForTest(t)
+	if err := targets.Create(ctx, &model.StorageTarget{Name: "local", Type: "local_disk", Enabled: true, ConfigCiphertext: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	task := model.BackupTask{Name: "files", Type: "file", Enabled: true, StorageTargetID: 1,
+		CronExpr: "@every 1h", VerifyEnabled: true, VerifyCronExpr: "@every 2h"}
+	if err := tasks.Create(ctx, &task); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().Truncate(time.Second)
+	real := TaskTriggers{Backup: start.Add(11 * time.Minute), Verify: start.Add(23 * time.Minute)}
+	scheduler := &backupTaskSchedulerStub{triggers: map[uint]TaskTriggers{task.ID: real}}
+	svc.SetScheduler(scheduler)
+	for _, kind := range []string{"backup", "verify"} {
+		got, err := svc.PreviewCalendar(ctx, CalendarPreviewInput{TaskID: task.ID, Days: 2, Kind: kind, CronExpr: " @every 3h "})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := real
+		backupExpr, verifyExpr := task.CronExpr, task.VerifyCronExpr
+		if kind == "backup" {
+			backupExpr, want.Backup = "@every 3h", got.GeneratedAt.Add(3*time.Hour)
+		} else {
+			verifyExpr, want.Verify = "@every 3h", got.GeneratedAt.Add(3*time.Hour)
+		}
+		if len(got.Tasks) != 1 || !got.Tasks[0].UpdatedAt.Equal(task.UpdatedAt) || got.Tasks[0].CronExpr != backupExpr || got.Tasks[0].VerifyCronExpr != verifyExpr {
+			t.Fatalf("unexpected preview task: %+v", got.Tasks)
+		}
+		first := map[string]time.Time{}
+		for _, event := range got.Events {
+			if first[event.Kind].IsZero() {
+				first[event.Kind] = event.At
+			}
+		}
+		if len(got.Issues) != 0 || !first["backup"].Equal(want.Backup) || !first["verify"].Equal(want.Verify) {
+			t.Fatalf("first preview events: %v, want %v, issues: %v", first, want, got.Issues)
+		}
+	}
+	original, err := svc.Calendar(ctx, 0, 2, task.ID)
+	if err != nil || len(original.Tasks) != 1 || !original.Tasks[0].UpdatedAt.Equal(task.UpdatedAt) ||
+		original.Tasks[0].CronExpr != task.CronExpr || original.Tasks[0].VerifyCronExpr != task.VerifyCronExpr ||
+		scheduler.triggers[task.ID] != real || len(scheduler.syncedTasks) != 0 || len(scheduler.removedIDs) != 0 {
+		t.Fatalf("preview changed the saved task or scheduler: %+v, %v", original, err)
 	}
 }
