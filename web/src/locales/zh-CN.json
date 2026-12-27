@@ -2147,6 +2147,15 @@
     "snapshot": "文件包含任务名和时间。导入后不会自动更新。",
     "exportPartial": "部分规则需要检查，文件仅包含已计算出的时间。",
     "download": "下载 .ics",
-    "exportFailed": "日历文件生成失败"
+    "exportFailed": "日历文件生成失败",
+    "comparison": "七天对比",
+    "before": "原计划",
+    "after": "试排后",
+    "first": "首次执行",
+    "planned": "预计执行",
+    "sameNode": "同节点同秒",
+    "partialComparison": "计划未完整加载，仅对比已返回的触发时间。",
+    "allSkipped": "这七天的备份都在维护窗口外，将全部跳过。",
+    "nextFew": "查看前 {{total}} 个触发时间"
   }
 }

@@ -2147,6 +2147,15 @@
     "snapshot": "The file includes task names and times. Imported events do not update automatically.",
     "exportPartial": "Some rules need review. The file includes only the triggers that could be calculated.",
     "download": "Download .ics",
-    "exportFailed": "Could not create the calendar file"
+    "exportFailed": "Could not create the calendar file",
+    "comparison": "Seven days",
+    "before": "Current",
+    "after": "Proposed",
+    "first": "First run",
+    "planned": "Expected runs",
+    "sameNode": "Same node and second",
+    "partialComparison": "Only loaded triggers are compared. Some rules have incomplete results.",
+    "allSkipped": "All backups in these seven days fall outside the maintenance window and will be skipped.",
+    "nextFew": "First {{total}} triggers"
   }
 }
