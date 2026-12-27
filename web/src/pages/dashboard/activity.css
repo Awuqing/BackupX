@@ -28,7 +28,12 @@
 .bx-activity-list > a:hover .bx-activity-name {
   color: #1856cd;
 }
-.bx-risk-list span {
+.bx-risk-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  column-gap: 20px;
+}
+.bx-risk-list > :is(a, button) span {
   padding: 2px 6px;
   min-width: 28px;
   text-align: center;
@@ -37,13 +42,21 @@
   background: #f2f5fa;
   border-radius: 3px;
 }
-.bx-risk-list .has-errors {
+.bx-risk-list > :is(a, button) .has-errors {
   background: #fff0ed;
   color: #ba362c;
 }
-.bx-risk-list .has-gaps {
+.bx-risk-list > :is(a, button) .has-gaps {
   background: #fff4de;
   color: #955315;
+}
+.bx-checks-clear {
+  grid-column: 1 / -1;
+  padding: 12px 0;
+  color: #19744c;
+}
+.bx-risk-toggle {
+  padding: 0 18px 4px;
 }
 .bx-activity-list > a {
   min-height: 48px;
@@ -78,7 +91,8 @@
   place-items: center;
   padding: 12px;
 }
-.bx-activity-list button {
+.bx-activity-list button,
+.bx-risk-toggle button {
   min-height: 36px;
   font-size: 13px;
 }
@@ -101,6 +115,7 @@
     display: none;
   }
   .bx-risk-list,
+  .bx-risk-toggle,
   .bx-activity-list {
     padding-inline: 14px;
   }

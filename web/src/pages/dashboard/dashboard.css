@@ -1,12 +1,8 @@
 .bx-dashboard-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(335px, 1fr);
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
-}
-
-.bx-dashboard-grid > :nth-child(-n + 2) {
-  align-self: stretch;
 }
 
 .bx-period {

@@ -21,14 +21,47 @@ interface ProtectionProps {
   tasks?: BackupTaskSummary[]
   violated?: number
   offline?: number
+  canConfirm: boolean
   onInspect: (panel: 'sla' | 'nodes') => void
 }
 
-export function ProtectionPanel({ tasks, violated, offline, onInspect }: ProtectionProps) {
+interface ProtectionCheck {
+  key: string
+  count?: number
+  urgent?: boolean
+  to?: string
+  inspect?: () => void
+}
+
+export function ProtectionPanel({
+  tasks,
+  violated,
+  offline,
+  canConfirm,
+  onInspect,
+}: ProtectionProps) {
   const { t } = useTranslation()
-  const count = (value?: number, urgent = false) => (
-    <span className={value ? (urgent ? 'has-errors' : 'has-gaps') : ''}>{value ?? '—'}</span>
-  )
+  const [all, setAll] = useState(false)
+  const checks: ProtectionCheck[] = [
+    { key: 'rpoLate', count: violated, urgent: true, inspect: () => onInspect('sla') },
+    {
+      key: 'lastFailed',
+      count: tasks?.filter((task) => matchesTaskView(task, 'failed')).length,
+      urgent: true,
+      to: '/backup/tasks?view=failed',
+    },
+    { key: 'offline', count: offline, urgent: true, inspect: () => onInspect('nodes') },
+    ...['outsideWindow', 'noVerification', 'noRpo'].map((key) => ({
+      key,
+      count: tasks?.filter((task) => matchesProtection(task, key)).length,
+      to: '/backup/tasks?protection=' + key,
+    })),
+  ]
+  // 缺少计数与零次异常不同。任何未返回的检查项都必须保留。
+  const issues = checks.filter((check) => check.count !== 0)
+  const clear = !issues.length && canConfirm && tasks?.some((task) => task.enabled)
+  const expandable = issues.length < checks.length && (clear || issues.length > 0)
+  const visible = all || !expandable ? checks : issues
   return (
     <section className="bx-panel">
       <header className="bx-panel-heading">
@@ -38,25 +71,39 @@ export function ProtectionPanel({ tasks, violated, offline, onInspect }: Protect
         </Link>
       </header>
       <div className="bx-risk-list">
-        <button type="button" onClick={() => onInspect('sla')}>
-          {t('dashboard.rpoLate')}
-          {count(violated, true)}
-        </button>
-        <Link to="/backup/tasks?view=failed">
-          {t('dashboard.lastFailed')}
-          {count(tasks?.filter((task) => matchesTaskView(task, 'failed')).length, true)}
-        </Link>
-        <button type="button" onClick={() => onInspect('nodes')}>
-          {t('dashboard.offline')}
-          {count(offline, true)}
-        </button>
-        {['outsideWindow', 'noVerification', 'noRpo'].map((filter) => (
-          <Link key={filter} to={'/backup/tasks?protection=' + filter}>
-            {t('dashboard.' + filter)}
-            {count(tasks?.filter((task) => matchesProtection(task, filter)).length)}
-          </Link>
-        ))}
+        {clear && !all && <span className="bx-checks-clear">{t('dashboard.checksClear')}</span>}
+        {visible.map(({ key, count, urgent, to, inspect }) => {
+          const content = (
+            <>
+              {t('dashboard.' + key)}
+              <span className={count ? (urgent ? 'has-errors' : 'has-gaps') : ''}>
+                {count ?? '—'}
+              </span>
+            </>
+          )
+          return to ? (
+            <Link key={key} to={to}>
+              {content}
+            </Link>
+          ) : (
+            <button key={key} type="button" onClick={inspect}>
+              {content}
+            </button>
+          )
+        })}
       </div>
+      {expandable && (
+        <div className="bx-risk-toggle">
+          <button
+            type="button"
+            className="bx-link"
+            aria-expanded={all}
+            onClick={() => setAll(!all)}
+          >
+            {all ? t('dashboard.less') : t('dashboard.showAll', { count: checks.length })}
+          </button>
+        </div>
+      )}
     </section>
   )
 }

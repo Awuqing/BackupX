@@ -50,10 +50,9 @@ export function CompliancePanel({ data, failed }: { data?: SLAComplianceReport; 
               })}{' '}
               · {displayRate(data.coverageRate)}
             </Tag>
-            <Tag color={data.violated ? 'red' : 'gray'}>
-              {t('dashboard.violated', { count: data.violated })}
-            </Tag>
-            {data.violated === 0 && <span>{t('dashboard.slaOk')}</span>}
+            {data.violated > 0 && (
+              <Tag color="red">{t('dashboard.violated', { count: data.violated })}</Tag>
+            )}
           </>
         ) : (
           <span className="bx-muted">{t('dashboard.slaEmpty')}</span>
