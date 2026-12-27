@@ -33,6 +33,7 @@ vi.mock('../../services/backup-records', () => ({
     taskId: 1,
     status: 'success',
     taskName: 'CRM',
+    hasManifest: true,
     taskType: 'file',
     source: { type: 'file', sourcePaths: ['/srv/orders', '/srv/invoices'] },
     fileName: 'orders.tar',
@@ -210,6 +211,10 @@ it('displays the full checksum and blocks deletion while locked', async () => {
 it('confirms selective restore with a custom location and preserves selection on cancel', async () => {
   source.local = true
   openDrawer()
+  expect(await screen.findByRole('link', { name: '文件恢复' })).toHaveAttribute(
+    'href',
+    '/restore/files?taskId=1&recordId=4',
+  )
   fireEvent.click(await screen.findByRole('button', { name: '查看内容' }))
   fireEvent.click(await screen.findByText('docs/data'))
   fireEvent.click(screen.getByRole('button', { name: '恢复选中 (1)' }))

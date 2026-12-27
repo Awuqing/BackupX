@@ -173,16 +173,24 @@ func contentManifest(chain []model.BackupRecord) (backup.Manifest, uint, error) 
 	if strings.TrimSpace(chain[1].Manifest) == "" {
 		return manifest, chain[0].ID, nil
 	}
-	var delta backup.ManifestDelta
-	if err := json.Unmarshal([]byte(chain[1].Manifest), &delta); err != nil || delta.Changed == nil {
-		return backup.Manifest{}, 0, apperror.Internal("BACKUP_CONTENTS_DECODE_FAILED", "解析差异清单失败", err)
+	delta, err := decodeManifestDelta(chain[1].Manifest)
+	if err != nil {
+		return backup.Manifest{}, 0, err
 	}
 	return manifest.ApplyDelta(delta), 0, nil
 }
 
+func decodeManifestDelta(raw string) (backup.ManifestDelta, error) {
+	var delta backup.ManifestDelta
+	if err := json.Unmarshal([]byte(raw), &delta); err != nil || delta.Changed == nil {
+		return backup.ManifestDelta{}, apperror.Internal("BACKUP_CONTENTS_DECODE_FAILED", "解析差异清单失败", err)
+	}
+	return delta, nil
+}
+
 // ListContents 合并差异变更后再排序和截断，避免漏掉基线截断范围之外的新文件。
 func (s *BackupRecordService) ListContents(ctx context.Context, id uint) (*BackupRecordContents, error) {
-	item, err := s.records.FindByID(ctx, id)
+	item, err := s.records.FindManifest(ctx, id)
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_RECORD_GET_FAILED", "无法获取备份记录", err)
 	}
@@ -192,7 +200,7 @@ func (s *BackupRecordService) ListContents(ctx context.Context, id uint) (*Backu
 	if item.BackupKind == model.BackupKindBinlog {
 		return nil, apperror.New(422, "BACKUP_CONTENTS_UNAVAILABLE", "日志归档不支持文件浏览", nil)
 	}
-	chain, err := loadBackupChain(ctx, s.records, item)
+	chain, err := resolveBackupChain(ctx, item, s.records.FindManifest)
 	if err != nil {
 		return nil, apperror.New(422, "BACKUP_CONTENTS_CHAIN_INVALID", "无法读取差异备份的全量基线", err)
 	}

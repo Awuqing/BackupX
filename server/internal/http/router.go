@@ -184,6 +184,10 @@ func NewRouter(deps RouterDependencies) *gin.Engine {
 		backupRecords.GET("", backupRecordHandler.List)
 		backupRecords.GET("/page", backupRecordHandler.Page)
 		backupRecords.GET("/conflicts", backupRecordHandler.ArchiveConflicts)
+		backupRecords.GET("/file-points", backupRecordHandler.FilePoints)
+		// 文件名与归档路径放在请求体中，不写入 URL 和代理访问日志。两个查询均为只读。
+		backupRecords.POST("/file-history", backupRecordHandler.FileHistory)
+		backupRecords.POST("/:id/files", backupRecordHandler.BrowseFiles)
 		backupRecords.GET("/:id", backupRecordHandler.Get)
 		backupRecords.GET("/:id/logs/stream", backupRecordHandler.StreamLogs)
 		backupRecords.GET("/:id/download", backupRecordHandler.Download)

@@ -226,10 +226,42 @@ func TestDeepFileVerificationRestoresOnlyToSandbox(t *testing.T) {
 				}
 				return result
 			}
+			readOnly := filepath.Join(task.SourcePath, "release")
+			if err := os.Mkdir(readOnly, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(readOnly, "index"), []byte("release"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(readOnly, 0o550); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.Stat(readOnly)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.Chmod(readOnly, 0o700); err != nil {
+					t.Error(err)
+				}
+			})
+			if err := os.Symlink("./index.html", filepath.Join(task.SourcePath, "current")); err != nil {
+				t.Fatal(err)
+			}
+			changedType := filepath.Join(task.SourcePath, "kind")
+			if err := os.Mkdir(changedType, 0o750); err != nil {
+				t.Fatal(err)
+			}
 			full := create()
 			selected := full
 			name := filepath.Join(task.SourcePath, "index.html")
 			if mode == model.BackupModeDifferential {
+				if err := os.Remove(changedType); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(changedType, []byte("now a file"), 0o600); err != nil {
+					t.Fatal(err)
+				}
 				if err := os.WriteFile(name, []byte("revision 2"), 0600); err != nil {
 					t.Fatal(err)
 				}
@@ -253,6 +285,9 @@ func TestDeepFileVerificationRestoresOnlyToSandbox(t *testing.T) {
 			}
 			if content, err := os.ReadFile(name); err != nil || string(content) != "active" {
 				t.Fatalf("source changed: %q %v", content, err)
+			}
+			if info, err := os.Stat(readOnly); err != nil || info.Mode().Perm() != before.Mode().Perm() {
+				t.Fatalf("source permissions changed: %v %v", info, err)
 			}
 			if dirs, err := filepath.Glob(filepath.Join(h.verify.tempDir, "verify-*")); err != nil || len(dirs) != 0 {
 				t.Fatalf("leaked sandbox: %v %v", dirs, err)
@@ -385,5 +420,20 @@ func TestVerificationUsesOriginalArchiveAfterTaskEdit(t *testing.T) {
 	current, err := h.verify.tasks.FindByID(ctx, 1)
 	if err != nil || current.Type != "mongodb" {
 		t.Fatalf("modified live task: %v", err)
+	}
+}
+
+func TestCompareRestoredLinksChecksTargetWithoutReadingIt(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Symlink("target", filepath.Join(dir, "current")); err != nil {
+		t.Fatal(err)
+	}
+	item := backup.ManifestEntry{Path: "current", LinkTarget: "./target"}
+	if err := compareRestoredFiles(t.Context(), dir, backup.Manifest{Entries: []backup.ManifestEntry{item}}); err != nil {
+		t.Fatal(err)
+	}
+	item.LinkTarget = "another"
+	if err := compareRestoredFiles(t.Context(), dir, backup.Manifest{Entries: []backup.ManifestEntry{item}}); err == nil {
+		t.Fatal("accepted wrong link target")
 	}
 }

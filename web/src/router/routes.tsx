@@ -7,6 +7,7 @@ import {
   IconDesktop,
   IconFile,
   IconFilePdf,
+  IconFolder,
   IconHistory,
   IconList,
   IconNotification,
@@ -29,6 +30,7 @@ const UsersPage = lazy(() =>
 const AuditLogsPage = lazy(() =>
   import('../pages/audit/AuditLogsPage').then((module) => ({ default: module.AuditLogsPage })),
 )
+const FileRecoveryPage = lazy(() => import('../pages/file-recovery/FileRecoveryPage'))
 const BackupRecordsPage = lazy(() =>
   import('../pages/backup-records/BackupRecordsPage').then((module) => ({
     default: module.BackupRecordsPage,
@@ -118,6 +120,11 @@ export const appRoutes: readonly AppRouteDefinition[] = [
     path: 'backup/records',
     element: <BackupRecordsPage />,
     menu: { group: 'protection', labelKey: 'backupRecords', icon: <IconHistory /> },
+  },
+  {
+    path: 'restore/files',
+    element: <FileRecoveryPage />,
+    menu: { group: 'protection', labelKey: 'fileRecovery', icon: <IconFolder /> },
   },
   {
     path: 'restore/records',

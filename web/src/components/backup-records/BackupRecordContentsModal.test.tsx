@@ -9,7 +9,7 @@ vi.mock('../../services/backup-records', () => ({
     recordId,
     total: 36,
     truncated: true,
-    basedOnFull: 1,
+    basedOnFull: recordId === 2 ? 1 : undefined,
     entries: Array.from({ length: 31 }, (_, i) => ({
       path: 'docs/file-' + i,
       size: 100,
@@ -22,7 +22,7 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 it('keeps the selection across searches, pages and a canceled confirmation', async () => {
-  const props = { recordId: 2, visible: true, onClose: vi.fn(), onRestoreSelected: vi.fn() }
+  const props = { recordId: 3, visible: true, onClose: vi.fn(), onRestoreSelected: vi.fn() }
   const { rerender } = render(<BackupRecordContentsModal {...props} />)
   fireEvent.click(await screen.findByText('全选本页'))
   expect(screen.getByText('恢复选中 (30)')).toBeInTheDocument()
@@ -44,6 +44,23 @@ it('labels approximate and truncated lists and gives viewers no selection contro
   render(<BackupRecordContentsModal visible recordId={2} onClose={vi.fn()} />)
   await screen.findByText(/旧版差异备份/)
   expect(screen.getByText(/仅展示前 31 项/)).toBeInTheDocument()
+  expect(screen.queryByRole('checkbox')).toBeNull()
+  expect(screen.queryByText(/恢复选中/)).toBeNull()
+})
+
+it('opens the real baseline instead of selecting paths from an approximate differential', async () => {
+  const onExplore = vi.fn()
+  render(
+    <BackupRecordContentsModal
+      visible
+      recordId={2}
+      onClose={vi.fn()}
+      onExplore={onExplore}
+      onRestoreSelected={vi.fn()}
+    />,
+  )
+  fireEvent.click(await screen.findByRole('button', { name: '查看全量基线 #1' }))
+  expect(onExplore).toHaveBeenCalledWith(1)
   expect(screen.queryByRole('checkbox')).toBeNull()
   expect(screen.queryByText(/恢复选中/)).toBeNull()
 })

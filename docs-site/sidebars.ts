@@ -37,6 +37,7 @@ const sidebars: SidebarsConfig = {
       label: 'Features',
       items: [
         'features/backup-types',
+        'features/file-recovery',
         'features/storage-backends',
         'features/sap-hana',
         'features/sql-server',

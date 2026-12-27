@@ -1,5 +1,5 @@
 import { Alert, Button, Message, Modal, Progress, Tag, Typography } from '@arco-design/web-react'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import {
@@ -7,16 +7,13 @@ import {
   getBackupRecord,
   streamBackupRecordLogs,
 } from '../../services/backup-records'
-import { getBackupTask } from '../../services/backup-tasks'
-import type { RestoreOptions } from '../../types/restore-records'
-import { startRestoreFromBackup } from '../../services/restore-records'
+import { useRestoreFlow } from '../restore-records/useRestoreFlow'
 import { VerificationModePicker } from '../verification-records/VerificationModePicker'
 import { supportsVerification } from '../../utils/verification'
 import type { VerificationMode } from '../../types/verification-records'
 import { startVerifyByRecord } from '../../services/verification-records'
 import { useAuthStore } from '../../stores/auth'
 import { canWrite } from '../../utils/permissions'
-import type { BackupTaskDetail } from '../../types/backup-tasks'
 import { resolveErrorMessage } from '../../utils/error'
 import { formatBytes } from '../../utils/format'
 import { RestoreConfirmModal } from '../restore-records/RestoreConfirmModal'
@@ -53,18 +50,6 @@ export function BackupRecordLogDrawer({
   const [deleteVisible, setDeleteVisible] = useState(false)
   const deleting = useRef(false)
   const [actionError, setActionError] = useState('')
-  const [selection, setSelection] = useState<string[]>()
-  const restoreRequest = useRef<AbortController | null>(null)
-  const submittingRestore = useRef(false)
-  useEffect(
-    () => () => {
-      restoreRequest.current?.abort()
-    },
-    [recordId, visible],
-  )
-  const [restoreTask, setRestoreTask] = useState<BackupTaskDetail | null>(null)
-  const [restoreLoading, setRestoreLoading] = useState(false)
-  const [restorePreparing, setRestorePreparing] = useState(false)
   const [verifyMode, setVerifyMode] = useState<VerificationMode>()
   const [verifyLoading, setVerifyLoading] = useState(false)
   const [contentsVisible, setContentsVisible] = useState(false)
@@ -105,30 +90,19 @@ export function BackupRecordLogDrawer({
   const percent = progress?.total
     ? Math.min(100, Math.floor((100 * progress.loaded) / progress.total))
     : undefined
+  const restore = useRestoreFlow({
+    recordId,
+    taskId: record?.taskId,
+    enabled: visible && writable && !!success,
+    onStarted: () => setContentsVisible(false),
+  })
+  const { preparing: restorePreparing, loading: restoreLoading } = restore
   const disabled =
     acting || !!progress || restorePreparing || restoreLoading || verifyLoading || !!detail.error
 
-  // handleOpenRestore 准备恢复所需的任务上下文并打开确认弹窗。
-  // 只有在用户明确二次确认后，才会真正触发异步恢复流程。
-  async function handleOpenRestore(paths?: string[]) {
-    if (!record || !writable || !success || disabled || (paths && (!paths.length || remote))) {
-      return
-    }
-    restoreRequest.current?.abort()
-    const controller = new AbortController()
-    restoreRequest.current = controller
-    setRestorePreparing(true)
-    try {
-      const task = await getBackupTask(record.taskId, controller.signal)
-      if (controller.signal.aborted) return
-      setSelection(paths)
-      setRestoreTask(task)
-    } catch (prepareError) {
-      if (controller.signal.aborted) return
-      Message.error(resolveErrorMessage(prepareError, t('records.loadTaskError')))
-    } finally {
-      if (!controller.signal.aborted) setRestorePreparing(false)
-    }
+  function handleOpenRestore(paths?: string[]) {
+    if (!record || disabled || (paths && remote)) return
+    void restore.open(paths, record)
   }
 
   async function handleVerify() {
@@ -143,41 +117,6 @@ export function BackupRecordLogDrawer({
       Message.error(resolveErrorMessage(e, t('records.verifyError')))
     } finally {
       setVerifyLoading(false)
-    }
-  }
-
-  async function handleConfirmRestore(options: RestoreOptions) {
-    const controller = restoreRequest.current
-    if (
-      !recordId ||
-      !writable ||
-      !success ||
-      !restoreTask ||
-      !controller ||
-      controller.signal.aborted ||
-      submittingRestore.current ||
-      (selection && remote)
-    )
-      return
-    submittingRestore.current = true
-    setRestoreLoading(true)
-    try {
-      const restore = await startRestoreFromBackup(recordId, {
-        ...options,
-        expectedTaskUpdatedAt: restoreTask.updatedAt,
-        selectedPaths: selection,
-      })
-      if (controller.signal.aborted) return
-      Message.success(t('records.restoreStarted'))
-      setContentsVisible(false)
-      setRestoreTask(null)
-      navigate(`/restore/records?restoreId=${restore.id}`)
-    } catch (restoreError) {
-      if (!controller.signal.aborted)
-        Message.error(resolveErrorMessage(restoreError, t('records.restoreError')))
-    } finally {
-      submittingRestore.current = false
-      if (!controller.signal.aborted) setRestoreLoading(false)
     }
   }
 
@@ -338,9 +277,19 @@ export function BackupRecordLogDrawer({
               </Button>
             )}
             {canBrowse && (
-              <Button disabled={disabled} onClick={() => setContentsVisible(true)}>
-                {t('records.contents')}
-              </Button>
+              <>
+                <Button disabled={disabled} onClick={() => setContentsVisible(true)}>
+                  {t('records.contents')}
+                </Button>
+                {record?.hasManifest && !disabled && (
+                  <Link
+                    className="bx-link"
+                    to={`/restore/files?taskId=${record.taskId}&recordId=${record.id}`}
+                  >
+                    {t('menu.fileRecovery')}
+                  </Link>
+                )}
+              </>
             )}
             {writable && success && !remoteDisk && canVerify && (
               <Button
@@ -557,28 +506,18 @@ export function BackupRecordLogDrawer({
           onCancel={() => setCopyVisible(false)}
         />
       )}
-      {writable && restoreTask && (
-        <RestoreConfirmModal
-          key={recordId}
-          visible={visible}
-          selectedPaths={selection}
-          loading={restoreLoading}
-          backupRecord={record ?? null}
-          task={restoreTask}
-          onCancel={() => {
-            if (restoreLoading) return
-            setSelection(undefined)
-            setRestoreTask(null)
-          }}
-          onConfirm={handleConfirmRestore}
-        />
-      )}
+      {restore.dialog && <RestoreConfirmModal key={recordId} {...restore.dialog} />}
       <BackupRecordContentsModal
         visible={contentsVisible && visible}
         preparing={restorePreparing}
-        confirming={!!restoreTask}
+        confirming={!!restore.dialog}
         recordId={recordId}
         onClose={() => setContentsVisible(false)}
+        onExplore={
+          record
+            ? (id) => navigate(`/restore/files?taskId=${record.taskId}&recordId=${id}`)
+            : undefined
+        }
         onRestoreSelected={
           writable && success && !remote ? (paths) => void handleOpenRestore(paths) : undefined
         }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
@@ -168,6 +169,14 @@ func TestRepositoryRoundTripDedupAndPrune(t *testing.T) {
 	}
 	if info, err := os.Stat(filepath.Join(restoreRoot, filepath.Base(sourceDir), "empty")); err != nil || !info.IsDir() {
 		t.Fatalf("empty directory was not restored: info=%v err=%v", info, err)
+	}
+
+	missing := restoreTask
+	missing.NewDirectoryOnly = true
+	missing.RestoreTargetPath = filepath.Join(tempDir, "missing")
+	missing.SelectedPaths = []string{"dataset/not-in-snapshot"}
+	if err := store.Restore(ctx, provider, secondKey, secondResult.Checksum, missing, NopLogWriter{}); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing selection: %v", err)
 	}
 
 	if err := provider.Delete(ctx, firstKey); err != nil {
@@ -411,4 +420,96 @@ func (p *memoryRepositoryProvider) List(_ context.Context, prefix string) ([]sto
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].Key < result[j].Key })
 	return result, nil
+}
+
+func TestRepositoryRestoreReadFailureKeepsOriginal(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	source := filepath.Join(dir, "site")
+	diffWrite(t, filepath.Join(source, "index.html"), "backup data")
+	store := NewRepositoryStore(nil)
+	provider := newMemoryRepositoryProvider()
+	task := TaskSpec{ID: 8, Name: "site", Type: "file", SourcePath: source, TempDir: dir, Compression: "none", StartedAt: time.Now()}
+	plan, err := store.BuildPlan(ctx, task, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := store.SnapshotKey(task.ID, 1, task.StartedAt)
+	result, uploadErr := store.Upload(ctx, provider, plan, key)
+	if err := plan.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if uploadErr != nil {
+		t.Fatal(uploadErr)
+	}
+	for name := range provider.objects {
+		if strings.HasSuffix(name, ".pack") {
+			if err := provider.Delete(ctx, name); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	task.RestoreTargetPath = filepath.Join(dir, "restore")
+	task.SelectedPaths = []string{"site/index.html"}
+	dst := filepath.Join(task.RestoreTargetPath, "site", "index.html")
+	diffWrite(t, dst, "original")
+	if err := store.Restore(ctx, provider, key, result.Checksum, task, NopLogWriter{}); err == nil {
+		t.Fatal("missing data pack should fail the restore")
+	}
+	diffAssertContent(t, dst, "original")
+	if files, err := os.ReadDir(filepath.Dir(dst)); err != nil || len(files) != 1 {
+		t.Fatalf("partial files %v, %v", files, err)
+	}
+}
+
+func TestRepositoryPlanExcludesItsOwnSpool(t *testing.T) {
+	root := t.TempDir()
+	diffWrite(t, filepath.Join(root, "data.txt"), "payload")
+	temp := filepath.Join(t.TempDir(), "work")
+	if err := os.Symlink(root, temp); err != nil {
+		t.Fatal(err)
+	}
+	store := NewRepositoryStore(nil)
+	task := TaskSpec{ID: 1, SourcePath: root, TempDir: temp, Compression: "none"}
+	plan, err := store.BuildPlan(t.Context(), task, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := plan.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if len(plan.Manifest.Entries) != 2 || len(plan.snapshot.Entries) != 2 || plan.LogicalSize != 7 {
+		t.Fatalf("unexpected backup contents: %+v", plan.Manifest.Entries)
+	}
+}
+
+func TestRepositoryPlanExplainsUnsupportedNameAndCleansSpool(t *testing.T) {
+	if filepath.Separator != '/' {
+		t.Skip("requires a filesystem where a backslash is part of a filename")
+	}
+	source := filepath.Join(t.TempDir(), "site")
+	diffWrite(t, filepath.Join(source, "data\\draft"), "literal name")
+	diffWrite(t, filepath.Join(source, "index"), "normal")
+	task := TaskSpec{ID: 1, SourcePath: source, TempDir: t.TempDir(), Compression: "none"}
+	store := NewRepositoryStore(nil)
+	_, err := store.BuildPlan(t.Context(), task, NopLogWriter{})
+	if err == nil || !strings.Contains(err.Error(), "反斜杠") || !strings.Contains(err.Error(), "draft") {
+		t.Fatalf("missing filename or reason: %v", err)
+	}
+	if files, err := os.ReadDir(task.TempDir); err != nil || len(files) != 0 {
+		t.Fatalf("incomplete plan left behind: %v, %v", files, err)
+	}
+	task.ExcludePatterns = []string{"*draft"}
+	plan, err := store.BuildPlan(t.Context(), task, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if plan.LogicalSize != 6 {
+		t.Fatalf("unexpected size after exclusion: %d", plan.LogicalSize)
+	}
 }

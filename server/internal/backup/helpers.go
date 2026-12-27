@@ -10,6 +10,12 @@ import (
 )
 
 func createTempArtifact(baseDir, taskName string, extension string) (string, string, error) {
+	// 新部署或临时卷清理后，配置的父目录可能尚不存在。保留空路径的系统默认行为。
+	if baseDir != "" {
+		if err := os.MkdirAll(baseDir, 0o700); err != nil {
+			return "", "", fmt.Errorf("create backup temp root: %w", err)
+		}
+	}
 	tempDir, err := os.MkdirTemp(baseDir, "backupx-run-*")
 	if err != nil {
 		return "", "", fmt.Errorf("create temp dir: %w", err)

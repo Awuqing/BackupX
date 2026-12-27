@@ -13,6 +13,7 @@ export interface RestoreSource {
 }
 
 export interface RestoreOptions {
+  newDirectoryOnly?: true
   confirmHanaClearLog?: true
   expectedTaskUpdatedAt?: string
   sourceTargetId?: number
@@ -22,6 +23,8 @@ export interface RestoreOptions {
 }
 
 export interface RestoreRecordSummary {
+  selectedPathCount?: number
+  newDirectoryOnly?: boolean
   hanaClearLogConfirmed?: boolean
   sourceTargetId?: number
   sourceTargetName?: string

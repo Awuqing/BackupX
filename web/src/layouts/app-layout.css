@@ -166,7 +166,8 @@
   flex: 1;
   min-width: 0;
   overflow: auto;
-  padding: 24px;
+  --bx-content-inset: 24px;
+  padding: var(--bx-content-inset);
 }
 
 .bx-content:focus {
@@ -179,7 +180,7 @@
   }
 
   .bx-content {
-    padding: 16px;
+    --bx-content-inset: 16px;
   }
 
   .bx-nav a {
@@ -207,7 +208,7 @@
   }
 
   .bx-content {
-    padding: 12px;
+    --bx-content-inset: 12px;
   }
 
   .arco-drawer {

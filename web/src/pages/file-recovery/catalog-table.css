@@ -1,0 +1,196 @@
+.bx-catalog-container {
+  min-width: 0;
+  container-type: inline-size;
+}
+.bx-recovery-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+.bx-catalog-table {
+  width: 100%;
+  border-spacing: 0;
+  table-layout: fixed;
+  line-height: 1.55;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.bx-catalog-table th,
+.bx-catalog-table td {
+  padding: 9px 8px;
+  border-bottom: 1px solid var(--bx-line);
+  overflow-wrap: anywhere;
+  text-align: inherit;
+}
+.bx-catalog-table th:first-child,
+.bx-catalog-table td:first-child {
+  padding-left: 16px;
+}
+.bx-catalog-table th {
+  color: #475970;
+  font-size: 13px;
+  background: #f4f7fb;
+  font-weight: inherit;
+  padding-block: 8px;
+}
+.bx-catalog-table tbody tr:hover {
+  background: #f8faff;
+}
+.bx-catalog-table tr[data-checked='true'] {
+  background: #eef5ff;
+}
+.bx-catalog-check {
+  white-space: nowrap;
+  width: 48px;
+}
+.bx-catalog-size {
+  width: 102px;
+}
+.bx-catalog-date {
+  width: 166px;
+  font-size: 13px;
+  color: var(--bx-muted);
+}
+.bx-catalog-date > span {
+  overflow-wrap: anywhere;
+}
+.bx-catalog-date > span,
+.bx-catalog-size > span,
+.bx-catalog-parent {
+  display: block;
+}
+.bx-catalog-table .bx-catalog-action {
+  width: 104px;
+  text-align: right;
+  padding-right: 16px;
+}
+.bx-catalog-title {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+.bx-catalog-title bdi {
+  white-space: pre-wrap;
+}
+.bx-catalog-title > svg {
+  margin-top: 1px;
+  font-size: 20px;
+  color: #617993;
+}
+.bx-catalog-title .bx-entry-folder {
+  color: #af7114;
+}
+.bx-catalog-title .bx-entry-link,
+.bx-catalog-title .bx-entry-archive {
+  color: #8059c2;
+}
+.bx-catalog-title .bx-entry-media {
+  color: #147d71;
+}
+.bx-catalog-title .bx-entry-code {
+  color: #306bc2;
+}
+.bx-catalog-title .bx-entry-pdf {
+  color: #be4d53;
+}
+.bx-catalog-change {
+  display: inline-block;
+  max-width: 100%;
+  margin-inline-start: 6px;
+  line-height: 1.35;
+  padding: 2px 5px;
+  font-size: 12px;
+  border-radius: 2px;
+  background: #eef1f6;
+  color: #51627a;
+}
+.bx-catalog-change[data-change='added'] {
+  background: #e7f7ef;
+  color: #17684b;
+}
+.bx-catalog-change[data-change='removed'] {
+  background: #fff0ed;
+  color: #9b3930;
+}
+.bx-catalog-change[data-change='modified'] {
+  background: #fff4da;
+  color: #815216;
+}
+.bx-catalog-parent {
+  color: var(--bx-muted);
+  font-size: 13px;
+}
+@container (max-width: 660px) {
+  .bx-catalog-table,
+  .bx-catalog-table thead,
+  .bx-catalog-table tbody {
+    display: block;
+  }
+  .bx-catalog-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'name action' 'size size' 'date date';
+    align-items: center;
+    padding: 10px 12px;
+    gap: 3px 8px;
+    border-bottom: 1px solid var(--bx-line);
+  }
+  .bx-catalog-table tr:has(.bx-catalog-check) {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    grid-template-areas: 'check name action' '. size size' '. date date';
+  }
+  .bx-catalog-table thead tr {
+    background: #f4f7fb;
+    padding-block: 7px;
+    row-gap: 0;
+  }
+  .bx-catalog-table th,
+  .bx-catalog-table td,
+  .bx-catalog-table th:first-child,
+  .bx-catalog-table td:first-child,
+  .bx-catalog-table .bx-catalog-action {
+    border: 0;
+    padding: 0;
+    width: auto;
+    min-width: 0;
+  }
+  .bx-catalog-table .bx-catalog-action {
+    grid-area: action;
+    max-width: 86px;
+  }
+  .bx-catalog-table th.bx-catalog-size,
+  .bx-catalog-table th.bx-catalog-date {
+    display: none;
+  }
+  .bx-catalog-table .bx-catalog-check {
+    grid-area: check;
+  }
+  .bx-catalog-name {
+    grid-area: name;
+  }
+  .bx-catalog-table td.bx-catalog-size {
+    grid-area: size;
+  }
+  .bx-catalog-table td.bx-catalog-date {
+    grid-area: date;
+  }
+  .bx-catalog-table td.bx-catalog-size,
+  .bx-catalog-table td.bx-catalog-date {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    color: var(--bx-muted);
+    font-size: 13px;
+    padding-left: 30px;
+  }
+  .bx-catalog-date time::after {
+    content: ' UTC';
+  }
+  .bx-catalog-action button {
+    min-height: 32px;
+  }
+}

@@ -172,6 +172,9 @@ Send `{"ids":[7,9]}` to `batch/delete-preview` and inspect each task's `recordCo
 | `GET` | `/api/backup/records/:id/logs/stream` | Auth | Stream logs with server-sent events |
 | `GET` | `/api/backup/records/:id/download` | Auth | Download an artifact |
 | `GET` | `/api/backup/records/:id/contents` | Auth | Browse artifact contents where supported |
+| `GET` | `/api/backup/records/file-points` | Auth | List recovery points for a file task |
+| `POST` | `/api/backup/records/:id/files` | Auth | Browse, search or compare file metadata |
+| `POST` | `/api/backup/records/file-history` | Auth | Find paths across backups |
 | `GET` | `/api/backup/records/:id/restore-sources` | Operator | Check alternative storage coverage for a restore |
 | `POST` | `/api/backup/records/:id/restore` | Operator | Start a restore |
 | `POST` | `/api/backup/records/:id/replicate` | Operator | Replicate an existing artifact |
@@ -210,6 +213,22 @@ The four `/records/page` endpoints return `data.items`, `counts`, `total`, `page
 
 A queued local restore checks the task revision again after obtaining its execution slot. If the task has changed, the restore ends with a failed status before storage is opened. Refresh the task and confirm the destination again.
 
+### File catalogs and history
+
+Use the read-only [file recovery](../features/file-recovery) queries for large manifests. The older `contents` preview returns at most 10,000 entries. Catalog POST bodies are JSON, limited to 64 KiB. Keywords are limited to 1,024 bytes.
+
+1. `GET /api/backup/records/file-points?taskId=7&limit=30` lists successful recovery points in descending ID order. The default limit is 30 and the maximum is 100. For the next page pass `nextBeforeId` back as `beforeId`. A stored manifest (`hasManifest`) may still need its full baseline.
+2. `POST /api/backup/records/43/files` lists direct children of `directory`. Omit it for the archive root. Use exact slash-separated relative paths. `openSingleRoot:true` opens a sole nonempty top-level folder on initial browse.
+3. For a recursive query, supply a case-insensitive `keyword`, a `kind` of `file`, `directory` or `link`, or a `compareId`. Set `exactName:true` with the unmodified basename as `keyword` for a single entry under `directory`. Sort with `order` set to `path`, `size` or `modified`. Pages start at 1 with 50 entries by default, up to 200.
+
+```json
+{"taskId":7,"directory":"website/config","compareId":42,"change":"changed","page":1,"pageSize":20}
+```
+
+The example compares #42 to #43. Both records must have the same task, execution node and known source paths. The response includes `point`, `directory`, `entries`, `total`, `page` and `pageSize`. Comparison counts in `changes` precede the optional `change` filter (`added`, `modified`, `removed`, `unchanged` or `changed` for all differences). A removed path belongs to #42. A modified row includes `previous`. A source mismatch returns 409. An unavailable exact catalog returns 422.
+
+For `POST /api/backup/records/file-history`, send either `{"taskId":7,"keyword":"routes.json"}` or `{"taskId":7,"anchorId":42,"path":"website/config/routes.json"}`. Exact paths are scoped to the anchor's original source. Each batch examines up to eight points and returns `items` with a `status` of `present`, `absent`, `unavailable` or `differentSource`, a `total` and up to three `matches`. Continue with `beforeId` when the response includes `nextBeforeId`.
+
 ### Recovery operations
 
 Send `{"mode":"quick"}` or `{"mode":"deep"}` for verification. Deep verification supports files and SQLite. Use `{"destTargetId":12}` to replicate an artifact.
@@ -224,7 +243,15 @@ For an [SAP HANA](../features/sap-hana) tenant, both `expectedTaskUpdatedAt` and
 
 For restores on the Master, `GET /api/backup/records/:id/restore-sources` lists alternative targets from multi-target uploads and successful replication records. A row includes `targetId`, `name`, `type`, `enabled`, `matched`, `required` and `selectable`. The lookup does not read the objects. Submit a selectable ID in the restore body, for example `{"sourceTargetId":12,"targetPath":"/srv/recovery"}` for a file restore. The server checks coverage again and downloads the entire chain from that one storage target. A disabled or incomplete source returns HTTP 409. A later integrity failure stops the job before application. Omit `sourceTargetId` to use each archive's original storage. Remote Agent restores and CDC repository snapshots do not accept a replacement source.
 
-For a file backup on the Master, review `contents` and use exact archive paths such as `{"selectedPaths":["site/index.html"],"targetPath":"/srv/recovery"}`. For local SQLite, use an unused absolute filename as `targetPath`. For a MySQL binlog backup, supply an RFC 3339 `restoreTime` from the baseline time up to, but excluding, the capture time.
+For a file backup on the Master, submit exact archive paths to `POST /api/backup/records/42/restore`. Include the task revision you reviewed in place of the example timestamp.
+
+```json
+{"selectedPaths":["website/config/routes.json"],"targetPath":"/srv/recovery/review-42","newDirectoryOnly":true,"expectedTaskUpdatedAt":"2026-12-18T10:30:00Z"}
+```
+
+`newDirectoryOnly` requires `true` and an explicit unused absolute directory. An occupied path returns 409 at submission or fails the queued job if occupied later. Omit this field for the existing merge behavior. Selecting a directory includes all descendants. With an exact manifest, redundancies are removed before recording `selectedPathCount`. The restore record also reports `newDirectoryOnly` when enabled.
+
+For local SQLite, use an unused absolute filename as `targetPath`. For a MySQL binlog backup, supply an RFC 3339 `restoreTime` from the baseline time up to, but excluding, the capture time.
 
 :::warning
 An empty body or `{}` requests a full restore to the configured location. Omit unused parameters. Unknown or repeated fields, nulls, empty selections and blank destinations are rejected.

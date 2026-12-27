@@ -44,6 +44,7 @@ type NodeRunTotals struct {
 }
 
 type BackupRecordRepository interface {
+	FileCatalogRepository
 	TryUse(uint) func()
 	TryRemove(uint) func()
 	List(context.Context, BackupRecordListOptions) ([]model.BackupRecord, error)

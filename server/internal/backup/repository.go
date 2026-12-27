@@ -16,7 +16,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -187,6 +186,10 @@ func (s *RepositoryStore) BuildPlan(ctx context.Context, task TaskSpec, writer L
 		}
 	}()
 
+	tempInfo, err := os.Stat(tempDir)
+	if err != nil {
+		return nil, fmt.Errorf("stat repository plan directory: %w", err)
+	}
 	spoolPath := filepath.Join(tempDir, "chunks.spool")
 	spool, err := os.Create(spoolPath)
 	if err != nil {
@@ -236,6 +239,10 @@ func (s *RepositoryStore) BuildPlan(ctx context.Context, task TaskSpec, writer L
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return ctxErr
 			}
+			// 临时目录可能位于备份源内，也可能经符号链接指向同一个位置。
+			if info.IsDir() && os.SameFile(info, tempInfo) {
+				return filepath.SkipDir
+			}
 			relative, relErr := filepath.Rel(baseParent, currentPath)
 			if relErr != nil {
 				return relErr
@@ -249,6 +256,9 @@ func (s *RepositoryStore) BuildPlan(ctx context.Context, task TaskSpec, writer L
 					return filepath.SkipDir
 				}
 				return nil
+			}
+			if err := validateRepositoryEntryPath(archiveName); err != nil {
+				return err
 			}
 			if _, duplicated := seenPaths[archiveName]; duplicated {
 				return fmt.Errorf("duplicate repository entry %q from overlapping source paths", archiveName)
@@ -272,6 +282,7 @@ func (s *RepositoryStore) BuildPlan(ctx context.Context, task TaskSpec, writer L
 					return fmt.Errorf("read symlink %s: %w", currentPath, linkErr)
 				}
 				entry.LinkTarget = linkTarget
+				manifestEntry.LinkTarget = linkTarget
 			case info.Mode().IsRegular():
 				entry.Kind = "file"
 				plan.LogicalSize += info.Size()
@@ -379,6 +390,35 @@ func (s *RepositoryStore) Upload(ctx context.Context, provider storage.StoragePr
 	}, nil
 }
 
+// writeEntry 在恢复和导出两条路径上核对分块与文件声明的总长度。
+func (s *RepositoryStore) writeEntry(ctx context.Context, provider storage.StorageProvider, entry repositoryEntry, locations map[string]repositoryChunkLocation, dst io.Writer) error {
+	var written int64
+	for _, chunkID := range entry.Chunks {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		raw, err := s.readChunk(ctx, provider, chunkID, locations)
+		if err != nil {
+			return err
+		}
+		if int64(len(raw)) > entry.Size-written {
+			return fmt.Errorf("file exceeds declared size of %d bytes", entry.Size)
+		}
+		count, err := dst.Write(raw)
+		if err != nil {
+			return err
+		}
+		if count != len(raw) {
+			return io.ErrShortWrite
+		}
+		written += int64(count)
+	}
+	if written != entry.Size {
+		return fmt.Errorf("restored size mismatch: expected %d, got %d", entry.Size, written)
+	}
+	return nil
+}
+
 func (s *RepositoryStore) Restore(ctx context.Context, provider storage.StorageProvider, snapshotKey, expectedChecksum string, task TaskSpec, writer LogWriter) (err error) {
 	if writer == nil {
 		writer = NopLogWriter{}
@@ -394,11 +434,7 @@ func (s *RepositoryStore) Restore(ctx context.Context, provider storage.StorageP
 	if err != nil {
 		return err
 	}
-	targetRoot, err := fileRestoreDirectory(task)
-	if err != nil {
-		return err
-	}
-	restoreRoot, err := openRestoreRoot(targetRoot, true)
+	restoreRoot, err := openFileRestoreRoot(task)
 	if err != nil {
 		return fmt.Errorf("open repository restore root: %w", err)
 	}
@@ -406,23 +442,19 @@ func (s *RepositoryStore) Restore(ctx context.Context, provider storage.StorageP
 		err = errors.Join(err, restoreRoot.Close())
 	}()
 
+	selected := newRestoreSelection(task.SelectedPaths)
 	restored := 0
-	directories := make([]repositoryEntry, 0)
+	var directories []directoryMetadata
 	for _, entry := range snapshot.Entries {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if len(task.SelectedPaths) > 0 && !pathSelected(entry.Path, task.SelectedPaths) {
+		if !selected.includes(entry.Path) {
 			continue
 		}
 		entryPath, localizeErr := filepath.Localize(entry.Path)
 		if localizeErr != nil || !filepath.IsLocal(entryPath) {
 			return fmt.Errorf("unsafe repository restore path %q", entry.Path)
-		}
-		if parent := filepath.Dir(entryPath); parent != "." {
-			if err := restoreRoot.MkdirAll(parent, 0o755); err != nil {
-				return fmt.Errorf("create restore parent for %s: %w", entry.Path, err)
-			}
 		}
 		switch entry.Kind {
 		case "directory":
@@ -433,93 +465,34 @@ func (s *RepositoryStore) Restore(ctx context.Context, provider storage.StorageP
 			} else if !errors.Is(statErr, os.ErrNotExist) {
 				return fmt.Errorf("inspect restore directory %s: %w", entry.Path, statErr)
 			}
-			if err := restoreRoot.MkdirAll(entryPath, os.FileMode(entry.Mode)); err != nil {
+			if err := restoreRoot.MkdirAll(entryPath, 0o700); err != nil {
 				return fmt.Errorf("create restore directory %s: %w", entry.Path, err)
 			}
-			directories = append(directories, entry)
+			directories = append(directories, directoryMetadata{path: entryPath, mode: os.FileMode(entry.Mode), modified: time.Unix(0, entry.ModTime)})
 		case "symlink":
-			resolvedLinkTarget := path.Clean(path.Join(path.Dir(entry.Path), strings.ReplaceAll(entry.LinkTarget, "\\", "/")))
-			localizedLinkTarget, localizeTargetErr := filepath.Localize(resolvedLinkTarget)
-			if localizeTargetErr != nil || !filepath.IsLocal(localizedLinkTarget) {
-				return fmt.Errorf("unsafe repository symlink target %q", entry.LinkTarget)
-			}
-			linkTarget, relativeTargetErr := filepath.Rel(filepath.Dir(entryPath), localizedLinkTarget)
-			if relativeTargetErr != nil {
-				return fmt.Errorf("resolve restore symlink target %s: %w", entry.Path, relativeTargetErr)
-			}
-			if info, statErr := restoreRoot.Lstat(entryPath); statErr == nil {
-				if info.IsDir() {
-					return fmt.Errorf("refuse to replace restore directory with symlink: %s", entry.Path)
-				}
-				if err := restoreRoot.Remove(entryPath); err != nil {
-					return fmt.Errorf("replace restore symlink %s: %w", entry.Path, err)
-				}
-			} else if !errors.Is(statErr, os.ErrNotExist) {
-				return fmt.Errorf("inspect restore symlink %s: %w", entry.Path, statErr)
-			}
-			if err := restoreRoot.Symlink(linkTarget, entryPath); err != nil {
-				return fmt.Errorf("create restore symlink %s: %w", entry.Path, err)
+			if err := restoreArchiveLink(restoreRoot, entry.Path, entry.LinkTarget); err != nil {
+				return fmt.Errorf("restore symlink %s: %w", entry.Path, err)
 			}
 		case "file":
-			if info, statErr := restoreRoot.Lstat(entryPath); statErr == nil {
-				if info.Mode()&os.ModeSymlink != 0 {
-					return fmt.Errorf("restore file would overwrite existing symlink: %s", entry.Path)
-				}
-			} else if !errors.Is(statErr, os.ErrNotExist) {
-				return fmt.Errorf("inspect restore file %s: %w", entry.Path, statErr)
-			}
-			file, openErr := restoreRoot.OpenFile(entryPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, os.FileMode(entry.Mode))
-			if openErr != nil {
-				return fmt.Errorf("create restore file %s: %w", entry.Path, openErr)
-			}
-			var written int64
-			for _, chunkID := range entry.Chunks {
-				raw, readErr := s.readChunk(ctx, provider, chunkID, locations)
-				if readErr != nil {
-					return errors.Join(fmt.Errorf("restore %s: %w", entry.Path, readErr), file.Close())
-				}
-				count, writeErr := file.Write(raw)
-				written += int64(count)
-				if writeErr != nil {
-					return errors.Join(fmt.Errorf("write restore file %s: %w", entry.Path, writeErr), file.Close())
-				}
-				if count != len(raw) {
-					return errors.Join(io.ErrShortWrite, file.Close())
-				}
-			}
-			if written != entry.Size {
-				return errors.Join(fmt.Errorf("restored size mismatch for %s: expected %d, got %d", entry.Path, entry.Size, written), file.Close())
-			}
-			if err := file.Chmod(os.FileMode(entry.Mode)); err != nil {
-				return errors.Join(fmt.Errorf("restore mode for %s: %w", entry.Path, err), file.Close())
-			}
-			if closeErr := file.Close(); closeErr != nil {
-				return fmt.Errorf("close restore file %s: %w", entry.Path, closeErr)
-			}
 			modTime := time.Unix(0, entry.ModTime)
-			if err := restoreRoot.Chtimes(entryPath, modTime, modTime); err != nil {
-				return fmt.Errorf("restore timestamp for %s: %w", entry.Path, err)
+			err := restoreRegularFile(ctx, restoreRoot, entryPath, os.FileMode(entry.Mode), modTime, func(dst io.Writer) error {
+				return s.writeEntry(ctx, provider, entry, locations, dst)
+			})
+			if err != nil {
+				return fmt.Errorf("restore file %s: %w", entry.Path, err)
 			}
 		default:
 			return fmt.Errorf("unsupported repository entry kind %q", entry.Kind)
 		}
 		restored++
 	}
-	// Children modify their parent directory timestamps, so directory metadata
-	// is restored only after every selected file has been written.
-	for index := len(directories) - 1; index >= 0; index-- {
-		entry := directories[index]
-		entryPath, localizeErr := filepath.Localize(entry.Path)
-		if localizeErr != nil || !filepath.IsLocal(entryPath) {
-			return fmt.Errorf("unsafe repository restore path %q", entry.Path)
+	if task.NewDirectoryOnly {
+		if err := verifyRestoredSelection(ctx, restoreRoot, task.SelectedPaths); err != nil {
+			return err
 		}
-		if err := restoreRoot.Chmod(entryPath, os.FileMode(entry.Mode)); err != nil {
-			return fmt.Errorf("restore mode for %s: %w", entry.Path, err)
-		}
-		modTime := time.Unix(0, entry.ModTime)
-		if err := restoreRoot.Chtimes(entryPath, modTime, modTime); err != nil {
-			return fmt.Errorf("restore timestamp for %s: %w", entry.Path, err)
-		}
+	}
+	if err := restoreDirectoryMetadata(ctx, restoreRoot, directories); err != nil {
+		return err
 	}
 	writer.WriteLine(fmt.Sprintf("CDC 仓库恢复完成：%d 个条目", restored))
 	return nil
@@ -557,6 +530,7 @@ func (s *RepositoryStore) ExportTar(ctx context.Context, provider storage.Storag
 			return err
 		}
 		header := &tar.Header{
+			Format:  tar.FormatPAX,
 			Name:    entry.Path,
 			Mode:    int64(entry.Mode),
 			ModTime: time.Unix(0, entry.ModTime),
@@ -580,14 +554,8 @@ func (s *RepositoryStore) ExportTar(ctx context.Context, provider storage.Storag
 			return fmt.Errorf("write repository tar header: %w", err)
 		}
 		if entry.Kind == "file" {
-			for _, chunkID := range entry.Chunks {
-				raw, readErr := s.readChunk(ctx, provider, chunkID, locations)
-				if readErr != nil {
-					return readErr
-				}
-				if _, writeErr := tw.Write(raw); writeErr != nil {
-					return fmt.Errorf("write repository tar data: %w", writeErr)
-				}
+			if err := s.writeEntry(ctx, provider, entry, locations, tw); err != nil {
+				return fmt.Errorf("write repository tar data for %s: %w", entry.Path, err)
 			}
 		}
 	}
@@ -998,6 +966,17 @@ func (s *RepositoryStore) loadSnapshot(ctx context.Context, provider storage.Sto
 	return &snapshot, data, nil
 }
 
+// 读写使用同一套快照路径规则。扫描时先应用排除项，再在分块前报告不兼容的名称。
+func validateRepositoryEntryPath(name string) error {
+	if !ValidArchivePath(name) || path.Clean(name) != name {
+		return fmt.Errorf("invalid repository snapshot entry %q", name)
+	}
+	if strings.Contains(name, "\\") {
+		return fmt.Errorf("CDC 快照不支持名称中含反斜杠的条目 %q，请改用普通归档或重命名该条目", name)
+	}
+	return nil
+}
+
 func (*RepositoryStore) validateSnapshot(snapshot *repositorySnapshot) error {
 	if snapshot == nil {
 		return fmt.Errorf("repository snapshot is required")
@@ -1011,7 +990,10 @@ func (*RepositoryStore) validateSnapshot(snapshot *repositorySnapshot) error {
 	seenPaths := make(map[string]struct{}, len(snapshot.Entries))
 	symlinkPaths := make(map[string]struct{})
 	for _, entry := range snapshot.Entries {
-		if entry.Path == "." || !fs.ValidPath(entry.Path) || path.Clean(entry.Path) != entry.Path || strings.Contains(entry.Path, "\\") || entry.Mode & ^uint32(0o777) != 0 || entry.Size < 0 {
+		if err := validateRepositoryEntryPath(entry.Path); err != nil {
+			return err
+		}
+		if entry.Mode & ^uint32(0o777) != 0 || entry.Size < 0 {
 			return fmt.Errorf("invalid repository snapshot entry %q", entry.Path)
 		}
 		if _, exists := seenPaths[entry.Path]; exists {
@@ -1027,10 +1009,8 @@ func (*RepositoryStore) validateSnapshot(snapshot *repositorySnapshot) error {
 			if entry.LinkTarget == "" || len(entry.Chunks) != 0 {
 				return fmt.Errorf("invalid repository symlink entry %q", entry.Path)
 			}
-			normalizedTarget := strings.ReplaceAll(entry.LinkTarget, "\\", "/")
-			resolvedTarget := path.Clean(path.Join(path.Dir(entry.Path), normalizedTarget))
-			if strings.ContainsRune(entry.LinkTarget, 0) || path.IsAbs(normalizedTarget) || filepath.IsAbs(entry.LinkTarget) || filepath.VolumeName(entry.LinkTarget) != "" || resolvedTarget == ".." || strings.HasPrefix(resolvedTarget, "../") {
-				return fmt.Errorf("repository symlink %q escapes the restore root", entry.Path)
+			if _, err := archiveLinkTarget(entry.Path, entry.LinkTarget); err != nil {
+				return err
 			}
 			symlinkPaths[entry.Path] = struct{}{}
 		case "file":

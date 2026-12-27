@@ -72,6 +72,12 @@ function OperationResult({ item }: { item: OperationRecord }) {
       ) : (
         t('backup.local')
       )}
+      {!!item.selectedPathCount && (
+        <span className="bx-muted">
+          {t('restoreDialog.pathCount', { count: item.selectedPathCount })}
+        </span>
+      )}
+      {item.newDirectoryOnly && <span className="bx-muted">{t('restoreDialog.newDirectory')}</span>}
       {item.restoreTime && (
         <span className="bx-muted">
           {t('operations.restorePoint')} {formatUtcTime(item.restoreTime)}

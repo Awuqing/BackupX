@@ -35,6 +35,14 @@ Before an upgrade, host migration, or security-key change:
 - Optionally export task definitions for human review. Task export excludes database passwords and storage credentials, so it is not a replacement for the database snapshot.
 - Define the rollback decision and maintenance-window deadline before starting.
 
+### File recovery after an upgrade
+
+When upgrading from v3.0, startup adds `selected_path_count` and `new_directory_only` to `restore_records`. Both default to zero or false for older records. Those defaults cannot tell you which files an earlier job restored. Existing backup objects stay in place.
+
+Before relying on the new [File recovery](../features/file-recovery) page, open a known backup and recover a small file to a new directory. For differential tasks, keep the original full baseline and test an unchanged file as well as a changed one. For CDC, keep the index and packs together with the snapshot. Confirm the recovered contents and check the restore record.
+
+Older backups may lack exact change lists, link targets or metadata for the source directory itself. The upgrade cannot reconstruct them. Check a new full backup or CDC snapshot before retiring the previous recovery points.
+
 ### Agent installation links
 
 After upgrading Master, regenerate pending one-time installation links. Legacy links have no binding to the credential in effect when the link was issued. Existing Agents can keep their current tokens. Previously exported embedded commands contain long-lived tokens, so protect them even after a one-time link expires. Review the [rotation options](../features/multi-node#operations) if a command was shared.

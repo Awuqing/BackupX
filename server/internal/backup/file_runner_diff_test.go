@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 )
 
 func diffWrite(t *testing.T, p, content string) {
@@ -98,7 +99,7 @@ func TestFileRunnerDifferentialRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected manifest delta: %+v", diff.ManifestDelta)
 	}
 	merged := full.Manifest.ApplyDelta(*diff.ManifestDelta).index()
-	if len(merged) != 4 || merged["src/a.txt"].Size != int64(len("ALPHA-modified-and-longer")) ||
+	if len(merged) != 5 || !merged["src"].IsDir || merged["src/a.txt"].Size != int64(len("ALPHA-modified-and-longer")) ||
 		merged["src/sub/c.txt"].Size != 7 || merged["src/d.txt"].Size != 5 || merged["src/b.txt"].Path != "" {
 		t.Fatalf("merged entries do not match the snapshot: %+v", merged)
 	}
@@ -133,18 +134,31 @@ func TestFileRunnerDifferentialRoundTrip(t *testing.T) {
 }
 
 func TestPathSelected(t *testing.T) {
-	sel := []string{"src/a.txt", "src/sub"}
+	sel := newRestoreSelection([]string{"src/a.txt", "src/sub", "空 格/末尾 "})
 	cases := map[string]bool{
-		"src/a.txt":     true,
-		"src/sub":       true,
-		"src/sub/c.txt": true,  // 选中目录下的子项
-		"src/b.txt":     false, // 未选中文件
-		"src/subother":  false, // 前缀相近但非子项，不应误判
+		"src/a.txt":          true,
+		"src/sub/deep/c.txt": true,
+		"空 格/末尾 ":            true,
+		"空 格/末尾":             false,
+		"src":                false,
+		"src/sub":            true,
+		"src/sub/c.txt":      true,  // 选中目录下的子项
+		"src/b.txt":          false, // 未选中文件
+		"src/subother":       false, // 前缀相近但非子项，不应误判
 	}
 	for name, want := range cases {
-		if got := pathSelected(name, sel); got != want {
+		if got := sel.includes(name); got != want {
 			t.Errorf("pathSelected(%q) = %v, want %v", name, got, want)
 		}
+	}
+}
+
+func TestRestoreSelectionScope(t *testing.T) {
+	if !newRestoreSelection(nil).includes("site/index.html") {
+		t.Fatal("empty selection must restore the whole archive")
+	}
+	if newRestoreSelection([]string{"", ".", "../site"}).includes("site/index.html") {
+		t.Fatal("invalid explicit selection must never expand to the whole archive")
 	}
 }
 
@@ -194,9 +208,13 @@ func TestFileRunnerDifferentialWithoutBaseIsFull(t *testing.T) {
 func TestFileRunnerSkipsOwnArtifactAndCleansFailedRuns(t *testing.T) {
 	root := t.TempDir()
 	diffWrite(t, filepath.Join(root, "one.txt"), "only source")
-	task := TaskSpec{Name: "site", Type: "file", SourcePath: root, TempDir: root}
+	temp := filepath.Join(t.TempDir(), "work")
+	if err := os.Symlink(root, temp); err != nil {
+		t.Fatal(err)
+	}
+	task := TaskSpec{Name: "site", Type: "file", SourcePath: root, TempDir: temp}
 	result, err := NewFileRunner().Run(context.Background(), task, NopLogWriter{})
-	if err != nil || len(result.Manifest.Entries) != 1 {
+	if err != nil || len(result.Manifest.Entries) != 2 || !result.Manifest.Entries[0].IsDir {
 		t.Fatalf("backup included its own temporary output: %+v %v", result, err)
 	}
 	task.TempDir = t.TempDir()
@@ -223,7 +241,11 @@ func TestRestoreRegularFileKeepsOriginalOnReadError(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	if err := restoreRegularFile(context.Background(), root, "index.html", io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(io.ErrUnexpectedEOF)), 0600); err == nil {
+	err = restoreRegularFile(t.Context(), root, "index.html", 0o600, time.Time{}, func(dst io.Writer) error {
+		_, copyErr := io.Copy(dst, io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(io.ErrUnexpectedEOF)))
+		return copyErr
+	})
+	if err == nil {
 		t.Fatal("accepted truncated input")
 	}
 	diffAssertContent(t, filepath.Join(dir, "index.html"), "original")
@@ -247,4 +269,73 @@ func TestRestoreDeletionKeepsUnrelatedFiles(t *testing.T) {
 	diffAssertContent(t, filepath.Join(dir, "docs", "local"), "new")
 	diffAssertAbsent(t, filepath.Join(dir, "docs", "stale"))
 	diffAssertAbsent(t, filepath.Join(dir, "empty"))
+}
+
+func TestFileRunnerRestorePreservesFileFingerprint(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "site")
+	file := filepath.Join(src, "config")
+	diffWrite(t, file, "content")
+	stamp := time.Unix(1743333333, 456789123)
+	if err := os.Chtimes(file, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	runner := NewFileRunner()
+	task := TaskSpec{Name: "web", Type: "file", SourcePath: src, TempDir: t.TempDir()}
+	full, err := runner.Run(t.Context(), task, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 只读位在 Unix 和 Windows 上都会改变文件指纹。
+	if err := os.Chmod(file, 0o440); err != nil {
+		t.Fatal(err)
+	}
+	task.Differential, task.BaseManifest = true, *full.Manifest
+	diff, err := runner.Run(t.Context(), task, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(diff.ManifestDelta.Changed) != 1 {
+		t.Fatalf("missing mode-only change: %+v", diff.ManifestDelta)
+	}
+	dst := filepath.Join(t.TempDir(), "restored")
+	spec := TaskSpec{NewDirectoryOnly: true, RestoreTargetPath: dst, SelectedPaths: []string{"site/config"}}
+	if err := runner.RestoreFiles(t.Context(), spec, []string{full.ArtifactPath, diff.ArtifactPath}, NopLogWriter{}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(dst, "site", "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := entryFromInfo("site/config", info), diff.ManifestDelta.Changed[0]; got != want {
+		t.Fatalf("restored fingerprint = %+v, want %+v", got, want)
+	}
+}
+
+func TestFileRunnerRejectsCollidingArchiveEntries(t *testing.T) {
+	a := filepath.Join(t.TempDir(), "logs")
+	b := filepath.Join(t.TempDir(), "logs")
+	diffWrite(t, filepath.Join(a, "a.log"), "first")
+	diffWrite(t, filepath.Join(b, "b.log"), "second")
+	task := TaskSpec{Name: "logs", Type: "file", SourcePaths: []string{a, b}, TempDir: t.TempDir()}
+	runner := NewFileRunner()
+	full, err := runner.Run(t.Context(), task, NopLogWriter{})
+	if err != nil || len(full.Manifest.Entries) != 2 {
+		t.Fatalf("distinct entries: %v", err)
+	}
+	diffWrite(t, filepath.Join(b, "a.log"), "conflict")
+	task.BaseManifest = *full.Manifest
+	for _, differential := range []bool{false, true} {
+		task.Differential = differential
+		if _, err := runner.Run(t.Context(), task, NopLogWriter{}); err == nil || !strings.Contains(err.Error(), "logs/a.log") {
+			t.Fatalf("collision: %v", err)
+		}
+	}
+	sameNameFile := filepath.Join(t.TempDir(), "logs")
+	diffWrite(t, sameNameFile, "file")
+	for _, paths := range [][]string{{a, sameNameFile}, {sameNameFile, a}} {
+		task.SourcePaths = paths
+		if _, err := runner.Run(t.Context(), task, NopLogWriter{}); err == nil {
+			t.Fatal("file with same path as source directory")
+		}
+	}
 }

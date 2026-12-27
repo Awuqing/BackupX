@@ -82,6 +82,26 @@ export function OperationLogDrawer({ id, title, load, subscribe, onCancel, onSet
                 </dd>
               </>
             )}
+            {'selectedPathCount' in record && !!record.selectedPathCount && (
+              <>
+                <dt>{t('restoreDialog.scope')}</dt>
+                <dd className="bx-stack">
+                  <span>{t('restoreDialog.pathCount', { count: record.selectedPathCount })}</span>
+                  <Link
+                    className="bx-link"
+                    to={`/restore/files?taskId=${record.taskId}&recordId=${record.backupRecordId}`}
+                  >
+                    {t('menu.fileRecovery')}
+                  </Link>
+                </dd>
+              </>
+            )}
+            {'newDirectoryOnly' in record && record.newDirectoryOnly && (
+              <>
+                <dt>{t('restoreDialog.writeMode')}</dt>
+                <dd>{t('restoreDialog.newDirectory')}</dd>
+              </>
+            )}
             {'targetPath' in record && record.targetPath && (
               <>
                 <dt>{t('operations.restoreDirectory')}</dt>

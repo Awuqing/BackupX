@@ -172,6 +172,9 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 | `GET` | `/api/backup/records/:id/logs/stream` | 已认证 | 通过 SSE 输出日志 |
 | `GET` | `/api/backup/records/:id/download` | 已认证 | 下载产物 |
 | `GET` | `/api/backup/records/:id/contents` | 已认证 | 浏览支持类型的产物内容 |
+| `GET` | `/api/backup/records/file-points` | 已认证 | 分页查询文件任务的恢复点 |
+| `POST` | `/api/backup/records/:id/files` | 已认证 | 浏览、查找或对比清单 |
+| `POST` | `/api/backup/records/file-history` | 已认证 | 跨版本查找文件和目录 |
 | `GET` | `/api/backup/records/:id/restore-sources` | 运维 | 查询恢复链在其他存储上的覆盖情况 |
 | `POST` | `/api/backup/records/:id/restore` | 运维 | 启动恢复 |
 | `POST` | `/api/backup/records/:id/replicate` | 运维 | 复制已有产物 |
@@ -210,6 +213,22 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 
 本地恢复取得执行槽后会复核任务版本。如果排队期间配置已改变，恢复记录将在读取存储之前进入失败状态。请刷新任务，重新确认目标。
 
+### 文件目录与历史版本
+
+[文件恢复](../features/file-recovery)使用以下只读接口查询大清单。原 `contents` 预览最多返回 10,000 项。目录和历史查询的 POST 请求体为 JSON，上限 64 KiB。关键词最长 1,024 字节。
+
+1. `GET /api/backup/records/file-points?taskId=7&limit=30` 按 ID 降序列出成功的恢复点。默认返回 30 项，最多 100 项。把响应中的 `nextBeforeId` 作为下一页的 `beforeId`。即使已有清单（`hasManifest`），差异版仍可能需要全量基线。
+2. `POST /api/backup/records/43/files` 列出 `directory` 的直接子项。省略时从归档根目录开始。相对路径以 `/` 分隔。初次浏览时可设 `openSingleRoot:true`，自动进入唯一且非空的顶层目录。
+3. 提供不区分大小写的 `keyword`、类型 `kind`（`file`、`directory`、`link`）或 `compareId` 会递归查询。精确定位时传 `exactName:true` 并把原始文件名作为 `keyword`，只查 `directory` 下的同名项。排序 `order` 支持 `path`、`size`、`modified`。页码从 1 开始，默认每页 50 项，最多 200 项。
+
+```json
+{"taskId":7,"directory":"website/config","compareId":42,"change":"changed","page":1,"pageSize":20}
+```
+
+示例将 #42 与当前版 #43 对比。两者必须属于同一任务、同一节点且有相同的已知源路径。响应包含 `point`、`directory`、`entries`、`total`、`page` 和 `pageSize`。对比计数 `changes` 在应用 `change` 筛选之前统计。可筛选 `added`、`modified`、`removed`、`unchanged` 或全部变化 `changed`。已删除路径需要从 #42 选取。修改项的原始元数据在 `previous` 中。来源不一致时返回 409，无法提供精确清单时返回 422。
+
+调用 `POST /api/backup/records/file-history` 时传入 `{"taskId":7,"keyword":"routes.json"}` 或 `{"taskId":7,"anchorId":42,"path":"website/config/routes.json"}`。精确路径以锚点版本的原始来源为准。每批最多检查 8 个版本，`items` 中每项返回 `status`（`present`、`absent`、`unavailable`、`differentSource`）、命中总数 `total` 和最多 3 条 `matches`。响应含 `nextBeforeId` 时可传 `beforeId` 继续。
+
 ### 恢复相关操作
 
 验证请求可传 `{"mode":"quick"}` 或 `{"mode":"deep"}`。文件与 SQLite 支持深度验证。复制请求使用 `{"destTargetId":12}` 指定目标。
@@ -224,7 +243,15 @@ viewer 可使用读取端点，但不能浏览节点文件系统；operator 可�
 
 Master 本机恢复可用 `GET /api/backup/records/:id/restore-sources` 查询多目标上传和独立复制产生的其他存储。每项包含 `targetId`、`name`、`type`、`enabled`、`matched`、`required` 和 `selectable`。查询不读取存储对象。选择 `selectable` 为真的目标，文件恢复请求示例为 `{"sourceTargetId":12,"targetPath":"/srv/recovery"}`。服务端会重新检查覆盖情况，从同一目标下载整条恢复链。存储已停用或归档不齐时返回 HTTP 409。下载后若校验失败，恢复将在写入前停止。省略 `sourceTargetId` 时沿用每个归档原有的存储。远程 Agent 恢复和 CDC 仓库快照不支持更换来源。
 
-Master 本机的文件备份可先查看 `contents`，再按归档内的实际路径提交 `{"selectedPaths":["site/index.html"],"targetPath":"/srv/recovery"}`。本机 SQLite 的 `targetPath` 需为尚未占用的新文件绝对路径。MySQL binlog 备份可用 RFC 3339 格式的 `restoreTime` 指定恢复时间，范围从基线完成到日志归档截止，不含截止秒。
+Master 本机的文件备份按归档内的实际路径提交到 `POST /api/backup/records/42/restore`。请把示例时间替换为核对过的任务更新时间。
+
+```json
+{"selectedPaths":["website/config/routes.json"],"targetPath":"/srv/recovery/review-42","newDirectoryOnly":true,"expectedTaskUpdatedAt":"2026-12-18T10:30:00Z"}
+```
+
+`newDirectoryOnly` 只接受 `true`，必须同时指定未占用的绝对目录路径。提交时已占用返回 409，排队期间被占用则本次恢复失败。省略该字段沿用合并恢复行为。选择目录会包含全部子项。有精确清单时先去重并移除父目录已包含的选择，再记录路径数 `selectedPathCount`。启用新目录限制时恢复记录返回 `newDirectoryOnly`。
+
+本机 SQLite 的 `targetPath` 需为尚未占用的新文件绝对路径。MySQL binlog 备份可用 RFC 3339 格式的 `restoreTime` 指定恢复时间，范围从基线完成到日志归档截止，不含截止秒。
 
 :::warning
 空请求体或 `{}` 会触发向配置位置的完整恢复。未使用的字段请直接省略。未知字段、重复字段、空值、空选择列表和空白路径都会被拒绝。

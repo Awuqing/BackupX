@@ -121,16 +121,16 @@ func TestDifferentialContentsShowActualChanges(t *testing.T) {
 		t.Fatalf("diff: %+v %v", diff, err)
 	}
 	got, err := service.ListContents(ctx, diff.ID)
-	if err != nil || got.BasedOnFull != 0 || got.Total != 3 || len(got.Entries) != 3 {
+	if err != nil || got.BasedOnFull != 0 || got.Total != 4 || len(got.Entries) != 4 || got.Entries[0].Path != "source" || !got.Entries[0].IsDir {
 		t.Fatalf("contents: %+v %v", got, err)
 	}
 	for i, want := range []BackupContentEntry{{Path: "source/index.html", Size: 7}, {Path: "source/keep", Size: 4}, {Path: "source/new", Size: 5}} {
-		if got.Entries[i] != want {
-			t.Fatalf("got %+v, want %+v", got.Entries[i], want)
+		if got.Entries[i+1] != want {
+			t.Fatalf("got %+v, want %+v", got.Entries[i+1], want)
 		}
 	}
 	before, err := service.ListContents(ctx, full.ID)
-	if err != nil || before.Entries[0].Path != "source/gone" {
+	if err != nil || len(before.Entries) != 4 || !before.Entries[0].IsDir || before.Entries[1].Path != "source/gone" {
 		t.Fatalf("modified baseline: %+v %v", before, err)
 	}
 }

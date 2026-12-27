@@ -37,9 +37,13 @@
 <td><a href="screenshots/console/storage-targets.png"><img src="screenshots/console/storage-targets.png" alt="BackupX 存储目标"></a><br><sub><strong>存储目标</strong> · 区分实际磁盘容量与备份配额，查看连接状态和副本记录。</sub></td>
 <td><a href="screenshots/console/backup-records.png"><img src="screenshots/console/backup-records.png" alt="BackupX 备份记录"></a><br><sub><strong>备份记录</strong> · 按执行节点、时间、存储和保留锁筛选，打开记录查看文件、日志和恢复选项。</sub></td>
 </tr>
+<tr>
+<td><a href="screenshots/console/file-recovery.png"><img src="screenshots/console/file-recovery.png" alt="BackupX 文件恢复对比两个版本并标出误删的路由配置"></a><br><sub>文件恢复 · 对比两次备份，定位误删前的版本，跨目录核对要恢复的路径。</sub></td>
+<td><a href="screenshots/console/reports.png"><img src="screenshots/console/reports.png" alt="BackupX 合规报表"></a><br><sub>合规报表 · 找出缺少恢复点的任务，检查最近一次验证结果。</sub></td>
+</tr>
 </table>
 
-[登录页](screenshots/console/login.png) · [合规报表](screenshots/console/reports.png) · [手机概览](screenshots/console/mobile-dashboard.png) · [任务筛选](screenshots/console/mobile-tasks.png) · [勾选文件](screenshots/console/mobile-contents.png) · [确认恢复](screenshots/console/mobile-restore.png) · [副本恢复](screenshots/console/mobile-replica.png) · [维护窗口](screenshots/console/mobile-windows.png) · [保护策略](screenshots/console/mobile-policy.png)
+[登录页](screenshots/console/login.png) · [手机概览](screenshots/console/mobile-dashboard.png) · [任务筛选](screenshots/console/mobile-tasks.png) · [跨版本查找](screenshots/console/mobile-file-history.png) · [勾选文件](screenshots/console/mobile-contents.png) · [确认恢复](screenshots/console/mobile-restore.png) · [副本恢复](screenshots/console/mobile-replica.png) · [维护窗口](screenshots/console/mobile-windows.png) · [保护策略](screenshots/console/mobile-policy.png)
 
 ## 功能亮点
 
@@ -50,7 +54,7 @@
 | **70+ 存储后端** | 内置阿里云 OSS / 腾讯云 COS / 七牛云 / S3 / Google Drive / WebDAV / FTP + 通过 rclone 集成 SFTP、Azure Blob、Dropbox、OneDrive 等 70+ 后端 |
 | **自动调度** | Cron 编辑器预览未来 5 次触发，标出维护窗口外的计划。按天数、份数与周期保留历史，支持清理预览和保留锁。 |
 | **任务管理** | 按节点、存储与标签筛选。批量导入前可预检依赖关系，批量执行后可逐项追踪记录。 |
-| **恢复与验证** | 在文件清单中勾选路径并恢复到其他目录。深度验证会隔离恢复文件或检查 SQLite 快照完整性。 |
+| **恢复与验证** | 跨版本查找文件、对比元数据并把选中的路径恢复到新目录。深度验证会隔离恢复文件或检查 SQLite 快照完整性。 |
 | **运行报告** | 从 7、14 或 30 天趋势进入当日记录。按 RPO 风险与最新备份的验证结果筛选报表并导出 CSV。 |
 | **多节点集群** | Master-Agent 模式，基于 Agent 主动出站的 HTTP 轮询跨服务器管理备份，支持代理、私有 CA 与 SSH 堡垒机，无需反向连通性 |
 | **安全** | JWT + bcrypt + AES-256-GCM 加密配置 + 可选备份文件加密 + 完整审计日志 |
@@ -109,6 +113,7 @@ Compose 快速开始为便于体验默认使用 `latest`。生产环境应把 `B
 
 - [快速开始](https://awuqing.github.io/BackupX/zh-Hans/docs/getting-started/quick-start) — 五分钟跑通第一个备份
 - [安装](https://awuqing.github.io/BackupX/zh-Hans/docs/getting-started/installation) — Docker / 裸机 / 源码
+- [文件恢复](https://awuqing.github.io/BackupX/zh-Hans/docs/features/file-recovery) — 找回误删文件并恢复到独立目录
 - [升级与恢复](https://awuqing.github.io/BackupX/zh-Hans/docs/operations/upgrade-recovery) — 快照、升级、回滚与灾难恢复
 - [安全加固](https://awuqing.github.io/BackupX/zh-Hans/docs/operations/security) — 生产暴露、角色与密钥
 - [监控与告警](https://awuqing.github.io/BackupX/zh-Hans/docs/operations/monitoring) — 探针、指标与初始告警

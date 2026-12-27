@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"slices"
 	"strings"
@@ -109,6 +108,8 @@ func (s *RestoreService) SetEventDispatcher(dispatcher EventDispatcher) {
 
 // RestoreRecordSummary 列表项。
 type RestoreRecordSummary struct {
+	NewDirectoryOnly      bool       `json:"newDirectoryOnly,omitempty"`
+	SelectedPathCount     int        `json:"selectedPathCount,omitempty"`
 	HANAClearLogConfirmed bool       `json:"hanaClearLogConfirmed,omitempty"`
 	SourceTargetID        uint       `json:"sourceTargetId,omitempty"`
 	SourceTargetName      string     `json:"sourceTargetName,omitempty"`
@@ -154,6 +155,7 @@ func (s *RestoreService) StartSelective(ctx context.Context, backupRecordID uint
 }
 
 type RestoreOptions struct {
+	NewDirectoryOnly      bool
 	ConfirmHANAClearLog   bool
 	ExpectedTaskUpdatedAt *time.Time
 	SourceTargetID        uint
@@ -265,6 +267,9 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 	startedAt := s.now()
 
 	targetPath = strings.TrimSpace(targetPath)
+	if options.NewDirectoryOnly && (targetPath == "" || task.Type != model.BackupTaskTypeFile) {
+		return nil, apperror.BadRequest("RESTORE_NEW_DIRECTORY_REQUIRED", "请为文件备份指定一个新的恢复目录", nil)
+	}
 	if targetPath != "" {
 		if task.Type != model.BackupTaskTypeFile && task.Type != model.BackupTaskTypeSQLite {
 			return nil, apperror.BadRequest("RESTORE_TARGET_UNSUPPORTED", "仅文件或 SQLite 备份支持恢复到指定位置", nil)
@@ -274,6 +279,14 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 		}
 		if remoteNode != nil {
 			return nil, apperror.BadRequest("RESTORE_TARGET_REMOTE_UNSUPPORTED", "远程节点暂不支持指定恢复位置", nil)
+		}
+		if options.NewDirectoryOnly {
+			if err := backup.ValidateNewRestoreDirectory(targetPath); err != nil {
+				if errors.Is(err, os.ErrExist) {
+					return nil, apperror.Conflict("RESTORE_DIRECTORY_EXISTS", "目标已存在，请换一个未使用的目录", err)
+				}
+				return nil, apperror.BadRequest("RESTORE_TARGET_INVALID", "无法检查新的恢复目录，请核对路径和权限", err)
+			}
 		}
 		if task.Type == model.BackupTaskTypeSQLite {
 			if err := backup.ValidateNewSQLitePath(task.DBPath, targetPath); err != nil {
@@ -307,7 +320,8 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 		return nil, apperror.BadRequest("RESTORE_CHAIN_INVALID", err.Error(), err)
 	}
 	if len(selectedPaths) > 0 {
-		if err := validateRestoreSelection(chain, selectedPaths); err != nil {
+		selectedPaths, err = normalizeRestoreSelection(ctx, chain, selectedPaths)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -322,6 +336,7 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 		}
 	}
 	restore := &model.RestoreRecord{
+		NewDirectoryOnly:      options.NewDirectoryOnly,
 		HANAClearLogConfirmed: options.ConfirmHANAClearLog,
 		TaskUpdatedAt:         &task.UpdatedAt,
 		SourceTargetID:        source.TargetID,
@@ -331,6 +346,7 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 		TaskID:                record.TaskID,
 		NodeID:                restoreNodeID,
 		TargetPath:            targetPath,
+		SelectedPathCount:     len(selectedPaths),
 		Status:                model.RestoreRecordStatusRunning,
 		StartedAt:             startedAt,
 		TriggeredBy:           strings.TrimSpace(triggeredBy),
@@ -386,36 +402,34 @@ func (s *RestoreService) StartWithOptions(ctx context.Context, backupRecordID ui
 }
 
 // 只在有精确清单时校验成员关系。旧差异记录的基线无法列出备份后新增的路径。
-func validateRestoreSelection(chain []model.BackupRecord, selected []string) error {
-	pending := make(map[string]struct{}, len(selected))
+// normalizeRestoreSelection 按归档路径精确校验，选择目录时不重复执行或统计其子项。
+func normalizeRestoreSelection(ctx context.Context, chain []model.BackupRecord, selected []string) ([]string, error) {
 	for _, name := range selected {
-		if name == "." || !fs.ValidPath(name) || strings.ContainsRune(name, 0) {
-			return apperror.BadRequest("RESTORE_PATH_INVALID", "请选择清单中的归档相对路径", nil)
+		if !backup.ValidArchivePath(name) {
+			return nil, apperror.BadRequest("RESTORE_PATH_INVALID", "请选择清单中的归档相对路径", nil)
 		}
-		pending[name] = struct{}{}
 	}
 	if strings.TrimSpace(chain[0].Manifest) == "" || (len(chain) > 1 && strings.TrimSpace(chain[1].Manifest) == "") {
-		return nil
+		// 兼容升级前未写入精确清单的归档。
+		return selected, nil
 	}
 	manifest, _, err := contentManifest(chain)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	for _, entry := range manifest.Entries {
-		// 文件源根目录可能没有独立条目，也允许选择清单中的父目录。
-		for name := entry.Path; name != ""; {
-			delete(pending, name)
-			idx := strings.LastIndexByte(name, '/')
-			if idx < 0 {
-				break
-			}
-			name = name[:idx]
-		}
-		if len(pending) == 0 {
-			return nil
-		}
+	catalog, err := backup.NewFileCatalog(ctx, manifest)
+	if err != nil {
+		return nil, apperror.New(422, "FILE_MANIFEST_INVALID", "无法确认选取范围，请核对备份清单", err)
 	}
-	return apperror.BadRequest("RESTORE_PATH_NOT_FOUND", "部分路径不在本次备份中，请刷新清单后重试", nil)
+	items, err := catalog.Selection(selected)
+	if err != nil {
+		return nil, apperror.BadRequest("RESTORE_PATH_NOT_FOUND", "部分路径不在本次备份中，请刷新清单后重试", err)
+	}
+	paths := make([]string, len(items))
+	for i, item := range items {
+		paths[i] = item.Path
+	}
+	return paths, nil
 }
 
 // executeLocally 在 Master 本地执行恢复。
@@ -489,6 +503,7 @@ func (s *RestoreService) executeLocally(ctx context.Context, restore model.Resto
 	}
 	if targetPath != "" {
 		spec.RestoreTargetPath = targetPath
+		spec.NewDirectoryOnly = restore.NewDirectoryOnly
 		logger.Infof("恢复到指定位置：%s", targetPath)
 	}
 	runner, runnerErr := s.runnerRegistry.Runner(spec.Type)
@@ -547,6 +562,16 @@ func (s *RestoreService) restoreChain(ctx context.Context, chain []model.BackupR
 		}
 		paths[i] = artifact
 	}
+	// 合并恢复也要等差异归档应用后再落地链接和目录权限，不能对每份归档单独收尾。
+	if fileRunner, ok := runner.(*backup.FileRunner); ok {
+		if len(chain) > 1 {
+			logger.Infof("文件恢复链：全量 #%d，差异 #%d", chain[0].ID, chain[len(chain)-1].ID)
+		}
+		return fileRunner.RestoreFiles(ctx, spec, paths, logger)
+	}
+	if spec.NewDirectoryOnly {
+		return errors.New("该执行器不能保证仅写入新目录，已停止恢复")
+	}
 	for i, artifact := range paths {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -568,6 +593,10 @@ func (s *RestoreService) buildRestoreChain(ctx context.Context, record *model.Ba
 // loadBackupChain 返回恢复某记录所需、按应用顺序排列的记录链：
 // 全量 → [自身]；差异 → [基线全量, 自身]。基线缺失/不可用时报错，杜绝残缺恢复。
 func loadBackupChain(ctx context.Context, records repository.BackupRecordRepository, record *model.BackupRecord) ([]model.BackupRecord, error) {
+	return resolveBackupChain(ctx, record, records.FindByID)
+}
+
+func resolveBackupChain(ctx context.Context, record *model.BackupRecord, lookup func(context.Context, uint) (*model.BackupRecord, error)) ([]model.BackupRecord, error) {
 	if record.BackupKind == model.BackupKindBinlog && record.BaseRecordID == 0 {
 		return nil, fmt.Errorf("MySQL 日志归档缺少全量基线")
 	}
@@ -577,7 +606,7 @@ func loadBackupChain(ctx context.Context, records repository.BackupRecordReposit
 	if record.BaseRecordID == 0 {
 		return nil, fmt.Errorf("差异备份缺少全量基线")
 	}
-	base, err := records.FindByID(ctx, record.BaseRecordID)
+	base, err := lookup(ctx, record.BaseRecordID)
 	if err != nil {
 		return nil, fmt.Errorf("读取基线全量 #%d 失败: %w", record.BaseRecordID, err)
 	}
@@ -590,8 +619,7 @@ func loadBackupChain(ctx context.Context, records repository.BackupRecordReposit
 	if record.BackupKind == model.BackupKindDifferential && (record.SourceSnapshot != "" || base.SourceSnapshot != "") {
 		from, baseErr := readBackupSource(base)
 		to, diffErr := readBackupSource(record)
-		if baseErr != nil || diffErr != nil || from == nil || to == nil || from.Type != model.BackupTaskTypeFile || to.Type != from.Type ||
-			len(from.SourcePaths) == 0 || !slices.Equal(from.SourcePaths, to.SourcePaths) {
+		if baseErr != nil || diffErr != nil || !sameFileSource(from, to) {
 			return nil, fmt.Errorf("基线全量 #%d 与差异归档的源路径不一致，无法恢复", record.BaseRecordID)
 		}
 	}
@@ -1095,6 +1123,8 @@ func (s *RestoreService) getDetail(ctx context.Context, restoreID uint) (*Restor
 
 func toRestoreRecordSummary(item *model.RestoreRecord, nodeName string) RestoreRecordSummary {
 	summary := RestoreRecordSummary{
+		NewDirectoryOnly:      item.NewDirectoryOnly,
+		SelectedPathCount:     item.SelectedPathCount,
 		HANAClearLogConfirmed: item.HANAClearLogConfirmed,
 		SourceTargetID:        item.SourceTargetID,
 		SourceTargetName:      item.SourceTargetName,

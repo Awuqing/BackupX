@@ -93,3 +93,10 @@ it('retries failures and keeps usable links when a service is unavailable', asyn
   fireEvent.click(screen.getByRole('option', { name: /站点文件/ }))
   expect(screen.getByTestId('path')).toHaveTextContent('/backup/tasks?taskId=8')
 })
+
+it('opens file recovery without including any archive names in the URL', () => {
+  open()
+  fireEvent.click(screen.getByText('文件恢复'))
+  expect(screen.getByTestId('path')).toHaveTextContent('/restore/files')
+  expect(search).not.toHaveBeenCalled()
+})

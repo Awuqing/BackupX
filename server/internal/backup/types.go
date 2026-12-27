@@ -48,6 +48,8 @@ type TaskSpec struct {
 	SelectedPaths []string
 	// RestoreTargetPath 为本机文件备份的解压目录或 SQLite 并排恢复的新库文件名。
 	RestoreTargetPath string
+	// NewDirectoryOnly 在开始写文件前独占创建指定的新目录，不复用已有路径。
+	NewDirectoryOnly bool
 }
 
 type RunResult struct {

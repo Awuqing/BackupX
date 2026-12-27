@@ -406,3 +406,20 @@ it('does not apply a late storage refresh to a new task draft', async () => {
     undefined,
   )
 })
+
+it('warns about shared archive roots while editing source paths', async () => {
+  render(<BackupTaskFormDrawer {...setup()} />)
+  fireEvent.change(await screen.findByPlaceholderText(/生产站点每日备份/), {
+    target: { value: 'Site' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  fireEvent.change(await screen.findByPlaceholderText(/源路径 1/), {
+    target: { value: '/srv/site/' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: /添加源路径/ }))
+  const second = screen.getByPlaceholderText(/源路径 2/)
+  fireEvent.change(second, { target: { value: '/opt/site' } })
+  expect(screen.getByText(/归档中都叫「site」/)).toBeVisible()
+  fireEvent.change(second, { target: { value: '/opt/static' } })
+  expect(screen.queryByText(/归档中都叫/)).toBeNull()
+})

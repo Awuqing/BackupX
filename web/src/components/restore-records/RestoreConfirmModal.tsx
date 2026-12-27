@@ -17,6 +17,7 @@ interface RestoreConfirmModalProps {
   backupRecord: BackupRecordDetail | null
   task: BackupTaskDetail | null
   selectedPaths?: string[]
+  preferNewDirectory?: boolean
   onCancel: () => void
   onConfirm: (options: Omit<RestoreOptions, 'selectedPaths' | 'expectedTaskUpdatedAt'>) => void
 }
@@ -60,11 +61,13 @@ export function RestoreConfirmModal({
   backupRecord: record,
   task,
   selectedPaths,
+  preferNewDirectory = false,
   onCancel,
   onConfirm,
 }: RestoreConfirmModalProps) {
   const { t } = useTranslation()
   const [alternate, setAlternate] = useState<boolean>()
+  const [onlyNew, setOnlyNew] = useState(preferNewDirectory)
   const [targetPath, setTargetPath] = useState('')
   const [restoreTime, setRestoreTime] = useState('')
   // undefined 使用原存储，null 等待选择。摘要与提交共用同一份已选副本。
@@ -82,7 +85,8 @@ export function RestoreConfirmModal({
   const review = ready ? reviewRestoreSource(record, task) : 'match'
   const moved = review === 'moved' && !!allowAlt
   const sourceBlocked = !moved && review !== 'match' && review !== 'legacy'
-  const useAlt = allowAlt && (moved || (alternate ?? sqlite))
+  const useAlt = allowAlt && (moved || (alternate ?? (sqlite || preferNewDirectory)))
+  const newDirectory = !!useAlt && !sqlite && onlyNew
   const newDatabase = useAlt && sqlite
   const target = useAlt ? targetPath.trim() : task && restoreDestination(task)
   const invalidPath =
@@ -90,6 +94,7 @@ export function RestoreConfirmModal({
     (!target?.startsWith('/') ||
       target.split('/').includes('..') ||
       target.includes('\0') ||
+      (newDirectory && target.split('/').every((part) => !part || part === '.')) ||
       (newDatabase &&
         (target.endsWith('/') ||
           target.includes('//') ||
@@ -148,6 +153,13 @@ export function RestoreConfirmModal({
         </span>
       )}
       {task.type === 'file' && <span className="bx-muted">{t('restoreDialog.rootHint')}</span>}
+      {target && !invalidPath && selectedPaths?.[0] && (
+        <span>
+          {t('restoreDialog.example', {
+            path: target.replace(/\/+$/, '') + '/' + selectedPaths[0],
+          })}
+        </span>
+      )}
     </div>
   )
   return (
@@ -158,7 +170,7 @@ export function RestoreConfirmModal({
       title={record ? t('restoreDialog.title', { id: record.id }) : t('records.restore')}
       okText={t('restoreDialog.start')}
       cancelText={t('common.cancel')}
-      okButtonProps={{ status: 'danger', disabled }}
+      okButtonProps={{ status: newDirectory || newDatabase ? undefined : 'danger', disabled }}
       confirmLoading={loading}
       cancelButtonProps={{ disabled: loading }}
       maskClosable={false}
@@ -171,6 +183,7 @@ export function RestoreConfirmModal({
           onConfirm({
             confirmHanaClearLog: hanaConfirmed ? true : undefined,
             targetPath: useAlt ? targetPath.trim() : undefined,
+            newDirectoryOnly: newDirectory ? true : undefined,
             restoreTime: requested === null ? undefined : new Date(requested).toISOString(),
             sourceTargetId: sourceTarget?.targetId,
           })
@@ -179,6 +192,7 @@ export function RestoreConfirmModal({
       unmountOnExit
       afterClose={() => {
         setAlternate(undefined)
+        setOnlyNew(preferNewDirectory)
         setTargetPath('')
         setRestoreTime('')
         setSourceTarget(undefined)
@@ -274,6 +288,7 @@ export function RestoreConfirmModal({
                   className="bx-restore-options"
                   aria-label={t('restoreDialog.location')}
                   value={useAlt ? 'custom' : 'default'}
+                  disabled={loading}
                   onChange={(value) => setAlternate(value === 'custom')}
                 >
                   <Radio value="default" disabled={moved}>
@@ -286,12 +301,18 @@ export function RestoreConfirmModal({
                 {useAlt && (
                   <Input
                     value={targetPath}
+                    disabled={loading}
                     placeholder={sqlite ? '/srv/restore/copy.db' : '/srv/restore'}
                     aria-label={t(sqlite ? 'restoreDialog.fileName' : 'restoreDialog.directory')}
                     error={!!invalidPath && !!targetPath}
                     allowClear
                     onChange={setTargetPath}
                   />
+                )}
+                {useAlt && !sqlite && (
+                  <Checkbox checked={onlyNew} disabled={loading} onChange={setOnlyNew}>
+                    {t('restoreDialog.newDirectory')}
+                  </Checkbox>
                 )}
               </div>
             )}
@@ -332,6 +353,8 @@ export function RestoreConfirmModal({
                   </Checkbox>
                 )}
               </div>
+            ) : newDirectory ? (
+              <Alert type="info" content={t('restoreDialog.newDirectoryHint')} />
             ) : (
               <Alert
                 type={newDatabase ? 'info' : 'warning'}

@@ -52,3 +52,11 @@ function translationFields(source: unknown, prefix = '', fields: Record<string, 
 it('keeps Chinese and English keys and interpolation variables aligned', () => {
   expect(translationFields(en)).toEqual(translationFields(zh))
 })
+
+it('uses the correct singular and plural forms for file recovery', () => {
+  const en = i18n.getFixedT('en-US')
+  expect(en('recovery.folderSize', { count: 1, size: '8 KB' })).toBe('1 file · 8 KB')
+  expect(en('recovery.fileCount', { count: 0 })).toBe('0 files')
+  expect(en('restoreDialog.pathCount', { count: 2 })).toContain('2 paths')
+  expect(i18n.getFixedT('zh-CN')('recovery.fileCount', { count: 1 })).toBe('1 个文件')
+})

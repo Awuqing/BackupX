@@ -345,7 +345,11 @@ func (s *VerificationService) executeLocally(ctx context.Context, verID uint, ta
 		logger.Errorf("创建沙箱目录失败：%v", err)
 		return
 	}
-	defer os.RemoveAll(sandbox)
+	defer func() {
+		if err := removeVerificationSandbox(sandbox); err != nil {
+			logger.Warnf("清理验证临时目录失败：%v", err)
+		}
+	}()
 
 	if mode == model.VerificationModeDeep && task.Type == model.BackupTaskTypeFile {
 		summary, err = s.verifyFiles(ctx, backupRecord, sandbox, logger)
