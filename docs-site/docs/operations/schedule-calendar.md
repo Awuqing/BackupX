@@ -27,6 +27,8 @@ Suppose the website and orders database both back up at 02:00 (`0 2 * * *`). Aft
 
 If the save result is uncertain, choose **Refresh** and check the stored rule before trying again. If the task, rule or date range changed, refresh and start a new preview.
 
+If **Edit backup task** was open when the schedule changed, saving the older form opens a comparison of the name, status, schedules and maintenance windows. **Keep draft** returns to your unsaved edits. **Discard and reload** replaces the entire draft with the saved version.
+
 ## Adjust a rule
 
 - Simple schedules support shifts of ±5 or ±15 minutes within the same day or interval. For other changes, enter a Cron expression or choose **Custom**.
