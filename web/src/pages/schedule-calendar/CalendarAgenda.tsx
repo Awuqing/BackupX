@@ -38,27 +38,48 @@ function TaskLink({ row }: { row: CalendarRow }) {
   )
 }
 
-function TriggerStatus({ row, open }: { row: CalendarRow; open: () => void }) {
+// 先分页再分组。即使数千条计划同秒触发，每页也只渲染当前 20 项。
+function groupStarts(page: CalendarRow[]) {
+  const groups = new Map<number, CalendarRow[]>()
+  for (const row of page) {
+    const group = groups.get(row.instant)
+    if (group) group.push(row)
+    else groups.set(row.instant, [row])
+  }
+  return [...groups.values()]
+}
+
+function TriggerTime({
+  group,
+  generatedAt,
+  selected,
+  open,
+}: {
+  group: CalendarRow[]
+  generatedAt: string
+  selected: boolean
+  open: () => void
+}) {
   const { t } = useTranslation()
-  if (row.outsideWindow)
-    return (
-      <div className="bx-stack">
-        <span className="bx-calendar-skipped">{t('calendar.skip')}</span>
-        <span className="bx-muted">{row.task.maintenanceWindows}</span>
-      </div>
-    )
-  if (row.simultaneous > 1)
-    return (
-      <div className="bx-stack">
+  const { date, at } = group[0]
+  const busy = group.find((row) => row.simultaneous > 1)
+  return (
+    <div className="bx-calendar-moment">
+      <time dateTime={at} title={at}>
+        {!selected && date.slice(5).replace('-', '/') + ' · '}
+        {at.slice(11, at.slice(17, 19) === '00' ? 16 : 19)}
+        {utcOffset(at) !== utcOffset(generatedAt) && ' ' + utcOffset(at)}
+      </time>
+      {busy && (
         <button type="button" className="bx-link bx-calendar-busy" onClick={open}>
-          {t('calendar.starts', { total: row.simultaneous })}
+          {t('calendar.starts', { total: busy.simultaneous })}
         </button>
-        {row.sameNode > 1 && (
-          <span className="bx-muted">{t('calendar.onNode', { total: row.sameNode })}</span>
-        )}
-      </div>
-    )
-  return null
+      )}
+      {busy && busy.sameNode === busy.simultaneous && (
+        <span className="bx-muted">{t('calendar.onNode', { total: busy.sameNode })}</span>
+      )}
+    </div>
+  )
 }
 
 function Peers({ rows, onClose }: { rows: CalendarRow[]; onClose: () => void }) {
@@ -156,52 +177,70 @@ export function CalendarAgenda({
         </div>
       ) : (
         <>
-          <div className="bx-calendar-row bx-calendar-columns" aria-hidden="true">
+          <div className="bx-calendar-columns" aria-hidden="true">
             <span>{t('calendar.trigger')}</span>
-            <span>{t('calendar.task')}</span>
-            <span>{t('calendar.where')}</span>
-            <span>{t('common.actions')}</span>
+            <div className="bx-calendar-entry">
+              <span>{t('calendar.task')}</span>
+              <span>{t('calendar.where')}</span>
+              <span>{t('common.actions')}</span>
+            </div>
           </div>
           <ul>
-            {rows.slice(first, first + pageSize).map((row) => {
-              const { task, kind, at } = row
-              return (
-                <li key={at + kind + task.id} className="bx-calendar-row">
-                  <div className="bx-stack">
-                    <time dateTime={at} title={at}>
-                      {!selection && row.date.slice(5).replace('-', '/') + ' · '}
-                      {at.slice(11, at.slice(17, 19) === '00' ? 16 : 19)}
-                      {utcOffset(at) !== utcOffset(generatedAt) && ' ' + utcOffset(at)}
-                    </time>
-                    <TriggerStatus row={row} open={() => setInstant(row.instant)} />
-                  </div>
-                  <TaskLink row={row} />
-                  <div className="bx-stack">
-                    <span>
-                      <span className="bx-calendar-kind" data-kind={kind} title={rule(task, kind)}>
-                        {t('calendar.' + kind)}
-                      </span>{' '}
-                      · {targetLabel(task, kind, t)}
-                    </span>
-                  </div>
-                  <div className="bx-actions">
-                    <Link
-                      className="bx-link"
-                      to={
-                        (kind === 'backup' ? '/backup' : '/verify') + '/records?taskId=' + task.id
-                      }
-                    >
-                      {t('calendar.history')}
-                    </Link>
-                    {onPreview && (
-                      <button type="button" className="bx-link" onClick={() => onPreview(row)}>
-                        {t('calendar.preview')}
-                      </button>
-                    )}
-                  </div>
-                </li>
-              )
-            })}
+            {groupStarts(rows.slice(first, first + pageSize)).map((group) => (
+              <li key={group[0].instant} className="bx-calendar-row">
+                <TriggerTime
+                  group={group}
+                  generatedAt={generatedAt}
+                  selected={!!selection}
+                  open={() => setInstant(group[0].instant)}
+                />
+                <div>
+                  {group.map((row) => {
+                    const { task, kind } = row
+                    return (
+                      <div key={kind + task.id} className="bx-calendar-entry">
+                        <TaskLink row={row} />
+                        <div className="bx-stack">
+                          <span title={rule(task, kind)}>
+                            <span className="bx-calendar-kind" data-kind={kind}>
+                              {t('calendar.' + kind)}
+                            </span>
+                            {' · '}
+                            {targetLabel(task, kind, t)}
+                          </span>
+                          {row.outsideWindow && (
+                            <span className="bx-calendar-skipped" title={task.maintenanceWindows}>
+                              {t('calendar.skip')}
+                            </span>
+                          )}
+                        </div>
+                        <div className="bx-actions">
+                          <Link
+                            className="bx-link"
+                            to={
+                              (kind === 'backup' ? '/backup' : '/verify') +
+                              '/records?taskId=' +
+                              task.id
+                            }
+                          >
+                            {t('calendar.history')}
+                          </Link>
+                          {onPreview && (
+                            <button
+                              type="button"
+                              className="bx-link"
+                              onClick={() => onPreview(row)}
+                            >
+                              {t('calendar.preview')}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </li>
+            ))}
           </ul>
           {rows.length > pageSize && (
             <div className="bx-calendar-pager">
