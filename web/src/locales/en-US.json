@@ -1456,7 +1456,8 @@
     "exported": "Tasks exported · {{count}}",
     "selectTask": "Select task {{name}}",
     "selectPage": "Select this page",
-    "nextLocal": "Next backup (local)"
+    "nextLocal": "Next backup (local)",
+    "toggleTag": "Filter by tag {{tag}}"
   },
   "cron": {
     "byMinutes": "Runs every {{count}} minutes",

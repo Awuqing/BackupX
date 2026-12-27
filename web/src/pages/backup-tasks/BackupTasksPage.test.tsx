@@ -328,3 +328,22 @@ it('does not reselect or silently retry tasks after losing the response', async 
   expect(batchToggleTasks).toHaveBeenCalledExactlyOnceWith([7, 8], false)
   expect(screen.getAllByRole('link', { name: '查看任务' })).toHaveLength(2)
 })
+
+it('filters from row labels with tag intersection and lets users undo without opening the filter panel', async () => {
+  render(
+    <MemoryRouter>
+      <BackupTasksPage />
+    </MemoryRouter>,
+  )
+  const tag = await screen.findByRole('button', { name: '筛选标签 finance' })
+  fireEvent.click(tag)
+  expect(screen.queryByText('异地文件')).toBeNull()
+  expect(screen.getByRole('button', { name: '筛选标签 finance' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  fireEvent.click(screen.getByRole('button', { name: '筛选标签 live' }))
+  expect(screen.getByRole('button', { name: '筛选 (2)' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '筛选标签 finance' }))
+  expect(screen.getByText('异地文件')).toBeInTheDocument()
+})

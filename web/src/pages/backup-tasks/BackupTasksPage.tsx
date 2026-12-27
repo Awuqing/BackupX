@@ -78,6 +78,7 @@ import type { StorageTargetPayload, StorageTargetSummary } from '../../types/sto
 import { useAuthStore } from '../../stores/auth'
 import { resolveErrorMessage } from '../../utils/error'
 import { canWrite } from '../../utils/permissions'
+import { TaskTags } from './TaskTags'
 import { TaskTime } from './TaskTime'
 import './task-list.css'
 
@@ -364,13 +365,11 @@ export function BackupTasksPage() {
               ? t('backup.poolName', { pool: task.nodePoolTag })
               : task.nodeName || t('taskList.host')}
           </div>
-          <div className="bx-actions">
-            {taskTags(task).map((tag) => (
-              <Tag key={tag} size="small">
-                {tag}
-              </Tag>
-            ))}
-          </div>
+          <TaskTags
+            tags={taskTags(task)}
+            selected={filters.getAll('tag')}
+            onChange={(values) => changeFilter('tag', values)}
+          />
         </div>
       ),
     },

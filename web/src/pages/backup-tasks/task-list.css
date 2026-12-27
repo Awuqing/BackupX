@@ -51,3 +51,38 @@
 .bx-task-time time {
   white-space: nowrap;
 }
+
+.bx-task-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.bx-task-tags button {
+  max-width: 100%;
+  min-height: 23px;
+  cursor: pointer;
+  border: 0;
+  border-radius: 2px;
+  padding: 1px 6px;
+  font: inherit;
+  font-size: 12px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+  color: var(--bx-muted);
+  background: #f1f4f9;
+}
+.bx-task-tags button:hover,
+.bx-task-tags [aria-pressed='true'] {
+  background: #e2eeff;
+  color: #164ead;
+}
+.bx-task-tags .bx-task-more-tags {
+  background: none;
+  color: #1856cd;
+}
+@media (max-width: 640px) {
+  .bx-task-tags button {
+    min-height: 28px;
+    padding-inline: 9px;
+  }
+}
