@@ -1,0 +1,98 @@
+.bx-calendar-agenda {
+  container: schedule-agenda / inline-size;
+  scroll-margin-top: 64px;
+}
+.bx-calendar-agenda ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.bx-calendar-row {
+  display: grid;
+  grid-template-columns: minmax(158px, 0.9fr) minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  border-top: 1px solid var(--bx-line);
+  padding: 12px 18px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.bx-calendar-columns {
+  background: #f6f8fc;
+  color: var(--bx-muted);
+  font-size: 13px;
+  padding-block: 9px;
+}
+.bx-calendar-row:hover:not(.bx-calendar-columns) {
+  background: #f8faff;
+}
+.bx-calendar-row > .bx-actions {
+  gap: 6px 14px;
+}
+.bx-calendar-kind[data-kind='backup'] {
+  color: #15488c;
+}
+.bx-calendar-kind[data-kind='verify'] {
+  color: #075a51;
+}
+.bx-calendar-skipped {
+  color: #963346;
+}
+.bx-calendar-busy {
+  color: #874106;
+  text-decoration: underline dotted;
+  text-underline-offset: 4px;
+}
+.bx-calendar-pager {
+  display: flex;
+  justify-content: flex-end;
+  padding: 14px 18px;
+  border-top: 1px solid var(--bx-line);
+}
+.bx-calendar-empty {
+  padding: 20px 16px 32px;
+}
+.bx-calendar-peers {
+  overflow-wrap: anywhere;
+}
+.bx-calendar-peer {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 12px;
+  border-top: 1px solid var(--bx-line);
+  padding: 12px 0;
+}
+
+@container schedule-agenda (max-width:760px) {
+  .bx-calendar-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    padding: 12px;
+    gap: 6px 12px;
+    align-items: start;
+  }
+  .bx-calendar-columns {
+    display: none;
+  }
+  .bx-calendar-row > .bx-actions .bx-link {
+    min-height: 32px;
+  }
+  .bx-calendar-row > .bx-actions {
+    gap: 2px 14px;
+  }
+}
+@container schedule-agenda (max-width:355px) {
+  .bx-calendar-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .bx-calendar-row > :first-child {
+    grid-column: 1/-1;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0 12px;
+  }
+  .bx-calendar-row > .bx-actions {
+    grid-column: 1/-1;
+  }
+}

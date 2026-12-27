@@ -2103,6 +2103,18 @@
     "asOf": "As of {{time}}",
     "view": "Filter by trigger",
     "pool": "Pool · {{tag}}",
-    "anyTarget": "All nodes and pools"
+    "anyTarget": "All nodes and pools",
+    "skip": "Outside window · skipped",
+    "starts": "{{total}} at once",
+    "onNode": "{{total}} on this node",
+    "peers": "All loaded triggers at this second, including tasks hidden by filters. Actual overlap depends on run duration and node availability.",
+    "agenda": "Seven-day agenda",
+    "count": "{{total}} total",
+    "clearTime": "Clear time selection",
+    "trigger": "Master time",
+    "task": "Task",
+    "where": "Rule and location",
+    "history": "History",
+    "preview": "Preview changes"
   }
 }

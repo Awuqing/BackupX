@@ -2103,6 +2103,18 @@
     "asOf": "生成于 {{time}}",
     "view": "按触发类型筛选",
     "pool": "节点池 · {{tag}}",
-    "anyTarget": "全部节点和节点池"
+    "anyTarget": "全部节点和节点池",
+    "skip": "窗口外，跳过",
+    "starts": "同秒 {{total}} 项",
+    "onNode": "同一节点 {{total}} 项",
+    "peers": "列出已加载计划中在这一秒触发的所有项目，包含当前筛选隐藏的任务。实际并发还取决于任务耗时和节点状态。",
+    "agenda": "七天明细",
+    "count": "共 {{total}} 项",
+    "clearTime": "清除时段",
+    "trigger": "Master 时间",
+    "task": "任务",
+    "where": "计划与执行位置",
+    "history": "记录",
+    "preview": "试排"
   }
 }

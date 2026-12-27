@@ -6,6 +6,7 @@ import { IconCalendarClock, IconLeft, IconRight } from '../../components/icons'
 import type { ScheduleCalendar } from '../../types/schedule-calendar'
 import { targetKey, utcOffset, views, type CalendarCounts } from './calendar'
 import type { CalendarChange, calendarQuery } from './calendar-query'
+import { targetLabel } from './calendar-labels'
 import './calendar-toolbar.css'
 
 interface Props {
@@ -30,14 +31,7 @@ export function CalendarToolbar({ data, query, counts, filtered, change, reset }
     for (const task of tasks) {
       if (task.verifyEnabled) labels.set('master', 'Master')
       const key = targetKey(task, 'backup')
-      labels.set(
-        key,
-        key === 'master'
-          ? 'Master'
-          : task.nodePoolTag
-            ? t('calendar.pool', { tag: task.nodePoolTag })
-            : task.nodeName || '#' + task.nodeId,
-      )
+      labels.set(key, targetLabel(task, 'backup', t))
     }
     return Array.from(labels, ([value, label]) => ({ value, label }))
   }, [tasks, t])
