@@ -19,6 +19,7 @@ type backupTaskSchedulerStub struct {
 	syncErr     error
 	removedIDs  []uint
 	syncedTasks []model.BackupTask
+	syncedKinds []string
 }
 
 func (s *backupTaskSchedulerStub) NextTriggers() map[uint]TaskTriggers {
@@ -30,6 +31,16 @@ func (s *backupTaskSchedulerStub) SyncTask(_ context.Context, task *model.Backup
 		s.syncedTasks = append(s.syncedTasks, *task)
 	}
 	return s.syncErr
+}
+
+func (s *backupTaskSchedulerStub) PrepareTaskRule(task *model.BackupTask, kind string) (func(), error) {
+	if s.syncErr != nil {
+		return nil, s.syncErr
+	}
+	return func() {
+		s.syncedTasks = append(s.syncedTasks, *task)
+		s.syncedKinds = append(s.syncedKinds, kind)
+	}, nil
 }
 
 func (s *backupTaskSchedulerStub) RemoveTask(_ context.Context, taskID uint) error {
