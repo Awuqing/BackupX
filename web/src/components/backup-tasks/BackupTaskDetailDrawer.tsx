@@ -6,7 +6,7 @@ import type { StorageTargetSummary } from '../../types/storage-targets'
 import { formatDateTime } from '../../utils/format'
 import { canScheduleVerification } from '../../utils/verification'
 import { RecordStatus } from '../backup-records/RecordStatus'
-import { IconHistory } from '../icons'
+import { IconCalendarClock, IconHistory } from '../icons'
 import { getBackupTaskTypeLabel, getCompressionLabel, isDatabaseBackupTask } from './field-config'
 import { retentionLabel } from './retention-label'
 import { TaskStorageLinks } from './TaskStorageLinks'
@@ -51,10 +51,18 @@ export function BackupTaskDetailDrawer({
       className="bx-detail-drawer"
       unmountOnExit
       footer={
-        <Link to={'/backup/records?taskId=' + task.id} className="bx-link">
-          <IconHistory />
-          {t('backup.viewRecords')}
-        </Link>
+        <div className="bx-actions">
+          {task.enabled && (task.cronExpr || (task.verifyEnabled && task.verifyCronExpr)) && (
+            <Link to={'/backup/calendar?taskId=' + task.id} className="bx-link">
+              <IconCalendarClock />
+              {t('menu.scheduleCalendar')}
+            </Link>
+          )}
+          <Link to={'/backup/records?taskId=' + task.id} className="bx-link">
+            <IconHistory />
+            {t('backup.viewRecords')}
+          </Link>
+        </div>
       }
     >
       <h2>{task.name}</h2>

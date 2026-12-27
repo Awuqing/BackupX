@@ -277,6 +277,10 @@ it('shows live triggers, GFS retention, legacy empty rules and related resources
     within(screen.getByLabelText('存储目标')).getByRole('link', { name: 'Archive' }),
   ).toHaveAttribute('href', '/storage-targets?storageTargetId=1')
   expect(screen.getByRole('link', { name: 'Edge A' })).toHaveAttribute('href', '/nodes?nodeId=5')
+  expect(screen.getByRole('link', { name: '计划日历' })).toHaveAttribute(
+    'href',
+    '/backup/calendar?taskId=7',
+  )
   expect(screen.getByRole('link', { name: '查看备份记录' })).toHaveAttribute(
     'href',
     '/backup/records?taskId=7',
