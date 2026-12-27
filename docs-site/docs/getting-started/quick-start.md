@@ -59,7 +59,11 @@ Disable the task to keep its history. Deleting it also removes its backup record
 
 See [File recovery](../features/file-recovery) to find an older version or compare backups.
 
-## 5. Configure notifications (optional)
+## 5. Schedule the next run
+
+After checking the restored copy, edit the task and replace **Manual only** with a schedule. Save it, then open the [Schedule calendar](../operations/schedule-calendar). Confirm the next backup falls inside its maintenance window. If you schedule verification, allow time for the backup to finish first.
+
+## 6. Configure notifications (optional)
 
 **Notifications** page supports email, webhook, and Telegram. Configure per-channel rules for success/failure events.
 

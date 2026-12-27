@@ -18,6 +18,7 @@ description: Master、反向代理、Agent、备份工具和 SQLite 的安全诊
 | 实时日志停止更新 | Nginx 响应缓冲与超时 | SSE 代理路径 |
 | 中转上传停滞或代理磁盘占满 | 请求缓冲与 Body 上限 | 反向代理 |
 | Agent 离线 | Agent 日志、最终 Master URL、代理、DNS、CA | Agent 到 Master 网络 |
+| 到点没有备份记录 | 核对任务是否启用，再到[计划日历](./schedule-calendar)查看下次触发 | Master 时区、维护窗口或计划未登记 |
 | 备份启动后失败 | 记录日志、源路径、数据库原生工具 | Runner 或权限 |
 | 恢复失败 | 记录日志、目标挂载与写权限 | 存储读取或目标权限 |
 
