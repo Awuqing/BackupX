@@ -74,6 +74,8 @@ type BackupTaskRepository interface {
 	RemovalStats(context.Context, []uint) (map[uint]TaskRemovalStats, error)
 	ListSLASnapshots(context.Context) ([]TaskSLASnapshot, error)
 	ListCalendarTasks(context.Context, uint) ([]CalendarTask, error)
+	FindTaskSchedule(context.Context, uint, string) (*model.BackupTask, error)
+	UpdateTaskSchedule(context.Context, *model.BackupTask, string, string) (bool, error)
 	FindByID(context.Context, uint) (*model.BackupTask, error)
 	FindByName(context.Context, string) (*model.BackupTask, error)
 	ListSchedulable(context.Context) ([]model.BackupTask, error)
@@ -115,6 +117,51 @@ func (r *GormBackupTaskRepository) ListCalendarTasks(ctx context.Context, taskID
 		return nil, err
 	}
 	return items, nil
+}
+
+// FindTaskSchedule 只取指定调度回调和校验需要的字段。验证仅对 MySQL 检查 PITR。
+func (r *GormBackupTaskRepository) FindTaskSchedule(ctx context.Context, id uint, kind string) (*model.BackupTask, error) {
+	columns := "id, name, enabled, updated_at, "
+	switch kind {
+	case "backup":
+		columns += "cron_expr, node_id, maintenance_windows"
+	case "verify":
+		columns += `type, verify_enabled, verify_cron_expr, verify_mode,
+			CASE WHEN lower(trim(type)) = 'mysql' THEN extra_config END AS extra_config`
+	default:
+		return nil, errors.New("invalid task schedule kind")
+	}
+	var item model.BackupTask
+	if err := r.db.WithContext(ctx).Select(columns).First(&item, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &item, nil
+}
+
+// UpdateTaskSchedule 同时核对任务版本、启用状态和原表达式，只写目标规则与新版本。
+func (r *GormBackupTaskRepository) UpdateTaskSchedule(ctx context.Context, original *model.BackupTask, kind, expr string) (bool, error) {
+	query := r.db.WithContext(ctx).Model(&model.BackupTask{}).
+		Where("id = ? AND updated_at = ? AND enabled = ?", original.ID, original.UpdatedAt, true)
+	var column string
+	switch kind {
+	case "backup":
+		column = "cron_expr"
+		query = query.Where("cron_expr = ?", original.CronExpr)
+	case "verify":
+		column = "verify_cron_expr"
+		query = query.Where("verify_enabled = ? AND verify_cron_expr = ?", true, original.VerifyCronExpr)
+	default:
+		return false, errors.New("invalid task schedule kind")
+	}
+	revision := time.Now()
+	if !revision.After(original.UpdatedAt) {
+		revision = original.UpdatedAt.Add(time.Nanosecond)
+	}
+	result := query.UpdateColumns(map[string]any{column: expr, "updated_at": revision})
+	return result.RowsAffected == 1, result.Error
 }
 
 // ListSLASnapshots 一次查询启用 RPO 的任务及最近一次成功完成时间。
