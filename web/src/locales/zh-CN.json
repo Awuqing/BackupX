@@ -2083,5 +2083,19 @@
     "RESTORE_TASK_CHANGED": "任务配置已变更，请关闭恢复窗口并重新核对目标。",
     "RESTORE_PATH_CHANGED": "任务源路径已改变，请核对原路径或指定新的本机恢复位置。",
     "RESTORE_TYPE_CHANGED": "归档类型与当前任务不一致，请核对备份来源。"
+  },
+  "calendar": {
+    "grid": "七天触发分布",
+    "axis": "日期",
+    "total": "总计",
+    "today": "今天",
+    "backup": "备份",
+    "verify": "验证",
+    "mixed": "备份与验证",
+    "simultaneous": "同秒触发",
+    "outside": "窗口外",
+    "cell": "{{range}}，备份 {{backup}}，验证 {{verify}}，同秒触发 {{simultaneous}}，窗口外 {{outside}}",
+    "day": "查看 {{date}} 的计划，共 {{total}} 次",
+    "gridHint": "每格 {{hours}} 小时，选日期或时段查看明细"
   }
 }

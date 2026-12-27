@@ -1,26 +1,7 @@
-import type { CalendarEvent, CalendarTask } from '../../types/schedule-calendar'
+import type { CalendarEvent } from '../../types/schedule-calendar'
 import { calendarCounts, calendarGrid, calendarRows, matchesView, utcOffset } from './calendar'
 
-const task: CalendarTask = {
-  id: 1,
-  name: 'Site assets',
-  type: 'file',
-  enabled: true,
-  nodeId: 0,
-  verifyEnabled: true,
-  verifyMode: 'deep',
-  verifyCronExpr: '30 1 * * *',
-  cronExpr: '30 1 * * *',
-  tags: '',
-  maintenanceWindows: '',
-  updatedAt: '2026-10-28T01:25:00Z',
-}
-const start: CalendarEvent = {
-  taskId: 1,
-  at: '2026-11-01T01:30:00-04:00',
-  kind: 'backup',
-  outsideWindow: false,
-}
+import { task, start } from './test-fixtures'
 
 it('uses Master calendar dates but distinguishes repeated hours and compares actual instants', () => {
   const rows = calendarRows({

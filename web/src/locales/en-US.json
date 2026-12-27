@@ -2083,5 +2083,19 @@
     "RESTORE_TASK_CHANGED": "The task has changed. Close the restore dialog and review the destination again.",
     "RESTORE_PATH_CHANGED": "The source path has changed. Check the original path or choose a new local destination.",
     "RESTORE_TYPE_CHANGED": "The backup type differs from the current task. Check the original source."
+  },
+  "calendar": {
+    "grid": "Seven-day schedule",
+    "axis": "Date",
+    "total": "Total",
+    "today": "Today",
+    "backup": "Backups",
+    "verify": "Checks",
+    "mixed": "Mixed",
+    "simultaneous": "Simultaneous",
+    "outside": "Outside window",
+    "cell": "{{range}} · Backups {{backup}} · Checks {{verify}} · Simultaneous {{simultaneous}} · Outside window {{outside}}",
+    "day": "View {{date}} · {{total}} triggers",
+    "gridHint": "{{hours}}h per cell · Select a date or time for details"
   }
 }
