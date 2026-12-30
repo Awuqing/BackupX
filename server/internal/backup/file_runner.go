@@ -72,6 +72,17 @@ func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (
 	// 差异备份：基于上次全量清单仅打包新增/变更条目并记录删除；
 	// 全量备份：记录完整清单（manifest）供后续差异比对。
 	differential := task.Differential && len(task.BaseManifest.Entries) > 0
+	// 旧基线可能包含现在应跳过的目录。沿用它会把排除项写进删除清单，
+	// 合并恢复时可能误删目标目录中的文件。
+	if differential && len(excludes) > 0 {
+		for _, entry := range task.BaseManifest.Entries {
+			if entry.IsDir && shouldExcludeEntry(entry.Path, true, excludes) {
+				writer.WriteLine("全量基线包含当前排除的目录，本次重新建立全量基线")
+				differential = false
+				break
+			}
+		}
+	}
 	baseIndex := map[string]ManifestEntry{}
 	seen := map[string]struct{}{}
 	var manifest *Manifest
@@ -270,13 +281,20 @@ func shouldExcludeEntry(relPath string, isDir bool, patterns []string) bool {
 	relPath = filepath.ToSlash(relPath)
 	base := path.Base(relPath)
 	for _, pattern := range patterns {
+		// 末尾的 / 只限定条目类型，归档中的目录名本身不带 /。
+		if dirPattern, dirOnly := strings.CutSuffix(pattern, "/"); dirOnly {
+			if !isDir {
+				continue
+			}
+			pattern = dirPattern
+		}
 		if matched, _ := path.Match(pattern, relPath); matched {
 			return true
 		}
 		if matched, _ := path.Match(pattern, base); matched {
 			return true
 		}
-		if isDir && strings.TrimSuffix(pattern, "/") == base {
+		if isDir && pattern == base {
 			return true
 		}
 	}

@@ -68,6 +68,84 @@ func TestFileRunnerRunAndRestore(t *testing.T) {
 	}
 }
 
+func TestDirectoryExcludePatterns(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "site")
+	for _, name := range []string{"temp/a", "work/cache-old/b", "public/temp/c", "cache-note", "log/d"} {
+		diffWrite(t, filepath.Join(src, name), "data")
+	}
+	task := TaskSpec{
+		ID: 1, Type: "file", SourcePath: src, TempDir: t.TempDir(), Compression: "none",
+		ExcludePatterns: []string{"site/temp/", "cache-*/", "log/"},
+	}
+	check := func(mode string, manifest Manifest) {
+		t.Helper()
+		entries := manifest.index()
+		for _, name := range []string{"site/temp", "site/temp/a", "site/work/cache-old", "site/work/cache-old/b", "site/log/d"} {
+			if _, ok := entries[name]; ok {
+				t.Errorf("%s: unexpected excluded entry %q", mode, name)
+			}
+		}
+		for _, name := range []string{"site/public/temp/c", "site/cache-note"} {
+			if _, ok := entries[name]; !ok {
+				t.Errorf("%s: missing entry %q", mode, name)
+			}
+		}
+	}
+
+	runner := NewFileRunner()
+	full, err := runner.Run(t.Context(), task, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("full", *full.Manifest)
+
+	plan, err := NewRepositoryStore(nil).BuildPlan(t.Context(), task, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.Close(); err != nil {
+		t.Fatal(err)
+	}
+	check("repository", plan.Manifest)
+
+	diffWrite(t, filepath.Join(src, "work", "cache-new", "e"), "new")
+	task.Differential, task.BaseManifest = true, *full.Manifest
+	delta, err := runner.Run(t.Context(), task, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if delta.ManifestDelta == nil || len(delta.ManifestDelta.Changed) != 0 || len(delta.ManifestDelta.Deleted) != 0 {
+		t.Fatalf("excluded directory changed the delta: %+v", delta.ManifestDelta)
+	}
+}
+
+func TestFileRunnerRefreshesBaselineWithExcludedDirectory(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "site")
+	diffWrite(t, filepath.Join(src, "cache-old", "item"), "cached")
+	diffWrite(t, filepath.Join(src, "keep"), "keep")
+	task := TaskSpec{SourcePath: src, TempDir: t.TempDir()}
+	runner := NewFileRunner()
+	base, err := runner.Run(t.Context(), task, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 旧版全量包含现在应跳过的目录，合并恢复时不能把这些内容当作已删除。
+	task.Differential, task.BaseManifest = true, *base.Manifest
+	task.ExcludePatterns = []string{"cache-*/"}
+	result, err := runner.Run(t.Context(), task, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Manifest == nil || result.ManifestDelta != nil {
+		t.Fatal("expected a fresh full backup instead of a deletion delta")
+	}
+	names := diffArchiveNames(t, result.ArtifactPath)
+	if !names["site/keep"] || names["site/cache-old/item"] || names[deletionsEntryName] {
+		t.Fatalf("unexpected new baseline: %v", names)
+	}
+}
+
 func observedPermissions(t *testing.T, name string) os.FileMode {
 	t.Helper()
 	info, err := os.Stat(name)
