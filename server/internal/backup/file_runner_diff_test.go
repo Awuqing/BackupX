@@ -339,3 +339,112 @@ func TestFileRunnerRejectsCollidingArchiveEntries(t *testing.T) {
 		}
 	}
 }
+
+// Implicit archive roots are deliberately omitted from full manifests. Changing
+// exclusions must not turn their contents into deletions during merge restore.
+func TestFileRunnerRefreshesBaselineWithExcludedImplicitRoots(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		dotRoot  bool
+		pattern  string
+		excluded []string
+	}{
+		{"same-name-sources", false, "cache-*/", []string{"cache-a/a.txt", "cache-a/b.txt"}},
+		{"dot-source", true, "[.]/", []string{"root.txt", "nested/hidden.txt"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			keep := filepath.Join(t.TempDir(), "keep")
+			diffWrite(t, filepath.Join(keep, "stable.txt"), "unchanged")
+			diffWrite(t, filepath.Join(keep, "delete.txt"), "will be deleted")
+			var sources []string
+			if tc.dotRoot {
+				root := t.TempDir()
+				diffWrite(t, filepath.Join(root, "root.txt"), "root")
+				diffWrite(t, filepath.Join(root, "nested", "hidden.txt"), "nested")
+				t.Chdir(root)
+				sources = []string{".", keep}
+			} else {
+				a := filepath.Join(t.TempDir(), "cache-a")
+				b := filepath.Join(t.TempDir(), "cache-a")
+				diffWrite(t, filepath.Join(a, "a.txt"), "first")
+				diffWrite(t, filepath.Join(b, "b.txt"), "second")
+				sources = []string{a, b, keep}
+			}
+			task := TaskSpec{Name: "implicit-root", Type: "file", SourcePaths: sources, TempDir: t.TempDir()}
+			runner := NewFileRunner()
+			base, err := runner.Run(t.Context(), task, NopLogWriter{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			index := base.Manifest.index()
+			for _, root := range []string{".", "cache-a"} {
+				if _, ok := index[root]; ok {
+					t.Fatalf("expected implicit root %q to be omitted", root)
+				}
+			}
+			for _, name := range tc.excluded {
+				if _, ok := index[name]; !ok {
+					t.Fatalf("old baseline missing %q", name)
+				}
+			}
+
+			task.Differential, task.BaseManifest = true, *base.Manifest
+			task.ExcludePatterns = []string{tc.pattern}
+			fresh, err := runner.Run(t.Context(), task, NopLogWriter{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fresh.Manifest == nil || fresh.ManifestDelta != nil {
+				t.Fatalf("expected full baseline, not a deletion delta: %+v", fresh.ManifestDelta)
+			}
+			names := diffArchiveNames(t, fresh.ArtifactPath)
+			if !names["keep/stable.txt"] || names[deletionsEntryName] {
+				t.Fatalf("unexpected new baseline: %v", names)
+			}
+			for _, name := range tc.excluded {
+				if _, ok := fresh.Manifest.index()[name]; ok || names[name] {
+					t.Fatalf("excluded path %q remains in new baseline", name)
+				}
+			}
+
+			// A subsequent differential must not repeatedly fall back to a full
+			// backup. Real deletions and additions in the retained source still work.
+			if err := os.Remove(filepath.Join(keep, "delete.txt")); err != nil {
+				t.Fatal(err)
+			}
+			diffWrite(t, filepath.Join(keep, "new.txt"), "new")
+			task.BaseManifest = *fresh.Manifest
+			delta, err := runner.Run(t.Context(), task, NopLogWriter{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if delta.Manifest != nil || delta.ManifestDelta == nil {
+				t.Fatal("expected a normal differential after rebaselining")
+			}
+			if got := delta.ManifestDelta.Deleted; len(got) != 1 || got[0] != "keep/delete.txt" {
+				t.Fatalf("unexpected deletion list: %v", got)
+			}
+			if got := delta.ManifestDelta.Changed; len(got) != 1 || got[0].Path != "keep/new.txt" {
+				t.Fatalf("unexpected changed entries: %v", got)
+			}
+			// Restore in merge mode into an existing target with excluded files.
+			dst, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range tc.excluded {
+				diffWrite(t, filepath.Join(dst, filepath.FromSlash(name)), "local excluded data")
+			}
+			diffWrite(t, filepath.Join(dst, "keep", "delete.txt"), "stale")
+			if err := runner.RestoreFiles(t.Context(), TaskSpec{RestoreTargetPath: dst}, []string{fresh.ArtifactPath, delta.ArtifactPath}, NopLogWriter{}); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range tc.excluded {
+				diffAssertContent(t, filepath.Join(dst, filepath.FromSlash(name)), "local excluded data")
+			}
+			diffAssertContent(t, filepath.Join(dst, "keep", "stable.txt"), "unchanged")
+			diffAssertContent(t, filepath.Join(dst, "keep", "new.txt"), "new")
+			diffAssertAbsent(t, filepath.Join(dst, "keep", "delete.txt"))
+		})
+	}
+}

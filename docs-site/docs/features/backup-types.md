@@ -37,7 +37,8 @@ Repository mode currently uses a single-writer index and therefore runs on the M
 Common file-task options:
 
 - **Source** accepts multiple paths — one per line in the UI
-- **Exclude patterns** accept gitignore-style globs
+- **Exclude patterns** match an entry name or its archive path, including the source directory name. A trailing `/` matches directories only. For example, `cache-*/` skips matching directories at any depth and keeps a file named `cache-notes`. Use `site/temp/` to skip just that subtree. A single `*` stays within one path segment.
+- If a differential task's full baseline contains a directory now excluded, the next run creates a fresh full backup. This keeps excluded paths out of the deletion list during a merge restore. Allow space for that full backup.
 - Check the contents manifest before restoring. Include the actual directories you need when paths contain symbolic links.
 - Full and differential modes output `.tar`, `.tar.gz`, or `.tar.zst` artifacts
 
