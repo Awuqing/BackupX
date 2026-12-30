@@ -167,6 +167,75 @@ it('confirms the complete time selection across pages and skips outside-window b
   expect(name).toBe('backupx-2026-11-01.ics')
 })
 
+async function selectTask(label: string) {
+  fireEvent.click(await screen.findByRole('combobox', { name: '全部任务' }))
+  fireEvent.click(await screen.findByText(label))
+}
+
+async function exportEvents(total: number) {
+  const saves = vi.mocked(saveBlob).mock.calls
+  const previous = saves.length
+  fireEvent.click(screen.getByRole('button', { name: '导出日历' }))
+  expect(await screen.findByText(new RegExp(`导出符合当前筛选的 ${total} 项`))).toBeVisible()
+  expect(saves).toHaveLength(previous)
+  fireEvent.click(screen.getByRole('button', { name: '下载 .ics' }))
+  expect(saves).toHaveLength(previous + 1)
+  const [file] = saves[previous]
+  const text = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsText(file)
+  })
+  return text
+    .split('BEGIN:VEVENT')
+    .slice(1)
+    .map((event) => ({
+      taskId: event.match(/^UID:.*-(\d+)-(?:backup|verify)-/m)?.[1],
+      summary: event.match(/^SUMMARY:(.+)$/m)?.[1],
+      start: event.match(/^DTSTART:(.+)$/m)?.[1],
+    }))
+}
+
+it('exports only the selected task even when the simultaneous count includes a hidden peer', async () => {
+  load.mockResolvedValue(busy)
+  open('?taskId=1&view=simultaneous')
+  expect(await screen.findByRole('button', { name: '同秒 2 项' })).toBeVisible()
+  expect(await exportEvents(1)).toEqual([
+    { taskId: '1', summary: '备份 · Site assets', start: '20261101T053000Z' },
+  ])
+})
+
+it('replaces the exported events when switching tasks on the same calendar', async () => {
+  load.mockResolvedValue(busy)
+  open()
+  await selectTask('Site assets · #1')
+  expect(await exportEvents(2)).toEqual([
+    { taskId: '1', summary: '备份 · Site assets', start: '20261101T053000Z' },
+    { taskId: '1', summary: '验证 · Site assets', start: '20261101T071000Z' },
+  ])
+  await selectTask('Archive · #2')
+  expect(await exportEvents(1)).toEqual([
+    { taskId: '2', summary: '备份 · Archive', start: '20261101T053000Z' },
+  ])
+  expect(load).toHaveBeenCalledTimes(1)
+})
+
+it('disables export for an empty task and trigger filter until reset', async () => {
+  load.mockResolvedValue(busy)
+  open('?view=verify')
+  await selectTask('Archive · #2')
+  expect(await screen.findByText('当前筛选下没有计划')).toBeVisible()
+  const button = screen.getByRole('button', { name: '导出日历' })
+  expect(button).toBeDisabled()
+  fireEvent.click(button)
+  expect(screen.queryByRole('button', { name: '下载 .ics' })).toBeNull()
+  expect(saveBlob).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: /^重置筛选/ }))
+  expect(screen.getByText('共 3 项')).toBeVisible()
+  expect(screen.getByRole('button', { name: '导出日历' })).toBeEnabled()
+})
+
 const user = { id: 3, username: 'test', displayName: 'Operator', role: 'operator' }
 const preview = vi.mocked(previewCalendarRule)
 const update = vi.mocked(updateCalendarRule)
