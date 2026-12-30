@@ -24,7 +24,7 @@ require (
 	google.golang.org/api v0.304.0
 	gopkg.in/yaml.v3 v3.0.1
 	gorm.io/gorm v1.31.2
-	modernc.org/libc v1.83.5
+	modernc.org/libc v1.80.1
 	modernc.org/sqlite v1.64.0
 )
 
