@@ -424,10 +424,10 @@ func (s *BackupExecutionService) startTask(ctx context.Context, id uint, async b
 	if err := s.ensureTaskNotRunning(ctx, task); err != nil {
 		return nil, err
 	}
-	// 维护窗口校验：手动执行同样尊重窗口，避免业务高峰期误触发。
+	// 维护窗口校验：按 Master 本地时区判断（与调度器、日历、预览一致），手动执行同样尊重窗口。
 	if strings.TrimSpace(task.MaintenanceWindows) != "" {
 		windows := backup.ParseMaintenanceWindows(task.MaintenanceWindows)
-		if len(windows) > 0 && !backup.IsWithinWindow(s.now(), windows) {
+		if len(windows) > 0 && !backup.IsWithinWindow(s.now().Local(), windows) {
 			return nil, apperror.BadRequest("BACKUP_TASK_OUTSIDE_WINDOW",
 				fmt.Sprintf("当前时间不在任务「%s」的维护窗口内（%s），已拒绝执行。", task.Name, task.MaintenanceWindows),
 				nil)
@@ -680,11 +680,22 @@ func (s *BackupExecutionService) acquireNodeSemaphore(ctx context.Context, nodeI
 	return actual.(chan struct{})
 }
 
-// resolveDifferentialBase 为差异备份解析基线全量：仅本机（NodeID=0）文件任务且 BackupMode=differential 时生效。
+func (s *BackupExecutionService) isLocalNode(ctx context.Context, nodeID uint) bool {
+	if nodeID == 0 {
+		return true
+	}
+	if s.nodeRepo == nil {
+		return false
+	}
+	node, err := s.nodeRepo.FindByID(ctx, nodeID)
+	return err == nil && node != nil && node.IsLocal
+}
+
+// resolveDifferentialBase 为差异备份解析基线全量：仅本机（NodeID=0 或本机 Master 节点）文件任务且 BackupMode=differential 时生效。
 // 返回最近一次「成功、含清单、未超过 DiffFullIntervalDays」的全量记录 ID 及其清单；
 // 无合适基线（首次备份 / 最近全量已过期 / 清单缺失）时 ok=false，调用方回退为全量。
 func (s *BackupExecutionService) resolveDifferentialBase(ctx context.Context, task *model.BackupTask, logger *backup.ExecutionLogger) (uint, backup.Manifest, bool) {
-	if task.Type != model.BackupTaskTypeFile || task.NodeID != 0 || !strings.EqualFold(task.BackupMode, model.BackupModeDifferential) {
+	if task.Type != model.BackupTaskTypeFile || !s.isLocalNode(ctx, task.NodeID) || !strings.EqualFold(task.BackupMode, model.BackupModeDifferential) {
 		return 0, backup.Manifest{}, false
 	}
 	full, err := s.records.LatestFull(ctx, task.ID, task.NodeID)
@@ -703,7 +714,7 @@ func (s *BackupExecutionService) resolveDifferentialBase(ctx context.Context, ta
 	if intervalDays <= 0 {
 		intervalDays = 7
 	}
-	if full.StartedAt.Before(time.Now().UTC().AddDate(0, 0, -intervalDays)) {
+	if full.StartedAt.Before(s.now().UTC().AddDate(0, 0, -intervalDays)) {
 		return 0, backup.Manifest{}, false
 	}
 	manifest, err := backup.DecodeManifest([]byte(full.Manifest))
