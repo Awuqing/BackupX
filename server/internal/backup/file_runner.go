@@ -38,9 +38,13 @@ func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (
 
 	// 预先识别同名源目录。多个来源合并时没有唯一的目录权限和时间戳。
 	rootCount := make(map[string]int, len(sourcePaths))
+	hasDotRoot := false
 	for _, sp := range sourcePaths {
 		cleaned := filepath.Clean(strings.TrimSpace(sp))
 		rootCount[filepath.Base(cleaned)]++
+		if cleaned == filepath.Dir(cleaned) {
+			hasDotRoot = true
+		}
 		if _, err := os.Lstat(cleaned); err != nil {
 			return nil, fmt.Errorf("stat source path %s: %w", cleaned, err)
 		}
@@ -74,14 +78,9 @@ func (r *FileRunner) Run(ctx context.Context, task TaskSpec, writer LogWriter) (
 	differential := task.Differential && len(task.BaseManifest.Entries) > 0
 	// 旧基线可能包含现在应跳过的目录。沿用它会把排除项写进删除清单，
 	// 合并恢复时可能误删目标目录中的文件。
-	if differential && len(excludes) > 0 {
-		for _, entry := range task.BaseManifest.Entries {
-			if entry.IsDir && shouldExcludeEntry(entry.Path, true, excludes) {
-				writer.WriteLine("全量基线包含当前排除的目录，本次重新建立全量基线")
-				differential = false
-				break
-			}
-		}
+	if differential && len(excludes) > 0 && baselineHasExcludedDirectory(task.BaseManifest, excludes, rootCount, hasDotRoot) {
+		writer.WriteLine("全量基线包含当前排除的目录，本次重新建立全量基线")
+		differential = false
 	}
 	baseIndex := map[string]ManifestEntry{}
 	seen := map[string]struct{}{}
@@ -264,6 +263,37 @@ func writeDeletionsEntry(tw *tar.Writer, deletions []string) error {
 		return fmt.Errorf("write deletions body: %w", err)
 	}
 	return nil
+}
+
+// baselineHasExcludedDirectory 检查显式目录，以及同名源目录合并时
+// 只通过子条目体现的隐式目录。每个祖先最多匹配一次。
+func baselineHasExcludedDirectory(base Manifest, excludes []string, rootCount map[string]int, hasDotRoot bool) bool {
+	checked := make(map[string]struct{})
+	excludeDot := hasDotRoot && shouldExcludeEntry(".", true, excludes)
+	for _, entry := range base.Entries {
+		// "." 归档根本身不在清单里。只有清单中存在不属于具名源的
+		// 条目，才说明旧基线仍包含该根的内容。对于多个同名具名源，
+		// 它们也省略根条目；此时显式的顶层条目只能来自 "."。
+		top, _, _ := strings.Cut(entry.Path, "/")
+		if excludeDot && (rootCount[top] == 0 || (rootCount[top] > 1 && entry.Path == top)) {
+			return true
+		}
+
+		dir := entry.Path
+		if !entry.IsDir {
+			dir = archiveParent(dir)
+		}
+		for ; dir != ""; dir = archiveParent(dir) {
+			if _, ok := checked[dir]; ok {
+				break
+			}
+			if shouldExcludeEntry(dir, true, excludes) {
+				return true
+			}
+			checked[dir] = struct{}{}
+		}
+	}
+	return false
 }
 
 func normalizeExcludePatterns(items []string) []string {
