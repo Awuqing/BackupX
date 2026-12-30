@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 )
 
 func (r *FileRunner) Restore(ctx context.Context, task TaskSpec, artifactPath string, writer LogWriter) error {
@@ -94,6 +95,30 @@ type tarRestore struct {
 
 func (s *tarRestore) extract(ctx context.Context, artifactFile *os.File, delta bool, writer LogWriter) error {
 	var pendingDeletions []string
+	// 合并模式的差异归档先应用删除清单：清单与本次归档条目必然不相交
+	// （deletedPaths 取基线减当前），提前应用可让类型变化的路径先清掉
+	// 旧子项，再以新类型写入。新目录模式仍按倒序跳过，不需要删除。
+	preApplied := false
+	if delta && !s.fresh {
+		deletions, scanErr := scanTarDeletions(artifactFile)
+		if scanErr != nil {
+			return scanErr
+		}
+		if deletions != nil {
+			pendingDeletions = s.filterDeletions(deletions)
+			if err := applyDeletions(ctx, s.root, pendingDeletions, writer); err != nil {
+				return err
+			}
+			for _, name := range pendingDeletions {
+				delete(s.links, name)
+				delete(s.directories, name)
+			}
+			preApplied = true
+		}
+		if _, err := artifactFile.Seek(0, io.SeekStart); err != nil {
+			return fmt.Errorf("rewind tar artifact: %w", err)
+		}
+	}
 	tr := tar.NewReader(artifactFile)
 	for {
 		if err := ctx.Err(); err != nil {
@@ -145,15 +170,22 @@ func (s *tarRestore) extract(ctx context.Context, artifactFile *os.File, delta b
 				info, err := s.root.Lstat(targetPath)
 				if err == nil {
 					if !info.IsDir() {
-						return fmt.Errorf("restore target is not a directory: %s", cleanName)
+						// 类型变化（文件/符号链接→目录）：合并语义允许覆盖旧的非目录条目。
+						if !info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
+							return fmt.Errorf("restore target is not a directory: %s", cleanName)
+						}
+						if err := s.root.Remove(targetPath); err != nil {
+							return fmt.Errorf("replace %s with directory: %w", cleanName, err)
+						}
+					} else {
+						continue
 					}
-					continue
 				}
-				if !errors.Is(err, os.ErrNotExist) {
+				if err != nil && !errors.Is(err, os.ErrNotExist) {
 					return err
 				}
 			}
-			if err := s.root.MkdirAll(targetPath, 0o700); err != nil {
+			if err := ensureRestoreParent(s.root, targetPath, 0o700); err != nil {
 				return fmt.Errorf("create restore dir: %w", err)
 			}
 			s.directories[cleanName] = directoryMetadata{path: targetPath, mode: os.FileMode(header.Mode), modified: header.ModTime}
@@ -165,8 +197,10 @@ func (s *tarRestore) extract(ctx context.Context, artifactFile *os.File, delta b
 			if _, err := archiveLinkTarget(cleanName, header.Linkname); err != nil {
 				return err
 			}
+			delete(s.directories, cleanName)
 			s.links[cleanName] = header.Linkname
 		case tar.TypeReg, tar.TypeRegA:
+			delete(s.directories, cleanName)
 			err := restoreRegularFile(ctx, s.root, targetPath, os.FileMode(header.Mode).Perm(), header.ModTime, func(dst io.Writer) error {
 				_, copyErr := io.Copy(dst, tr)
 				return copyErr
@@ -188,21 +222,59 @@ func (s *tarRestore) extract(ctx context.Context, artifactFile *os.File, delta b
 		}
 		return nil
 	}
-	// 选择性恢复时仅对选中范围应用删除，避免误删未选中的文件。
-	if s.selected != nil {
-		filtered := pendingDeletions[:0]
-		for _, name := range pendingDeletions {
-			if s.selected.includes(name) {
-				filtered = append(filtered, name)
-			}
-		}
-		pendingDeletions = filtered
+	if preApplied {
+		return nil
 	}
+	// 选择性恢复时仅对选中范围应用删除，避免误删未选中的文件。
+	pendingDeletions = s.filterDeletions(pendingDeletions)
 	for _, name := range pendingDeletions {
 		delete(s.links, name)
 		delete(s.directories, name)
 	}
 	return applyDeletions(ctx, s.root, pendingDeletions, writer)
+}
+
+// filterDeletions 选择性恢复时仅保留选中范围内的删除，避免误删未选中的文件。
+func (s *tarRestore) filterDeletions(deletions []string) []string {
+	if s.selected == nil {
+		return deletions
+	}
+	filtered := deletions[:0]
+	for _, name := range deletions {
+		if s.selected.includes(name) {
+			filtered = append(filtered, name)
+		}
+	}
+	return filtered
+}
+
+// scanTarDeletions 预读差异归档的删除清单。清单约定写在归档末尾；本地可寻址
+// 文件快速跳过条目内容，读取后由调用方回卷再正式提取。无清单时返回 nil。
+func scanTarDeletions(artifactFile *os.File) ([]string, error) {
+	if _, err := artifactFile.Seek(0, io.SeekStart); err != nil {
+		return nil, fmt.Errorf("seek tar artifact: %w", err)
+	}
+	tr := tar.NewReader(artifactFile)
+	for {
+		header, err := tr.Next()
+		if err == io.EOF {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("scan tar entry: %w", err)
+		}
+		if header.Name == deletionsEntryName {
+			data, readErr := io.ReadAll(tr)
+			if readErr != nil {
+				return nil, fmt.Errorf("read deletions entry: %w", readErr)
+			}
+			var deletions []string
+			if jsonErr := json.Unmarshal(data, &deletions); jsonErr != nil {
+				return nil, fmt.Errorf("parse deletions entry: %w", jsonErr)
+			}
+			return deletions, nil
+		}
+	}
 }
 
 // 只移除差异清单中明确列出的条目。子项先于父目录，保留目标目录中额外的文件。
@@ -218,7 +290,8 @@ func applyDeletions(ctx context.Context, root *os.Root, deletions []string, writ
 			return fmt.Errorf("invalid deletion path %q", name)
 		}
 		info, err := root.Lstat(local)
-		if errors.Is(err, os.ErrNotExist) {
+		// 路径组件已被差异链改为文件时（Linux 报 ENOTDIR），该删除目标必然不存在。
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 			continue
 		}
 		if err != nil {

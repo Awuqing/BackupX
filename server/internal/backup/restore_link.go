@@ -46,12 +46,15 @@ func restoreArchiveLink(root *os.Root, name, target string) error {
 		return err
 	}
 	dir := filepath.Dir(local)
-	if err := root.MkdirAll(dir, 0o755); err != nil {
+	if err := ensureRestoreParent(root, dir, 0o755); err != nil {
 		return err
 	}
 	if info, err := root.Lstat(local); err == nil {
 		if info.IsDir() {
-			return fmt.Errorf("refuse to replace restore directory with symlink: %s", name)
+			// 类型变化（目录→符号链接）：仅替换空目录，含其他文件的目录仍拒绝。
+			if err := removeEmptyRestoreDir(root, local); err != nil {
+				return fmt.Errorf("refuse to replace restore directory with symlink: %s", name)
+			}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err

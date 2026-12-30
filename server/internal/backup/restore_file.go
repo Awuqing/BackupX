@@ -14,11 +14,20 @@ import (
 // 先写同目录临时文件。数据、权限和时间戳全部写入后再替换，失败或取消时保留原文件。
 func restoreRegularFile(ctx context.Context, root *os.Root, name string, mode os.FileMode, modified time.Time, write func(io.Writer) error) (err error) {
 	dir := filepath.Dir(name)
-	if err := root.MkdirAll(dir, 0o755); err != nil {
+	if err := ensureRestoreParent(root, dir, 0o755); err != nil {
 		return err
 	}
 	if info, statErr := root.Lstat(name); statErr == nil {
-		if !info.Mode().IsRegular() {
+		switch {
+		case info.Mode().IsRegular():
+		case info.IsDir():
+			// 类型变化（目录→文件）：仅替换空目录；含其他文件的目录原样保留并报错。
+			if err := removeEmptyRestoreDir(root, name); err != nil {
+				return err
+			}
+		case info.Mode()&os.ModeSymlink != 0:
+			// 类型变化（符号链接→文件）：临时文件改名时直接替换旧链接。
+		default:
 			return fmt.Errorf("target is not a regular file: %s", name)
 		}
 	} else if !errors.Is(statErr, os.ErrNotExist) {
@@ -47,6 +56,54 @@ func restoreRegularFile(ctx context.Context, root *os.Root, name string, mode os
 		}
 	}
 	return root.Rename(tmp, name)
+}
+
+// ensureRestoreParent 逐级确保目录存在。差异链中目录条目可能因 changedSince 省略，
+// 路径组件被旧文件/符号链接占据时按归档意图替换为目录，由子项隐式重建。
+func ensureRestoreParent(root *os.Root, dir string, mode os.FileMode) error {
+	if dir == "." || dir == "" || dir == string(filepath.Separator) {
+		return nil
+	}
+	info, err := root.Lstat(dir)
+	if err == nil {
+		if info.IsDir() {
+			return nil
+		}
+		if !info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
+			return fmt.Errorf("restore parent is not a directory: %s", dir)
+		}
+		if err := root.Remove(dir); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := ensureRestoreParent(root, filepath.Dir(dir), mode); err != nil {
+		return err
+	}
+	if err := root.Mkdir(dir, mode); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	return nil
+}
+
+// removeEmptyRestoreDir 仅移除空目录以支持类型变化；含其他内容的目录原样保留。
+func removeEmptyRestoreDir(root *os.Root, name string) error {
+	f, err := root.Open(name)
+	if err != nil {
+		return err
+	}
+	children, readErr := f.Readdirnames(1)
+	if errors.Is(readErr, io.EOF) {
+		readErr = nil
+	}
+	if err := errors.Join(readErr, f.Close()); err != nil {
+		return err
+	}
+	if len(children) > 0 {
+		return fmt.Errorf("refuse to replace non-empty directory: %s", name)
+	}
+	return root.Remove(name)
 }
 
 // restoreSelection 在一次恢复中只构建一次索引。逐级查找父目录，成本随路径深度变化，
