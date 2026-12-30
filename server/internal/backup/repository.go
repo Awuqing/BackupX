@@ -276,11 +276,19 @@ func (s *RepositoryStore) BuildPlan(ctx context.Context, task TaskSpec, writer L
 			case info.IsDir():
 				entry.Kind = "directory"
 			case info.Mode()&os.ModeSymlink != 0:
-				entry.Kind = "symlink"
 				linkTarget, linkErr := os.Readlink(currentPath)
 				if linkErr != nil {
 					return fmt.Errorf("read symlink %s: %w", currentPath, linkErr)
 				}
+				if _, linkErr := archiveLinkTarget(archiveName, linkTarget); linkErr != nil {
+					if currentPath == sourcePath {
+						return linkErr
+					}
+					writer.WriteLine(fmt.Sprintf("跳过目标不在归档内的符号链接 %s", archiveName))
+					delete(seenPaths, archiveName)
+					return nil
+				}
+				entry.Kind = "symlink"
 				entry.LinkTarget = linkTarget
 				manifestEntry.LinkTarget = linkTarget
 			case info.Mode().IsRegular():
