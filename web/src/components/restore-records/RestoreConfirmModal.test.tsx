@@ -74,7 +74,12 @@ describe('MySQL point-in-time restore', () => {
   })
 })
 
-function fileRestore(nodeId: number, nodeLocal: boolean, taskNode: number) {
+function fileRestore(
+  nodeId: number,
+  nodeLocal: boolean,
+  taskNode: number,
+  source = '/var/data/docs/',
+) {
   const onConfirm = vi.fn()
   render(
     <RestoreConfirmModal
@@ -89,7 +94,7 @@ function fileRestore(nodeId: number, nodeLocal: boolean, taskNode: number) {
         nodeLocal,
         nodeName: 'Edge',
       }}
-      task={{ ...task, type: 'file', nodeId: taskNode, sourcePaths: ['/var/data/docs/'] }}
+      task={{ ...task, type: 'file', nodeId: taskNode, sourcePaths: [source] }}
       onCancel={vi.fn()}
       onConfirm={onConfirm}
     />,
@@ -120,6 +125,83 @@ it('allows custom destinations on explicitly assigned local nodes', () => {
   fileRestore(2, true, 2)
   expect(screen.getByText('指定其他目录')).toBeInTheDocument()
 })
+
+it.each([
+  ['C:\\daily\\docs', 'C:\\daily'],
+  ['C:/daily/docs/', 'C:\\daily'],
+  ['D:\\docs', 'D:\\'],
+  ['\\\\nas\\share\\docs', '\\\\nas\\share\\'],
+  ['//nas/share/site/docs', '\\\\nas\\share\\site'],
+  ['/srv/a\\b/docs', '/srv/a\\b'],
+])('restores a remote source %s in place on its original node', (source, parent) => {
+  const confirm = fileRestore(7, false, 7, source)
+  expect(screen.getByText(parent)).toBeVisible()
+  expect(screen.queryByText('指定其他目录')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '开始恢复' }))
+  expect(confirm).toHaveBeenCalledWith({})
+})
+
+it('previews native Windows paths and keeps new-directory restores below the volume root', () => {
+  const confirm = fileRestore(0, true, 0, 'C:\\daily\\docs')
+  fireEvent.click(screen.getByText('指定其他目录'))
+  fireEvent.click(screen.getByRole('checkbox', { name: '仅写入新目录' }))
+  const input = screen.getByLabelText('恢复目录')
+  const button = screen.getByRole('button', { name: '开始恢复' })
+  for (const value of [
+    'D:',
+    'D:relative',
+    '\\folder',
+    '\\\\nas',
+    'D:\\',
+    '\\\\nas\\share',
+    'D:\\.\\',
+    'D:/backup\\../docs',
+    '\\\\nas\\share\\..\\docs',
+  ]) {
+    fireEvent.change(input, { target: { value } })
+    expect(button).toBeDisabled()
+  }
+  fireEvent.change(input, { target: { value: ' D:\\restored ' } })
+  expect(screen.getByText('第一项将写入 D:\\restored\\docs\\readme')).toBeVisible()
+  fireEvent.click(button)
+  expect(confirm).toHaveBeenCalledWith({ targetPath: 'D:\\restored', newDirectoryOnly: true })
+})
+
+it('allows a Windows SQLite copy but blocks aliases of the original and its sidecars', () => {
+  const confirm = vi.fn()
+  render(
+    <RestoreConfirmModal
+      visible
+      loading={false}
+      backupRecord={{ ...record, backupKind: 'full', nodeId: 0 }}
+      task={{ ...task, type: 'sqlite', dbPath: 'C:\\daily\\data.db' }}
+      onCancel={vi.fn()}
+      onConfirm={confirm}
+    />,
+  )
+  const input = screen.getByLabelText('新数据库文件路径')
+  const button = screen.getByRole('button', { name: '开始恢复' })
+  for (const value of [
+    'c:/daily/DATA.db',
+    'C:\\daily\\data.db-wal',
+    'C:/DAILY/data.db-SHM',
+    'C:\\daily\\data.db-journal',
+    'D:\\copy\\',
+    'D:\\copy\\.\\test.db',
+    'D:\\copy\\\\test.db',
+    '\\\\nas\\share',
+  ]) {
+    fireEvent.change(input, { target: { value } })
+    expect(button).toBeDisabled()
+  }
+  fireEvent.change(input, { target: { value: 'D:/restored/copy.sqlite' } })
+  fireEvent.click(button)
+  expect(confirm).toHaveBeenCalledWith({ targetPath: 'D:\\restored\\copy.sqlite' })
+  fireEvent.change(input, { target: { value: '\\\\nas\\share\\copy.sqlite' } })
+  fireEvent.click(button)
+  expect(confirm).toHaveBeenLastCalledWith({ targetPath: '\\\\nas\\share\\copy.sqlite' })
+})
+
 it('cannot start until the task and successful source are loaded', () => {
   const confirm = vi.fn()
   render(

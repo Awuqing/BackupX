@@ -5,7 +5,23 @@ function pathParts(path: string) {
   const separator = windows ? '\\' : '/'
   const root = value.match(/^(?:[A-Za-z]:\\|\\\\[^\\]+\\[^\\]+\\?|[/\\])/)?.[0] ?? ''
   const parts = value.slice(root.length).split(separator).filter(Boolean)
-  return { root, separator, parts }
+  return { root, separator, parts, value }
+}
+
+// 恢复路径必须指明卷或共享名。仅以一个反斜杠开头的路径依赖当前驱动器。
+export function absolutePathParts(path: string) {
+  const parsed = pathParts(path.startsWith('//') ? path.replace(/\//g, '\\') : path)
+  const { root, parts } = parsed
+  if (
+    !root ||
+    root === '\\' ||
+    root.includes('..') ||
+    root.split('\\').some((part) => part === '.' || part === '?') ||
+    parts.includes('..') ||
+    path.includes('\0')
+  )
+    return null
+  return parsed
 }
 
 export function parentDirectory(path: string) {

@@ -7,6 +7,7 @@ import type { BackupTaskDetail } from '../../types/backup-tasks'
 import { formatUtcTime } from '../../utils/format'
 import { getBackupTaskTypeLabel } from '../backup-tasks/field-config'
 import { BackupSourceFields } from '../backup-records/BackupSourceFields'
+import { absolutePathParts, parentDirectory } from '../common/directory-path'
 import { reviewRestoreSource } from './source-review'
 import { RestoreSourcePicker } from './RestoreSourcePicker'
 import './restore-confirm.css'
@@ -38,13 +39,29 @@ function parseRestoreTime(value: string) {
 function restoreDestination(task: BackupTaskDetail): string {
   if (task.type === 'file') {
     // 归档和 CDC 均以第一个源路径的父目录作为解压根目录。
-    const source = (task.sourcePaths?.[0] || task.sourcePath || '').trim().replace(/\/+$/, '')
-    return source.startsWith('/') ? source.slice(0, source.lastIndexOf('/')) || '/' : ''
+    const source = absolutePathParts((task.sourcePaths?.[0] || task.sourcePath || '').trim())
+    return source ? (parentDirectory(source.value) ?? source.root) : ''
   }
   if (task.type === 'sqlite') return task.dbPath || ''
   return [task.dbHost && task.dbHost + (task.dbPort ? ':' + task.dbPort : ''), task.dbName]
     .filter(Boolean)
     .join(' / ')
+}
+
+function alternateDestination(path: string, newDirectory: boolean, originalDb?: string) {
+  const parsed = absolutePathParts(path.trim())
+  if (!parsed) return ''
+  const { root, parts, separator, value } = parsed
+  if (newDirectory && parts.every((part) => part === '.')) return ''
+  if (originalDb === undefined) return value
+  // SQLite 要求新文件名与清理后的路径完全一致，且不能指向原数据库或日志文件。
+  if (!parts.length || parts.includes('.') || value !== root + parts.join(separator)) return ''
+  const original = absolutePathParts(originalDb.trim())?.value ?? originalDb
+  const compare = (name: string) => (separator === '\\' ? name.toLowerCase() : name)
+  const conflict = ['', '-wal', '-shm', '-journal'].some(
+    (suffix) => compare(value) === compare(original + suffix),
+  )
+  return conflict ? '' : value
 }
 
 function hanaBlockedReason(task: BackupTaskDetail) {
@@ -88,18 +105,11 @@ export function RestoreConfirmModal({
   const useAlt = allowAlt && (moved || (alternate ?? (sqlite || preferNewDirectory)))
   const newDirectory = !!useAlt && !sqlite && onlyNew
   const newDatabase = useAlt && sqlite
-  const target = useAlt ? targetPath.trim() : task && restoreDestination(task)
-  const invalidPath =
-    useAlt &&
-    (!target?.startsWith('/') ||
-      target.split('/').includes('..') ||
-      target.includes('\0') ||
-      (newDirectory && target.split('/').every((part) => !part || part === '.')) ||
-      (newDatabase &&
-        (target.endsWith('/') ||
-          target.includes('//') ||
-          target.split('/').includes('.') ||
-          ['', '-wal', '-shm', '-journal'].some((suffix) => target === task.dbPath + suffix))))
+  const target = useAlt
+    ? alternateDestination(targetPath, newDirectory, newDatabase ? (task.dbPath ?? '') : undefined)
+    : task && restoreDestination(task)
+  const invalidPath = useAlt && !target
+  const separator = absolutePathParts(target ?? '')?.separator ?? '/'
   const checkpoint =
     task?.type === 'mysql' && record?.backupKind === 'binlog' ? record.mysqlCheckpoint : undefined
   const requested = checkpoint && restoreTime.trim() ? parseRestoreTime(restoreTime.trim()) : null
@@ -156,7 +166,9 @@ export function RestoreConfirmModal({
       {target && !invalidPath && selectedPaths?.[0] && (
         <span>
           {t('restoreDialog.example', {
-            path: target.replace(/\/+$/, '') + '/' + selectedPaths[0],
+            path:
+              (target.endsWith(separator) ? target : target + separator) +
+              selectedPaths[0].replace(/\//g, separator),
           })}
         </span>
       )}
@@ -182,7 +194,7 @@ export function RestoreConfirmModal({
           setHanaReview(undefined)
           onConfirm({
             confirmHanaClearLog: hanaConfirmed ? true : undefined,
-            targetPath: useAlt ? targetPath.trim() : undefined,
+            targetPath: useAlt && target ? target : undefined,
             newDirectoryOnly: newDirectory ? true : undefined,
             restoreTime: requested === null ? undefined : new Date(requested).toISOString(),
             sourceTargetId: sourceTarget?.targetId,

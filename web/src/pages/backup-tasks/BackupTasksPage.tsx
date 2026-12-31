@@ -180,6 +180,7 @@ export function BackupTasksPage() {
   }
 
   const currentLoad = useRef<AbortController>()
+  const drawerRequest = useRef<AbortController>()
   const loadData = useCallback(async (tasksOnly = false) => {
     if (tasksOnly && currentLoad.current) return
     currentLoad.current?.abort()
@@ -221,6 +222,7 @@ export function BackupTasksPage() {
     return () => {
       currentLoad.current?.abort()
       currentLoad.current = undefined
+      drawerRequest.current?.abort()
     }
   }, [loadData])
   useEventRefresh(
@@ -229,29 +231,27 @@ export function BackupTasksPage() {
     tasks.some((task) => task.lastStatus === 'running') ? 15_000 : 60_000,
   )
 
-  async function openEdit(id: number) {
-    setSubmitting(true)
+  // 详情和编辑共用一个请求。切换抽屉后，即使旧请求已经返回，也不能覆盖新草稿。
+  async function openTask(id: number, mode: 'edit' | 'detail') {
+    drawerRequest.current?.abort()
+    const controller = new AbortController()
+    drawerRequest.current = controller
     try {
-      const detail = await getBackupTask(id)
-      setEditingTask(detail)
-      setDrawerVisible(true)
+      const detail = await getBackupTask(id, controller.signal)
+      if (controller.signal.aborted) return
+      if (mode === 'edit') {
+        setEditingTask(detail)
+        setDrawerVisible(true)
+      } else {
+        setDetailTask(detail)
+        setDetailVisible(true)
+      }
     } catch (loadError) {
-      Message.error(resolveErrorMessage(loadError, t('taskList.detailFailed')))
+      if (!controller.signal.aborted) {
+        Message.error(resolveErrorMessage(loadError, t('taskList.detailFailed')))
+      }
     } finally {
-      setSubmitting(false)
-    }
-  }
-
-  async function openDetail(id: number) {
-    setSubmitting(true)
-    try {
-      const detail = await getBackupTask(id)
-      setDetailTask(detail)
-      setDetailVisible(true)
-    } catch (loadError) {
-      Message.error(resolveErrorMessage(loadError, t('taskList.detailFailed')))
-    } finally {
-      setSubmitting(false)
+      if (drawerRequest.current === controller) drawerRequest.current = undefined
     }
   }
 
@@ -356,7 +356,11 @@ export function BackupTasksPage() {
       className: 'bx-row-main',
       render: (_: unknown, task: BackupTaskSummary) => (
         <div className="bx-stack">
-          <button type="button" className="bx-link" onClick={() => void openDetail(task.id)}>
+          <button
+            type="button"
+            className="bx-link"
+            onClick={() => void openTask(task.id, 'detail')}
+          >
             {task.name}
           </button>
           <div className="bx-muted">
@@ -483,7 +487,7 @@ export function BackupTasksPage() {
                   <Menu
                     onClickMenuItem={(key) => {
                       if (key === 'files') navigate(`/restore/files?taskId=${task.id}`)
-                      if (key === 'edit') void openEdit(task.id)
+                      if (key === 'edit') void openTask(task.id, 'edit')
                       if (key === 'toggle') void handleToggle(task)
                       if (key === 'delete') setRemovalIds([task.id])
                     }}
@@ -569,6 +573,7 @@ export function BackupTasksPage() {
             icon={<IconPlus />}
             disabled={enabledStorageTargets.length === 0}
             onClick={() => {
+              drawerRequest.current?.abort()
               setEditingTask(null)
               setDrawerVisible(true)
             }}
@@ -594,7 +599,7 @@ export function BackupTasksPage() {
       )}
       {showGraph && (
         <DeferredContent>
-          <TaskDependencyGraph tasks={tasks} onSelect={(id) => void openDetail(id)} />
+          <TaskDependencyGraph tasks={tasks} onSelect={(id) => void openTask(id, 'detail')} />
         </DeferredContent>
       )}
 
@@ -775,6 +780,7 @@ export function BackupTasksPage() {
         nodes={nodes}
         allTasks={tasks.map((t) => ({ id: t.id, name: t.name }))}
         onCancel={() => {
+          drawerRequest.current?.abort()
           setDrawerVisible(false)
           setEditingTask(null)
         }}
@@ -807,6 +813,7 @@ export function BackupTasksPage() {
         targets={storageTargets}
         localNodeId={localNodeId}
         onCancel={() => {
+          drawerRequest.current?.abort()
           setDetailVisible(false)
           setDetailTask(null)
         }}
