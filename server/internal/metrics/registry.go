@@ -37,6 +37,8 @@ type Metrics struct {
 	AgentCommandRunning *prometheus.GaugeVec
 	// Agent 命令超时累计数快照（labels: node_name, role）
 	AgentCommandTimeoutTotal *prometheus.GaugeVec
+	// 最近一次成功刷新队列的 Unix 时间戳，首次成功前为 0。
+	AgentQueueLastSuccess prometheus.Gauge
 	// 验证演练结果（labels: status）
 	VerifyRunTotal *prometheus.CounterVec
 	// 恢复操作结果（labels: status）
@@ -96,6 +98,10 @@ func New(version string) *Metrics {
 			Name: "backupx_agent_command_timeout_total",
 			Help: "Agent 已超时命令数快照",
 		}, []string{"node_name", "role"}),
+		AgentQueueLastSuccess: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "backupx_agent_queue_last_success_timestamp_seconds",
+			Help: "最近一次成功采集 Agent 队列的 Unix 时间戳",
+		}),
 		VerifyRunTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "backupx_verify_run_total",
 			Help: "备份验证演练执行总数",
@@ -127,6 +133,7 @@ func New(version string) *Metrics {
 		m.AgentCommandQueueDepth,
 		m.AgentCommandRunning,
 		m.AgentCommandTimeoutTotal,
+		m.AgentQueueLastSuccess,
 		m.VerifyRunTotal,
 		m.RestoreRunTotal,
 		m.ReplicationRunTotal,

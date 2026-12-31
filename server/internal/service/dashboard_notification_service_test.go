@@ -137,6 +137,33 @@ func TestDashboardServiceStats(t *testing.T) {
 	}
 }
 
+func TestDashboardSuccessRateUsesOnlyCompletedRuns(t *testing.T) {
+	dashboard, _, _, _, records, _ := newDashboardNotificationTestDeps(t)
+	ctx := context.Background()
+	for i, step := range []struct {
+		status string
+		age    time.Duration
+		want   float64
+	}{
+		{"running", time.Hour, 0},
+		{"success", time.Hour, 1},
+		{"failed", 31 * 24 * time.Hour, 1},
+		{"failed", time.Hour, 0.5},
+	} {
+		record := &model.BackupRecord{TaskID: 1, StorageTargetID: 1, Status: step.status, StartedAt: time.Now().UTC().Add(-step.age)}
+		if err := records.Create(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+		stats, err := dashboard.Stats(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stats.SuccessRate != step.want || stats.TotalRecords != int64(i+1) {
+			t.Fatalf("after %s: success rate %v, total %v", step.status, stats.SuccessRate, stats.TotalRecords)
+		}
+	}
+}
+
 func TestNotificationServiceCreateAndDispatch(t *testing.T) {
 	_, notificationService, fake, _, _, notifications := newDashboardNotificationTestDeps(t)
 	ctx := context.Background()

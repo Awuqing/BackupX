@@ -55,6 +55,7 @@ Nginx 终止 TLS 时，应只放行 Prometheus 源地址访问 `/metrics`。内�
 | `backupx_agent_command_queue_depth` | gauge | `node_name`、`role` | 待处理与已派发命令 |
 | `backupx_agent_command_running` | gauge | `node_name`、`role` | Agent 长任务数 |
 | `backupx_agent_command_timeout_total` | gauge | `node_name`、`role` | 超时命令数快照 |
+| `backupx_agent_queue_last_success_timestamp_seconds` | gauge | — | 上次成功采集队列的 Unix 时间戳。首次成功前为 0，查询失败时保留上次队列数值。 |
 | `backupx_verify_run_total` | counter | `status` | 验证结果 |
 | `backupx_restore_run_total` | counter | `status` | 恢复结果 |
 | `backupx_replication_run_total` | counter | `status` | 复制结果 |

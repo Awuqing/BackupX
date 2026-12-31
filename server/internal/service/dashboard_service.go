@@ -69,13 +69,9 @@ func (s *DashboardService) Stats(ctx context.Context) (*DashboardStats, error) {
 		return nil, apperror.Internal("DASHBOARD_STATS_FAILED", "无法统计备份记录数量", err)
 	}
 	since := time.Now().UTC().AddDate(0, 0, -30)
-	recentRecordsCount, err := s.records.CountSince(ctx, since)
+	timeline, err := s.records.TimelineSince(ctx, since)
 	if err != nil {
 		return nil, apperror.Internal("DASHBOARD_STATS_FAILED", "无法统计最近记录数量", err)
-	}
-	successRecordsCount, err := s.records.CountSuccessSince(ctx, since)
-	if err != nil {
-		return nil, apperror.Internal("DASHBOARD_STATS_FAILED", "无法统计最近成功记录数量", err)
 	}
 	recentRecords, err := s.records.ListRecent(ctx, 10)
 	if err != nil {
@@ -101,9 +97,12 @@ func (s *DashboardService) Stats(ctx context.Context) (*DashboardStats, error) {
 		storageUsage = append(storageUsage, DashboardStorageUsageItem{StorageTargetID: item.StorageTargetID, TargetName: targetNames[item.StorageTargetID], TotalSize: item.TotalSize})
 	}
 	result := &DashboardStats{TotalTasks: totalTasks, EnabledTasks: enabledTasks, TotalRecords: totalRecords, TotalBackupBytes: totalBackupBytes, RecentRecords: make([]BackupRecordSummary, 0, len(recentRecords)), StorageUsage: storageUsage}
-	if recentRecordsCount > 0 {
-		result.SuccessRate = float64(successRecordsCount) / float64(recentRecordsCount)
+	var success, failed int64
+	for _, point := range timeline {
+		success += point.Success
+		failed += point.Failed
 	}
+	result.SuccessRate = completedRate(int(success), int(success+failed))
 	if len(recentRecords) > 0 {
 		result.LastBackupAt = &recentRecords[0].StartedAt
 	}
