@@ -41,14 +41,16 @@ BackupX ships a built-in Backint Agent. SAP HANA calls it via the native `BACKUP
 
 ### 1. Parameter file
 
+Give the HANA operating system user that runs Backint read access to the parameter and storage files and write access to the catalog and log directory. The example assumes `/var/lib/backupx-backint` already exists. Restrict access to the storage credentials.
+
 ```ini title="/opt/backupx/backint_params.ini"
 #STORAGE_TYPE = s3
 #STORAGE_CONFIG_JSON = /opt/backupx/storage.json
 #PARALLEL_FACTOR = 4
 #COMPRESS = true
 #KEY_PREFIX = hana-backup
-#CATALOG_DB = /opt/backupx/backint_catalog.db
-#LOG_FILE = /var/log/backupx/backint.log
+#CATALOG_DB = /var/lib/backupx-backint/backint_catalog.db
+#LOG_FILE = /var/lib/backupx-backint/backint.log
 ```
 
 ### 2. Storage config (same schema as storage targets)
@@ -63,10 +65,21 @@ BackupX ships a built-in Backint Agent. SAP HANA calls it via the native `BACKUP
 }
 ```
 
-### 3. Create the hdbbackint symlink
+### 3. Install the hdbbackint wrapper
+
+Save the following script as `hdbbackint`. HANA passes options such as `-f` directly. The wrapper inserts the required `backint` subcommand before forwarding those options. Adjust the binary path for a custom installation.
+
+```sh title="hdbbackint"
+#!/bin/sh
+exec /opt/backupx/bin/backupx backint "$@"
+```
+
+Replace `PRD` with your SID. Install the wrapper on each backup host and create the link once in the shared HANA directory. If `hdbbackint` already exists, review the existing configuration first.
 
 ```bash
-ln -s /opt/backupx/backupx /usr/sap/<SID>/SYS/global/hdb/opt/hdbbackint
+SID=PRD
+sudo install -m 0755 ./hdbbackint /opt/backupx/bin/hdbbackint
+sudo ln -s /opt/backupx/bin/hdbbackint "/usr/sap/$SID/SYS/global/hdb/opt/hdbbackint"
 ```
 
 ### 4. Enable Backint in HANA `global.ini`
@@ -83,10 +96,10 @@ log_backup_parameter_file = /opt/backupx/backint_params.ini
 ### 5. Manual CLI invocation (troubleshooting)
 
 ```bash
-backupx backint -f backup  -i input.txt -o output.txt -p backint_params.ini
-backupx backint -f restore -i input.txt -o output.txt -p backint_params.ini
-backupx backint -f inquire -i input.txt -o output.txt -p backint_params.ini
-backupx backint -f delete  -i input.txt -o output.txt -p backint_params.ini
+/opt/backupx/bin/backupx backint -f backup  -i input.txt -o output.txt -p /opt/backupx/backint_params.ini
+/opt/backupx/bin/backupx backint -f restore -i input.txt -o output.txt -p /opt/backupx/backint_params.ini
+/opt/backupx/bin/backupx backint -f inquire -i input.txt -o output.txt -p /opt/backupx/backint_params.ini
+/opt/backupx/bin/backupx backint -f delete  -i input.txt -o output.txt -p /opt/backupx/backint_params.ini
 ```
 
 The Backint Agent maintains an `EBID ↔ object-key` catalog in a local SQLite DB. All operations follow the SAP HANA Backint protocol (`#PIPE` / `#SAVED` / `#RESTORED` / `#BACKUP` / `#NOTFOUND` / `#DELETED` / `#ERROR`).

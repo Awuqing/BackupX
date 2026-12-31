@@ -8,11 +8,13 @@ description: backupx subcommands — server, agent, backint, archive-conflicts, 
 
 The `backupx` binary ships several subcommands. Running `backupx` with no subcommand starts the main server process.
 
+The Master examples use the default bare-metal installation and service account. `--config` selects a configuration file. The default database path `./data/backupx.db` still resolves from the current working directory. Start in the systemd unit’s `WorkingDirectory` and adapt the paths and user to your deployment.
+
 ## `backupx` (default: server)
 
 ```bash
-backupx --config /opt/backupx/config.yaml
-backupx --version
+/opt/backupx/bin/backupx --version
+cd /opt/backupx && sudo -u backupx ./bin/backupx --config /etc/backupx/config.yaml
 ```
 
 | Flag | Description |
@@ -50,7 +52,7 @@ Agent precedence is explicit CLI flags over a YAML file. If `--config` is not su
 SAP HANA Backint protocol agent. See [SAP HANA Support](../features/sap-hana).
 
 ```bash
-backupx backint -f <function> -i <input> -o <output> -p <params>
+/opt/backupx/bin/backupx backint -f inquire -i input.txt -o output.txt -p /opt/backupx/backint_params.ini
 ```
 
 | Flag | Description |
@@ -65,10 +67,10 @@ The `-p` file must define `STORAGE_TYPE` and either `STORAGE_CONFIG_JSON` or `ST
 
 ## `backupx archive-conflicts`
 
-Use the new binary with a config pointing to a protected snapshot of the v2.6.0 or current database. The command opens the existing database read-only and performs no migrations.
+Use the new binary with a config pointing to a protected snapshot of the v2.6.0 or current database. The command opens the existing database read-only and performs no migrations. Prepare a separate configuration copy such as `snapshot.yaml` below. Set its `database.path` to the absolute path of the protected snapshot and check that the service user can read it.
 
 ```bash
-backupx archive-conflicts --config /etc/backupx/config.yaml --check
+cd /opt/backupx && sudo -u backupx ./bin/backupx archive-conflicts --config /etc/backupx/snapshot.yaml --check
 ```
 
 A report lists target and backup IDs and distinguishes direct writes from replicas. The command never downloads an object or prints its path. With `--check`, conflicts and inspection errors both produce a nonzero exit status. Without it, a successful inspection exits zero even if it finds conflicts. Follow the [upgrade checklist](../operations/upgrade-recovery) before removing any object.
@@ -78,7 +80,7 @@ A report lists target and backup IDs and distinguishes direct writes from replic
 Check the existing database with the **new** binary and the Master configuration. This read-only command works before the first upgrade. It reports active account counts by method and lists email and Webhook channel IDs, names, enabled state and sign-in assignments. It does not send a code.
 
 ```bash
-backupx otp-channels --config /etc/backupx/config.yaml --check
+cd /opt/backupx && sudo -u backupx ./bin/backupx otp-channels --config /etc/backupx/config.yaml --check
 ```
 
 Without `--check`, missing assignments produce a warning. With `--check`, a missing assignment needed by an enabled account produces a nonzero exit status. This checks routing, not delivery. Arrange another working administrator sign-in method before upgrading.
@@ -86,7 +88,7 @@ Without `--check`, missing assignments produce a warning. With `--check`, a miss
 After the upgraded Master has initialized its schema, an administrator with server access can also assign an existing enabled channel offline. Stop the Master first. Substitute the intended ID and supply its endpoint on a single line from a protected file. For email, use `host:port` (bracket IPv6 hosts). For SMS, use the full trusted HTTPS gateway URL. A URL can contain credentials.
 
 ```bash
-backupx otp-channels --config /etc/backupx/config.yaml \
+cd /opt/backupx && sudo -u backupx ./bin/backupx otp-channels --config /etc/backupx/config.yaml \
   --assign 7 --endpoint-stdin < /run/secrets/backupx-otp-endpoint
 ```
 
@@ -97,7 +99,7 @@ To replace an existing assignment of that type, add `--previous-id` with the cur
 Use the matching Master binary and configuration to reset a local account. The example reads a single line from a protected file provisioned by your secret manager. Replace the path with your own. The command opens an existing database without starting the server or running migrations.
 
 ```bash
-backupx reset-password --username admin --password-stdin \
+cd /opt/backupx && sudo -u backupx ./bin/backupx reset-password --username admin --password-stdin \
   --config /etc/backupx/config.yaml < /run/secrets/backupx-new-password
 ```
 

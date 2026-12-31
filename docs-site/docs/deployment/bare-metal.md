@@ -53,6 +53,7 @@ sudo systemctl restart backupx
 
 ```bash
 git clone https://github.com/Awuqing/BackupX.git && cd BackupX
+npm --prefix web ci
 make build
 sudo ./deploy/install.sh
 ```
@@ -107,8 +108,10 @@ Before replacing a release, snapshot `/etc/backupx`, `/opt/backupx/data`, the in
 
 Use a protected, single-line password file on the Master host. See the [reset command](../reference/cli) for the effect on active sessions.
 
+The default database path `./data/backupx.db` is relative to the service working directory. For a custom installation, use the `WorkingDirectory` and `User` from the systemd unit.
+
 ```bash
-/opt/backupx/bin/backupx reset-password \
+cd /opt/backupx && sudo -u backupx ./bin/backupx reset-password \
   --username admin \
   --password-stdin \
   --config /etc/backupx/config.yaml < /run/secrets/backupx-new-password

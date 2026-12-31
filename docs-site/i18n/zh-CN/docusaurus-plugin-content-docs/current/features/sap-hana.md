@@ -41,14 +41,16 @@ BackupX 内置 Backint Agent，SAP HANA 通过原生 `BACKUP DATA USING BACKINT`
 
 ### 1. 参数文件
 
+确保运行 Backint 的 HANA 系统用户可读取参数和存储配置，并可写入目录数据库和日志所在目录。以下示例使用预先创建的 `/var/lib/backupx-backint`。限制其他用户读取存储凭据。
+
 ```ini title="/opt/backupx/backint_params.ini"
 #STORAGE_TYPE = s3
 #STORAGE_CONFIG_JSON = /opt/backupx/storage.json
 #PARALLEL_FACTOR = 4
 #COMPRESS = true
 #KEY_PREFIX = hana-backup
-#CATALOG_DB = /opt/backupx/backint_catalog.db
-#LOG_FILE = /var/log/backupx/backint.log
+#CATALOG_DB = /var/lib/backupx-backint/backint_catalog.db
+#LOG_FILE = /var/lib/backupx-backint/backint.log
 ```
 
 ### 2. 存储配置（与存储目标 schema 相同）
@@ -63,10 +65,21 @@ BackupX 内置 Backint Agent，SAP HANA 通过原生 `BACKUP DATA USING BACKINT`
 }
 ```
 
-### 3. 创建 hdbbackint 软链接
+### 3. 安装 hdbbackint 包装脚本
+
+将下面的脚本保存为 `hdbbackint`。HANA 直接传入 `-f` 等参数，脚本负责先指定 BackupX 的 `backint` 子命令。自定义安装需调整可执行文件路径。
+
+```sh title="hdbbackint"
+#!/bin/sh
+exec /opt/backupx/bin/backupx backint "$@"
+```
+
+将 `PRD` 替换为实际 SID。在每个执行备份的主机上安装脚本，并在共享 HANA 目录中创建一次链接。如果已有 `hdbbackint`，请先确认现有配置。
 
 ```bash
-ln -s /opt/backupx/backupx /usr/sap/<SID>/SYS/global/hdb/opt/hdbbackint
+SID=PRD
+sudo install -m 0755 ./hdbbackint /opt/backupx/bin/hdbbackint
+sudo ln -s /opt/backupx/bin/hdbbackint "/usr/sap/$SID/SYS/global/hdb/opt/hdbbackint"
 ```
 
 ### 4. 在 HANA `global.ini` 中启用
@@ -83,10 +96,10 @@ log_backup_parameter_file = /opt/backupx/backint_params.ini
 ### 5. CLI 手动调用（用于排查）
 
 ```bash
-backupx backint -f backup  -i input.txt -o output.txt -p backint_params.ini
-backupx backint -f restore -i input.txt -o output.txt -p backint_params.ini
-backupx backint -f inquire -i input.txt -o output.txt -p backint_params.ini
-backupx backint -f delete  -i input.txt -o output.txt -p backint_params.ini
+/opt/backupx/bin/backupx backint -f backup  -i input.txt -o output.txt -p /opt/backupx/backint_params.ini
+/opt/backupx/bin/backupx backint -f restore -i input.txt -o output.txt -p /opt/backupx/backint_params.ini
+/opt/backupx/bin/backupx backint -f inquire -i input.txt -o output.txt -p /opt/backupx/backint_params.ini
+/opt/backupx/bin/backupx backint -f delete  -i input.txt -o output.txt -p /opt/backupx/backint_params.ini
 ```
 
 Backint Agent 使用本地 SQLite 维护 `EBID ↔ 对象键` 目录，所有操作遵循 SAP HANA Backint 协议（`#PIPE` / `#SAVED` / `#RESTORED` / `#BACKUP` / `#NOTFOUND` / `#DELETED` / `#ERROR`）。

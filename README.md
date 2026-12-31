@@ -99,6 +99,7 @@ Build and install on bare metal:
 ```bash
 git clone https://github.com/Awuqing/BackupX.git
 cd BackupX
+npm --prefix web ci
 make build
 sudo ./deploy/install.sh
 ```
@@ -131,6 +132,7 @@ Quick links:
 
 ```bash
 git clone https://github.com/Awuqing/BackupX.git && cd BackupX
+npm --prefix web ci
 make dev-server          # Terminal 1 — backend (:8340)
 make dev-web             # Terminal 2 — frontend (Vite HMR)
 make test                # run all tests

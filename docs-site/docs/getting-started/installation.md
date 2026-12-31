@@ -32,12 +32,13 @@ Use the loopback binding when a reverse proxy runs on the same host. For direct 
 
 ## Prebuilt archive (bare metal)
 
-Download from the [Releases page](https://github.com/Awuqing/BackupX/releases) and run the installer:
+Download one versioned Linux AMD64 archive and its matching `.sha256` file from the [Releases page](https://github.com/Awuqing/BackupX/releases) into an empty directory.
 
 ```bash
-sha256sum -c backupx-v*-linux-amd64.tar.gz.sha256
-tar xzf backupx-v*-linux-amd64.tar.gz && cd backupx-*
-sudo ./install.sh        # creates system user, installs to /opt/backupx, sets up systemd
+sha256sum -c backupx-v*-linux-amd64.tar.gz.sha256 &&
+  tar xzf backupx-v*-linux-amd64.tar.gz &&
+  cd backupx-v*-linux-amd64 &&
+  sudo ./install.sh        # creates system user, installs to /opt/backupx, sets up systemd
 ```
 
 The installer:
@@ -55,6 +56,7 @@ Requires Go ≥ 1.26, Node.js 24 LTS, and npm 11 or later.
 
 ```bash
 git clone https://github.com/Awuqing/BackupX.git && cd BackupX
+npm --prefix web ci
 make build
 sudo ./deploy/install.sh
 ```

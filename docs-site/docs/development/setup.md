@@ -12,7 +12,7 @@ description: Get a BackupX dev environment running — backend, frontend, tests.
 
 ```bash
 git clone https://github.com/Awuqing/BackupX.git && cd BackupX
-cd web && npm install && cd ..
+npm --prefix web ci
 ```
 
 ## Dev servers

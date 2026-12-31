@@ -53,6 +53,7 @@ sudo systemctl restart backupx
 
 ```bash
 git clone https://github.com/Awuqing/BackupX.git && cd BackupX
+npm --prefix web ci
 make build
 sudo ./deploy/install.sh
 ```
@@ -107,8 +108,10 @@ curl -fsS http://127.0.0.1:8340/api/auth/setup/status
 
 请使用 Master 主机上的受保护单行密码文件。对现有会话的影响见[密码重置命令](../reference/cli)。
 
+默认数据库路径 `./data/backupx.db` 相对于服务的工作目录解析。若修改过安装目录或用户，请使用 systemd 单元实际配置的 `WorkingDirectory` 和 `User`。
+
 ```bash
-/opt/backupx/bin/backupx reset-password \
+cd /opt/backupx && sudo -u backupx ./bin/backupx reset-password \
   --username admin \
   --password-stdin \
   --config /etc/backupx/config.yaml < /run/secrets/backupx-new-password
