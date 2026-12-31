@@ -22,8 +22,8 @@ export function Metric({
       <span>
         {icon}
         {label}
-      </span>
-      <span className={alert ? 'is-critical' : ''}>{value}</span>
+      </span>{' '}
+      <span className={alert ? 'is-critical' : ''}>{value}</span>{' '}
       <span className="bx-muted">{detail}</span>
     </>
   )

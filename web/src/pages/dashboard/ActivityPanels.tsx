@@ -85,7 +85,7 @@ export function ProtectionPanel({
           const { key, count, urgent } = check
           const content = (
             <>
-              {t('dashboard.' + key)}
+              {t('dashboard.' + key)}{' '}
               <span className={count ? (urgent ? 'has-errors' : 'has-gaps') : ''}>
                 {count ?? '—'}
               </span>
@@ -208,10 +208,10 @@ export function UpcomingPanel({ tasks, failed, now }: TaskProps & { now: number 
             dateTime={new Date(trigger.time).toISOString()}
           >
             {formatDateTime(new Date(trigger.time)).slice(5, 16)}
-          </time>
+          </time>{' '}
           <span className="bx-activity-name" title={trigger.name}>
             {trigger.name}
-          </span>
+          </span>{' '}
           <Tag
             size="small"
             color={
@@ -247,16 +247,16 @@ export function RecentPanel({ items, failed }: { items?: BackupRecordSummary[]; 
           key={record.id}
           to={'/backup/records?taskId=' + record.taskId + '&recordId=' + record.id}
         >
-          <RecordStatus {...record} />
+          <RecordStatus {...record} />{' '}
           <span className="bx-activity-name" title={record.taskName}>
             {record.taskName || t('dashboard.taskFallback', { id: record.taskId })}
-          </span>
+          </span>{' '}
           <span className="bx-activity-target" title={record.storageTargetName}>
             {record.storageTargetName}
-          </span>
+          </span>{' '}
           <span className="bx-activity-size">
             {record.fileSize || record.status === 'success' ? formatBytes(record.fileSize) : '—'}
-          </span>
+          </span>{' '}
           <time dateTime={record.startedAt} title={formatDateTime(record.startedAt)}>
             {formatDateTime(record.startedAt).slice(5, 16)}
           </time>

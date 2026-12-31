@@ -31,8 +31,8 @@ export function AdminDataSection({
           {metrics.map((metric) => {
             const content = (
               <>
-                <span className="bx-muted">{metric.label}</span>
-                <span className="admin-summary__value">{metric.value}</span>
+                <span className="bx-muted">{metric.label}</span>{' '}
+                <span className="admin-summary__value">{metric.value}</span>{' '}
                 <span className="admin-summary__detail">{metric.detail}</span>
               </>
             )
