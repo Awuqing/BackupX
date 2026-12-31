@@ -108,6 +108,9 @@ func TestRenderScriptDocker(t *testing.T) {
 	if !strings.Contains(got, "docker run") {
 		t.Errorf("docker script missing `docker run`:\n%s", got)
 	}
+	if !strings.Contains(got, "--no-healthcheck") {
+		t.Error("Agent must not inherit the Master HTTP healthcheck")
+	}
 	if !strings.Contains(got, "/var/lib/backupx-agent:/var/lib/backupx-agent") {
 		t.Errorf("docker script missing agent data volume:\n%s", got)
 	}
@@ -186,6 +189,12 @@ func TestRenderComposeYaml(t *testing.T) {
 	var document map[string]any
 	if err := yaml.Unmarshal([]byte(got), &document); err != nil {
 		t.Fatalf("compose is not valid YAML: %v\n%s", err, got)
+	}
+	services, _ := document["services"].(map[string]any)
+	agent, _ := services["backupx-agent"].(map[string]any)
+	healthcheck, _ := agent["healthcheck"].(map[string]any)
+	if healthcheck["disable"] != true {
+		t.Error("Compose Agent must not inherit the Master HTTP healthcheck")
 	}
 }
 

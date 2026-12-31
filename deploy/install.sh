@@ -8,6 +8,10 @@ ETC_DIR="${ETC_DIR:-/etc/backupx}"
 SERVICE_NAME="backupx"
 APP_USER="backupx"
 APP_GROUP="backupx"
+NGINX_SOURCE_EXPLICIT=0
+if [ -n "${NGINX_SOURCE:-}" ]; then
+    NGINX_SOURCE_EXPLICIT=1
+fi
 if [ -f "$SCRIPT_DIR/backupx" ] && [ -d "$SCRIPT_DIR/web" ]; then
     BIN_SOURCE="${BIN_SOURCE:-$SCRIPT_DIR/backupx}"
     WEB_SOURCE="${WEB_SOURCE:-$SCRIPT_DIR/web}"
@@ -59,15 +63,15 @@ validate_install_path ETC_DIR "$ETC_DIR"
 
 if [ ! -f "$BIN_SOURCE" ]; then
     echo "Backend binary not found / 未找到后端二进制：$BIN_SOURCE" >&2
-    echo "源码树安装请先在仓库根目录执行 make build（产物：server/bin/backupx）。" >&2
-    echo "For a source install, run 'make build' in the repository root first." >&2
+    echo "源码树安装请先在仓库根目录执行 npm --prefix web ci && make build（产物：server/bin/backupx）。" >&2
+    echo "For a source install, run 'npm --prefix web ci && make build' in the repository root first." >&2
     echo "发布包安装请确认当前目录包含 ./backupx、./web 和 ./install.sh。" >&2
     exit 1
 fi
 
 if [ ! -d "$WEB_SOURCE" ]; then
     echo "未找到前端构建产物：$WEB_SOURCE" >&2
-    echo "源码树安装请先执行：cd \"$PROJECT_ROOT/web\" && npm run build" >&2
+    echo "源码树安装请先执行：cd \"$PROJECT_ROOT/web\" && npm ci && npm run build" >&2
     echo "发布包安装请确认当前目录包含 ./web。" >&2
     exit 1
 fi
@@ -190,8 +194,15 @@ if [ "$INSTALL_NGINX" = "1" ]; then
         echo "已请求安装 Nginx 配置，但未找到 /etc/nginx/conf.d 或配置模板。" >&2
         exit 1
     fi
-    install -o root -g root -m 0644 "$NGINX_SOURCE" "/etc/nginx/conf.d/$SERVICE_NAME.conf"
     command -v nginx >/dev/null 2>&1 || { echo "未找到 nginx 命令。" >&2; exit 1; }
+    # 仅替换随包模板的静态目录，显式传入的配置保持原样。
+    if [ "$NGINX_SOURCE_EXPLICIT" = "0" ] && [ "$PREFIX" != "/opt/backupx" ]; then
+        nginx_tmp=$(mktemp)
+        trap 'rm -f "$nginx_tmp"' EXIT
+        sed "s|root /opt/backupx/web;|root ${PREFIX%/}/web;|" "$NGINX_SOURCE" > "$nginx_tmp"
+        NGINX_SOURCE="$nginx_tmp"
+    fi
+    install -o root -g root -m 0644 "$NGINX_SOURCE" "/etc/nginx/conf.d/$SERVICE_NAME.conf"
     nginx -t
     systemctl reload nginx
 fi

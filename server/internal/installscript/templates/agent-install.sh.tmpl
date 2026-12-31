@@ -216,6 +216,7 @@ exec "${INSTALL_PREFIX}/backupx" agent --config "$CONFIG_FILE"
 # Docker 模式：配置文件只读挂载，避免 Token 出现在 docker inspect 环境变量中。
 echo "[2/2] 启动容器 backupx-agent"
 docker run -d --name backupx-agent --restart=unless-stopped --user 0:0 \
+    --no-healthcheck \
     --security-opt no-new-privileges:true \
     -v /etc/backupx-agent:/etc/backupx-agent:ro \
     -v /var/lib/backupx-agent:/var/lib/backupx-agent \

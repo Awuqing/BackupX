@@ -59,7 +59,7 @@ func TestDeployInstallScriptSupportsSourceBuildAndVerifiesFirstSetup(t *testing.
 	script := string(data)
 	for _, want := range []string{
 		`SOURCE_BIN_DEFAULT="$PROJECT_ROOT/server/bin/backupx"`,
-		`For a source install, run 'make build' in the repository root first.`,
+		`For a source install, run 'npm --prefix web ci && make build' in the repository root first.`,
 		`HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8340/api/auth/setup/status}"`,
 		`systemctl is-active --quiet "$SERVICE_NAME"`,
 		`System setup`,
