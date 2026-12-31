@@ -35,8 +35,10 @@ func archiveLinkTarget(name, target string) (string, error) {
 	return filepath.Rel(filepath.Dir(link), local)
 }
 
-// 不先删除目标。新链接准备完成后才替换旧条目，绝不覆盖现有目录。
-func restoreArchiveLink(root *os.Root, name, target string) error {
+// 不先删除目标。新链接准备完成后才替换旧条目。allowTypeChange 仅由差异链传入；
+// 其余调用方保留「绝不覆盖现有目录」的原有语义。目录替换延后到临时链接就绪，
+// 替换失败时恢复原目录。
+func restoreArchiveLink(root *os.Root, name, target string, allowTypeChange bool) error {
 	relative, err := archiveLinkTarget(name, target)
 	if err != nil {
 		return err
@@ -46,15 +48,20 @@ func restoreArchiveLink(root *os.Root, name, target string) error {
 		return err
 	}
 	dir := filepath.Dir(local)
-	if err := ensureRestoreParent(root, dir, 0o755); err != nil {
+	if err := ensureRestoreParent(root, dir, 0o755, allowTypeChange); err != nil {
 		return err
 	}
+	var replaceDir *dirState
 	if info, err := root.Lstat(local); err == nil {
 		if info.IsDir() {
-			// 类型变化（目录→符号链接）：仅替换空目录，含其他文件的目录仍拒绝。
-			if err := removeEmptyRestoreDir(root, local); err != nil {
+			if !allowTypeChange {
 				return fmt.Errorf("refuse to replace restore directory with symlink: %s", name)
 			}
+			// 类型变化（目录→符号链接）：仅替换空目录；先记录原状，替换延后。
+			if err := checkEmptyDir(root, local); err != nil {
+				return fmt.Errorf("refuse to replace restore directory with symlink: %s", name)
+			}
+			replaceDir = &dirState{mode: info.Mode(), modified: info.ModTime()}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -62,6 +69,12 @@ func restoreArchiveLink(root *os.Root, name, target string) error {
 	tmp := filepath.Join(dir, ".backupx-link-"+rand.Text())
 	if err := root.Symlink(relative, tmp); err != nil {
 		return err
+	}
+	if replaceDir != nil {
+		if err := swapDirForTemp(root, local, tmp, *replaceDir); err != nil {
+			return errors.Join(err, root.Remove(tmp))
+		}
+		return nil
 	}
 	if err := root.Rename(tmp, local); err != nil {
 		return errors.Join(err, root.Remove(tmp))

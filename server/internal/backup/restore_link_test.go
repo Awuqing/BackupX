@@ -19,12 +19,12 @@ func TestArchiveLinkRelativePlacement(t *testing.T) {
 	}()
 	name := "site/assets/current"
 	for _, bad := range []string{"", "/tmp/absolute", "../../../outside"} {
-		if err := restoreArchiveLink(root, name, bad); err == nil {
+		if err := restoreArchiveLink(root, name, bad, false); err == nil {
 			t.Fatalf("accepted %q", bad)
 		}
 	}
 	for _, target := range []string{"one", "../version"} {
-		if err := restoreArchiveLink(root, name, target); err != nil {
+		if err := restoreArchiveLink(root, name, target, false); err != nil {
 			t.Fatal(err)
 		}
 		if got, err := os.Readlink(filepath.Join(dst, name)); err != nil || got != filepath.FromSlash(target) {

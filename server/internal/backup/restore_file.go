@@ -12,20 +12,31 @@ import (
 )
 
 // 先写同目录临时文件。数据、权限和时间戳全部写入后再替换，失败或取消时保留原文件。
-func restoreRegularFile(ctx context.Context, root *os.Root, name string, mode os.FileMode, modified time.Time, write func(io.Writer) error) (err error) {
+// allowTypeChange 仅由差异链恢复传入；其他调用方（全量、CDC 仓库）保留
+// 「目标类型不符即拒绝」的原有语义。类型替换延后到临时文件完全就绪之后，
+// 替换失败时恢复原目录。
+func restoreRegularFile(ctx context.Context, root *os.Root, name string, mode os.FileMode, modified time.Time, allowTypeChange bool, write func(io.Writer) error) (err error) {
 	dir := filepath.Dir(name)
-	if err := ensureRestoreParent(root, dir, 0o755); err != nil {
+	if err := ensureRestoreParent(root, dir, 0o755, allowTypeChange); err != nil {
 		return err
 	}
+	var replaceDir *dirState
 	if info, statErr := root.Lstat(name); statErr == nil {
 		switch {
 		case info.Mode().IsRegular():
 		case info.IsDir():
-			// 类型变化（目录→文件）：仅替换空目录；含其他文件的目录原样保留并报错。
-			if err := removeEmptyRestoreDir(root, name); err != nil {
+			if !allowTypeChange {
+				return fmt.Errorf("target is not a regular file: %s", name)
+			}
+			// 类型变化（目录→文件）：仅替换空目录；先记录原状，替换延后到临时文件就绪。
+			if err := checkEmptyDir(root, name); err != nil {
 				return err
 			}
+			replaceDir = &dirState{mode: info.Mode(), modified: info.ModTime()}
 		case info.Mode()&os.ModeSymlink != 0:
+			if !allowTypeChange {
+				return fmt.Errorf("target is not a regular file: %s", name)
+			}
 			// 类型变化（符号链接→文件）：临时文件改名时直接替换旧链接。
 		default:
 			return fmt.Errorf("target is not a regular file: %s", name)
@@ -55,12 +66,25 @@ func restoreRegularFile(ctx context.Context, root *os.Root, name string, mode os
 			return fmt.Errorf("restore timestamp: %w", err)
 		}
 	}
+	if replaceDir != nil {
+		return swapDirForTemp(root, name, tmp, *replaceDir)
+	}
 	return root.Rename(tmp, name)
 }
 
-// ensureRestoreParent 逐级确保目录存在。差异链中目录条目可能因 changedSince 省略，
-// 路径组件被旧文件/符号链接占据时按归档意图替换为目录，由子项隐式重建。
-func ensureRestoreParent(root *os.Root, dir string, mode os.FileMode) error {
+// dirState 记录待替换目录的原状，用于替换失败时恢复。
+type dirState struct {
+	mode     os.FileMode
+	modified time.Time
+}
+
+// ensureRestoreParent 逐级确保目录存在。allowTypeChange 为 false 时保留 MkdirAll 语义；
+// 差异链中目录条目可能因 changedSince 省略，路径组件被旧文件/符号链接占据时
+// 先改名让位再建目录，建目录失败时恢复原条目，由子项隐式重建。
+func ensureRestoreParent(root *os.Root, dir string, mode os.FileMode, allowTypeChange bool) error {
+	if !allowTypeChange {
+		return root.MkdirAll(dir, mode)
+	}
 	if dir == "." || dir == "" || dir == string(filepath.Separator) {
 		return nil
 	}
@@ -72,13 +96,23 @@ func ensureRestoreParent(root *os.Root, dir string, mode os.FileMode) error {
 		if !info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
 			return fmt.Errorf("restore parent is not a directory: %s", dir)
 		}
-		if err := root.Remove(dir); err != nil {
+		if err := ensureRestoreParent(root, filepath.Dir(dir), mode, true); err != nil {
 			return err
 		}
+		aside := filepath.Join(filepath.Dir(dir), ".backupx-aside-"+rand.Text())
+		if err := root.Rename(dir, aside); err != nil {
+			return err
+		}
+		if err := root.Mkdir(dir, mode); err != nil {
+			return errors.Join(err, root.Rename(aside, dir))
+		}
+		// 旧条目已被目录取代；清理尽力而为，失败不影响恢复结果。
+		_ = root.Remove(aside)
+		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := ensureRestoreParent(root, filepath.Dir(dir), mode); err != nil {
+	if err := ensureRestoreParent(root, filepath.Dir(dir), mode, true); err != nil {
 		return err
 	}
 	if err := root.Mkdir(dir, mode); err != nil && !errors.Is(err, os.ErrExist) {
@@ -87,8 +121,8 @@ func ensureRestoreParent(root *os.Root, dir string, mode os.FileMode) error {
 	return nil
 }
 
-// removeEmptyRestoreDir 仅移除空目录以支持类型变化；含其他内容的目录原样保留。
-func removeEmptyRestoreDir(root *os.Root, name string) error {
+// checkEmptyDir 校验目录为空；含其他内容的目录原样保留。
+func checkEmptyDir(root *os.Root, name string) error {
 	f, err := root.Open(name)
 	if err != nil {
 		return err
@@ -103,7 +137,28 @@ func removeEmptyRestoreDir(root *os.Root, name string) error {
 	if len(children) > 0 {
 		return fmt.Errorf("refuse to replace non-empty directory: %s", name)
 	}
-	return root.Remove(name)
+	return nil
+}
+
+// swapDirForTemp 在临时条目就绪后替换空目录：复核仍为空→移除→改名；
+// 改名失败时按原状恢复目录。成功时 tmp 被消耗，失败时由调用方清理 tmp。
+func swapDirForTemp(root *os.Root, name, tmp string, st dirState) error {
+	if err := checkEmptyDir(root, name); err != nil {
+		return err
+	}
+	if err := root.Remove(name); err != nil {
+		return err
+	}
+	if err := root.Rename(tmp, name); err != nil {
+		if mkErr := root.Mkdir(name, st.mode.Perm()); mkErr != nil {
+			return errors.Join(err, fmt.Errorf("restore original directory: %w", mkErr))
+		}
+		if !st.modified.IsZero() {
+			_ = root.Chtimes(name, st.modified, st.modified)
+		}
+		return err
+	}
+	return nil
 }
 
 // restoreSelection 在一次恢复中只构建一次索引。逐级查找父目录，成本随路径深度变化，
