@@ -326,9 +326,28 @@ func TestBackupExecutionServiceRespectsFailureThresholdFromFirstRun(t *testing.T
 		if err := records.Create(ctx, record); err != nil {
 			t.Fatal(err)
 		}
-		if got := execution.shouldNotify(ctx, task, step.status); got != step.notify {
+		if got := execution.shouldNotify(ctx, task, record); got != step.notify {
 			t.Fatalf("run %d: shouldNotify = %v, want %v", index+1, got, step.notify)
 		}
+	}
+}
+
+func TestDelayedNotificationUsesFailureStreakAtCompletion(t *testing.T) {
+	execution, _, _, _, records, _, _ := newExecutionTestServices(t)
+	task := &model.BackupTask{ID: 1, AlertOnConsecutiveFails: 2}
+	started := time.Now().UTC()
+	var failures []*model.BackupRecord
+	for _, status := range []string{"failed", "failed", "running"} {
+		record := &model.BackupRecord{TaskID: task.ID, StorageTargetID: 1, Status: status, StartedAt: started}
+		if err := records.Create(t.Context(), record); err != nil {
+			t.Fatal(err)
+		}
+		if status == "failed" {
+			failures = append(failures, record)
+		}
+	}
+	if execution.shouldNotify(t.Context(), task, failures[0]) || !execution.shouldNotify(t.Context(), task, failures[1]) {
+		t.Fatal("a later run changed the previous notification threshold")
 	}
 }
 

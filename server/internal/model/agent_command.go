@@ -52,8 +52,10 @@ type AgentCommand struct {
 	ErrorMessage string     `gorm:"column:error_message;type:text" json:"errorMessage"`
 	DispatchedAt *time.Time `gorm:"column:dispatched_at;index:idx_agent_commands_status_dispatched,priority:2" json:"dispatchedAt,omitempty"`
 	CompletedAt  *time.Time `gorm:"column:completed_at" json:"completedAt,omitempty"`
-	CreatedAt    time.Time  `gorm:"index:idx_agent_commands_status_created,priority:2" json:"createdAt"`
-	UpdatedAt    time.Time  `json:"updatedAt"`
+	// 超时状态和补偿标记一起落库。关联记录写回成功后清除，允许跨轮次重试。
+	TimeoutPending bool      `gorm:"not null;default:false;index" json:"-"`
+	CreatedAt      time.Time `gorm:"index:idx_agent_commands_status_created,priority:2" json:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
 func (AgentCommand) TableName() string {

@@ -67,7 +67,7 @@ func NewService(records recordStore, repositoryKey ...[]byte) *Service {
 func (s *Service) Cleanup(ctx context.Context, task *model.BackupTask, provider storage.StorageProvider) (*CleanupResult, error) {
 	return s.cleanup(ctx, task, func(uint) (storage.StorageProvider, bool) {
 		return provider, provider != nil
-	})
+	}, nil)
 }
 
 // CleanupProviders applies one retention decision to every successful copy of
@@ -77,10 +77,20 @@ func (s *Service) CleanupProviders(ctx context.Context, task *model.BackupTask, 
 	return s.cleanup(ctx, task, func(targetID uint) (storage.StorageProvider, bool) {
 		provider, ok := providers[targetID]
 		return provider, ok && provider != nil
-	})
+	}, nil)
 }
 
-func (s *Service) cleanup(ctx context.Context, task *model.BackupTask, resolveProvider func(uint) (storage.StorageProvider, bool)) (*CleanupResult, error) {
+// CleanupRecords applies the same policy, locks and dependency checks to Agent
+// backups. The caller resolves each copy on its original node and removes both
+// its objects and the record. A failed removal leaves the record for retry.
+func (s *Service) CleanupRecords(ctx context.Context, task *model.BackupTask, remove func(*model.BackupRecord, []model.BackupObject) error) (*CleanupResult, error) {
+	if remove == nil {
+		return nil, fmt.Errorf("record removal callback is required")
+	}
+	return s.cleanup(ctx, task, nil, remove)
+}
+
+func (s *Service) cleanup(ctx context.Context, task *model.BackupTask, resolveProvider func(uint) (storage.StorageProvider, bool), remove func(*model.BackupRecord, []model.BackupObject) error) (*CleanupResult, error) {
 	if task == nil {
 		return nil, fmt.Errorf("backup task is required")
 	}
@@ -127,6 +137,15 @@ func (s *Service) cleanup(ctx context.Context, task *model.BackupTask, resolvePr
 			result.Warnings = append(result.Warnings, fmt.Sprintf("decode storage copies for record %d failed: %v", record.ID, objectErr))
 			return
 		}
+		if remove != nil {
+			if err := remove(&record, objects); err != nil {
+				result.Warnings = append(result.Warnings, fmt.Sprintf("remove backup record %d failed: %v", record.ID, err))
+				return
+			}
+			result.DeletedObjects += len(objects)
+			result.DeletedRecords++
+			return
+		}
 		// 先确认同一条记录的全部存储位置。缺失或跨节点的本地磁盘不能当成本机同名路径。
 		providers := make([]storage.StorageProvider, len(objects))
 		for i, object := range objects {
@@ -135,7 +154,7 @@ func (s *Service) cleanup(ctx context.Context, task *model.BackupTask, resolvePr
 				result.Warnings = append(result.Warnings, fmt.Sprintf("record %d missing storage provider %d for cleanup", record.ID, object.StorageTargetID))
 				return
 			}
-			if provider.Type() == storage.ProviderTypeLocalDisk && record.NodeID != 0 && record.NodeID != task.NodeID && record.StorageTransferMode != storage.TransferModeMasterRelay {
+			if provider.Type() == storage.ProviderTypeLocalDisk && record.NodeID != 0 && record.NodeID != task.NodeID && object.TransferMode != storage.TransferModeMasterRelay {
 				result.Warnings = append(result.Warnings, fmt.Sprintf("record %d belongs to the local disk of node %d", record.ID, record.NodeID))
 				return
 			}

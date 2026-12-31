@@ -46,10 +46,15 @@ func (s *BackupExecutionService) prepareRecordRemoval(ctx context.Context, recor
 	if err != nil {
 		return nil, apperror.Conflict("BACKUP_RECORD_OBJECTS_INVALID", fmt.Sprintf("备份 #%d 的存储信息不完整，已停止删除", record.ID), err)
 	}
+	return s.prepareObjectRemoval(ctx, record, objects, providers)
+}
+
+func (s *BackupExecutionService) prepareObjectRemoval(ctx context.Context, record *model.BackupRecord, objects []model.BackupObject, providers map[uint]storage.StorageProvider) (*recordRemoval, error) {
 	plan := &recordRemoval{id: record.ID, nodeID: record.NodeID, repository: record.BackupKind == model.BackupKindRepository}
 	for _, object := range objects {
 		location := *record
 		location.StorageTargetID, location.StoragePath = object.StorageTargetID, object.StoragePath
+		location.StorageTransferMode = object.TransferMode
 		node, target, err := remoteDiskOwner(ctx, s.nodeRepo, s.targets, &location)
 		if err != nil {
 			return nil, err

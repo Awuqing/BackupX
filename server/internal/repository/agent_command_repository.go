@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -23,15 +24,15 @@ type AgentCommandRepository interface {
 	// MarkStaleTimeout 把 dispatched 状态但超时未完成的命令标记为 timeout。
 	// 返回被标记的行数。不返回具体命令（供背景监控简单调用）。
 	MarkStaleTimeout(ctx context.Context, threshold time.Time) (int64, error)
-	// TimeoutActive 只在命令仍处于 pending/dispatched 时写入 timeout。
-	// 返回 false 表示命令已被 Agent 回写为终态，调用方不应覆盖。
-	TimeoutActive(ctx context.Context, cmd *model.AgentCommand) (bool, error)
+	// TimeoutActive 原子核对扫描时的状态、领取时间及长任务的续租信号。
+	TimeoutActive(ctx context.Context, cmd *model.AgentCommand, threshold time.Time) (bool, error)
+	FinishTimeout(ctx context.Context, id uint) error
 	// EndRead 结束等待中的目录浏览、数据库发现，忽略已结束的请求和后台作业。
 	EndRead(ctx context.Context, id uint, timedOut bool) error
 	// ListStaleDispatched 列出 dispatched 但已超时、尚未被标记的命令。
 	// 调用方需要把它们逐一标记 timeout 并联动关联记录状态。
 	ListStaleDispatched(ctx context.Context, threshold time.Time) ([]model.AgentCommand, error)
-	// ListStaleActive 列出 pending/dispatched 但已超时、尚未完成的命令。
+	// ListStaleActive 列出待超时的命令及上次超时后仍需更新关联记录的命令。
 	// pending 使用 created_at 判定，dispatched 使用 dispatched_at 判定。
 	ListStaleActive(ctx context.Context, threshold time.Time) ([]model.AgentCommand, error)
 	// ListPendingByNode 列出某节点下的所有 pending/dispatched 命令。
@@ -164,10 +165,11 @@ func (r *GormAgentCommandRepository) MarkStaleTimeout(ctx context.Context, thres
 	result := r.db.WithContext(ctx).Model(&model.AgentCommand{}).
 		Where("status = ? AND dispatched_at < ?", model.AgentCommandStatusDispatched, threshold).
 		Updates(map[string]any{
-			"status":        model.AgentCommandStatusTimeout,
-			"error_message": "agent did not report result before timeout",
-			"completed_at":  time.Now().UTC(),
-			"payload":       terminalCommandPayload(),
+			"status":          model.AgentCommandStatusTimeout,
+			"error_message":   "agent did not report result before timeout",
+			"completed_at":    time.Now().UTC(),
+			"timeout_pending": linkedTimeout(),
+			"payload":         terminalCommandPayload(),
 		})
 	if result.Error != nil {
 		return 0, result.Error
@@ -175,16 +177,54 @@ func (r *GormAgentCommandRepository) MarkStaleTimeout(ctx context.Context, thres
 	return result.RowsAffected, nil
 }
 
-func (r *GormAgentCommandRepository) TimeoutActive(ctx context.Context, cmd *model.AgentCommand) (bool, error) {
+func linkedTimeout() any {
+	return gorm.Expr("type IN ?", []string{model.AgentCommandTypeRunTask, model.AgentCommandTypeRestoreRecord})
+}
+
+func (r *GormAgentCommandRepository) FinishTimeout(ctx context.Context, id uint) error {
+	return r.db.WithContext(ctx).Model(&model.AgentCommand{}).
+		Where("id = ? AND status = ? AND timeout_pending = ?", id, model.AgentCommandStatusTimeout, true).
+		UpdateColumn("timeout_pending", false).Error
+}
+
+func (r *GormAgentCommandRepository) TimeoutActive(ctx context.Context, cmd *model.AgentCommand, threshold time.Time) (bool, error) {
+	if cmd.Status != model.AgentCommandStatusPending && cmd.Status != model.AgentCommandStatusDispatched {
+		return false, nil
+	}
 	changes := map[string]any{
 		"status":        model.AgentCommandStatusTimeout,
 		"error_message": cmd.ErrorMessage,
 		"completed_at":  cmd.CompletedAt,
 	}
 	changes["payload"] = terminalCommandPayload()
-	result := r.db.WithContext(ctx).Model(&model.AgentCommand{}).
-		Where("id = ? AND status IN ?", cmd.ID, []string{model.AgentCommandStatusPending, model.AgentCommandStatusDispatched}).
-		Updates(changes)
+	changes["timeout_pending"] = linkedTimeout()
+	db := r.db.WithContext(ctx)
+	query := db.Model(&model.AgentCommand{}).
+		Where("id = ? AND status = ?", cmd.ID, cmd.Status).
+		Where(map[string]any{"dispatched_at": cmd.DispatchedAt})
+	// 在同一条 UPDATE 内检查续租，避免扫描后刚收到的心跳或进度被忽略。
+	// 短命令或尚未领取的命令不能靠节点心跳续租。
+	if cmd.Status == model.AgentCommandStatusDispatched && (cmd.Type == model.AgentCommandTypeRunTask || cmd.Type == model.AgentCommandTypeRestoreRecord) {
+		var link struct {
+			RecordID  uint `json:"recordId"`
+			RestoreID uint `json:"restoreRecordId"`
+		}
+		if json.Unmarshal([]byte(cmd.Payload), &link) == nil {
+			var active *gorm.DB
+			switch {
+			case cmd.Type == model.AgentCommandTypeRunTask && link.RecordID != 0:
+				active = db.Model(&model.BackupRecord{}).Where("id = ? AND status = ?", link.RecordID, model.BackupRecordStatusRunning)
+			case cmd.Type == model.AgentCommandTypeRestoreRecord && link.RestoreID != 0:
+				active = db.Model(&model.RestoreRecord{}).Where("id = ? AND status = ?", link.RestoreID, model.RestoreRecordStatusRunning)
+			}
+			if active != nil {
+				heartbeat := db.Model(&model.Node{}).Select("1").Where("id = ? AND status = ? AND last_seen > ?", cmd.NodeID, model.NodeStatusOnline, threshold)
+				active = active.Select("1").Where("(updated_at > ? OR EXISTS (?))", threshold, heartbeat)
+				query = query.Where("NOT EXISTS (?)", active)
+			}
+		}
+	}
+	result := query.Updates(changes)
 	if result.Error != nil {
 		return false, result.Error
 	}
@@ -221,9 +261,10 @@ func (r *GormAgentCommandRepository) ListStaleActive(ctx context.Context, thresh
 	var items []model.AgentCommand
 	if err := r.db.WithContext(ctx).
 		Where(
-			"(status = ? AND created_at < ?) OR (status = ? AND dispatched_at < ?)",
+			"(status = ? AND created_at < ?) OR (status = ? AND dispatched_at < ?) OR (status = ? AND timeout_pending = ?)",
 			model.AgentCommandStatusPending, threshold,
 			model.AgentCommandStatusDispatched, threshold,
+			model.AgentCommandStatusTimeout, true,
 		).
 		Order("id asc").
 		Find(&items).Error; err != nil {

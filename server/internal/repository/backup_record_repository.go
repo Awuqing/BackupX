@@ -11,6 +11,7 @@ import (
 
 type BackupRecordListOptions struct {
 	RecordID           *uint
+	ThroughRecordID    uint
 	TaskID             *uint
 	NodeID             *uint
 	StorageTargetID    *uint
@@ -136,6 +137,9 @@ func (r *GormBackupRecordRepository) filteredRecords(ctx context.Context, option
 	}
 	if options.Status != "" {
 		query = query.Where("status = ?", options.Status)
+	}
+	if options.ThroughRecordID != 0 {
+		query = query.Where("id <= ?", options.ThroughRecordID)
 	}
 	if options.DateFrom != nil {
 		query = query.Where("started_at >= ?", options.DateFrom.UTC())
