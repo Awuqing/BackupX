@@ -2157,7 +2157,7 @@
     "filters": "Task and node filters",
     "export": "Export calendar",
     "exportScope": "Export {{total}} matching triggers across all pages. Backups outside their window are excluded.",
-    "snapshot": "The file includes task names and times. Imported events do not update automatically.",
+    "snapshot": "The file includes task names and times. Imported events do not update automatically. Importing again may cause duplicate reminders. Use a dedicated calendar and remove only the events you want to replace from the previous import.",
     "exportPartial": "Some rules need review. The file includes only the triggers that could be calculated.",
     "download": "Download .ics",
     "exportFailed": "Could not create the calendar file",

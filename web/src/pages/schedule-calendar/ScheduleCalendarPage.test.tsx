@@ -1,7 +1,7 @@
 import { Message } from '@arco-design/web-react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
-import '../../i18n'
+import i18n from '../../i18n'
 import { saveBlob } from '../../services/download'
 import { useAuthStore } from '../../stores/auth'
 import {
@@ -142,6 +142,28 @@ it('cancels a pending refresh when changing weeks and ignores its stale response
   expect(screen.queryByText(task.name)).toBeNull()
   expect(load.mock.calls[2][0].offset).toBe(7)
 })
+
+it.each([
+  ['zh-CN', '导出日历', /重复提醒.*移除.*旧.*事件/],
+  ['en-US', 'Export calendar', /duplicate reminders.*remove.*previous import/i],
+] as const)(
+  'warns about repeated imports before downloading (%s)',
+  async (lang, label, warning) => {
+    const previous = i18n.language
+    await i18n.changeLanguage(lang)
+    try {
+      load.mockResolvedValue(week)
+      open()
+      await screen.findByText(task.name)
+      fireEvent.click(screen.getByRole('button', { name: label }))
+      expect(await screen.findByText(warning)).toBeVisible()
+      expect(saveBlob).not.toHaveBeenCalled()
+    } finally {
+      cleanup()
+      await i18n.changeLanguage(previous)
+    }
+  },
+)
 
 it('confirms the complete time selection across pages and skips outside-window backups', async () => {
   load.mockResolvedValue({
