@@ -196,6 +196,9 @@ int run(int argc, char** argv) {
     try {
         // EOF is the cross-platform cancellation signal, including parent-process death.
         std::thread([] { while (std::getchar() != EOF) {} cancelled.store(true); }).detach();
+#ifdef _WIN32
+        if (_setmode(_fileno(stdout), _O_BINARY) == -1) throw std::runtime_error("set stdout binary failed");
+#endif
         if (std::fputs("BACKUPX_SQLVDI_READY\n", stdout) < 0 || std::fflush(stdout) != 0) throw std::runtime_error("write readiness failed");
         auto deadline = Clock::now() + std::chrono::seconds(60);
         for (;;) {
