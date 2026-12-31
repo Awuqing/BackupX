@@ -41,6 +41,10 @@ export function formatPercent(value?: number | null) {
   if (typeof value !== 'number' || Number.isNaN(value)) {
     return '0%'
   }
+  // 占比不足 0.1% 或达到 99.5% 时，避免把部分占比显示为零或全部。
+  if ((value > 0 && value < 0.001) || (value >= 0.995 && value < 1)) {
+    return displayRate(value)
+  }
   return `${(value * 100).toFixed(value >= 0.1 ? 0 : 1)}%`
 }
 
