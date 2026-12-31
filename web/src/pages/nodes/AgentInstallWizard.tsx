@@ -142,6 +142,7 @@ export function AgentInstallWizard({
       if (row.status === 'ready' && row.installToken) {
         setSingleToken(row.installToken)
       } else {
+        Message.error(row.errorMessage || t('deploy.linkFailed'))
       }
     } catch (e) {
       if (mountedRef.current) Message.error(resolveErrorMessage(e, t('deploy.linkFailed')))

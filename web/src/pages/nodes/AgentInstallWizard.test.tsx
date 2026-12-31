@@ -1,3 +1,4 @@
+import { Message } from '@arco-design/web-react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, vi, expect, it } from 'vitest'
 import '../../i18n'
@@ -120,4 +121,18 @@ it('keeps Docker preview and issuance independent of hidden binary options', asy
       }),
     ),
   )
+})
+
+it('shows an error message when regenerating an expired single-node install command fails', async () => {
+  const errorSpy = vi.spyOn(Message, 'error').mockImplementation(() => () => {})
+  vi.mocked(createInstallToken)
+    .mockResolvedValueOnce({ ...link, expiresAt: '2000-01-01T00:00:00Z' })
+    .mockRejectedValueOnce(new Error('token service unavailable'))
+  render(<AgentInstallWizard {...props} fixedNode={{ id: 11, name: 'dev' }} />)
+  fireEvent.click(screen.getByRole('button', { name: '生成安装命令' }))
+  fireEvent.click(await screen.findByRole('button', { name: '重新生成链接' }))
+  await waitFor(() => expect(createInstallToken).toHaveBeenCalledTimes(2))
+  await waitFor(() => expect(errorSpy).toHaveBeenCalledWith('token service unavailable'))
+  expect(await screen.findByRole('button', { name: '重新生成链接' })).toBeInTheDocument()
+  errorSpy.mockRestore()
 })

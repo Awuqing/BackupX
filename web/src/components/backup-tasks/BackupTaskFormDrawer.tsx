@@ -274,6 +274,7 @@ export function BackupTaskFormDrawer({
 
   function updateTaskType(value: BackupTaskType) {
     if (draft.type === value) return
+    setError('')
     setDraft((current) => ({
       ...current,
       type: value,
@@ -294,10 +295,7 @@ export function BackupTaskFormDrawer({
       // 切换到 SAP HANA 时初始化扩展配置；切换到其他类型时清空
       extraConfig:
         value === 'saphana'
-          ? ({
-              ...defaultSapHanaExtraConfig(),
-              ...(current.extraConfig as SapHanaExtraConfig | undefined),
-            } as unknown as Record<string, unknown>)
+          ? ({ ...defaultSapHanaExtraConfig() } as unknown as Record<string, unknown>)
           : undefined,
     }))
     if (value !== 'file') {

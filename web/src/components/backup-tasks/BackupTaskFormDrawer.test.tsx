@@ -2,7 +2,7 @@ import '../../i18n'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as taskService from '../../services/backup-tasks'
-import type { BackupTaskDetail } from '../../types/backup-tasks'
+import type { BackupTaskDetail, BackupTaskPayload } from '../../types/backup-tasks'
 import type { StorageTargetDetail } from '../../types/storage-targets'
 import { BackupTaskFormDrawer } from './BackupTaskFormDrawer'
 
@@ -501,4 +501,66 @@ it('warns about shared archive roots while editing source paths', async () => {
   expect(screen.getByText(/归档中都叫「site」/)).toBeVisible()
   fireEvent.change(second, { target: { value: '/opt/static' } })
   expect(screen.queryByText(/归档中都叫/)).toBeNull()
+})
+
+it('clears MySQL PITR and SQL Server extraConfig when switching task type to SAP HANA', async () => {
+  const onSubmit = vi.fn<(value: BackupTaskPayload, taskId?: number) => Promise<void>>(
+    async () => {},
+  )
+  const props = { ...setup(), onSubmit }
+  const { unmount } = render(<BackupTaskFormDrawer {...props} />)
+  fireEvent.change(await screen.findByLabelText('任务名称'), { target: { value: 'Migration DB' } })
+  fireEvent.click(screen.getByText('文件目录'))
+  fireEvent.click(await screen.findByText('MySQL'))
+  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  fireEvent.change(screen.getByLabelText('数据库主机'), { target: { value: 'db.invalid' } })
+  fireEvent.change(screen.getByLabelText('数据库用户'), { target: { value: 'ops' } })
+  fireEvent.change(screen.getByLabelText('数据库密码'), { target: { value: 'secret-mysql' } })
+  fireEvent.click(screen.getByLabelText('启用 MySQL 指定时间点恢复'))
+  fireEvent.click(screen.getByRole('button', { name: '上一步' }))
+  fireEvent.click(screen.getByText('MySQL'))
+  fireEvent.click(await screen.findByText('SAP HANA'))
+  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  fireEvent.change(screen.getByLabelText('数据库名称'), { target: { value: 'FIN' } })
+  fireEvent.change(screen.getByLabelText('数据库密码'), { target: { value: 'secret-hana' } })
+  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  fireEvent.click(screen.getByRole('button', { name: '保存任务' }))
+  expect(onSubmit).toHaveBeenCalledOnce()
+  const fromMysql = onSubmit.mock.calls[0][0]
+  expect(fromMysql.type).toBe('saphana')
+  expect(fromMysql.extraConfig).toEqual({
+    backupType: 'data',
+    backupLevel: 'full',
+    backupChannels: 1,
+    maxRetries: 3,
+    instanceNumber: '',
+  })
+  expect(fromMysql.extraConfig).not.toHaveProperty('mysqlPitr')
+  expect(fromMysql.extraConfig).not.toHaveProperty('fullIntervalHours')
+
+  unmount()
+  onSubmit.mockClear()
+  render(<BackupTaskFormDrawer {...props} />)
+  fireEvent.change(await screen.findByLabelText('任务名称'), { target: { value: 'SQL to HANA' } })
+  fireEvent.click(screen.getByText('文件目录'))
+  fireEvent.click(await screen.findByText('SQL Server (VDI)'))
+  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  fireEvent.change(screen.getByLabelText('Windows 实例名称（可选）'), {
+    target: { value: 'SQLEXPRESS' },
+  })
+  fireEvent.click(screen.getByLabelText('信任服务器证书'))
+  fireEvent.click(screen.getByRole('button', { name: '上一步' }))
+  fireEvent.click(screen.getByText('SQL Server (VDI)'))
+  fireEvent.click(await screen.findByText('SAP HANA'))
+  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  fireEvent.change(screen.getByLabelText('数据库用户'), { target: { value: 'ops' } })
+  fireEvent.change(screen.getByLabelText('数据库名称'), { target: { value: 'FIN' } })
+  fireEvent.change(screen.getByLabelText('数据库密码'), { target: { value: 'secret-hana' } })
+  fireEvent.click(screen.getByRole('button', { name: '下一步' }))
+  fireEvent.click(screen.getByRole('button', { name: '保存任务' }))
+  expect(onSubmit).toHaveBeenCalledOnce()
+  const fromSql = onSubmit.mock.calls[0][0]
+  expect(fromSql.type).toBe('saphana')
+  expect(fromSql.extraConfig).not.toHaveProperty('instanceName')
+  expect(fromSql.extraConfig).not.toHaveProperty('trustServerCertificate')
 })
