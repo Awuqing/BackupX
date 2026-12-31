@@ -21,6 +21,7 @@
 #include "vdiguid.h"
 using Device = IClientVirtualDevice;
 #else
+#include <cerrno>
 #include <fcntl.h>
 #include <unistd.h>
 #include "vdi.h"
@@ -34,6 +35,22 @@ using Clock = std::chrono::steady_clock;
 // These protocol values also work with the older Windows SDK header.
 constexpr unsigned requestComplete = 0x2000;
 constexpr unsigned completeCommand = 19;
+
+void watchControlPipe() {
+#ifdef _WIN32
+    while (std::getchar() != EOF) {}
+#else
+    // The parent keeps the pipe open until we exit. A blocking getchar would
+    // hold stdin's FILE lock while glibc tries to flush streams at exit.
+    char buffer[64];
+    for (;;) {
+        ssize_t count = ::read(STDIN_FILENO, buffer, sizeof(buffer));
+        if (count > 0 || (count < 0 && errno == EINTR)) continue;
+        break;
+    }
+#endif
+    cancelled.store(true);
+}
 
 void check(int status, const char* stage) {
     if (status != 0) {
@@ -195,7 +212,7 @@ int run(int argc, char** argv) {
     devices.create(argv[2], argv[4], config);
     try {
         // EOF is the cross-platform cancellation signal, including parent-process death.
-        std::thread([] { while (std::getchar() != EOF) {} cancelled.store(true); }).detach();
+        std::thread(watchControlPipe).detach();
         if (std::fputs("BACKUPX_SQLVDI_READY\n", stdout) < 0 || std::fflush(stdout) != 0) throw std::runtime_error("write readiness failed");
         auto deadline = Clock::now() + std::chrono::seconds(60);
         for (;;) {
