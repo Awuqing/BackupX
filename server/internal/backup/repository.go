@@ -290,7 +290,13 @@ func (s *RepositoryStore) BuildPlan(ctx context.Context, task TaskSpec, writer L
 				if openErr != nil {
 					return fmt.Errorf("open source file %s: %w", currentPath, openErr)
 				}
+				// Count every reference before deduplication, including repeated chunks.
+				remaining := entry.Size
 				splitErr := s.chunker.Split(ctx, file, func(raw []byte) error {
+					remaining -= int64(len(raw))
+					if remaining < 0 {
+						return fmt.Errorf("source file grew while reading (expected %d bytes)", entry.Size)
+					}
 					chunkID := s.chunkID(raw, compression, task.Encrypt)
 					entry.Chunks = append(entry.Chunks, chunkID)
 					if _, exists := plan.chunks[chunkID]; exists {
@@ -315,6 +321,9 @@ func (s *RepositoryStore) BuildPlan(ctx context.Context, task TaskSpec, writer L
 				}
 				if closeErr != nil {
 					return fmt.Errorf("close source file %s: %w", currentPath, closeErr)
+				}
+				if remaining != 0 {
+					return fmt.Errorf("source file %s shrank while reading (expected %d bytes, got %d)", currentPath, entry.Size, entry.Size-remaining)
 				}
 			default:
 				writer.WriteLine(fmt.Sprintf("跳过不支持的特殊文件：%s", currentPath))
@@ -343,9 +352,25 @@ func (s *RepositoryStore) BuildPlan(ctx context.Context, task TaskSpec, writer L
 	return plan, nil
 }
 
+func checkRepositorySnapshotSize(key string, size int64) error {
+	if size > repositoryMaxSnapshot {
+		return fmt.Errorf("repository snapshot %s exceeds %d bytes", key, repositoryMaxSnapshot)
+	}
+	return nil
+}
+
 func (s *RepositoryStore) Upload(ctx context.Context, provider storage.StorageProvider, plan *RepositoryPlan, snapshotKey string) (*RepositoryUploadResult, error) {
 	if provider == nil || plan == nil || strings.TrimSpace(snapshotKey) == "" {
 		return nil, fmt.Errorf("repository provider, plan and snapshot key are required")
+	}
+	// Check the final envelope, including encryption and base64 overhead, before
+	// uploading any pack that would belong to an unreadable snapshot.
+	snapshotBytes, err := s.encodeSnapshot(plan.snapshot)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkRepositorySnapshotSize(snapshotKey, int64(len(snapshotBytes))); err != nil {
+		return nil, err
 	}
 	locations, err := s.loadIndex(ctx, provider)
 	if err != nil {
@@ -364,10 +389,6 @@ func (s *RepositoryStore) Upload(ctx context.Context, provider storage.StoragePr
 		return nil, fmt.Errorf("close repository chunk spool: %w", closeErr)
 	}
 
-	snapshotBytes, err := s.encodeSnapshot(plan.snapshot)
-	if err != nil {
-		return nil, err
-	}
 	if err := provider.Upload(ctx, snapshotKey, bytes.NewReader(snapshotBytes), int64(len(snapshotBytes)), map[string]string{"format": "backupx-repository-v1"}); err != nil {
 		return nil, fmt.Errorf("upload repository snapshot %s: %w", snapshotKey, err)
 	}
@@ -584,20 +605,35 @@ func (s *RepositoryStore) Verify(ctx context.Context, provider storage.StoragePr
 	if err != nil {
 		return nil, err
 	}
-	seen := make(map[string]struct{})
+	verifiedSizes := make(map[string]int64)
 	result := &RepositoryVerifyResult{Entries: len(snapshot.Entries)}
 	for _, entry := range snapshot.Entries {
+		if entry.Kind != "file" {
+			continue
+		}
+		remaining := entry.Size
 		for _, chunkID := range entry.Chunks {
-			if _, checked := seen[chunkID]; checked {
-				continue
+			if err := ctx.Err(); err != nil {
+				return nil, err
 			}
-			raw, readErr := s.readChunk(ctx, provider, chunkID, locations)
-			if readErr != nil {
-				return nil, readErr
+			size, checked := verifiedSizes[chunkID]
+			if !checked {
+				raw, readErr := s.readChunk(ctx, provider, chunkID, locations)
+				if readErr != nil {
+					return nil, readErr
+				}
+				size = int64(len(raw))
+				verifiedSizes[chunkID] = size
+				result.Chunks++
+				result.Bytes += size
 			}
-			seen[chunkID] = struct{}{}
-			result.Chunks++
-			result.Bytes += int64(len(raw))
+			if size > remaining {
+				return nil, fmt.Errorf("repository file %q exceeds declared size of %d bytes", entry.Path, entry.Size)
+			}
+			remaining -= size
+		}
+		if remaining != 0 {
+			return nil, fmt.Errorf("repository file %q size mismatch: expected %d, got %d", entry.Path, entry.Size, entry.Size-remaining)
 		}
 	}
 	return result, nil
@@ -629,13 +665,9 @@ func (s *RepositoryStore) Prune(ctx context.Context, provider storage.StoragePro
 	if err != nil {
 		return nil, fmt.Errorf("list repository indexes: %w", err)
 	}
-	packSizes := make(map[string]int64)
-	packObjects, err := provider.List(ctx, repositoryPackPrefix)
+	packSizes, err := listRepositoryPackSizes(ctx, provider)
 	if err != nil {
-		return nil, fmt.Errorf("list repository packs: %w", err)
-	}
-	for _, object := range packObjects {
-		packSizes[object.Key] = object.Size
+		return nil, err
 	}
 	keptPacks := make(map[string]struct{})
 	result := &RepositoryPruneResult{}
@@ -659,6 +691,9 @@ func (s *RepositoryStore) Prune(ctx context.Context, provider storage.StoragePro
 			return nil, fmt.Errorf("delete unused repository index %s: %w", object.Key, err)
 		}
 		result.DeletedIndexes++
+		if _, exists := packSizes[segment.Pack]; !exists {
+			continue
+		}
 		if err := provider.Delete(ctx, segment.Pack); err != nil {
 			return nil, fmt.Errorf("delete unused repository pack %s: %w", segment.Pack, err)
 		}
@@ -831,19 +866,47 @@ func (s *RepositoryStore) uploadPack(ctx context.Context, provider storage.Stora
 	return packKey, int64(len(indexBytes)), packBytes, nil
 }
 
+func listRepositoryPackSizes(ctx context.Context, provider storage.StorageProvider) (map[string]int64, error) {
+	objects, err := provider.List(ctx, repositoryPackPrefix)
+	if err != nil {
+		return nil, fmt.Errorf("list repository packs: %w", err)
+	}
+	sizes := make(map[string]int64, len(objects))
+	for _, object := range objects {
+		sizes[object.Key] = object.Size
+	}
+	return sizes, nil
+}
+
 func (s *RepositoryStore) loadIndex(ctx context.Context, provider storage.StorageProvider) (map[string]repositoryChunkLocation, error) {
 	objects, err := provider.List(ctx, repositoryIndexPrefix)
 	if err != nil {
 		return nil, fmt.Errorf("list repository indexes: %w", err)
 	}
-	sort.Slice(objects, func(i, j int) bool { return objects[i].Key < objects[j].Key })
 	locations := make(map[string]repositoryChunkLocation)
+	if len(objects) == 0 {
+		return locations, nil
+	}
+	packSizes, err := listRepositoryPackSizes(ctx, provider)
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(objects, func(i, j int) bool { return objects[i].Key < objects[j].Key })
 	for _, object := range objects {
 		segment, readErr := s.readIndexSegment(ctx, provider, object.Key)
 		if readErr != nil {
 			return nil, readErr
 		}
+		// An index may outlive its pack. Ignore unavailable ranges on both
+		// reads and writes so a repaired copy can supersede a stale index.
+		size, exists := packSizes[segment.Pack]
+		if !exists {
+			continue
+		}
 		for chunkID, location := range segment.Chunks {
+			if size >= 0 && location.Offset+location.Length > size {
+				continue
+			}
 			if _, exists := locations[chunkID]; !exists {
 				locations[chunkID] = location
 			}
@@ -919,8 +982,8 @@ func (s *RepositoryStore) loadSnapshot(ctx context.Context, provider storage.Sto
 	if closeErr != nil {
 		return nil, nil, fmt.Errorf("close repository snapshot %s: %w", key, closeErr)
 	}
-	if int64(len(data)) > repositoryMaxSnapshot {
-		return nil, nil, fmt.Errorf("repository snapshot %s exceeds %d bytes", key, repositoryMaxSnapshot)
+	if err := checkRepositorySnapshotSize(key, int64(len(data))); err != nil {
+		return nil, nil, err
 	}
 	if expected := strings.TrimSpace(expectedChecksum); expected != "" {
 		expectedBytes, decodeErr := hex.DecodeString(expected)
