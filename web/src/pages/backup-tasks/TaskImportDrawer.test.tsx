@@ -1,5 +1,5 @@
 import '../../i18n'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { importBackupTasks, previewTaskImport } from '../../services/backup-tasks'
@@ -110,4 +110,42 @@ it('cancels an in-flight preview on close', async () => {
   unmount()
   expect(signal.aborted).toBe(true)
   expect(importBackupTasks).not.toHaveBeenCalled()
+})
+
+it.each(['success', 'failure'])('keeps the new preview after a late import %s', async (outcome) => {
+  vi.mocked(previewTaskImport).mockResolvedValue(ready)
+  let finish!: () => void
+  vi.mocked(importBackupTasks).mockImplementationOnce(
+    () =>
+      new Promise((resolve, reject) => {
+        finish = () => {
+          if (outcome === 'failure') reject(new Error('旧文件导入失败'))
+          else resolve(ready)
+        }
+      }),
+  )
+  const { rerender, changed } = open()
+  fireEvent.change(await screen.findByLabelText('订单 的数据库密码'), {
+    target: { value: 'first' },
+  })
+  fireEvent.click(screen.getByText('确认导入 2 个任务'))
+  expect(importBackupTasks).toHaveBeenCalledOnce()
+
+  const next = { ...data, tasks: [{ ...database, cronExpr: '0 4 * * *' }, site] }
+  const file = { name: 'tasks.json', size: 200, text: async () => JSON.stringify(next) } as File
+  rerender(
+    <MemoryRouter>
+      <TaskImportDrawer file={file} changed={changed} close={vi.fn()} />
+    </MemoryRouter>,
+  )
+  expect(await screen.findByText('将停用 · 0 4 * * *')).toBeInTheDocument()
+  const password = screen.getByLabelText('订单 的数据库密码')
+  expect(password).toHaveValue('')
+  expect(password).toBeEnabled()
+  fireEvent.change(password, { target: { value: 'second' } })
+  await act(async () => finish())
+  expect(changed).toHaveBeenCalledOnce()
+  expect(screen.getByText('将停用 · 0 4 * * *')).toBeInTheDocument()
+  expect(screen.getByLabelText('订单 的数据库密码')).toHaveValue('second')
+  expect(screen.getByText('确认导入 2 个任务')).toBeEnabled()
 })

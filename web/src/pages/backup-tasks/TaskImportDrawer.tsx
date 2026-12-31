@@ -42,10 +42,11 @@ export function TaskImportDrawer({ file, close, changed }: Props) {
   const [passwords, setPasswords] = useState(new Map<number, string>())
   const [saving, setSaving] = useState(false)
   const [finished, setFinished] = useState(false)
-  const submitting = useRef(false)
+  const submitting = useRef<TaskFile>()
   const heading = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const controller = new AbortController()
+    setSaving(false)
     setPasswords(new Map())
     setKeepActive(false)
     setFinished(false)
@@ -72,7 +73,10 @@ export function TaskImportDrawer({ file, close, changed }: Props) {
       }
     }
     void preview()
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      submitting.current = undefined
+    }
   }, [file, version, t])
 
   const ready = rows.filter(canImport)
@@ -96,11 +100,12 @@ export function TaskImportDrawer({ file, close, changed }: Props) {
   }
   async function confirm() {
     if (submitting.current || !data || !ready.length || finished || error || missing.length) return
-    submitting.current = true
+    submitting.current = data
     setSaving(true)
     try {
       const payload = confirmTaskImport(data, rows, passwords, !keepActive)
       const results = await importBackupTasks(payload)
+      if (submitting.current !== data) return
       if (!matchesTaskFile(payload, results)) throw new TaskFileError('transfer.mismatch')
       let next = 0
       setRows(
@@ -109,15 +114,18 @@ export function TaskImportDrawer({ file, close, changed }: Props) {
       setFinished(true)
       changeFilter('all')
     } catch (cause) {
+      if (submitting.current !== data) return
       setError(
         cause instanceof TaskFileError
           ? t(cause.message)
           : resolveErrorMessage(cause, t('transfer.error')),
       )
     } finally {
-      submitting.current = false
-      setSaving(false)
-      setPasswords(new Map())
+      if (submitting.current === data) {
+        submitting.current = undefined
+        setSaving(false)
+        setPasswords(new Map())
+      }
       changed()
     }
   }
