@@ -1,6 +1,6 @@
 # Dependencies
 web/node_modules/
-docs-site/node_modules/
+docs-site/**/node_modules/
 
 # Build and test artifacts
 web/dist/

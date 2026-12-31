@@ -1,0 +1,9 @@
+{
+  "name": "@backupx/html-minifier-compat",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.cjs",
+  "dependencies": {
+    "html-minifier": "5.8.4"
+  }
+}

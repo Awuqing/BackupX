@@ -6,6 +6,7 @@
     "docusaurus": "docusaurus",
     "start": "docusaurus start",
     "build": "docusaurus build",
+    "test:compat": "node --test compat/build-tools.test.cjs",
     "swizzle": "docusaurus swizzle",
     "deploy": "docusaurus deploy",
     "clear": "docusaurus clear",
@@ -20,6 +21,8 @@
     "@docusaurus/preset-classic": "3.10.2",
     "@mdx-js/react": "^3.0.0",
     "clsx": "^2.0.0",
+    "domutils": "file:./compat/domutils",
+    "html-minifier-terser": "file:./compat/html-minifier",
     "prism-react-renderer": "^2.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
@@ -58,6 +61,9 @@
       "tinypool": "2.1.2"
     },
     "css-what": "8.1.0",
+    "domutils": "$domutils",
+    "html-minifier-terser": "$html-minifier-terser",
+    "parse5": "8.1.1",
     "serialize-javascript": "7.1.3"
   }
 }
