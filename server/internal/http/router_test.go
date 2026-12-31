@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"backupx/server/internal/backup/retention"
 	"backupx/server/internal/config"
 	"backupx/server/internal/database"
 	"backupx/server/internal/logger"
@@ -23,6 +24,7 @@ import (
 	storageRclone "backupx/server/internal/storage/rclone"
 
 	"github.com/pquerna/otp/totp"
+	"gorm.io/gorm"
 )
 
 func TestSetupLoginAndProfileFlow(t *testing.T) {
@@ -231,6 +233,12 @@ func TestTrustedDeviceCookieSkipsMFA(t *testing.T) {
 
 func newTestHTTPRouter(t *testing.T) (http.Handler, *service.AuthService) {
 	t.Helper()
+	router, auth, _ := newTestHTTPRouterWithDB(t)
+	return router, auth
+}
+
+func newTestHTTPRouterWithDB(t *testing.T) (http.Handler, *service.AuthService, *gorm.DB) {
+	t.Helper()
 	tempDir := t.TempDir()
 	cfg := config.Config{
 		Server:   config.ServerConfig{Host: "127.0.0.1", Port: 8340, Mode: "test"},
@@ -272,13 +280,21 @@ func newTestHTTPRouter(t *testing.T) (http.Handler, *service.AuthService) {
 	taskService := service.NewBackupTaskService(tasks, targets, cipher)
 	nodes := repository.NewNodeRepository(db)
 	taskService.SetNodeRepository(nodes)
-	storageService := service.NewStorageTargetService(targets, repository.NewOAuthSessionRepository(db), storage.NewRegistry(storageRclone.NewLocalDiskFactory(), storageRclone.NewGoogleDriveFactory()), cipher)
+	registry := storage.NewRegistry(storageRclone.NewLocalDiskFactory(), storageRclone.NewGoogleDriveFactory())
+	storageService := service.NewStorageTargetService(targets, repository.NewOAuthSessionRepository(db), registry, cipher)
+	execution := service.NewBackupExecutionService(tasks, records, targets, registry, nil, nil, retention.NewService(records, cipher.Key()), cipher, nil, tempDir, 1, 0, "")
+	taskService.SetExecutionService(execution)
 	storageService.SetBackupRecordRepository(records)
 	audit := service.NewAuditService(repository.NewAuditLogRepository(db))
 	audit.SetBackgroundRunner(syncAuditRunner{})
 	notifications := service.NewNotificationService(repository.NewNotificationRepository(db), notify.NewRegistry(notify.NewWebhookNotifier(), notify.NewEmailNotifier()), cipher)
 	authService.SetNotificationService(notifications)
+	dashboard := service.NewDashboardService(tasks, records, targets)
+	dashboard.SetClusterDependencies(nodes, "test")
 	router := NewRouter(RouterDependencies{
+		DB:                   db,
+		ReportService:        service.NewReportService(tasks),
+		TaskTemplateService:  service.NewTaskTemplateService(repository.NewTaskTemplateRepository(db), taskService),
 		ApiKeyService:        service.NewApiKeyService(repository.NewApiKeyRepository(db)),
 		UserService:          service.NewUserService(userRepo),
 		AuditService:         audit,
@@ -287,8 +303,8 @@ func newTestHTTPRouter(t *testing.T) (http.Handler, *service.AuthService) {
 		StorageTargetService: storageService,
 		BackupTaskService:    taskService,
 		TaskExportService:    service.NewTaskExportService(taskService, tasks, targets, nodes),
-		DashboardService:     service.NewDashboardService(tasks, records, targets),
-		BackupRecordService:  service.NewBackupRecordService(records, nil, nil),
+		DashboardService:     dashboard,
+		BackupRecordService:  service.NewBackupRecordService(records, execution, nil),
 		RestoreService:       service.NewRestoreService(repository.NewRestoreRecordRepository(db), records, repository.NewReplicationRecordRepository(db), tasks, targets, nil, nil, nil, nil, cipher, nil, tempDir, 1),
 		VerificationService:  service.NewVerificationService(repository.NewVerificationRecordRepository(db), records, tasks, targets, nil, nil, nil, cipher, tempDir, 1),
 		ReplicationService:   service.NewReplicationService(repository.NewReplicationRecordRepository(db), records, targets, nil, nil, cipher, tempDir, 1),
@@ -301,7 +317,7 @@ func newTestHTTPRouter(t *testing.T) (http.Handler, *service.AuthService) {
 		UserRepository:       userRepo,
 		SystemConfigRepo:     systemConfigRepo,
 	})
-	return router, authService
+	return router, authService, db
 }
 
 func findCookie(cookies []*http.Cookie, name string) *http.Cookie {
