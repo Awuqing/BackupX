@@ -80,8 +80,7 @@ export function FilterTabs({
           onClick={() => onChange(option.value)}
         >
           {option.icon}
-          {option.label}
-          {option.count != null && <span>{option.count}</span>}
+          {option.label} {option.count != null && <span>{option.count}</span>}
         </button>
       ))}
       {collapsible && (

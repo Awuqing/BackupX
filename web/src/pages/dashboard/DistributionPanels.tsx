@@ -41,8 +41,8 @@ function Distribution({
             const fraction = total ? amount / total : 0
             return (
               <Link key={to} to={to}>
-                <span title={label}>{label}</span>
-                <span>{bytes ? formatBytes(amount) : amount}</span>
+                <span title={label}>{label}</span>{' '}
+                <span>{bytes ? formatBytes(amount) : amount}</span>{' '}
                 <span className="bx-muted">{formatPercent(fraction)}</span>
                 <span aria-hidden="true">
                   <i style={{ width: fraction * 100 + '%' }} />
