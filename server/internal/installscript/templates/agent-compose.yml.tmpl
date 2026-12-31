@@ -5,6 +5,9 @@ services:
   backupx-agent:
     image: awuqing/backupx:{{.AgentVersion}}
     command: ["agent"]
+    # Agent 通过心跳向 Master 报告状态，不监听 Master 的 /ready 端点。
+    healthcheck:
+      disable: true
     user: "0:0"
     restart: unless-stopped
     security_opt:

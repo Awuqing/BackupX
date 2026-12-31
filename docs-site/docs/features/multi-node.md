@@ -74,7 +74,9 @@ Open **Node Management → Add Node**:
 3. Select **Direct** or **Proxy or tunnel**. For the restricted path, set an Agent-specific Master URL, proxy URL, or private CA path.
 4. Copy the generated command to the target host and run it with root privileges.
 
-Systemd is recommended for host-file backup and restore because the Agent needs access to arbitrary local paths. A Docker Agent sees only explicitly mounted paths; recreate it with read-only backup-source mounts and separately scoped writable restore destinations before assigning file tasks.
+Systemd is recommended for host-file backup and restore because the Agent needs access to arbitrary local paths. A Docker Agent sees only explicitly mounted paths. Recreate it with read-only backup-source mounts and separately scoped writable restore destinations before assigning file tasks.
+
+The generated Docker and Compose configurations disable the image's Master-only HTTP health check. Monitor the Agent heartbeat in the node list. For a manual `docker run`, add `--no-healthcheck` before the image name.
 
 The URL-based command downloads a one-time installer and verifies its marker before execution. The wizard binds the selected Agent URL, explicit proxy, and private CA to that download command as well as to the installed Agent configuration. If the endpoint is unreachable, explicitly request an embedded fallback in the single-node wizard. It contains the long-lived Agent token, so the one-time link expiry does not protect this command. Keep the command, browser downloads and shell history private.
 
