@@ -160,9 +160,12 @@ func (c *Collector) collect(ctx context.Context) {
 	}
 	// 节点在线状态：role 约定为 master / agent
 	if nodes, err := c.source.ListNodes(ctx); err == nil {
-		queueByNode, _ := c.source.AgentQueueSummaries(ctx)
+		queueByNode, queueErr := c.source.AgentQueueSummaries(ctx)
 		c.metrics.ResetNodeOnline()
-		c.metrics.ResetAgentQueue()
+		// 查询失败时保留上一轮队列快照，节点在线状态仍可独立刷新。
+		if queueErr == nil {
+			c.metrics.ResetAgentQueue()
+		}
 		for i := range nodes {
 			n := &nodes[i]
 			role := "agent"
@@ -170,8 +173,13 @@ func (c *Collector) collect(ctx context.Context) {
 				role = "master"
 			}
 			c.metrics.SetNodeOnline(n.Name, role, n.Status == model.NodeStatusOnline)
-			queue := queueByNode[n.ID]
-			c.metrics.SetAgentQueue(n.Name, role, queue.Depth, queue.Running, queue.Timeouts)
+			if queueErr == nil {
+				queue := queueByNode[n.ID]
+				c.metrics.SetAgentQueue(n.Name, role, queue.Depth, queue.Running, queue.Timeouts)
+			}
+		}
+		if queueErr == nil {
+			c.metrics.AgentQueueLastSuccess.SetToCurrentTime()
 		}
 	}
 	if breach, err := c.source.CountSLABreach(ctx); err == nil {

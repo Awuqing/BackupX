@@ -55,6 +55,7 @@ When Nginx terminates TLS, allow the Prometheus source address to reach `/metric
 | `backupx_agent_command_queue_depth` | gauge | `node_name`, `role` | Pending and dispatched commands |
 | `backupx_agent_command_running` | gauge | `node_name`, `role` | Long-running Agent commands |
 | `backupx_agent_command_timeout_total` | gauge | `node_name`, `role` | Snapshot of timed-out commands |
+| `backupx_agent_queue_last_success_timestamp_seconds` | gauge | — | Unix time of the last successful queue sample. Zero until the first success. Failed queries preserve the previous queue values. |
 | `backupx_verify_run_total` | counter | `status` | Verification outcomes |
 | `backupx_restore_run_total` | counter | `status` | Restore outcomes |
 | `backupx_replication_run_total` | counter | `status` | Replication outcomes |
