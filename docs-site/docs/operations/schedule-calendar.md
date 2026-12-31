@@ -39,4 +39,6 @@ If **Edit backup task** was open when the schedule changed, saving the older for
 
 Choose **Export calendar**, review the range and count, then **Download .ics**. The file includes matching times across all pages of the current seven days, narrowed by the selected date or slot. It excludes backups outside their window. Imported events do not update automatically.
 
+Each export assigns new event IDs, even when the schedule is unchanged. Importing overlapping dates twice may create duplicate reminders. Use a dedicated BackupX calendar. Before importing a replacement, remove only the events from the previous import for the dates you are replacing.
+
 Truncation disables export. Each request allows 12,000 triggers and each rule allows 1,500 per Master day. Select a task and choose **Load this task only**. If the result fits, you can export that task. Choose **Load all tasks** to check for simultaneous triggers across tasks.
