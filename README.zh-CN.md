@@ -99,6 +99,7 @@ sudo ./install.sh
 ```bash
 git clone https://github.com/Awuqing/BackupX.git
 cd BackupX
+npm --prefix web ci
 make build
 sudo ./deploy/install.sh
 ```
@@ -131,6 +132,7 @@ Compose 快速开始为便于体验默认使用 `latest`。生产环境应把 `B
 
 ```bash
 git clone https://github.com/Awuqing/BackupX.git && cd BackupX
+npm --prefix web ci
 make dev-server          # 终端 1：后端（:8340）
 make dev-web             # 终端 2：前端（Vite HMR）
 make test                # 运行全部测试

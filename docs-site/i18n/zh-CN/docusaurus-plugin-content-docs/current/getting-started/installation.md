@@ -32,12 +32,13 @@ TZ=Asia/Shanghai
 
 ## 预编译包（裸机）
 
-从 [Releases 页面](https://github.com/Awuqing/BackupX/releases) 下载对应平台的压缩包，执行安装脚本：
+在空目录中放入从 [Releases 页面](https://github.com/Awuqing/BackupX/releases) 下载的同一版本压缩包和对应的 `.sha256` 文件。以下命令适用于带版本号的 Linux AMD64 发布包。
 
 ```bash
-sha256sum -c backupx-v*-linux-amd64.tar.gz.sha256
-tar xzf backupx-v*-linux-amd64.tar.gz && cd backupx-*
-sudo ./install.sh        # 创建系统用户、安装到 /opt/backupx、配置 systemd
+sha256sum -c backupx-v*-linux-amd64.tar.gz.sha256 &&
+  tar xzf backupx-v*-linux-amd64.tar.gz &&
+  cd backupx-v*-linux-amd64 &&
+  sudo ./install.sh        # 创建系统用户、安装到 /opt/backupx、配置 systemd
 ```
 
 安装脚本会自动：
@@ -55,6 +56,7 @@ sudo ./install.sh        # 创建系统用户、安装到 /opt/backupx、配置 
 
 ```bash
 git clone https://github.com/Awuqing/BackupX.git && cd BackupX
+npm --prefix web ci
 make build
 sudo ./deploy/install.sh
 ```

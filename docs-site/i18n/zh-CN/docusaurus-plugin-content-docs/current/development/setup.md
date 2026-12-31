@@ -12,7 +12,7 @@ description: 搭建 BackupX 本地开发环境 — 后端、前端、测试。
 
 ```bash
 git clone https://github.com/Awuqing/BackupX.git && cd BackupX
-cd web && npm install && cd ..
+npm --prefix web ci
 ```
 
 ## 开发服务

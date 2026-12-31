@@ -8,11 +8,13 @@ description: backupx 子命令 — server / agent / backint / archive-conflicts 
 
 `backupx` 二进制内置多个子命令。无子命令时默认启动主服务进程。
 
+以下 Master 示例使用裸机安装的默认目录和服务用户。`--config` 指定配置文件，但默认数据库路径 `./data/backupx.db` 仍相对于当前工作目录解析。请先切换到 systemd 单元的 `WorkingDirectory`，按实际部署调整目录、用户和配置路径。
+
 ## `backupx`（默认：服务进程）
 
 ```bash
-backupx --config /opt/backupx/config.yaml
-backupx --version
+/opt/backupx/bin/backupx --version
+cd /opt/backupx && sudo -u backupx ./bin/backupx --config /etc/backupx/config.yaml
 ```
 
 | 参数 | 说明 |
@@ -50,7 +52,7 @@ Agent 配置优先级为显式 CLI 参数高于 YAML。未提供 `--config` 时�
 SAP HANA Backint 协议代理，详见 [SAP HANA 支持](../features/sap-hana)。
 
 ```bash
-backupx backint -f <function> -i <input> -o <output> -p <params>
+/opt/backupx/bin/backupx backint -f inquire -i input.txt -o output.txt -p /opt/backupx/backint_params.ini
 ```
 
 | 参数 | 说明 |
@@ -65,10 +67,10 @@ backupx backint -f <function> -i <input> -o <output> -p <params>
 
 ## `backupx archive-conflicts`
 
-使用新版程序，将配置中的数据库路径指向受保护的 v2.6.0 或当前版本快照。命令以只读方式打开已有数据库，不执行迁移。
+使用新版程序，将配置中的数据库路径指向受保护的 v2.6.0 或当前版本快照。命令以只读方式打开已有数据库，不执行迁移。 下面的 `snapshot.yaml` 是单独保存的配置副本。请将其中的 `database.path` 设为受保护快照的绝对路径，并确认服务用户有读取权限。
 
 ```bash
-backupx archive-conflicts --config /etc/backupx/config.yaml --check
+cd /opt/backupx && sudo -u backupx ./bin/backupx archive-conflicts --config /etc/backupx/snapshot.yaml --check
 ```
 
 报告列出存储目标和备份编号，并区分直写和副本。命令不下载文件，也不输出对象路径。指定 `--check` 后，发现冲突或检查出错都会返回非零退出码。省略该参数时，检查顺利结束就返回零，即使有冲突。删除对象前请按[升级核对清单](../operations/upgrade-recovery)逐项确认。
@@ -78,7 +80,7 @@ backupx archive-conflicts --config /etc/backupx/config.yaml --check
 用**新版**二进制和 Master 配置检查已有数据库。首次升级前也能运行只读检查。命令按验证方式统计启用账号数，列出邮件和 Webhook 的渠道 ID、名称、启用状态和登录投递绑定情况，不发送验证码。
 
 ```bash
-backupx otp-channels --config /etc/backupx/config.yaml --check
+cd /opt/backupx && sudo -u backupx ./bin/backupx otp-channels --config /etc/backupx/config.yaml --check
 ```
 
 不加 `--check` 时，缺少绑定会显示警告。加上后，如有启用账号依赖未指定的投递渠道，命令会返回非零状态。检查只覆盖绑定关系，实际收件仍需单独验证。升级前请确认管理员有其他可用登录方式。
@@ -86,7 +88,7 @@ backupx otp-channels --config /etc/backupx/config.yaml --check
 新版 Master 首次启动并完成表结构升级后，具备服务器权限的管理员也可离线指定已有的启用渠道。先停止 Master，将示例 ID 换成目标渠道 ID，从受保护的文件读取一行接收地址。邮件填写 `主机:端口`，IPv6 主机加方括号。短信填写可信网关的完整 HTTPS 地址，注意保护其中可能包含的凭据。
 
 ```bash
-backupx otp-channels --config /etc/backupx/config.yaml \
+cd /opt/backupx && sudo -u backupx ./bin/backupx otp-channels --config /etc/backupx/config.yaml \
   --assign 7 --endpoint-stdin < /run/secrets/backupx-otp-endpoint
 ```
 
@@ -97,7 +99,7 @@ backupx otp-channels --config /etc/backupx/config.yaml \
 使用与实例配套的 Master 程序和配置重置本地账号密码。示例从密钥管理工具提供的受保护文件读取一行密码，请按实际路径替换。命令仅打开已有数据库，不启动服务或执行迁移。
 
 ```bash
-backupx reset-password --username admin --password-stdin \
+cd /opt/backupx && sudo -u backupx ./bin/backupx reset-password --username admin --password-stdin \
   --config /etc/backupx/config.yaml < /run/secrets/backupx-new-password
 ```
 
