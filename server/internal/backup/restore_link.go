@@ -39,7 +39,19 @@ func archiveLinkTarget(name, target string) (string, error) {
 // 其余调用方保留「绝不覆盖现有目录」的原有语义。目录→符号链接的类型替换要求
 // 目录为空，或目录现有内容全部在差异删除范围内（dirDeletions，相对 root 的本地
 // 路径集合）；替换时以改名备份旧目录并提交链接，失败时旧目录及子项原样保留。
-func restoreArchiveLink(root *os.Root, name, target string, allowTypeChange bool, dirDeletions map[string]struct{}) error {
+// asides 收集因隐式父目录类型转换而暂存的旧文件/符号链接；为 nil 时本次调用自行管理。
+func restoreArchiveLink(root *os.Root, name, target string, allowTypeChange bool, dirDeletions map[string]struct{}, asides *asideTracker) (err error) {
+	tracker := asides
+	if tracker == nil {
+		tracker = &asideTracker{}
+		defer func() {
+			if err != nil {
+				err = errors.Join(err, rollbackAsides(root, *tracker))
+			} else {
+				discardAsides(root, *tracker)
+			}
+		}()
+	}
 	relative, err := archiveLinkTarget(name, target)
 	if err != nil {
 		return err
@@ -49,7 +61,7 @@ func restoreArchiveLink(root *os.Root, name, target string, allowTypeChange bool
 		return err
 	}
 	dir := filepath.Dir(local)
-	if err := ensureRestoreParent(root, dir, 0o755, allowTypeChange); err != nil {
+	if err := ensureRestoreParent(root, dir, 0o755, allowTypeChange, tracker); err != nil {
 		return err
 	}
 	var replaceDir *dirSwapPlan

@@ -34,6 +34,18 @@ func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []st
 	if state.fresh && len(paths) > 1 {
 		state.newer = make(map[string]struct{})
 	}
+	// 类型转换产生的旧条目备份延迟到整次恢复成功后清理；失败或取消时恢复原条目。
+	defer func() {
+		if state.root == nil {
+			return
+		}
+		if err != nil {
+			err = errors.Join(err, rollbackAsides(state.root, state.asides))
+		} else {
+			discardAsides(state.root, state.asides)
+		}
+		err = errors.Join(err, state.root.Close())
+	}()
 	for step := range paths {
 		index := step
 		// 仅在独占新目录时先写差异版，随后从全量归档补齐未变更的路径。
@@ -54,7 +66,6 @@ func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []st
 			if openErr != nil {
 				return errors.Join(fmt.Errorf("open restore root: %w", openErr), file.Close())
 			}
-			defer func() { err = errors.Join(err, state.root.Close()) }()
 		}
 		if len(paths) > 1 {
 			writer.WriteLine(fmt.Sprintf("恢复链 [%d/%d]：应用第 %d 份归档", step+1, len(paths), index+1))
@@ -69,8 +80,18 @@ func (r *FileRunner) RestoreFiles(ctx context.Context, task TaskSpec, paths []st
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := restoreArchiveLink(state.root, name, link.target, link.allowTypeChange, link.deletions); err != nil {
+		replacedDir := false
+		if local, localErr := filepath.Localize(name); localErr == nil {
+			if info, statErr := state.root.Lstat(local); statErr == nil && info.IsDir() {
+				replacedDir = true
+			}
+		}
+		if err := restoreArchiveLink(state.root, name, link.target, link.allowTypeChange, link.deletions, &state.asides); err != nil {
 			return fmt.Errorf("restore symlink %q: %w", name, err)
+		}
+		if replacedDir {
+			// 链接已成功替换旧目录：被移除子树的目录元数据与待落地链接不再有效。
+			state.dropReplacedSubtree(name)
 		}
 		if len(link.reserved) > 0 {
 			writer.WriteLine(fmt.Sprintf("已应用差异删除 %d 项", len(link.reserved)))
@@ -95,6 +116,7 @@ type tarRestore struct {
 	fresh       bool
 	newer       map[string]struct{}
 	directories map[string]directoryMetadata
+	asides      asideTracker
 }
 
 // pendingArchiveLink 是等待统一落地的符号链接。allowTypeChange 记录该链接是否
@@ -189,13 +211,13 @@ func (s *tarRestore) extract(ctx context.Context, artifactFile *os.File, delta b
 						return fmt.Errorf("restore target is not a directory: %s", cleanName)
 					}
 					// 类型变化（文件/符号链接→目录）：ensureRestoreParent 改名让位
-					// 并建目录，建目录失败时恢复原条目。
+					// 并建目录；旧条目的清理延迟到整次恢复成功后，失败/取消时恢复。
 				}
 				if err != nil && !errors.Is(err, os.ErrNotExist) {
 					return err
 				}
 			}
-			if err := ensureRestoreParent(s.root, targetPath, 0o700, allowTypeChange); err != nil {
+			if err := ensureRestoreParent(s.root, targetPath, 0o700, allowTypeChange, &s.asides); err != nil {
 				return fmt.Errorf("create restore dir: %w", err)
 			}
 			s.directories[cleanName] = directoryMetadata{path: targetPath, mode: os.FileMode(header.Mode), modified: header.ModTime}
@@ -221,13 +243,15 @@ func (s *tarRestore) extract(ctx context.Context, artifactFile *os.File, delta b
 			delete(s.directories, cleanName)
 			var dirDeletions map[string]struct{}
 			var consumed []string
-			if scanned && len(pendingDeletions) > 0 {
+			replacedDir := false
+			if allowTypeChange && scanned {
 				if info, statErr := s.root.Lstat(targetPath); statErr == nil && info.IsDir() {
 					// 文件替换旧目录：只有该路径下的删除条目覆盖旧目录全部子项时才允许。
+					replacedDir = true
 					consumed, dirDeletions = pendingDeletionsUnder(cleanName, pendingDeletions)
 				}
 			}
-			err := restoreRegularFile(ctx, s.root, targetPath, os.FileMode(header.Mode).Perm(), header.ModTime, allowTypeChange, dirDeletions, func(dst io.Writer) error {
+			err := restoreRegularFile(ctx, s.root, targetPath, os.FileMode(header.Mode).Perm(), header.ModTime, allowTypeChange, dirDeletions, &s.asides, func(dst io.Writer) error {
 				_, copyErr := io.Copy(dst, tr)
 				return copyErr
 			})
@@ -235,6 +259,10 @@ func (s *tarRestore) extract(ctx context.Context, artifactFile *os.File, delta b
 				return fmt.Errorf("restore file %s: %w", cleanName, err)
 			}
 			pendingDeletions = withoutNames(pendingDeletions, consumed)
+			if replacedDir {
+				// 替换已提交：被移除子树的目录元数据与等待落地的链接不再有效。
+				s.dropReplacedSubtree(cleanName)
+			}
 			if len(consumed) > 0 {
 				writer.WriteLine(fmt.Sprintf("已应用差异删除 %d 项", len(consumed)))
 			}
@@ -320,6 +348,22 @@ func withoutNames(pending, remove []string) []string {
 		}
 	}
 	return kept
+}
+
+// dropReplacedSubtree 在目录被文件或符号链接成功替换后，移除该子树中已失效的
+// 目录元数据与等待落地的暂存链接。只在替换成功提交之后调用，失败前不得清理旧状态。
+func (s *tarRestore) dropReplacedSubtree(cleanName string) {
+	prefix := cleanName + "/"
+	for name := range s.directories {
+		if strings.HasPrefix(name, prefix) {
+			delete(s.directories, name)
+		}
+	}
+	for name := range s.links {
+		if strings.HasPrefix(name, prefix) {
+			delete(s.links, name)
+		}
+	}
 }
 
 // scanTarDeletions 预读差异归档的删除清单。清单约定写在归档末尾；本地可寻址

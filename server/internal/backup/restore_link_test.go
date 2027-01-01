@@ -19,12 +19,12 @@ func TestArchiveLinkRelativePlacement(t *testing.T) {
 	}()
 	name := "site/assets/current"
 	for _, bad := range []string{"", "/tmp/absolute", "../../../outside"} {
-		if err := restoreArchiveLink(root, name, bad, false, nil); err == nil {
+		if err := restoreArchiveLink(root, name, bad, false, nil, nil); err == nil {
 			t.Fatalf("accepted %q", bad)
 		}
 	}
 	for _, target := range []string{"one", "../version"} {
-		if err := restoreArchiveLink(root, name, target, false, nil); err != nil {
+		if err := restoreArchiveLink(root, name, target, false, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		if got, err := os.Readlink(filepath.Join(dst, name)); err != nil || got != filepath.FromSlash(target) {
@@ -165,7 +165,7 @@ func TestRestoreArchiveLinkWithoutTypeChangeKeepsDirectory(t *testing.T) {
 	if err := root.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := restoreArchiveLink(root, "site/latest", "version", false, nil); err == nil {
+	if err := restoreArchiveLink(root, "site/latest", "version", false, nil, nil); err == nil {
 		t.Fatal("replaced directory without type-change permission")
 	}
 	info, statErr := root.Lstat(dir)
@@ -190,7 +190,7 @@ func TestRestoreArchiveLinkRejectsDirectoryWithUnlistedContent(t *testing.T) {
 	}
 	defer root.Close()
 	allowed := map[string]struct{}{filepath.Join("site", "latest", "gone.txt"): {}}
-	if err := restoreArchiveLink(root, "site/latest", "version", true, allowed); err == nil {
+	if err := restoreArchiveLink(root, "site/latest", "version", true, allowed, nil); err == nil {
 		t.Fatal("replaced directory holding content outside the deletion set")
 	}
 	info, statErr := root.Lstat(filepath.Join("site", "latest"))
@@ -274,5 +274,41 @@ func TestRestoreDeltaLinkReplacesDirectoryCoveredByDeletions(t *testing.T) {
 	got, readErr := os.Readlink(filepath.Join(mergeDst, "site", "latest"))
 	if readErr != nil || got != "version" {
 		t.Fatalf("expected site/latest -> version, got %q, %v", got, readErr)
+	}
+}
+
+// 回归：含嵌套目录的目录→符号链接转换应正常完成，嵌套目录元数据随子树一起清理。
+func TestRestoreDeltaLinkReplacesNestedDirectory(t *testing.T) {
+	if err := os.Symlink("target", filepath.Join(t.TempDir(), "probe")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	src := filepath.Join(t.TempDir(), "site")
+	diffWrite(t, filepath.Join(src, "target"), "v1")
+	diffWrite(t, filepath.Join(src, "x", "nested", "child"), "old")
+	runner := NewFileRunner()
+	spec := TaskSpec{Name: "site", Type: "file", SourcePath: src, TempDir: t.TempDir()}
+	full, err := runner.Run(t.Context(), spec, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(src, "x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("target", filepath.Join(src, "x")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	spec.Differential, spec.BaseManifest = true, *full.Manifest
+	diff, err := runner.Run(t.Context(), spec, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mergeDst := t.TempDir()
+	err = runner.RestoreFiles(t.Context(), TaskSpec{RestoreTargetPath: mergeDst}, []string{full.ArtifactPath, diff.ArtifactPath}, NopLogWriter{})
+	if err != nil {
+		t.Fatalf("nested dir -> link restore failed: %v", err)
+	}
+	got, readErr := os.Readlink(filepath.Join(mergeDst, "site", "x"))
+	if readErr != nil || got != "target" {
+		t.Fatalf("expected site/x -> target, got %q, %v", got, readErr)
 	}
 }
