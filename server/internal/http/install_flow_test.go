@@ -20,6 +20,8 @@ import (
 	"backupx/server/internal/security"
 	"backupx/server/internal/service"
 	"backupx/server/internal/storage/codec"
+
+	"gorm.io/gorm"
 )
 
 // setupInstallFlowRouter 构造一个 Node + Agent + InstallToken 全量依赖的 router，
@@ -29,6 +31,12 @@ func setupInstallFlowRouter(t *testing.T) (http.Handler, string) {
 }
 
 func setupInstallFlowRouterWithExternalURL(t *testing.T, externalURL string) (http.Handler, string) {
+	t.Helper()
+	router, jwt, _ := setupInstallFlowRouterWithDB(t, externalURL)
+	return router, jwt
+}
+
+func setupInstallFlowRouterWithDB(t *testing.T, externalURL string) (http.Handler, string, *gorm.DB) {
 	t.Helper()
 	tempDir := t.TempDir()
 	cfg := config.Config{
@@ -112,12 +120,12 @@ func setupInstallFlowRouterWithExternalURL(t *testing.T, externalURL string) (ht
 		t.Fatalf("unmarshal setup: %v", err)
 	}
 
-	return router, setupResp.Data.Token
+	return router, setupResp.Data.Token, db
 }
 
 func TestInstallTokenUsesAgentSpecificURLAndConnectionSettings(t *testing.T) {
 	const externalURL = "https://public.example.com/base"
-	router, jwt := setupInstallFlowRouterWithExternalURL(t, externalURL)
+	router, jwt, db := setupInstallFlowRouterWithDB(t, externalURL)
 
 	batchBody, _ := json.Marshal(map[string][]string{"names": {"external-url-node"}})
 	batchReq := httptest.NewRequest(http.MethodPost, "/api/nodes/batch", bytes.NewBuffer(batchBody))
@@ -161,6 +169,17 @@ func TestInstallTokenUsesAgentSpecificURLAndConnectionSettings(t *testing.T) {
 	}
 	if genRec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("install-token response must not be cached: %#v", genRec.Header())
+	}
+	admin, err := repository.NewUserRepository(db).FindByUsername(t.Context(), "admin")
+	if err != nil || admin == nil {
+		t.Fatalf("admin lookup: %v", err)
+	}
+	var saved struct{ CreatedByID uint }
+	if err := db.Table("agent_install_tokens").Select("created_by_id").Take(&saved).Error; err != nil {
+		t.Fatal(err)
+	}
+	if saved.CreatedByID != admin.ID {
+		t.Errorf("install token creator: got %d, want admin %d", saved.CreatedByID, admin.ID)
 	}
 	var genResp struct {
 		Data struct {
@@ -660,4 +679,25 @@ func TestInstallLinksWithoutEmbeddedCredentials(t *testing.T) {
 	request(http.MethodGet, "/api/install/"+script, "", http.StatusGone)
 	request(http.MethodGet, "/install/"+compose+"/compose.yml", "", http.StatusGone)
 	request(http.MethodGet, "/api/install/"+issue()+"/compose.yml", "", http.StatusOK)
+}
+
+func TestNodeRoutesRejectMalformedIDs(t *testing.T) {
+	router, jwt := setupInstallFlowRouter(t)
+	for _, endpoint := range []struct{ method, suffix string }{
+		{http.MethodGet, ""},
+		{http.MethodGet, "/fs/list"},
+		{http.MethodPut, ""},
+		{http.MethodPost, "/rotate-token"},
+		{http.MethodPost, "/install-tokens"},
+	} {
+		path := "/api/nodes/invalid" + endpoint.suffix
+		req := httptest.NewRequest(endpoint.method, path, nil)
+		req.Header.Set("Authorization", "Bearer "+jwt)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		var result struct{ Code string }
+		if json.Unmarshal(rec.Body.Bytes(), &result) != nil || rec.Code != http.StatusBadRequest || result.Code != "NODE_ID_INVALID" {
+			t.Errorf("%s %s: got %d %q, want 400 NODE_ID_INVALID", endpoint.method, path, rec.Code, result.Code)
+		}
+	}
 }
