@@ -471,12 +471,12 @@ func (s *RepositoryStore) Restore(ctx context.Context, provider storage.StorageP
 			directories = append(directories, directoryMetadata{path: entryPath, mode: os.FileMode(entry.Mode), modified: time.Unix(0, entry.ModTime)})
 		case "symlink":
 			// CDC 仓库恢复保留原有拒绝语义：不允许类型替换。
-			if err := restoreArchiveLink(restoreRoot, entry.Path, entry.LinkTarget, false); err != nil {
+			if err := restoreArchiveLink(restoreRoot, entry.Path, entry.LinkTarget, false, nil); err != nil {
 				return fmt.Errorf("restore symlink %s: %w", entry.Path, err)
 			}
 		case "file":
 			modTime := time.Unix(0, entry.ModTime)
-			err := restoreRegularFile(ctx, restoreRoot, entryPath, os.FileMode(entry.Mode), modTime, false, func(dst io.Writer) error {
+			err := restoreRegularFile(ctx, restoreRoot, entryPath, os.FileMode(entry.Mode), modTime, false, nil, func(dst io.Writer) error {
 				return s.writeEntry(ctx, provider, entry, locations, dst)
 			})
 			if err != nil {

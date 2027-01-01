@@ -13,14 +13,16 @@ import (
 
 // 先写同目录临时文件。数据、权限和时间戳全部写入后再替换，失败或取消时保留原文件。
 // allowTypeChange 仅由差异链恢复传入；其他调用方（全量、CDC 仓库）保留
-// 「目标类型不符即拒绝」的原有语义。类型替换延后到临时文件完全就绪之后，
-// 替换失败时恢复原目录。
-func restoreRegularFile(ctx context.Context, root *os.Root, name string, mode os.FileMode, modified time.Time, allowTypeChange bool, write func(io.Writer) error) (err error) {
+// 「目标类型不符即拒绝」的原有语义。目录→文件的类型替换要求目录为空，或目录现有
+// 内容全部在差异删除范围内（dirDeletions，相对 root 的本地路径集合）；替换前先
+// 暂存完整文件，再在同目录改名备份旧目录并提交替换，准备或提交失败时旧目录及
+// 子项原样保留。
+func restoreRegularFile(ctx context.Context, root *os.Root, name string, mode os.FileMode, modified time.Time, allowTypeChange bool, dirDeletions map[string]struct{}, write func(io.Writer) error) (err error) {
 	dir := filepath.Dir(name)
 	if err := ensureRestoreParent(root, dir, 0o755, allowTypeChange); err != nil {
 		return err
 	}
-	var replaceDir *dirState
+	var replaceDir *dirSwapPlan
 	if info, statErr := root.Lstat(name); statErr == nil {
 		switch {
 		case info.Mode().IsRegular():
@@ -28,11 +30,12 @@ func restoreRegularFile(ctx context.Context, root *os.Root, name string, mode os
 			if !allowTypeChange {
 				return fmt.Errorf("target is not a regular file: %s", name)
 			}
-			// 类型变化（目录→文件）：仅替换空目录；先记录原状，替换延后到临时文件就绪。
-			if err := checkEmptyDir(root, name); err != nil {
-				return err
+			// 类型变化（目录→文件）：先校验旧目录内容全部可移除，再暂存临时文件。
+			plan, planErr := newDirSwapPlan(root, name, info, dirDeletions)
+			if planErr != nil {
+				return planErr
 			}
-			replaceDir = &dirState{mode: info.Mode(), modified: info.ModTime()}
+			replaceDir = plan
 		case info.Mode()&os.ModeSymlink != 0:
 			if !allowTypeChange {
 				return fmt.Errorf("target is not a regular file: %s", name)
@@ -66,8 +69,12 @@ func restoreRegularFile(ctx context.Context, root *os.Root, name string, mode os
 			return fmt.Errorf("restore timestamp: %w", err)
 		}
 	}
+	// 提交前的最后检查：取消发生在暂存之后时仍不替换目标。
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if replaceDir != nil {
-		return swapDirForTemp(root, name, tmp, *replaceDir)
+		return replaceDir.swap(root, name, tmp)
 	}
 	return root.Rename(tmp, name)
 }
@@ -140,25 +147,82 @@ func checkEmptyDir(root *os.Root, name string) error {
 	return nil
 }
 
-// swapDirForTemp 在临时条目就绪后替换空目录：复核仍为空→移除→改名；
-// 改名失败时按原状恢复目录。成功时 tmp 被消耗，失败时由调用方清理 tmp。
-func swapDirForTemp(root *os.Root, name, tmp string, st dirState) error {
-	if err := checkEmptyDir(root, name); err != nil {
+// checkDirCovered 校验 dir 的现有条目全部位于 allowed（相对 root 的本地路径）中，
+// 确保把目录替换为文件或符号链接前不会丢失未列入删除清单的内容。
+func checkDirCovered(root *os.Root, dir string, allowed map[string]struct{}) error {
+	f, err := root.Open(dir)
+	if err != nil {
 		return err
 	}
-	if err := root.Remove(name); err != nil {
+	children, readErr := f.Readdirnames(-1)
+	if err := errors.Join(readErr, f.Close()); err != nil {
+		return err
+	}
+	for _, child := range children {
+		childPath := filepath.Join(dir, child)
+		if _, ok := allowed[childPath]; !ok {
+			return fmt.Errorf("refuse to replace non-empty directory: %s", dir)
+		}
+		info, statErr := root.Lstat(childPath)
+		if statErr != nil {
+			return statErr
+		}
+		if info.IsDir() {
+			if err := checkDirCovered(root, childPath, allowed); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// dirSwapPlan 描述目录→文件/符号链接的类型替换。allowed 非空时仅允许旧目录中
+// 列出的本地路径随替换一并移除（差异归档声明的删除）；为 nil 时只允许替换空目录。
+type dirSwapPlan struct {
+	state   dirState
+	allowed map[string]struct{}
+}
+
+func newDirSwapPlan(root *os.Root, name string, info os.FileInfo, allowed map[string]struct{}) (*dirSwapPlan, error) {
+	plan := &dirSwapPlan{state: dirState{mode: info.Mode(), modified: info.ModTime()}, allowed: allowed}
+	if err := plan.check(root, name); err != nil {
+		return nil, err
+	}
+	return plan, nil
+}
+
+func (p *dirSwapPlan) check(root *os.Root, name string) error {
+	if p.allowed == nil {
+		return checkEmptyDir(root, name)
+	}
+	return checkDirCovered(root, name, p.allowed)
+}
+
+// swap 在临时条目就绪后替换目录：复核现有内容仍在删除范围内，再把旧目录改名备份、
+// 提交临时条目；提交失败时把旧目录改回原名。成功后才清理备份，因此准备或提交失败
+// 都不会丢失原目录及子项。成功时 tmp 被消耗，失败时由调用方清理 tmp。
+func (p *dirSwapPlan) swap(root *os.Root, name, tmp string) error {
+	if err := p.check(root, name); err != nil {
+		return err
+	}
+	aside := filepath.Join(filepath.Dir(name), ".backupx-old-"+rand.Text())
+	if err := root.Rename(name, aside); err != nil {
 		return err
 	}
 	if err := root.Rename(tmp, name); err != nil {
-		if mkErr := root.Mkdir(name, st.mode.Perm()); mkErr != nil {
-			return errors.Join(err, fmt.Errorf("restore original directory: %w", mkErr))
-		}
-		if !st.modified.IsZero() {
-			_ = root.Chtimes(name, st.modified, st.modified)
+		if restoreErr := root.Rename(aside, name); restoreErr != nil {
+			return errors.Join(err, fmt.Errorf("restore original directory from %s: %w", aside, restoreErr))
 		}
 		return err
 	}
+	// 旧目录内容全部在删除范围内；替换成功后才清理，清理失败不影响恢复结果。
+	_ = root.RemoveAll(aside)
 	return nil
+}
+
+// swapDirForTemp 以目录交换方式替换空目录（保留原函数签名供调用与测试复用）。
+func swapDirForTemp(root *os.Root, name, tmp string, st dirState) error {
+	return (&dirSwapPlan{state: st}).swap(root, name, tmp)
 }
 
 // restoreSelection 在一次恢复中只构建一次索引。逐级查找父目录，成本随路径深度变化，

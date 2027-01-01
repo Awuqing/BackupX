@@ -83,6 +83,8 @@ func TestRestoreTypeChangeKeepsNonEmptyUserDirectory(t *testing.T) {
 		t.Fatal("expected refusal to replace a directory holding unrelated user files")
 	}
 	diffAssertContent(t, filepath.Join(mergeDst, "site", "x", "user-data"), "precious")
+	// 未列入删除清单的额外文件导致拒绝时，清单内的旧子项同样不得提前删除。
+	diffAssertContent(t, filepath.Join(mergeDst, "site", "x", "child"), "old child")
 }
 
 // 选择性恢复叠加类型变化：仅选中范围落地，未选中的既有文件不受影响。
@@ -214,7 +216,7 @@ func TestRestoreTypeChangeCancelPreservesDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	err = restoreRegularFile(ctx, root, "x", 0o600, time.Time{}, true, func(w io.Writer) error {
+	err = restoreRegularFile(ctx, root, "x", 0o600, time.Time{}, true, nil, func(w io.Writer) error {
 		cancel()
 		_, wErr := w.Write([]byte("data"))
 		return wErr
@@ -280,7 +282,7 @@ func TestRestoreRegularFileNoTypeChangeRejectsDir(t *testing.T) {
 	if err := root.Mkdir("x", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	err = restoreRegularFile(t.Context(), root, "x", 0o600, time.Time{}, false, func(w io.Writer) error {
+	err = restoreRegularFile(t.Context(), root, "x", 0o600, time.Time{}, false, nil, func(w io.Writer) error {
 		_, wErr := w.Write([]byte("data"))
 		return wErr
 	})
@@ -290,5 +292,146 @@ func TestRestoreRegularFileNoTypeChangeRejectsDir(t *testing.T) {
 	info, statErr := root.Lstat("x")
 	if statErr != nil || !info.IsDir() {
 		t.Fatalf("directory touched: %v %v", info, statErr)
+	}
+}
+
+// 非空目录（差异清单即将删除其子项）在写入失败时：旧目录与子项必须原样保留。
+func TestRestoreTypeChangeWriteFailurePreservesNonEmptyDirectory(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "site")
+	diffWrite(t, filepath.Join(src, "x", "child"), "old child")
+	spec := TaskSpec{Name: "web", Type: "file", SourcePath: src, TempDir: t.TempDir()}
+	runner := NewFileRunner()
+	full, err := runner.Run(t.Context(), spec, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 手工构造差异归档：删除清单列出 site/x/child，文件条目声明 100 字节但只写 10 字节即截断。
+	deltaPath := filepath.Join(t.TempDir(), "delta.tar")
+	f, err := os.Create(deltaPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tw := tar.NewWriter(f)
+	payload, _ := json.Marshal([]string{"site/x/child"})
+	if err := tw.WriteHeader(&tar.Header{Name: deletionsEntryName, Mode: 0o600, Size: int64(len(payload)), Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(payload); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.WriteHeader(&tar.Header{Name: "site/x", Mode: 0o644, Size: 100, Typeflag: tar.TypeReg, Format: tar.FormatPAX}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write([]byte("0123456789")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	mergeDst := t.TempDir()
+	merge := TaskSpec{RestoreTargetPath: mergeDst}
+	if err := runner.RestoreFiles(t.Context(), merge, []string{full.ArtifactPath, deltaPath}, NopLogWriter{}); err == nil {
+		t.Fatal("expected truncated delta to fail")
+	}
+	// 失败前不得提前应用 site/x/child 的删除：旧目录及子项保持原样，且不残留临时条目。
+	discard := filepath.Join(mergeDst, "site", "x", "child")
+	diffAssertContent(t, discard, "old child")
+	info, statErr := os.Lstat(filepath.Join(mergeDst, "site", "x"))
+	if statErr != nil || !info.IsDir() {
+		t.Fatalf("original directory lost on write failure: %v %v", info, statErr)
+	}
+	entries, _ := os.ReadDir(filepath.Join(mergeDst, "site"))
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".backupx-") {
+			t.Fatalf("temp leftover: %s", entry.Name())
+		}
+	}
+}
+
+// 非空目录（差异清单覆盖其全部子项）在取消时：旧目录与子项必须原样保留。
+func TestRestoreTypeChangeCancelPreservesNonEmptyDirectory(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "x", "child"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "x", "child", "data"), []byte("old child"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	allowed := map[string]struct{}{
+		filepath.Join("x", "child"):         {},
+		filepath.Join("x", "child", "data"): {},
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	err = restoreRegularFile(ctx, root, "x", 0o600, time.Time{}, true, allowed, func(w io.Writer) error {
+		cancel()
+		_, wErr := w.Write([]byte("new data"))
+		return wErr
+	})
+	if err == nil {
+		t.Fatal("expected cancellation error")
+	}
+	info, statErr := root.Lstat("x")
+	if statErr != nil || !info.IsDir() {
+		t.Fatalf("original directory lost on cancel: %v %v", info, statErr)
+	}
+	diffAssertContent(t, filepath.Join(dir, "x", "child", "data"), "old child")
+	entries, err := os.ReadDir(filepath.Join(dir, "x"))
+	if err != nil || len(entries) != 1 || entries[0].Name() != "child" {
+		t.Fatalf("unexpected entries after canceled replace: %v %v", entries, err)
+	}
+}
+
+// cancelOnLineWriter 在出现指定日志行时取消恢复上下文。
+type cancelOnLineWriter struct {
+	cancel func()
+	match  string
+}
+
+func (w *cancelOnLineWriter) WriteLine(message string) {
+	if w.cancel != nil && strings.Contains(message, w.match) {
+		w.cancel()
+		w.cancel = nil
+	}
+}
+
+// 回归：在日志报告“已应用差异删除”时取消 context，不得出现旧子项已删除而新文件未落地的状态。
+// 修复后删除与文件替换作为一次目录交换提交：取消发生在提交前则旧目录完整保留，
+// 发生在提交后则新文件已经落地。
+func TestRestoreTypeChangeCancelOnDeletionLogLeavesConsistentState(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "site")
+	diffWrite(t, filepath.Join(src, "x", "child"), "old child")
+	spec := TaskSpec{Name: "web", Type: "file", SourcePath: src, TempDir: t.TempDir()}
+	runner := NewFileRunner()
+	full, err := runner.Run(t.Context(), spec, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(src, "x")); err != nil {
+		t.Fatal(err)
+	}
+	diffWrite(t, filepath.Join(src, "x"), "new file")
+	spec.BaseManifest, spec.Differential = *full.Manifest, true
+	diff, err := runner.Run(t.Context(), spec, NopLogWriter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mergeDst := t.TempDir()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	writer := &cancelOnLineWriter{cancel: cancel, match: "已应用差异删除"}
+	restoreErr := runner.RestoreFiles(ctx, TaskSpec{RestoreTargetPath: mergeDst}, []string{full.ArtifactPath, diff.ArtifactPath}, writer)
+	info, statErr := os.Lstat(filepath.Join(mergeDst, "site", "x"))
+	if statErr != nil {
+		t.Fatalf("site/x missing after canceled restore (err=%v): %v", restoreErr, statErr)
+	}
+	if info.IsDir() {
+		diffAssertContent(t, filepath.Join(mergeDst, "site", "x", "child"), "old child")
+	} else {
+		diffAssertContent(t, filepath.Join(mergeDst, "site", "x"), "new file")
 	}
 }

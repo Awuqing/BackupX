@@ -36,9 +36,10 @@ func archiveLinkTarget(name, target string) (string, error) {
 }
 
 // 不先删除目标。新链接准备完成后才替换旧条目。allowTypeChange 仅由差异链传入；
-// 其余调用方保留「绝不覆盖现有目录」的原有语义。目录替换延后到临时链接就绪，
-// 替换失败时恢复原目录。
-func restoreArchiveLink(root *os.Root, name, target string, allowTypeChange bool) error {
+// 其余调用方保留「绝不覆盖现有目录」的原有语义。目录→符号链接的类型替换要求
+// 目录为空，或目录现有内容全部在差异删除范围内（dirDeletions，相对 root 的本地
+// 路径集合）；替换时以改名备份旧目录并提交链接，失败时旧目录及子项原样保留。
+func restoreArchiveLink(root *os.Root, name, target string, allowTypeChange bool, dirDeletions map[string]struct{}) error {
 	relative, err := archiveLinkTarget(name, target)
 	if err != nil {
 		return err
@@ -51,17 +52,18 @@ func restoreArchiveLink(root *os.Root, name, target string, allowTypeChange bool
 	if err := ensureRestoreParent(root, dir, 0o755, allowTypeChange); err != nil {
 		return err
 	}
-	var replaceDir *dirState
+	var replaceDir *dirSwapPlan
 	if info, err := root.Lstat(local); err == nil {
 		if info.IsDir() {
 			if !allowTypeChange {
 				return fmt.Errorf("refuse to replace restore directory with symlink: %s", name)
 			}
-			// 类型变化（目录→符号链接）：仅替换空目录；先记录原状，替换延后。
-			if err := checkEmptyDir(root, local); err != nil {
-				return fmt.Errorf("refuse to replace restore directory with symlink: %s", name)
+			// 类型变化（目录→符号链接）：先校验旧目录内容全部可移除，再准备临时链接。
+			plan, planErr := newDirSwapPlan(root, local, info, dirDeletions)
+			if planErr != nil {
+				return fmt.Errorf("refuse to replace restore directory with symlink: %s: %w", name, planErr)
 			}
-			replaceDir = &dirState{mode: info.Mode(), modified: info.ModTime()}
+			replaceDir = plan
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -71,7 +73,7 @@ func restoreArchiveLink(root *os.Root, name, target string, allowTypeChange bool
 		return err
 	}
 	if replaceDir != nil {
-		if err := swapDirForTemp(root, local, tmp, *replaceDir); err != nil {
+		if err := replaceDir.swap(root, local, tmp); err != nil {
 			return errors.Join(err, root.Remove(tmp))
 		}
 		return nil

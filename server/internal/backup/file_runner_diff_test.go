@@ -241,7 +241,7 @@ func TestRestoreRegularFileKeepsOriginalOnReadError(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	err = restoreRegularFile(t.Context(), root, "index.html", 0o600, time.Time{}, false, func(dst io.Writer) error {
+	err = restoreRegularFile(t.Context(), root, "index.html", 0o600, time.Time{}, false, nil, func(dst io.Writer) error {
 		_, copyErr := io.Copy(dst, io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(io.ErrUnexpectedEOF)))
 		return copyErr
 	})
