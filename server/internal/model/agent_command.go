@@ -35,7 +35,7 @@ const (
 	// AgentCommandTypeDeleteStorageObject 在 Agent 节点上删除指定存储对象
 	// Payload: {"targetType": "local_disk", "targetConfig": {...}, "storagePath": "tasks/1/x.tar.gz"}
 	// 用于跨节点 local_disk 场景：Master 删记录时请求 Agent 清理其本地备份文件。
-	// Agent 需具备对应存储 provider 的执行能力。best-effort：失败仅影响 Agent 侧文件残留。
+	// 自动轮转通过 RetentionRecordID 跟踪回执，手动删除仍为 best-effort。
 	AgentCommandTypeDeleteStorageObject = "delete_storage_object"
 )
 
@@ -53,9 +53,11 @@ type AgentCommand struct {
 	DispatchedAt *time.Time `gorm:"column:dispatched_at;index:idx_agent_commands_status_dispatched,priority:2" json:"dispatchedAt,omitempty"`
 	CompletedAt  *time.Time `gorm:"column:completed_at" json:"completedAt,omitempty"`
 	// 超时状态和补偿标记一起落库。关联记录写回成功后清除，允许跨轮次重试。
-	TimeoutPending bool      `gorm:"not null;default:false;index" json:"-"`
-	CreatedAt      time.Time `gorm:"index:idx_agent_commands_status_created,priority:2" json:"createdAt"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+	TimeoutPending bool `gorm:"not null;default:false;index" json:"-"`
+	// 仅供 Master 关联自动清理回执，不能从 Agent 返回值或已清空的私密载荷推断。
+	RetentionRecordID uint      `json:"-"`
+	CreatedAt         time.Time `gorm:"index:idx_agent_commands_status_created,priority:2" json:"createdAt"`
+	UpdatedAt         time.Time `json:"updatedAt"`
 }
 
 func (AgentCommand) TableName() string {

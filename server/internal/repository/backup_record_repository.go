@@ -240,7 +240,7 @@ func updateRecord(query *gorm.DB, item *model.BackupRecord) *gorm.DB {
 	// Task 与 StorageTarget 是查询时预加载的只读关联。更新记录字段时忽略它们，
 	// 避免已加载的旧关联把刚修改的外键（例如首个成功上传目标）覆盖回去。
 	return query.Model(item).Select("*").
-		Omit("ID", "CreatedAt", "Task", "StorageTarget", "Locked").Updates(item)
+		Omit("ID", "CreatedAt", "Task", "StorageTarget", "Locked", "RetentionPlan").Updates(item)
 }
 
 // FinalizeRunning 一次写入 Master 的完整执行结果。迟到的回执不能改写终态或其他任务的记录。

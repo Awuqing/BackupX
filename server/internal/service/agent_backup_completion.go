@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path"
 
@@ -82,9 +83,64 @@ func (s *BackupExecutionService) cleanupAgentBackups(ctx context.Context, task *
 		if err != nil {
 			return err
 		}
+		for _, item := range plan.objects {
+			if item.command != nil {
+				return s.queueAgentRetention(ctx, old, plan)
+			}
+		}
+		if old.RetentionPlan != "" {
+			return errors.New("原节点的清理命令尚未完成，不能改由 Master 清理")
+		}
 		return s.removePreparedRecord(ctx, plan)
 	})
 	logRetention(log, result, err)
+}
+
+// 仅自动轮转需要等待回执。混合目标先完成同步删除，再原子保存所有远端命令。
+// 重试已有计划时，只重派失败或超时的副本。
+func (s *BackupExecutionService) queueAgentRetention(ctx context.Context, old *model.BackupRecord, plan *recordRemoval) error {
+	queue, ok := s.agentDispatcher.(interface {
+		enqueueRetention(context.Context, *model.BackupRecord, []removalObject) (bool, error)
+	})
+	if !ok {
+		return errors.New("当前调度器不支持跟踪清理回执")
+	}
+	if old.RetentionPlan == "" {
+		for _, item := range plan.objects {
+			if item.command == nil {
+				if err := item.provider.Delete(ctx, item.StoragePath); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	done, err := queue.enqueueRetention(ctx, old, plan.objects)
+	if err != nil || done {
+		return err
+	}
+	return retention.ErrPending
+}
+
+func (s *AgentService) enqueueRetention(ctx context.Context, old *model.BackupRecord, objects []removalObject) (bool, error) {
+	commands := make(map[uint]*model.AgentCommand)
+	for _, item := range objects {
+		if item.command == nil {
+			continue
+		}
+		body, err := json.Marshal(item.command)
+		if err != nil {
+			return false, err
+		}
+		cmd := &model.AgentCommand{
+			NodeID: old.NodeID, Type: model.AgentCommandTypeDeleteStorageObject,
+			Status: model.AgentCommandStatusPending, RetentionRecordID: old.ID,
+		}
+		if err := s.protectCommand(cmd, body); err != nil {
+			return false, err
+		}
+		commands[item.StorageTargetID] = cmd
+	}
+	return s.cmdRepo.QueueRetention(ctx, old, commands)
 }
 
 func logRetention(log *backup.ExecutionLogger, result *retention.CleanupResult, err error) {
@@ -94,6 +150,9 @@ func logRetention(log *backup.ExecutionLogger, result *retention.CleanupResult, 
 	}
 	if result.DeletedRecords > 0 || result.DeletedObjects > 0 {
 		log.Infof("保留策略已清理 %d 条记录、%d 个存储对象", result.DeletedRecords, result.DeletedObjects)
+	}
+	if result.PendingRecords > 0 {
+		log.Infof("保留策略有 %d 条记录等待远端删除回执", result.PendingRecords)
 	}
 	if len(result.Warnings) > 0 {
 		log.Warnf("保留策略有 %d 条警告，请核对历史备份的存储位置与权限", len(result.Warnings))

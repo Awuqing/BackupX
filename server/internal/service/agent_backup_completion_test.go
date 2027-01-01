@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"backupx/server/internal/backup/retention"
 	"backupx/server/internal/metrics"
 	"backupx/server/internal/model"
+	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 )
@@ -94,9 +97,9 @@ func TestAgentCompletionObservesEachTerminalTransitionOnce(t *testing.T) {
 }
 
 func TestAgentRetentionUsesOriginalStorageOwner(t *testing.T) {
-	for _, kind := range []string{"relay", "direct", "partial", "locked"} {
+	for _, kind := range []string{"relay", "direct", "direct-failed", "direct-timeout", "direct-locked", "partial", "locked"} {
 		t.Run(kind, func(t *testing.T) {
-			svc, _, records, _, owner, _ := newAgentServicePoolTestHarness(t)
+			svc, _, records, commands, owner, other := newAgentServicePoolTestHarness(t)
 			ctx := t.Context()
 			check := func(err error) {
 				t.Helper()
@@ -113,12 +116,11 @@ func TestAgentRetentionUsesOriginalStorageOwner(t *testing.T) {
 			cfg := map[string]any{}
 			check(svc.cipher.DecryptJSON(target.ConfigCiphertext, &cfg))
 			execution, notices := hookAgentCompletion(t, svc)
-			dispatch := &fakeDispatcher{}
-			execution.SetClusterDependencies(svc.nodeRepo, dispatch)
 			first, err := records.FindByID(ctx, 1)
 			check(err)
 			mode := storage.TransferModeMasterRelay
-			if kind == "direct" {
+			direct := strings.HasPrefix(kind, "direct")
+			if direct {
 				mode = storage.TransferModeDirect
 				cfg["masterRelay"] = false
 				target.ConfigCiphertext, err = svc.cipher.EncryptJSON(cfg)
@@ -141,7 +143,7 @@ func TestAgentRetentionUsesOriginalStorageOwner(t *testing.T) {
 					firstKey = key
 				}
 				sum := fmt.Sprintf("%x", sha256.Sum256(data))
-				if kind != "direct" {
+				if !direct {
 					check(svc.UploadArtifact(ctx, owner, record.ID, target.ID, key, int64(len(data)), sum, bytes.NewReader(data)))
 				}
 				update := AgentRecordUpdate{Status: "success", StorageTargetID: target.ID, FileName: "archive.tar", StoragePath: key, FileSize: int64(len(data)), Checksum: sum, StorageTransferMode: mode}
@@ -159,20 +161,75 @@ func TestAgentRetentionUsesOriginalStorageOwner(t *testing.T) {
 			retained, err := records.ListSuccessfulByTask(ctx, task.ID)
 			check(err)
 			want := 1
-			if kind == "partial" || kind == "locked" {
+			if direct || kind == "partial" || kind == "locked" {
 				want = 2
 			}
 			if len(notices.records) != 2 || len(retained) != want || retained[0].ID == first.ID {
 				t.Fatalf("retained=%d notices=%d", len(retained), len(notices.records))
 			}
-			calls := dispatch.snapshot()
-			if kind == "direct" {
-				if len(calls) != 1 || calls[0].CmdType != model.AgentCommandTypeDeleteStorageObject || calls[0].NodeID != owner.ID || calls[0].Payload["storagePath"] != firstKey {
-					t.Fatalf("unexpected remote cleanup %+v", calls)
+			pending, err := commands.ListPendingByNode(ctx, owner.ID)
+			check(err)
+			if direct {
+				if len(pending) != 1 || pending[0].Type != model.AgentCommandTypeDeleteStorageObject {
+					t.Fatalf("unexpected delete queue: %d", len(pending))
 				}
+				retry := func() {
+					execution.cleanupAgentBackups(ctx, task, &retained[0], backup.NewExecutionLogger(retained[0].ID, nil))
+				}
+				latest, err := records.FindByID(ctx, retained[0].ID)
+				check(err)
+				if !strings.Contains(latest.LogContent, "等待远端删除回执") || strings.Contains(latest.LogContent, "已清理") {
+					t.Fatal("queued deletion was reported as complete")
+				}
+				if kind == "direct-locked" {
+					_, err = records.SetLocked(ctx, first.ID, true)
+					check(err)
+					if cmd, err := svc.PollCommand(ctx, owner); cmd != nil || err != nil {
+						t.Fatalf("locked record was dispatched: %v", err)
+					}
+					_, err = records.SetLocked(ctx, first.ID, false)
+					check(err)
+					retry()
+				}
+				command := claimRetentionCommand(t, svc, owner, firstKey)
+				requireRetentionRecord(t, svc, first.ID, true)
+				if err := svc.SubmitCommandResult(ctx, other, command, AgentCommandResult{Success: true}); err == nil {
+					t.Fatal("wrong owner accepted")
+				}
+				retry()
+				if next, err := svc.PollCommand(ctx, owner); err != nil || next != nil {
+					t.Fatalf("requeued a dispatched command: %v", err)
+				}
+				if kind == "direct-locked" {
+					_, err = records.SetLocked(ctx, first.ID, true)
+					check(err)
+					check(svc.SubmitCommandResult(ctx, owner, command, AgentCommandResult{Success: true}))
+					requireRetentionRecord(t, svc, first.ID, true)
+					_, err = records.SetLocked(ctx, first.ID, false)
+					check(err)
+					retry()
+				}
+				if kind == "direct-failed" || kind == "direct-timeout" {
+					if kind == "direct-timeout" {
+						svc.processStaleCommands(ctx, time.Now().UTC().Add(time.Minute))
+					} else {
+						check(svc.SubmitCommandResult(ctx, owner, command, AgentCommandResult{ErrorMessage: "permission denied"}))
+					}
+					requireRetentionRecord(t, svc, first.ID, true)
+					retry()
+					next := claimRetentionCommand(t, svc, owner, firstKey)
+					check(svc.SubmitCommandResult(ctx, owner, command, AgentCommandResult{Success: true}))
+					requireRetentionRecord(t, svc, first.ID, true)
+					command = next
+				}
+				for range 2 {
+					check(svc.SubmitCommandResult(ctx, owner, command, AgentCommandResult{Success: true}))
+				}
+				requireRetentionRecord(t, svc, first.ID, false)
+				requireRetentionRecord(t, svc, retained[0].ID, true)
 				return
 			}
-			if len(calls) != 0 {
+			if len(pending) != 0 {
 				t.Fatal("master-relayed cleanup sent to agent")
 			}
 			_, err = os.Stat(filepath.Join(cfg["basePath"].(string), filepath.FromSlash(firstKey)))
@@ -185,4 +242,102 @@ func TestAgentRetentionUsesOriginalStorageOwner(t *testing.T) {
 			}
 		})
 	}
+}
+
+func claimRetentionCommand(t *testing.T, svc *AgentService, node *model.Node, key string) uint {
+	t.Helper()
+	cmd, err := svc.PollCommand(t.Context(), node)
+	if err != nil || cmd == nil || cmd.Type != model.AgentCommandTypeDeleteStorageObject {
+		t.Fatalf("missing deletion command: %v", err)
+	}
+	var payload struct{ StoragePath string }
+	if err := json.Unmarshal(cmd.Payload, &payload); err != nil || payload.StoragePath != key {
+		t.Fatalf("unexpected deletion path %q: %v", payload.StoragePath, err)
+	}
+	saved, err := svc.cmdRepo.FindByID(t.Context(), cmd.ID)
+	if err != nil || saved == nil || saved.Payload != "" {
+		t.Fatalf("claimed command retained private payload: %v", err)
+	}
+	return cmd.ID
+}
+
+func requireRetentionRecord(t *testing.T, svc *AgentService, id uint, want bool) {
+	t.Helper()
+	row, err := svc.recordRepo.FindByID(t.Context(), id)
+	if err != nil || (row != nil) != want {
+		t.Fatalf("record %d present=%v, want %v: %v", id, row != nil, want, err)
+	}
+}
+
+func TestAgentRetentionTracksEachCopyAcrossRestarts(t *testing.T) {
+	svc, db, records, _, owner, _ := newAgentServicePoolTestHarness(t)
+	ctx := t.Context()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	task, err := svc.taskRepo.FindByID(ctx, 1)
+	check(err)
+	task.MaxBackups = 1
+	primary, err := svc.storageRepo.FindByID(ctx, 1)
+	check(err)
+	primary.ConfigCiphertext, err = svc.cipher.EncryptJSON(map[string]any{"basePath": t.TempDir(), "masterRelay": false})
+	check(err)
+	check(svc.storageRepo.Update(ctx, primary))
+	config, err := svc.cipher.EncryptJSON(map[string]any{"basePath": t.TempDir(), "masterRelay": false})
+	check(err)
+	second := model.StorageTarget{Name: "second", Type: storage.TypeLocalDisk, Enabled: true, ConfigCiphertext: config}
+	check(svc.storageRepo.Create(ctx, &second))
+	task.StorageTargets = []model.StorageTarget{*primary, second}
+	old, err := records.FindByID(ctx, 1)
+	check(err)
+	current := &model.BackupRecord{TaskID: task.ID, StorageTargetID: primary.ID, NodeID: owner.ID,
+		Status: model.BackupRecordStatusRunning, StartedAt: old.StartedAt.Add(time.Minute)}
+	check(records.Create(ctx, current))
+	for _, row := range []*model.BackupRecord{old, current} {
+		end := row.StartedAt.Add(time.Second)
+		row.Status, row.CompletedAt = model.BackupRecordStatusSuccess, &end
+		row.StorageTransferMode = storage.TransferModeDirect
+		row.StoragePath = backup.BuildRecordStorageKey(task.Type, row.StartedAt, row.ID, "backup.tar")
+		row.StorageUploadResults = fmt.Sprintf(`[{"storageTargetId":%d,"status":"success","transferMode":"direct"},{"storageTargetId":%d,"status":"success","transferMode":"direct"}]`, primary.ID, second.ID)
+		check(records.Update(ctx, row))
+	}
+	run := func() {
+		execution, _ := hookAgentCompletion(t, svc)
+		execution.cleanupAgentBackups(ctx, task, current, backup.NewExecutionLogger(current.ID, nil))
+	}
+	// 不允许一份命令已可领取、另一份尚未关联。
+	check(db.Exec("CREATE TRIGGER reject_plan BEFORE UPDATE OF retention_plan ON backup_records BEGIN SELECT RAISE(ABORT, 'write failed'); END").Error)
+	run()
+	check(db.Exec("DROP TRIGGER reject_plan").Error)
+	if cmd, err := svc.PollCommand(ctx, owner); cmd != nil || err != nil {
+		t.Fatalf("partially persisted batch: %v", err)
+	}
+	run()
+	first := claimRetentionCommand(t, svc, owner, old.StoragePath)
+	last := claimRetentionCommand(t, svc, owner, old.StoragePath)
+	ok := AgentCommandResult{Success: true}
+	check(svc.SubmitCommandResult(ctx, owner, last, ok))
+	requireRetentionRecord(t, svc, old.ID, true)
+	check(svc.SubmitCommandResult(ctx, owner, first, AgentCommandResult{ErrorMessage: "permission denied"}))
+	svc = NewAgentService(svc.nodeRepo, svc.taskRepo, repository.NewBackupRecordRepository(db), svc.storageRepo,
+		repository.NewAgentCommandRepository(db), svc.cipher, svc.registry)
+	run()
+	retry := claimRetentionCommand(t, svc, owner, old.StoragePath)
+	if extra, err := svc.PollCommand(ctx, owner); err != nil || extra != nil {
+		t.Fatalf("successful copy was retried: %v", err)
+	}
+	check(svc.SubmitCommandResult(ctx, owner, first, ok))
+	requireRetentionRecord(t, svc, old.ID, true)
+	check(db.Exec("CREATE TRIGGER reject_finish BEFORE DELETE ON backup_records BEGIN SELECT RAISE(ABORT, 'write failed'); END").Error)
+	if err := svc.SubmitCommandResult(ctx, owner, retry, ok); err == nil {
+		t.Fatal("failed finalization acknowledged")
+	}
+	check(db.Exec("DROP TRIGGER reject_finish").Error)
+	requireRetentionRecord(t, svc, old.ID, true)
+	check(svc.SubmitCommandResult(ctx, owner, retry, ok))
+	requireRetentionRecord(t, svc, old.ID, false)
+	requireRetentionRecord(t, svc, current.ID, true)
 }

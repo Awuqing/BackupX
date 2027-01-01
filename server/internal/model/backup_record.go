@@ -43,6 +43,8 @@ type BackupRecord struct {
 	// Locked 保留锁定（法律保留）：为 true 时该备份不参与保留期/数量自动清理，
 	// 且禁止手动删除，直到显式解锁。用于保护合规快照、迁移前基线等关键备份。
 	Locked bool `gorm:"column:locked;not null;default:false;index" json:"locked"`
+	// 自动轮转的归属快照和逐目标命令编号，不含存储凭据。
+	RetentionPlan string `gorm:"type:text" json:"-"`
 	// BackupKind 备份类型：full / differential / repository / binlog（MySQL 日志归档）。
 	BackupKind string `gorm:"column:backup_kind;size:16;not null;default:'full';index" json:"backupKind"`
 	// BaseRecordID 差异或 MySQL 日志备份依赖的全量记录 ID（全量记录为 0）。

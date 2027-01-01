@@ -2,6 +2,7 @@ package retention
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -34,7 +35,11 @@ func collectDirPrefixes(records []model.BackupRecord) []string {
 	return prefixes
 }
 
+// ErrPending 表示删除命令已入队，尚未确认远端副本全部清理成功。
+var ErrPending = errors.New("waiting for remote retention receipts")
+
 type CleanupResult struct {
+	PendingRecords int
 	DeletedRecords int
 	DeletedObjects int
 	Warnings       []string
@@ -139,6 +144,10 @@ func (s *Service) cleanup(ctx context.Context, task *model.BackupTask, resolvePr
 		}
 		if remove != nil {
 			if err := remove(&record, objects); err != nil {
+				if errors.Is(err, ErrPending) {
+					result.PendingRecords++
+					return
+				}
 				result.Warnings = append(result.Warnings, fmt.Sprintf("remove backup record %d failed: %v", record.ID, err))
 				return
 			}

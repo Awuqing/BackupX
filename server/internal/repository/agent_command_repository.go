@@ -13,6 +13,7 @@ import (
 // AgentCommandRepository 维护 Agent 命令队列。
 type AgentCommandRepository interface {
 	Create(ctx context.Context, cmd *model.AgentCommand) error
+	QueueRetention(ctx context.Context, old *model.BackupRecord, commands map[uint]*model.AgentCommand) (bool, error)
 	FindByID(ctx context.Context, id uint) (*model.AgentCommand, error)
 	// ClaimPending 以原子方式把该节点一条 pending 命令置为 dispatched，
 	// 并返回领取到的命令。无命令时返回 (nil, nil)。
@@ -108,6 +109,17 @@ func (r *GormAgentCommandRepository) ClaimPending(ctx context.Context, nodeID ui
 			return err
 		}
 		now := time.Now().UTC()
+		if item.RetentionRecordID != 0 {
+			_, plan, err := retentionRecord(tx, item.RetentionRecordID, nodeID)
+			if err != nil {
+				return err
+			}
+			if !plan.contains(item.ID) {
+				return tx.Model(&item).Where("status = ?", model.AgentCommandStatusPending).
+					Updates(map[string]any{"status": model.AgentCommandStatusFailed, "payload": "",
+						"completed_at": now, "error_message": errRetentionChanged.Error()}).Error
+			}
+		}
 		changes := map[string]any{
 			"status":        model.AgentCommandStatusDispatched,
 			"dispatched_at": &now,
@@ -146,7 +158,24 @@ func terminalCommandPayload() any {
 }
 
 func (r *GormAgentCommandRepository) CompleteDispatched(ctx context.Context, cmd *model.AgentCommand) (bool, error) {
-	result := r.db.WithContext(ctx).Model(&model.AgentCommand{}).
+	db := r.db.WithContext(ctx)
+	if cmd.Type != model.AgentCommandTypeDeleteStorageObject || cmd.RetentionRecordID == 0 || cmd.Status != model.AgentCommandStatusSucceeded {
+		return completeDispatched(db, cmd)
+	}
+	var completed bool
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		completed, err = completeDispatched(tx, cmd)
+		if err != nil || !completed {
+			return err
+		}
+		return finishRetention(tx, cmd)
+	})
+	return completed && err == nil, err
+}
+
+func completeDispatched(db *gorm.DB, cmd *model.AgentCommand) (bool, error) {
+	result := db.Model(&model.AgentCommand{}).
 		Where("id = ? AND node_id = ? AND status = ?", cmd.ID, cmd.NodeID, model.AgentCommandStatusDispatched).
 		Updates(map[string]any{
 			"status":        cmd.Status,
