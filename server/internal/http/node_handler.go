@@ -22,7 +22,7 @@ type NodeHandler struct {
 }
 
 // NewNodeHandler 构造 handler。
-// userRepo 用于把 JWT subject（用户名）解析为 user.ID，填入 install_token.created_by_id 做审计追溯；
+// userRepo 用于把 JWT subject（用户编号）解析为 user.ID，填入 install_token.created_by_id 做审计追溯；
 // 传 nil 时 created_by_id 记为 0（仍可用，不阻断）。
 func NewNodeHandler(
 	nodeService *service.NodeService,
@@ -53,7 +53,11 @@ func (h *NodeHandler) resolveCurrentUserID(c *gin.Context) uint {
 	if err != nil || subject == "" {
 		return 0
 	}
-	user, err := h.userRepo.FindByUsername(c.Request.Context(), subject)
+	id, err := strconv.ParseUint(subject, 10, strconv.IntSize)
+	if err != nil || id == 0 {
+		return 0
+	}
+	user, err := h.userRepo.FindByID(c.Request.Context(), uint(id))
 	if err != nil || user == nil {
 		return 0
 	}
@@ -70,12 +74,11 @@ func (h *NodeHandler) List(c *gin.Context) {
 }
 
 func (h *NodeHandler) Get(c *gin.Context) {
-	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil {
-		response.Error(c, err)
+	id, ok := parseNodeID(c)
+	if !ok {
 		return
 	}
-	item, err := h.service.Get(c.Request.Context(), uint(id))
+	item, err := h.service.Get(c.Request.Context(), id)
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -100,7 +103,7 @@ func (h *NodeHandler) Create(c *gin.Context) {
 	response.Success(c, gin.H{"token": token})
 }
 
-func nodeRemovalID(c *gin.Context) (uint, bool) {
+func parseNodeID(c *gin.Context) (uint, bool) {
 	c.Header("Cache-Control", "no-store")
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
 	if err != nil || id == 0 {
@@ -111,7 +114,7 @@ func nodeRemovalID(c *gin.Context) (uint, bool) {
 }
 
 func (h *NodeHandler) PreviewRemoval(c *gin.Context) {
-	id, ok := nodeRemovalID(c)
+	id, ok := parseNodeID(c)
 	if !ok {
 		return
 	}
@@ -124,7 +127,7 @@ func (h *NodeHandler) PreviewRemoval(c *gin.Context) {
 }
 
 func (h *NodeHandler) Delete(c *gin.Context) {
-	id, ok := nodeRemovalID(c)
+	id, ok := parseNodeID(c)
 	if !ok {
 		return
 	}
@@ -138,14 +141,12 @@ func (h *NodeHandler) Delete(c *gin.Context) {
 }
 
 func (h *NodeHandler) ListDirectory(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
-	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil {
-		response.Error(c, err)
+	id, ok := parseNodeID(c)
+	if !ok {
 		return
 	}
 	path := c.DefaultQuery("path", "/")
-	entries, err := h.service.ListDirectory(c.Request.Context(), uint(id), path)
+	entries, err := h.service.ListDirectory(c.Request.Context(), id, path)
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -154,9 +155,8 @@ func (h *NodeHandler) ListDirectory(c *gin.Context) {
 }
 
 func (h *NodeHandler) Update(c *gin.Context) {
-	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil {
-		response.Error(c, err)
+	id, ok := parseNodeID(c)
+	if !ok {
 		return
 	}
 	var input service.NodeUpdateInput
@@ -164,7 +164,7 @@ func (h *NodeHandler) Update(c *gin.Context) {
 		c.JSON(stdhttp.StatusBadRequest, gin.H{"code": "INVALID_INPUT", "message": err.Error()})
 		return
 	}
-	item, err := h.service.Update(c.Request.Context(), uint(id), input)
+	item, err := h.service.Update(c.Request.Context(), id, input)
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -215,9 +215,8 @@ func (h *NodeHandler) BatchCreate(c *gin.Context) {
 
 // RotateToken 轮换节点的 agent token。
 func (h *NodeHandler) RotateToken(c *gin.Context) {
-	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil {
-		response.Error(c, err)
+	id, ok := parseNodeID(c)
+	if !ok {
 		return
 	}
 	revoke := c.DefaultQuery("revokePrevious", "false")
@@ -225,7 +224,7 @@ func (h *NodeHandler) RotateToken(c *gin.Context) {
 		response.Error(c, apperror.BadRequest("INVALID_INPUT", "revokePrevious 必须为 true 或 false", nil))
 		return
 	}
-	tok, err := h.service.RotateToken(c.Request.Context(), uint(id), revoke == "true")
+	tok, err := h.service.RotateToken(c.Request.Context(), id, revoke == "true")
 	if err != nil {
 		response.Error(c, err)
 		return
@@ -244,9 +243,8 @@ func (h *NodeHandler) CreateInstallToken(c *gin.Context) {
 			"INSTALL_TOKEN_DISABLED", "一键部署未启用", nil))
 		return
 	}
-	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil {
-		response.Error(c, err)
+	id, ok := parseNodeID(c)
+	if !ok {
 		return
 	}
 	var input struct {
@@ -280,7 +278,7 @@ func (h *NodeHandler) CreateInstallToken(c *gin.Context) {
 
 	out, err := h.installTokenSvc.CreateCommand(c.Request.Context(), service.InstallCommandInput{
 		InstallTokenInput: service.InstallTokenInput{
-			NodeID:         uint(id),
+			NodeID:         id,
 			Mode:           input.Mode,
 			Arch:           input.Arch,
 			AgentVersion:   input.AgentVersion,
@@ -318,7 +316,6 @@ func (h *NodeHandler) CreateInstallToken(c *gin.Context) {
 	if input.IncludeEmbedded == nil || *input.IncludeEmbedded {
 		body["scriptBase64"] = out.ScriptBase64
 	}
-	c.Header("Cache-Control", "no-store")
 	response.Success(c, body)
 }
 
