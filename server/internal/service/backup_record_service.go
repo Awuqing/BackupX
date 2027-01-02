@@ -46,6 +46,7 @@ type BackupRecordDetail struct {
 	StorageTargetType string                  `json:"storageTargetType"`
 	NodeID            uint                    `json:"nodeId"`
 	NodeName          string                  `json:"nodeName,omitempty"`
+	NodeOS            string                  `json:"nodeOS,omitempty"`
 	NodeLocal         bool                    `json:"nodeLocal"`
 	BaseRecordID      uint                    `json:"baseRecordId,omitempty"`
 	HasManifest       bool                    `json:"hasManifest"`
@@ -339,8 +340,11 @@ func toBackupRecordDetail(ctx context.Context, item *model.BackupRecord, logHub 
 			return nil, apperror.Internal("BACKUP_RECORD_NODE_GET_FAILED", "无法读取备份执行节点", err)
 		}
 		if node != nil {
-			detail.NodeName, detail.NodeLocal = node.Name, node.IsLocal
+			detail.NodeName, detail.NodeLocal, detail.NodeOS = node.Name, node.IsLocal, node.OS
 		}
+	}
+	if detail.NodeLocal {
+		detail.NodeOS = localNodeOS
 	}
 	if item.MySQLCheckpoint != "" {
 		var checkpoint backup.MySQLCheckpoint

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"backupx/server/internal/apperror"
@@ -33,12 +34,13 @@ func TestBackupOperationsDeclineSourceBeingRemoved(t *testing.T) {
 func TestBackupRecordDetailReportsActualNodeAndManifest(t *testing.T) {
 	execution, service, _, _, records, _, _ := newExecutionTestServices(t)
 	ctx := context.Background()
-	execution.SetClusterDependencies(&nodeRepoStub{nodes: []model.Node{{ID: 8, Name: "edge"}, {ID: 9, Name: "master", IsLocal: true}}}, &fakeDispatcher{})
+	execution.SetClusterDependencies(&nodeRepoStub{nodes: []model.Node{{ID: 8, Name: "edge", OS: "windows"}, {ID: 9, Name: "master", IsLocal: true}}}, &fakeDispatcher{})
 	for _, tc := range []struct {
 		id    uint
 		name  string
 		local bool
-	}{{8, "edge", false}, {9, "master", true}, {0, "", true}, {99, "", false}} {
+		os    string
+	}{{8, "edge", false, "windows"}, {9, "master", true, runtime.GOOS}, {0, "", true, runtime.GOOS}, {99, "", false, ""}} {
 		record := &model.BackupRecord{
 			TaskID: 1, StorageTargetID: 1, NodeID: tc.id, Status: "success", BackupKind: model.BackupKindDifferential,
 			BaseRecordID: 3, Manifest: "{}",
@@ -50,8 +52,33 @@ func TestBackupRecordDetailReportsActualNodeAndManifest(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if detail.NodeOS != tc.os {
+			t.Errorf("node %d: got OS %q, want %q", tc.id, detail.NodeOS, tc.os)
+		}
 		if detail.TaskType != "file" || detail.StorageTargetType != "local_disk" || detail.NodeID != tc.id || detail.NodeName != tc.name || detail.NodeLocal != tc.local || detail.BaseRecordID != 3 || !detail.HasManifest {
 			t.Fatalf("unexpected detail: %+v", detail)
+		}
+	}
+}
+
+func TestBackupRecordNodeOSSurvivesLegacyHeartbeat(t *testing.T) {
+	ctx := t.Context()
+	agent, _, records, _, node, _ := newAgentServicePoolTestHarness(t)
+	nodes := NewNodeService(agent.nodeRepo, "test")
+	execution := &BackupExecutionService{nodeRepo: agent.nodeRepo}
+	details := NewBackupRecordService(records, execution, nil)
+	for _, tc := range []struct{ reported, want string }{
+		{"", ""}, {" windows ", "windows"}, {"", "windows"}, {"linux", "linux"},
+	} {
+		if err := nodes.Heartbeat(ctx, node.Token, "edge", "", "", tc.reported, ""); err != nil {
+			t.Fatal(err)
+		}
+		detail, err := details.Get(ctx, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if detail.NodeOS != tc.want {
+			t.Errorf("reported %q: got %q, want %q", tc.reported, detail.NodeOS, tc.want)
 		}
 	}
 }
