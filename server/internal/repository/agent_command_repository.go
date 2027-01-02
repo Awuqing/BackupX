@@ -14,7 +14,7 @@ import (
 type AgentCommandRepository interface {
 	Create(ctx context.Context, cmd *model.AgentCommand) error
 	QueueRetention(ctx context.Context, old *model.BackupRecord, versions map[uint]string, commands map[uint]*model.AgentCommand) ([]uint, bool, error)
-	ConfirmLocalRemoval(ctx context.Context, recordID, nodeID, targetID uint) (bool, error)
+	ConfirmLocalRemoval(ctx context.Context, recordID, nodeID, targetID uint, version string) (bool, error)
 	FindByID(ctx context.Context, id uint) (*model.AgentCommand, error)
 	// ClaimPending 以原子方式把该节点一条 pending 命令置为 dispatched，
 	// 并返回领取到的命令。无命令时返回 (nil, nil)。

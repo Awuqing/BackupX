@@ -56,8 +56,8 @@ export function BackupRecordLogDrawer({
   const [copyVisible, setCopyVisible] = useState(false)
 
   const success = record?.status === 'success'
-  const removalBlocked =
-    record?.locked || record?.status === 'running' || record?.status === 'deleting'
+  const resuming = record?.status === 'deleting'
+  const removalBlocked = record?.locked || record?.status === 'running'
   const partial = record && partialWrite(record)
   const uploadsHeading = useRef<HTMLHeadingElement>(null)
   const removalObjects = record?.storageUploadResults?.length
@@ -137,7 +137,8 @@ export function BackupRecordLogDrawer({
     setActionError('')
     setActing(true)
     try {
-      await deleteBackupRecord(recordId)
+      const result = await deleteBackupRecord(recordId)
+      if (result.pending) Message.info(t('records.removalPending'))
       setDeleteVisible(false)
       await onChanged?.()
       onCancel()
@@ -316,7 +317,7 @@ export function BackupRecordLogDrawer({
                 status="danger"
                 onClick={() => setDeleteVisible(true)}
               >
-                {t('records.delete')}
+                {t(resuming ? 'records.resumeRemoval' : 'records.delete')}
               </Button>
             )}
           </div>
@@ -459,7 +460,7 @@ export function BackupRecordLogDrawer({
       {writable && record && deleteVisible && (
         <Modal
           visible={visible}
-          title={t('records.deleteTitle', { id: record.id })}
+          title={t(resuming ? 'records.resumeTitle' : 'records.deleteTitle', { id: record.id })}
           style={{ width: 'min(480px, calc(100vw - 24px))' }}
           maskClosable={false}
           closable={!acting}
@@ -469,7 +470,7 @@ export function BackupRecordLogDrawer({
             status: 'danger',
             disabled: disabled || removalBlocked,
           }}
-          okText={t('records.remove')}
+          okText={t(resuming ? 'records.resumeConfirm' : 'records.remove')}
           cancelButtonProps={{ disabled: acting }}
           cancelText={t('common.cancel')}
           onCancel={() => setDeleteVisible(false)}
@@ -488,13 +489,15 @@ export function BackupRecordLogDrawer({
             <Alert
               type="warning"
               content={t(
-                record.backupKind === 'repository'
-                  ? 'records.deleteRepository'
-                  : !removalObjects.length
-                    ? 'records.deleteMetadata'
-                    : remoteDisk
-                      ? 'records.deleteRemote'
-                      : 'records.deleteConfirm',
+                resuming
+                  ? 'records.resumeWarning'
+                  : record.backupKind === 'repository'
+                    ? 'records.deleteRepository'
+                    : !removalObjects.length
+                      ? 'records.deleteMetadata'
+                      : remoteDisk
+                        ? 'records.deleteRemote'
+                        : 'records.deleteConfirm',
               )}
             />
           </div>

@@ -650,7 +650,7 @@ func TestBackupAccessKeepsDownloadsAndRetentionLocksSafe(t *testing.T) {
 	}
 }
 
-func TestBackupExecutionServiceDeleteRecordDispatchesRemoteLocalDiskCleanup(t *testing.T) {
+func TestBackupExecutionServiceRejectsUntrackedRemoteCleanup(t *testing.T) {
 	executionService, _, tasks, _, records, _, _ := newExecutionTestServices(t)
 	ctx := context.Background()
 	nodeRepo := &nodeRepoStub{nodes: []model.Node{
@@ -678,31 +678,15 @@ func TestBackupExecutionServiceDeleteRecordDispatchesRemoteLocalDiskCleanup(t *t
 		t.Fatalf("Create record returned error: %v", err)
 	}
 
-	if err := executionService.DeleteRecord(ctx, record.ID); err != nil {
-		t.Fatalf("DeleteRecord returned error: %v", err)
+	if err := executionService.DeleteRecord(ctx, record.ID); err == nil {
+		t.Fatal("dispatcher without receipt tracking accepted remote deletion")
 	}
-	deleted, err := records.FindByID(ctx, record.ID)
+	saved, err := records.FindByID(ctx, record.ID)
 	if err != nil {
 		t.Fatalf("FindByID record returned error: %v", err)
 	}
-	if deleted != nil {
-		t.Fatalf("expected record deleted, got %#v", deleted)
-	}
-	calls := dispatcher.snapshot()
-	if len(calls) != 1 {
-		t.Fatalf("expected one dispatcher call, got %#v", calls)
-	}
-	if calls[0].NodeID != 10 || calls[0].CmdType != model.AgentCommandTypeDeleteStorageObject {
-		t.Fatalf("unexpected dispatcher call: %#v", calls[0])
-	}
-	if calls[0].Payload["storagePath"] != record.StoragePath {
-		t.Fatalf("expected storagePath %q, got %#v", record.StoragePath, calls[0].Payload)
-	}
-	if calls[0].Payload["targetType"] != string(storage.ProviderTypeLocalDisk) {
-		t.Fatalf("expected local_disk targetType, got %#v", calls[0].Payload)
-	}
-	if _, ok := calls[0].Payload["targetConfig"].(map[string]any); !ok {
-		t.Fatalf("expected targetConfig map, got %#v", calls[0].Payload["targetConfig"])
+	if saved == nil || saved.Status != record.Status || len(dispatcher.snapshot()) != 0 {
+		t.Fatal("untracked delete was dispatched or changed the record")
 	}
 }
 

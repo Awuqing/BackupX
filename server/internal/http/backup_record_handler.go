@@ -1,12 +1,15 @@
 package http
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"backupx/server/internal/apperror"
+	"backupx/server/internal/backup/retention"
 	"backupx/server/internal/model"
 	"backupx/server/internal/service"
 	"backupx/server/pkg/response"
@@ -241,7 +244,12 @@ func (h *BackupRecordHandler) Delete(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.service.Delete(c.Request.Context(), id); err != nil {
+	if err := h.service.Delete(c.Request.Context(), id); errors.Is(err, retention.ErrPending) {
+		recordAudit(c, h.auditService, "backup_record", "delete", "backup_record", fmt.Sprintf("%d", id), "",
+			fmt.Sprintf("备份记录 #%d 等待节点确认清理", id))
+		c.JSON(http.StatusAccepted, response.Envelope{Code: "OK", Message: "accepted", Data: gin.H{"deleted": false, "pending": true}})
+		return
+	} else if err != nil {
 		response.Error(c, err)
 		return
 	}
@@ -284,14 +292,16 @@ func (h *BackupRecordHandler) BatchDelete(c *gin.Context) {
 		response.Error(c, apperror.BadRequest("BACKUP_RECORD_BATCH_INVALID", "批量删除参数不合法", err))
 		return
 	}
-	deleted := 0
+	deleted, pending := 0, 0
 	for _, id := range input.IDs {
-		if err := h.service.Delete(c.Request.Context(), id); err == nil {
+		if err := h.service.Delete(c.Request.Context(), id); errors.Is(err, retention.ErrPending) {
+			pending++
+		} else if err == nil {
 			deleted++
 		}
 	}
-	recordAudit(c, h.auditService, "backup_record", "batch_delete", "backup_record", "", "", fmt.Sprintf("批量删除 %d 条备份记录", deleted))
-	response.Success(c, gin.H{"deleted": deleted})
+	recordAudit(c, h.auditService, "backup_record", "batch_delete", "backup_record", "", "", fmt.Sprintf("批量删除 %d 条备份记录，%d 条等待节点确认", deleted, pending))
+	response.Success(c, gin.H{"deleted": deleted, "pending": pending})
 }
 
 func buildRecordFilter(c *gin.Context) (service.BackupRecordListInput, error) {

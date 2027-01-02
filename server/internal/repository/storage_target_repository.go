@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -16,6 +17,7 @@ type StorageTargetRepository interface {
 	Create(context.Context, *model.StorageTarget) error
 	Update(context.Context, *model.StorageTarget) error
 	UpdateIfCurrent(context.Context, *model.StorageTarget, *model.StorageTarget) (bool, error)
+	RenewRetentionSecret(context.Context, *model.StorageTarget, *model.StorageTarget) (bool, error)
 	SaveTestResult(context.Context, *model.StorageTarget) (bool, error)
 	ToggleStar(context.Context, uint) error
 	References(context.Context, uint) (*StorageReferences, error)
@@ -77,12 +79,13 @@ func (r *GormStorageTargetRepository) Create(ctx context.Context, item *model.St
 	})
 }
 
+const retentionTargetRecords = `SELECT b.id FROM backup_records b, json_each(b.retention_plan, '$.Objects') obj
+	WHERE b.status = 'deleting' AND json_extract(obj.value, '$.storageTargetId') = ?`
+
 // 配置修改与清理计划互斥，覆盖每一个副本。保留改名等不改变连接身份的编辑。
 func (r *GormStorageTargetRepository) editableTarget(ctx context.Context, item *model.StorageTarget) *gorm.DB {
-	return r.db.WithContext(ctx).Model(item).Where(`(type = ? AND config_ciphertext = ?) OR NOT EXISTS (
-		SELECT 1 FROM backup_records b, json_each(b.retention_plan, '$.Objects') obj
-		WHERE b.status = 'deleting' AND json_extract(obj.value, '$.storageTargetId') = ?
-	)`, item.Type, item.ConfigCiphertext, item.ID)
+	return r.db.WithContext(ctx).Model(item).Where(`(type = ? AND config_ciphertext = ?) OR NOT EXISTS (`+retentionTargetRecords+`)`,
+		item.Type, item.ConfigCiphertext, item.ID)
 }
 
 func (r *GormStorageTargetRepository) Update(ctx context.Context, item *model.StorageTarget) error {
@@ -115,6 +118,46 @@ func (r *GormStorageTargetRepository) UpdateIfCurrent(ctx context.Context, item,
 		}
 	}
 	return result.RowsAffected > 0, result.Error
+}
+
+// RenewRetentionSecret 只用于服务层已核实身份且通过连接测试的密钥续期。
+// 先条件写入取得 SQLite 写锁，再迁移所有引用。旧计划缺少版本或含该目标的
+// Agent 命令时整笔回滚，绝不修改已下发的参数或把旧命令视为已完成。
+func (r *GormStorageTargetRepository) RenewRetentionSecret(ctx context.Context, item, previous *model.StorageTarget) (bool, error) {
+	if item.ID != previous.ID || item.Type != previous.Type {
+		return false, ErrRetentionInProgress
+	}
+	var saved bool
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(item).Where("id = ? AND updated_at = ? AND type = ? AND config_ciphertext = ?",
+			previous.ID, previous.UpdatedAt, previous.Type, previous.ConfigCiphertext).
+			Select("*").Omit("ID", "CreatedAt", "Starred").Updates(item)
+		if result.Error != nil || result.RowsAffected != 1 {
+			return result.Error
+		}
+		var rows []model.BackupRecord
+		if err := tx.Select("id", "retention_plan").Where("id IN ("+retentionTargetRecords+")", item.ID).Find(&rows).Error; err != nil {
+			return err
+		}
+		oldVersion, newVersion := RetentionTargetVersion(previous), RetentionTargetVersion(item)
+		for i := range rows {
+			row := &rows[i]
+			var plan retentionPlan
+			if err := json.Unmarshal([]byte(row.RetentionPlan), &plan); err != nil {
+				return err
+			}
+			if _, remote := plan.Commands[item.ID]; remote || plan.Versions[item.ID] != oldVersion {
+				return ErrRetentionInProgress
+			}
+			plan.Versions[item.ID] = newVersion
+			if err := saveRetention(tx, row, &plan); err != nil {
+				return err
+			}
+		}
+		saved = true
+		return nil
+	})
+	return saved && err == nil, err
 }
 
 // SaveTestResult 仅更新本次测试的字段。连接配置已变、目标已删除或结果已过期时丢弃。

@@ -72,7 +72,9 @@ export async function getBackupRecordContents(id: number, signal?: AbortSignal) 
 }
 
 export async function deleteBackupRecord(id: number) {
-  const response = await http.delete<ApiEnvelope<{ deleted: boolean }>>(`/backup/records/${id}`)
+  const response = await http.delete<ApiEnvelope<{ deleted: boolean; pending?: boolean }>>(
+    `/backup/records/${id}`,
+  )
   return unwrapApiEnvelope(response.data)
 }
 

@@ -80,7 +80,9 @@ func (s *BackupExecutionService) cleanupAgentBackups(ctx context.Context, task *
 		return
 	}
 	result, err := s.retention.CleanupRecords(ctx, task, func(old *model.BackupRecord, copies []model.BackupObject) error {
-		if old.ID >= current.ID || old.BackupKind == model.BackupKindRepository || !valid(old, copies) {
+		// 已经开始的删除必须按原计划完成。任务改配不能让已部分删除的旧副本
+		// 永久滞留；QueueRetention 会在事务内复核原归属、路径、版本和保护条件。
+		if old.ID >= current.ID || old.BackupKind == model.BackupKindRepository || (!resumingRemoval(old) && !valid(old, copies)) {
 			return errors.New("历史备份与本次目标或归档类型不一致")
 		}
 		// 与手动删除共用逐副本预检。直写磁盘委托原节点，不能用 Master 上的同名路径代替。
@@ -89,14 +91,6 @@ func (s *BackupExecutionService) cleanupAgentBackups(ctx context.Context, task *
 		plan, err := s.prepareObjectRemoval(ctx, old, copies, providers)
 		if err != nil {
 			return err
-		}
-		for _, item := range plan.objects {
-			if item.command != nil {
-				return s.queueAgentRetention(ctx, old, plan)
-			}
-		}
-		if old.RetentionPlan != "" {
-			return errors.New("原节点的清理命令尚未完成，不能改由 Master 清理")
 		}
 		return s.removePreparedRecord(ctx, plan)
 	}, pending...)
@@ -154,7 +148,7 @@ func (s *AgentService) enqueueRetention(ctx context.Context, old *model.BackupRe
 		if err := item.provider.Delete(ctx, item.StoragePath); err != nil {
 			return false, err
 		}
-		done, err = s.cmdRepo.ConfirmLocalRemoval(ctx, old.ID, old.NodeID, id)
+		done, err = s.cmdRepo.ConfirmLocalRemoval(ctx, old.ID, old.NodeID, id, item.version)
 		if err != nil {
 			return false, err
 		}

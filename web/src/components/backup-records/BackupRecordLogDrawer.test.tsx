@@ -201,12 +201,20 @@ it('keeps the restore detail URL after confirmation', async () => {
     }),
   )
 })
-it('blocks archive actions while automatic deletion is in progress', async () => {
+it('offers a confirmed cleanup retry but blocks ordinary deletion and archive actions', async () => {
   source.locked = false
   source.status = 'deleting'
+  vi.mocked(deleteBackupRecord).mockResolvedValueOnce({ deleted: false, pending: true })
   openDrawer()
-  expect(await screen.findByRole('button', { name: '删除' })).toBeDisabled()
+  const retry = await screen.findByRole('button', { name: '重试清理' })
+  expect(screen.queryByRole('button', { name: '删除' })).toBeNull()
   expect(screen.queryByRole('button', { name: /^(恢复|下载|验证|复制到存储)$/ })).toBeNull()
+  fireEvent.click(retry)
+  expect(await screen.findByText(/仅重试原计划/)).toBeInTheDocument()
+  expect(deleteBackupRecord).not.toHaveBeenCalled()
+  const confirm = await screen.findByRole('button', { name: '确认继续' })
+  await act(async () => fireEvent.click(confirm))
+  expect(deleteBackupRecord).toHaveBeenCalledExactlyOnceWith(4)
 })
 
 it('displays the full checksum and blocks deletion while locked', async () => {

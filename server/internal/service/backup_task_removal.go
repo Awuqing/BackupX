@@ -8,6 +8,7 @@ import (
 	"sort"
 
 	"backupx/server/internal/apperror"
+	"backupx/server/internal/backup/retention"
 	"backupx/server/internal/model"
 	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
@@ -87,19 +88,30 @@ func (s *BackupTaskService) DeleteIfUnchanged(ctx context.Context, id uint, expe
 	}
 
 	result := &DeleteResult{TaskName: existing.Name}
+	pending := 0
+	waitingBases := make(map[uint]bool)
 	for _, plan := range plans {
+		// 同一批独立归档可一起派发，但有差异或 binlog 在等待回执时不能先删基线。
+		if waitingBases[plan.record.ID] {
+			continue
+		}
 		if err := s.execution.removePreparedRecord(ctx, plan); err != nil {
+			if errors.Is(err, retention.ErrPending) {
+				pending++
+				if plan.record.BaseRecordID != 0 {
+					waitingBases[plan.record.BaseRecordID] = true
+				}
+				continue
+			}
 			return nil, restoreSchedule(apperror.Internal("BACKUP_TASK_CLEANUP_FAILED",
-				fmt.Sprintf("已清理 %d 条记录，备份 #%d 清理失败，任务已保留。%s", result.RecordCount, plan.id, appErrorMessage(err)), err))
+				fmt.Sprintf("已清理 %d 条记录，备份 #%d 清理失败，任务已保留。%s", result.RecordCount, plan.record.ID, appErrorMessage(err)), err))
 		}
 		result.RecordCount++
-		for _, object := range plan.objects {
-			if object.command != nil {
-				result.QueuedFiles++
-			} else {
-				result.CleanedFiles++
-			}
-		}
+		result.CleanedFiles += len(plan.objects)
+	}
+	if pending > 0 {
+		return nil, restoreSchedule(apperror.Conflict("BACKUP_TASK_CLEANUP_PENDING",
+			fmt.Sprintf("%d 条备份正在等待原节点确认删除，任务已保留。清理完成后请重新预览并删除任务", pending), nil))
 	}
 	if err := s.tasks.Delete(ctx, id); err != nil {
 		return nil, restoreSchedule(apperror.Internal("BACKUP_TASK_DELETE_FAILED", fmt.Sprintf("已清理 %d 条记录，无法删除备份任务", result.RecordCount), err))
@@ -146,7 +158,7 @@ func (s *BackupExecutionService) prepareTaskRemoval(ctx context.Context, taskID 
 			return nil, nil, apperror.Conflict("BACKUP_RECORD_IN_USE", fmt.Sprintf("备份 #%d 正在使用或清理，无法删除任务", record.ID), nil)
 		}
 		releases = append(releases, release)
-		if record.BaseRecordID != 0 && record.Status == model.BackupRecordStatusSuccess && (record.BackupKind == model.BackupKindDifferential || record.BackupKind == model.BackupKindBinlog) {
+		if record.BaseRecordID != 0 && (record.Status == model.BackupRecordStatusSuccess || resumingRemoval(record)) && (record.BackupKind == model.BackupKindDifferential || record.BackupKind == model.BackupKindBinlog) {
 			children[record.BaseRecordID]++
 		}
 	}
@@ -155,13 +167,14 @@ func (s *BackupExecutionService) prepareTaskRemoval(ctx context.Context, taskID 
 		return nil, nil, err
 	}
 	plans := make([]*recordRemoval, 0, len(records))
+	versions := make(map[uint]string)
 	for i := range records {
 		record := &records[i]
 		allowed, err := s.records.CanRemove(ctx, record.ID)
 		if err != nil {
 			return nil, nil, apperror.Internal("BACKUP_RECORD_DELETE_FAILED", "无法复查备份使用状态", err)
 		}
-		if !allowed {
+		if !allowed && !resumingRemoval(record) {
 			return nil, nil, apperror.Conflict("BACKUP_RECORD_IN_USE", fmt.Sprintf("备份 #%d 已锁定、正在使用或状态已改变，请刷新后重试", record.ID), nil)
 		}
 		if record.BackupKind == model.BackupKindFull {
@@ -176,6 +189,13 @@ func (s *BackupExecutionService) prepareTaskRemoval(ctx context.Context, taskID 
 		plan, err := s.prepareRecordRemoval(ctx, record, providers)
 		if err != nil {
 			return nil, nil, err
+		}
+		// 同一批预检复用存储客户端，不能把旧客户端的结果记为新配置的回执。
+		for _, item := range plan.objects {
+			if version, ok := versions[item.StorageTargetID]; ok && version != item.version {
+				return nil, nil, storageTargetChanged()
+			}
+			versions[item.StorageTargetID] = item.version
 		}
 		plans = append(plans, plan)
 	}

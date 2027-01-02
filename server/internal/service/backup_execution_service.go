@@ -371,7 +371,8 @@ func (s *BackupExecutionService) DeleteRecord(ctx context.Context, recordID uint
 	if err != nil {
 		return apperror.Internal("BACKUP_RECORD_DELETE_FAILED", "无法检查备份使用状态", err)
 	}
-	if !allowed {
+	// 续清仅走已有的逐副本计划，事务内再次核对保护条件；不能当作普通文件重新删除。
+	if !allowed && !resumingRemoval(record) {
 		return apperror.New(409, "BACKUP_RECORD_IN_USE", "该备份已锁定或仍在执行备份、恢复、验证或复制，请刷新记录后再试", nil)
 	}
 	// 差异链保护：禁止删除仍被差异备份依赖的全量，否则这些差异将无法恢复（与保留清理的保护一致）。

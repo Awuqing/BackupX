@@ -70,7 +70,7 @@ func retentionRecord(tx *gorm.DB, id, nodeID uint) (*model.BackupRecord, *retent
 	if err := tx.Omit("Manifest", "LogContent").First(&row, id).Error; err != nil {
 		return nil, nil, err
 	}
-	if nodeID == 0 || nodeID != row.NodeID || (row.Status != model.BackupRecordStatusSuccess && row.Status != model.BackupRecordStatusDeleting) || row.BackupKind == model.BackupKindRepository {
+	if nodeID == 0 || nodeID != row.NodeID || row.BackupKind == model.BackupKindRepository {
 		return nil, nil, nil
 	}
 	if row.BackupKind == model.BackupKindFull {
@@ -122,7 +122,7 @@ func (r *GormAgentCommandRepository) QueueRetention(ctx context.Context, old *mo
 		if err != nil || row == nil || row.TaskID != old.TaskID || !slices.Equal(objects, plan.Objects) || len(commands) == 0 || !maps.Equal(versions, plan.Versions) {
 			return errRetentionChanged
 		}
-		if (old.RetentionPlan != "" && row.RetentionPlan == "") || (row.RetentionPlan != "" && len(commands) != len(plan.Commands)) {
+		if row.Status != old.Status || (old.RetentionPlan != "" && row.RetentionPlan == "") || (row.RetentionPlan != "" && len(commands) != len(plan.Commands)) {
 			return errRetentionChanged
 		}
 		if err := ensureNodeExists(tx, row.NodeID); err != nil {
@@ -134,7 +134,8 @@ func (r *GormAgentCommandRepository) QueueRetention(ctx context.Context, old *mo
 					plan.PendingLocal = append(plan.PendingLocal, obj.StorageTargetID)
 				}
 			}
-			plan.Cancelable = len(plan.PendingLocal) == 0
+			// 手动清理也可包含失败备份的部分产物，不能通过撤销把它变成成功备份。
+			plan.Cancelable = row.Status == model.BackupRecordStatusSuccess && len(plan.PendingLocal) == 0
 		}
 		local = plan.PendingLocal
 		allSucceeded := len(local) == 0
@@ -184,18 +185,26 @@ func saveRetention(tx *gorm.DB, row *model.BackupRecord, plan *retentionPlan) er
 	if err != nil {
 		return err
 	}
-	return tx.Model(row).UpdateColumns(map[string]any{"retention_plan": string(data), "status": model.BackupRecordStatusDeleting}).Error
+	result := tx.Model(row).UpdateColumns(map[string]any{"retention_plan": string(data), "status": model.BackupRecordStatusDeleting})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return errRetentionChanged
+	}
+	return nil
 }
 
 // 删除本机副本也要等计划落库；磁盘操作不持有写事务。
-func (r *GormAgentCommandRepository) ConfirmLocalRemoval(ctx context.Context, recordID, nodeID, targetID uint) (bool, error) {
+func (r *GormAgentCommandRepository) ConfirmLocalRemoval(ctx context.Context, recordID, nodeID, targetID uint, version string) (bool, error) {
 	var done bool
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		row, plan, err := retentionRecord(tx, recordID, nodeID)
 		if err != nil {
 			return err
 		}
-		if plan == nil || !slices.Contains(plan.PendingLocal, targetID) {
+		// 删除期间可能已续期。旧客户端的结果不能确认新版本，下一轮按同一路径幂等重试。
+		if plan == nil || version == "" || plan.Versions[targetID] != version || !slices.Contains(plan.PendingLocal, targetID) {
 			return errRetentionChanged
 		}
 		plan.PendingLocal = slices.DeleteFunc(plan.PendingLocal, func(id uint) bool { return id == targetID })
