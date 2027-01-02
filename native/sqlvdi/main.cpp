@@ -225,6 +225,8 @@ int wmain(int argc, wchar_t** argv) {
         std::string args[5];
         char* pointers[5];
         if (argc != 5) throw std::runtime_error("expected four arguments");
+        // The parent expects a single LF on the readiness pipe, not the CRT's CRLF.
+        if (_setmode(_fileno(stdout), _O_BINARY) == -1) throw std::runtime_error("set stdout binary failed");
         for (int i = 0; i < argc; ++i) {
             int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, argv[i], -1, nullptr, 0, nullptr, nullptr);
             if (!size) throw std::runtime_error("invalid UTF-16 argument");
