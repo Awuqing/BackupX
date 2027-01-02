@@ -9,6 +9,7 @@ import (
 	"backupx/server/internal/backup"
 	"backupx/server/internal/backup/retention"
 	"backupx/server/internal/model"
+	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
 	"go.uber.org/zap"
 )
@@ -72,13 +73,19 @@ func (s *BackupExecutionService) cleanupAgentBackups(ctx context.Context, task *
 		log.Warnf("存储位置不属于本次备份，本次保留所有历史记录")
 		return
 	}
-	providers := make(map[uint]storage.StorageProvider)
-	defer s.closeProviders(ctx, providers)
+	// 在途记录已不再是可用的成功备份，失败和超时的副本仍需续清。
+	pending, err := s.records.List(ctx, repository.BackupRecordListOptions{TaskID: &task.ID, Status: model.BackupRecordStatusDeleting, SummaryOnly: true})
+	if err != nil {
+		log.Warnf("无法读取待完成的清理计划，暂停自动轮转")
+		return
+	}
 	result, err := s.retention.CleanupRecords(ctx, task, func(old *model.BackupRecord, copies []model.BackupObject) error {
 		if old.ID >= current.ID || old.BackupKind == model.BackupKindRepository || !valid(old, copies) {
 			return errors.New("历史备份与本次目标或归档类型不一致")
 		}
 		// 与手动删除共用逐副本预检。直写磁盘委托原节点，不能用 Master 上的同名路径代替。
+		providers := make(map[uint]storage.StorageProvider)
+		defer s.closeProviders(ctx, providers)
 		plan, err := s.prepareObjectRemoval(ctx, old, copies, providers)
 		if err != nil {
 			return err
@@ -92,11 +99,11 @@ func (s *BackupExecutionService) cleanupAgentBackups(ctx context.Context, task *
 			return errors.New("原节点的清理命令尚未完成，不能改由 Master 清理")
 		}
 		return s.removePreparedRecord(ctx, plan)
-	})
+	}, pending...)
 	logRetention(log, result, err)
 }
 
-// 仅自动轮转需要等待回执。混合目标先完成同步删除，再原子保存所有远端命令。
+// 混合目标也要先持久化清理状态，再执行任何不可撤销的删除。
 // 重试已有计划时，只重派失败或超时的副本。
 func (s *BackupExecutionService) queueAgentRetention(ctx context.Context, old *model.BackupRecord, plan *recordRemoval) error {
 	queue, ok := s.agentDispatcher.(interface {
@@ -104,15 +111,6 @@ func (s *BackupExecutionService) queueAgentRetention(ctx context.Context, old *m
 	})
 	if !ok {
 		return errors.New("当前调度器不支持跟踪清理回执")
-	}
-	if old.RetentionPlan == "" {
-		for _, item := range plan.objects {
-			if item.command == nil {
-				if err := item.provider.Delete(ctx, item.StoragePath); err != nil {
-					return err
-				}
-			}
-		}
 	}
 	done, err := queue.enqueueRetention(ctx, old, plan.objects)
 	if err != nil || done {
@@ -123,8 +121,12 @@ func (s *BackupExecutionService) queueAgentRetention(ctx context.Context, old *m
 
 func (s *AgentService) enqueueRetention(ctx context.Context, old *model.BackupRecord, objects []removalObject) (bool, error) {
 	commands := make(map[uint]*model.AgentCommand)
+	versions := make(map[uint]string, len(objects))
+	local := make(map[uint]removalObject)
 	for _, item := range objects {
+		versions[item.StorageTargetID] = item.version
 		if item.command == nil {
+			local[item.StorageTargetID] = item
 			continue
 		}
 		body, err := json.Marshal(item.command)
@@ -140,7 +142,24 @@ func (s *AgentService) enqueueRetention(ctx context.Context, old *model.BackupRe
 		}
 		commands[item.StorageTargetID] = cmd
 	}
-	return s.cmdRepo.QueueRetention(ctx, old, commands)
+	pending, done, err := s.cmdRepo.QueueRetention(ctx, old, versions, commands)
+	if err != nil {
+		return false, err
+	}
+	for _, id := range pending {
+		item, ok := local[id]
+		if !ok {
+			return false, errors.New("清理计划中的本机副本已变更")
+		}
+		if err := item.provider.Delete(ctx, item.StoragePath); err != nil {
+			return false, err
+		}
+		done, err = s.cmdRepo.ConfirmLocalRemoval(ctx, old.ID, old.NodeID, id)
+		if err != nil {
+			return false, err
+		}
+	}
+	return done, nil
 }
 
 func logRetention(log *backup.ExecutionLogger, result *retention.CleanupResult, err error) {

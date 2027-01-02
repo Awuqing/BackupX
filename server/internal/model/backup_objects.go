@@ -59,7 +59,7 @@ func (r *BackupRecord) StoredObjects() ([]BackupObject, error) {
 		seen[object.StorageTargetID] = object
 		objects = append(objects, object)
 	}
-	if r.Status == BackupRecordStatusSuccess {
+	if r.Status == BackupRecordStatusSuccess || r.Status == BackupRecordStatusDeleting {
 		if len(objects) == 0 || (r.StorageTargetID != 0 && defaultPath != "" && seen[r.StorageTargetID].StoragePath != defaultPath) {
 			return nil, errors.New("successful record missing its primary storage copy")
 		}

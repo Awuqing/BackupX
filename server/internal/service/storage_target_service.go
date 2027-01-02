@@ -176,6 +176,9 @@ func (s *StorageTargetService) Update(ctx context.Context, id uint, input Storag
 	item.ID = existing.ID
 	item.CreatedAt = existing.CreatedAt
 	saved, err := s.targets.UpdateIfCurrent(ctx, item, existing)
+	if errors.Is(err, repository.ErrRetentionInProgress) {
+		return nil, apperror.Conflict("STORAGE_TARGET_REMOVING_BACKUPS", "正在清理该目标上的备份，请稍后再修改连接配置", nil)
+	}
 	if err != nil {
 		return nil, apperror.Internal("STORAGE_TARGET_UPDATE_FAILED", "无法更新存储目标", err)
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -161,7 +162,7 @@ func TestAgentRetentionUsesOriginalStorageOwner(t *testing.T) {
 			retained, err := records.ListSuccessfulByTask(ctx, task.ID)
 			check(err)
 			want := 1
-			if direct || kind == "partial" || kind == "locked" {
+			if kind == "partial" || kind == "locked" {
 				want = 2
 			}
 			if len(notices.records) != 2 || len(retained) != want || retained[0].ID == first.ID {
@@ -170,6 +171,11 @@ func TestAgentRetentionUsesOriginalStorageOwner(t *testing.T) {
 			pending, err := commands.ListPendingByNode(ctx, owner.ID)
 			check(err)
 			if direct {
+				deleting, err := records.FindByID(ctx, first.ID)
+				check(err)
+				if deleting == nil || deleting.Status != model.BackupRecordStatusDeleting || deleting.RetentionPlan == "" {
+					t.Fatal("expected durable removal plan outside successful backups")
+				}
 				if len(pending) != 1 || pending[0].Type != model.AgentCommandTypeDeleteStorageObject {
 					t.Fatalf("unexpected delete queue: %d", len(pending))
 				}
@@ -201,13 +207,9 @@ func TestAgentRetentionUsesOriginalStorageOwner(t *testing.T) {
 					t.Fatalf("requeued a dispatched command: %v", err)
 				}
 				if kind == "direct-locked" {
-					_, err = records.SetLocked(ctx, first.ID, true)
-					check(err)
-					check(svc.SubmitCommandResult(ctx, owner, command, AgentCommandResult{Success: true}))
-					requireRetentionRecord(t, svc, first.ID, true)
-					_, err = records.SetLocked(ctx, first.ID, false)
-					check(err)
-					retry()
+					if ok, err := records.SetLocked(ctx, first.ID, true); ok || !errors.Is(err, repository.ErrRetentionInProgress) {
+						t.Fatalf("locked archive after dispatch: %v", err)
+					}
 				}
 				if kind == "direct-failed" || kind == "direct-timeout" {
 					if kind == "direct-timeout" {
@@ -217,6 +219,9 @@ func TestAgentRetentionUsesOriginalStorageOwner(t *testing.T) {
 					}
 					requireRetentionRecord(t, svc, first.ID, true)
 					retry()
+					if ok, err := records.SetLocked(ctx, first.ID, true); ok || !errors.Is(err, repository.ErrRetentionInProgress) {
+						t.Fatalf("reopened record on retry: %v", err)
+					}
 					next := claimRetentionCommand(t, svc, owner, firstKey)
 					check(svc.SubmitCommandResult(ctx, owner, command, AgentCommandResult{Success: true}))
 					requireRetentionRecord(t, svc, first.ID, true)
@@ -317,10 +322,19 @@ func TestAgentRetentionTracksEachCopyAcrossRestarts(t *testing.T) {
 	}
 	run()
 	first := claimRetentionCommand(t, svc, owner, old.StoragePath)
+	// 一条已领取时，撤销其余待领取命令的尝试必须整体回滚。
+	if locked, err := records.SetLocked(ctx, old.ID, true); locked || !errors.Is(err, repository.ErrRetentionInProgress) {
+		t.Fatalf("partial cancellation allowed: %v", err)
+	}
 	last := claimRetentionCommand(t, svc, owner, old.StoragePath)
 	ok := AgentCommandResult{Success: true}
 	check(svc.SubmitCommandResult(ctx, owner, last, ok))
 	requireRetentionRecord(t, svc, old.ID, true)
+	inFlight, err := records.FindByID(ctx, old.ID)
+	check(err)
+	if inFlight.Status != model.BackupRecordStatusDeleting || inFlight.Locked {
+		t.Fatal("partial removal marked usable")
+	}
 	check(svc.SubmitCommandResult(ctx, owner, first, AgentCommandResult{ErrorMessage: "permission denied"}))
 	svc = NewAgentService(svc.nodeRepo, svc.taskRepo, repository.NewBackupRecordRepository(db), svc.storageRepo,
 		repository.NewAgentCommandRepository(db), svc.cipher, svc.registry)

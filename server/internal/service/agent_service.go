@@ -420,6 +420,12 @@ func (s *AgentService) UploadArtifact(ctx context.Context, node *model.Node, rec
 	if node == nil || reader == nil || s.registry == nil {
 		return apperror.BadRequest("AGENT_ARTIFACT_INVALID", "中转上传参数不完整", nil)
 	}
+	// 上传可能跨过完成回报。读状态前占用记录，避免清理先删掉正在写入的副本。
+	release, err := acquireBackupUse(s.recordRepo, recordID)
+	if err != nil {
+		return err
+	}
+	defer release()
 	record, err := s.recordRepo.FindByID(ctx, recordID)
 	if err != nil {
 		return err
@@ -434,7 +440,7 @@ func (s *AgentService) UploadArtifact(ctx context.Context, node *model.Node, rec
 	if task == nil || !recordBelongsToNode(record, node.ID) {
 		return apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "记录不属于当前节点", nil)
 	}
-	if isBackupRecordTerminal(record.Status) {
+	if record.Status != model.BackupRecordStatusRunning {
 		return apperror.BadRequest("BACKUP_RECORD_TERMINAL", "备份记录已结束，不能继续上传产物", nil)
 	}
 	allowedTarget := false
@@ -543,7 +549,7 @@ func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recor
 	if task == nil || !recordBelongsToNode(record, node.ID) {
 		return apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "记录不属于当前节点", nil)
 	}
-	if isBackupRecordTerminal(record.Status) {
+	if record.Status != model.BackupRecordStatusRunning {
 		return nil
 	}
 	allowedTargets := make(map[uint]struct{})

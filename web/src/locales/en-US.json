@@ -324,6 +324,7 @@
     "restore": "Restore",
     "delete": "Delete",
     "statusRunning": "Running",
+    "statusDeleting": "Deleting",
     "statusSuccess": "Success",
     "statusFailed": "Failed",
     "intro": "Filter by UTC date. Open a record to review its log, verify the file or restore data.",

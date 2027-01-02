@@ -77,8 +77,16 @@ func (r *GormStorageTargetRepository) Create(ctx context.Context, item *model.St
 	})
 }
 
+// 配置修改与清理计划互斥，覆盖每一个副本。保留改名等不改变连接身份的编辑。
+func (r *GormStorageTargetRepository) editableTarget(ctx context.Context, item *model.StorageTarget) *gorm.DB {
+	return r.db.WithContext(ctx).Model(item).Where(`(type = ? AND config_ciphertext = ?) OR NOT EXISTS (
+		SELECT 1 FROM backup_records b, json_each(b.retention_plan, '$.Objects') obj
+		WHERE b.status = 'deleting' AND json_extract(obj.value, '$.storageTargetId') = ?
+	)`, item.Type, item.ConfigCiphertext, item.ID)
+}
+
 func (r *GormStorageTargetRepository) Update(ctx context.Context, item *model.StorageTarget) error {
-	result := r.db.WithContext(ctx).Model(item).Select("*").Omit("ID", "CreatedAt", "Starred").Updates(item)
+	result := r.editableTarget(ctx, item).Select("*").Omit("ID", "CreatedAt", "Starred").Updates(item)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -94,9 +102,18 @@ func (r *GormStorageTargetRepository) UpdateIfCurrent(ctx context.Context, item,
 	if previous.ConfigCiphertext == item.ConfigCiphertext {
 		skip = append(skip, "LastTestedAt", "LastTestStatus", "LastTestMessage")
 	}
-	result := r.db.WithContext(ctx).Model(item).
+	result := r.editableTarget(ctx, item).
 		Where("id = ? AND updated_at = ?", previous.ID, previous.UpdatedAt).
 		Select("*").Omit(skip...).Updates(item)
+	if result.Error == nil && result.RowsAffected == 0 {
+		var n int64
+		if err := r.db.WithContext(ctx).Model(&model.StorageTarget{}).Where("id = ? AND updated_at = ?", previous.ID, previous.UpdatedAt).Count(&n).Error; err != nil {
+			return false, err
+		}
+		if n != 0 {
+			return false, ErrRetentionInProgress
+		}
+	}
 	return result.RowsAffected > 0, result.Error
 }
 

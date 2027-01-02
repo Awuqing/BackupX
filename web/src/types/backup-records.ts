@@ -1,4 +1,4 @@
-export type BackupRecordStatus = 'running' | 'success' | 'failed'
+export type BackupRecordStatus = 'running' | 'success' | 'failed' | 'deleting'
 
 export interface BackupLogEvent {
   recordId: number

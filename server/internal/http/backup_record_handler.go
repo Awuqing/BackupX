@@ -62,7 +62,7 @@ func (h *BackupRecordHandler) Page(c *gin.Context) {
 		return
 	}
 	switch filter.Status {
-	case "", model.BackupRecordStatusSuccess, model.BackupRecordStatusFailed, model.BackupRecordStatusRunning:
+	case "", model.BackupRecordStatusSuccess, model.BackupRecordStatusFailed, model.BackupRecordStatusRunning, model.BackupRecordStatusDeleting:
 	default:
 		invalid("备份状态无效")
 		return

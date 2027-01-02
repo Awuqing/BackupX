@@ -302,6 +302,9 @@ func (s *BackupExecutionService) openDownload(ctx context.Context, recordID uint
 	if record == nil {
 		return nil, apperror.New(404, "BACKUP_RECORD_NOT_FOUND", "备份记录不存在", fmt.Errorf("backup record %d not found", recordID))
 	}
+	if record.Status == model.BackupRecordStatusDeleting || record.RetentionPlan != "" {
+		return nil, apperror.Conflict("BACKUP_RECORD_REMOVING", "备份正在清理，无法下载", nil)
+	}
 	// 集群场景保护：local_disk 类型的存储文件只在执行节点本地可见，Master 不能跨节点访问
 	if err := s.validateClusterAccessible(ctx, record); err != nil {
 		return nil, err

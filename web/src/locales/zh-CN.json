@@ -324,6 +324,7 @@
     "restore": "恢复",
     "delete": "删除",
     "statusRunning": "执行中",
+    "statusDeleting": "清理中",
     "statusSuccess": "成功",
     "statusFailed": "失败",
     "intro": "按 UTC 日期查找备份，打开详情可查看日志、校验文件或恢复数据。",

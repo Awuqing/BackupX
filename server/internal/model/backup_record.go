@@ -3,9 +3,10 @@ package model
 import "time"
 
 const (
-	BackupRecordStatusRunning = "running"
-	BackupRecordStatusSuccess = "success"
-	BackupRecordStatusFailed  = "failed"
+	BackupRecordStatusRunning  = "running"
+	BackupRecordStatusSuccess  = "success"
+	BackupRecordStatusDeleting = "deleting" // 已进入自动清理，不能再作为完整归档使用。
+	BackupRecordStatusFailed   = "failed"
 )
 
 const (

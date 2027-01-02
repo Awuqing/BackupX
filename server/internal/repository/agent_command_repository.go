@@ -13,7 +13,8 @@ import (
 // AgentCommandRepository 维护 Agent 命令队列。
 type AgentCommandRepository interface {
 	Create(ctx context.Context, cmd *model.AgentCommand) error
-	QueueRetention(ctx context.Context, old *model.BackupRecord, commands map[uint]*model.AgentCommand) (bool, error)
+	QueueRetention(ctx context.Context, old *model.BackupRecord, versions map[uint]string, commands map[uint]*model.AgentCommand) ([]uint, bool, error)
+	ConfirmLocalRemoval(ctx context.Context, recordID, nodeID, targetID uint) (bool, error)
 	FindByID(ctx context.Context, id uint) (*model.AgentCommand, error)
 	// ClaimPending 以原子方式把该节点一条 pending 命令置为 dispatched，
 	// 并返回领取到的命令。无命令时返回 (nil, nil)。
@@ -95,50 +96,41 @@ func (r *GormAgentCommandRepository) FindByID(ctx context.Context, id uint) (*mo
 }
 
 // ClaimPending 在事务中领取一条命令。私密参数只随本次结果返回，领取后立即清空。
-// SQLite 不支持 SELECT FOR UPDATE，这里用事务 + 乐观锁。
+// 空轮询只读。事务从条件写入开始，避免与保留锁并发时 SQLite 读锁升级失败。
 func (r *GormAgentCommandRepository) ClaimPending(ctx context.Context, nodeID uint) (*model.AgentCommand, error) {
+	var id uint
+	db := r.db.WithContext(ctx)
+	if err := db.Model(&model.AgentCommand{}).Where("node_id = ? AND status = ?", nodeID, model.AgentCommandStatusPending).
+		Order("id asc").Limit(1).Pluck("id", &id).Error; err != nil || id == 0 {
+		return nil, err
+	}
 	var claimed *model.AgentCommand
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := db.Transaction(func(tx *gorm.DB) error {
 		var item model.AgentCommand
-		err := tx.Where("node_id = ? AND status = ?", nodeID, model.AgentCommandStatusPending).
-			Order("id asc").First(&item).Error
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil
-			}
+		now := time.Now().UTC()
+		err := tx.Raw(`UPDATE agent_commands SET status = ?, dispatched_at = ?, updated_at = ?
+			WHERE id = ? AND node_id = ? AND status = ? RETURNING *`,
+			model.AgentCommandStatusDispatched, now, now, id, nodeID, model.AgentCommandStatusPending).Scan(&item).Error
+		if err != nil || item.ID == 0 {
+			// 已被撤销、超时或由其他轮询领取。
 			return err
 		}
-		now := time.Now().UTC()
 		if item.RetentionRecordID != 0 {
 			_, plan, err := retentionRecord(tx, item.RetentionRecordID, nodeID)
 			if err != nil {
 				return err
 			}
 			if !plan.contains(item.ID) {
-				return tx.Model(&item).Where("status = ?", model.AgentCommandStatusPending).
-					Updates(map[string]any{"status": model.AgentCommandStatusFailed, "payload": "",
+				return tx.Model(&item).
+					Updates(map[string]any{"status": model.AgentCommandStatusFailed, "payload": "", "dispatched_at": nil,
 						"completed_at": now, "error_message": errRetentionChanged.Error()}).Error
 			}
 		}
-		changes := map[string]any{
-			"status":        model.AgentCommandStatusDispatched,
-			"dispatched_at": &now,
-		}
 		if item.HasPrivatePayload() {
-			changes["payload"] = ""
+			if err := tx.Model(&model.AgentCommand{}).Where("id = ?", item.ID).UpdateColumn("payload", "").Error; err != nil {
+				return err
+			}
 		}
-		result := tx.Model(&model.AgentCommand{}).
-			Where("id = ? AND status = ?", item.ID, model.AgentCommandStatusPending).
-			Updates(changes)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			// 被其它 worker 抢占，放弃
-			return nil
-		}
-		item.Status = model.AgentCommandStatusDispatched
-		item.DispatchedAt = &now
 		claimed = &item
 		return nil
 	})

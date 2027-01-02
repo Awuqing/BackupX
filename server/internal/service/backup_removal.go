@@ -8,6 +8,7 @@ import (
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/backup"
 	"backupx/server/internal/model"
+	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
 )
 
@@ -15,6 +16,7 @@ type removalObject struct {
 	model.BackupObject
 	provider storage.StorageProvider
 	command  map[string]any
+	version  string
 }
 
 type recordRemoval struct {
@@ -59,7 +61,13 @@ func (s *BackupExecutionService) prepareObjectRemoval(ctx context.Context, recor
 		if err != nil {
 			return nil, err
 		}
-		item := removalObject{BackupObject: object}
+		if target == nil {
+			target, err = loadStorageTarget(ctx, s.targets, object.StorageTargetID)
+			if err != nil {
+				return nil, err
+			}
+		}
+		item := removalObject{BackupObject: object, version: repository.RetentionTargetVersion(target)}
 		if node != nil {
 			if s.agentDispatcher == nil || plan.repository {
 				return nil, apperror.BadRequest("BACKUP_RECORD_CROSS_NODE_LOCAL_DISK",
@@ -73,7 +81,7 @@ func (s *BackupExecutionService) prepareObjectRemoval(ctx context.Context, recor
 		} else {
 			provider := providers[object.StorageTargetID]
 			if provider == nil {
-				provider, err = s.resolveProvider(ctx, object.StorageTargetID)
+				provider, err = storageProviderFromTarget(s.transferContext(ctx, 0), s.storageRegistry, s.cipher, target)
 				if err != nil {
 					return nil, err
 				}

@@ -56,6 +56,8 @@ export function BackupRecordLogDrawer({
   const [copyVisible, setCopyVisible] = useState(false)
 
   const success = record?.status === 'success'
+  const removalBlocked =
+    record?.locked || record?.status === 'running' || record?.status === 'deleting'
   const partial = record && partialWrite(record)
   const uploadsHeading = useRef<HTMLHeadingElement>(null)
   const removalObjects = record?.storageUploadResults?.length
@@ -126,8 +128,7 @@ export function BackupRecordLogDrawer({
       !deleteVisible ||
       !recordId ||
       !record ||
-      record.locked ||
-      record.status === 'running' ||
+      removalBlocked ||
       disabled ||
       deleting.current
     )
@@ -311,7 +312,7 @@ export function BackupRecordLogDrawer({
               )}
             {writable && (
               <Button
-                disabled={disabled || record.locked || record.status === 'running'}
+                disabled={disabled || removalBlocked}
                 status="danger"
                 onClick={() => setDeleteVisible(true)}
               >
@@ -466,7 +467,7 @@ export function BackupRecordLogDrawer({
           confirmLoading={acting}
           okButtonProps={{
             status: 'danger',
-            disabled: disabled || record.locked || record.status === 'running',
+            disabled: disabled || removalBlocked,
           }}
           okText={t('records.remove')}
           cancelButtonProps={{ disabled: acting }}

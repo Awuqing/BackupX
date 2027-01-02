@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -261,6 +262,9 @@ func (s *BackupRecordService) SetLock(ctx context.Context, id uint, locked bool)
 	}
 	defer release()
 	found, err := s.records.SetLocked(ctx, id, locked)
+	if errors.Is(err, repository.ErrRetentionInProgress) {
+		return nil, apperror.Conflict("BACKUP_RECORD_REMOVING", "备份正在清理，无法更改保留锁", nil)
+	}
 	if err != nil {
 		return nil, apperror.Internal("BACKUP_RECORD_LOCK_FAILED", "无法更新备份锁定状态", err)
 	}

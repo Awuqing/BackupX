@@ -298,7 +298,7 @@ func (r *GormBackupRecordRepository) UpdateRunning(ctx context.Context, patch *m
 }
 
 func (r *GormBackupRecordRepository) Update(ctx context.Context, item *model.BackupRecord) error {
-	result := updateRecord(r.db.WithContext(ctx), item)
+	result := updateRecord(r.db.WithContext(ctx).Where("COALESCE(retention_plan, '') = ''"), item)
 	if result.Error != nil {
 		return result.Error
 	}
@@ -327,19 +327,44 @@ func (r *GormBackupRecordRepository) AppendCompletionLog(ctx context.Context, id
 
 // SetLocked 仅改变保留锁。备份上传期间加锁不能覆盖最新的日志与恢复元数据。
 func (r *GormBackupRecordRepository) SetLocked(ctx context.Context, id uint, locked bool) (bool, error) {
-	result := r.db.WithContext(ctx).Model(&model.BackupRecord{}).Where("id = ?", id).UpdateColumn("locked", locked)
-	return result.RowsAffected > 0, result.Error
+	var found bool
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&model.BackupRecord{}).Where("id = ? AND COALESCE(retention_plan, '') = '' AND status <> ?", id, model.BackupRecordStatusDeleting).UpdateColumn("locked", locked)
+		if result.Error != nil || result.RowsAffected > 0 {
+			found = result.RowsAffected > 0
+			return result.Error
+		}
+		var row model.BackupRecord
+		if err := tx.Select("id", "node_id", "status").Take(&row, id).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
+		if !locked {
+			return ErrRetentionInProgress
+		}
+		found = true
+		return cancelPendingRetention(tx, &row)
+	})
+	return found && err == nil, err
 }
 
 // CanRemove 在访问存储前复查锁和正在使用该备份的操作，避免依赖过期的清理候选列表。
 func (r *GormBackupRecordRepository) CanRemove(ctx context.Context, id uint) (bool, error) {
+	return r.canRemove(ctx, id, false)
+}
+
+func (r *GormBackupRecordRepository) canRemove(ctx context.Context, id uint, resume bool) (bool, error) {
 	var allowed bool
 	err := r.db.WithContext(ctx).Raw(`SELECT EXISTS(
-		SELECT 1 FROM backup_records b WHERE b.id = ? AND b.locked = FALSE AND b.status IN ('success','failed')
+		SELECT 1 FROM backup_records b WHERE b.id = ? AND b.locked = FALSE
+		AND ((b.status IN ('success','failed') AND COALESCE(b.retention_plan, '') = '')
+			OR (? AND b.status = 'deleting' AND b.retention_plan <> ''))
 		AND NOT EXISTS (SELECT 1 FROM restore_records WHERE backup_record_id = b.id AND status = 'running')
 		AND NOT EXISTS (SELECT 1 FROM verification_records WHERE backup_record_id = b.id AND status = 'running')
 		AND NOT EXISTS (SELECT 1 FROM replication_records WHERE backup_record_id = b.id AND status = 'running')
-	)`, id).Scan(&allowed).Error
+	)`, id, resume).Scan(&allowed).Error
 	return allowed, err
 }
 
@@ -411,16 +436,16 @@ func (r *GormBackupRecordRepository) ReserveBase(ctx context.Context, id, baseID
 		Where("(base_record_id = 0 OR (base_record_id = ? AND backup_kind = ?))", baseID, kind).
 		Where(`EXISTS (SELECT 1 FROM backup_records AS base
 			WHERE base.id = ? AND base.task_id = backup_records.task_id AND base.node_id = backup_records.node_id
-			AND base.backup_kind = ? AND base.status = ? AND TRIM(base.storage_path) <> '')`, baseID, model.BackupKindFull, model.BackupRecordStatusSuccess).
+			AND base.backup_kind = ? AND base.status = ? AND COALESCE(base.retention_plan, '') = '' AND TRIM(base.storage_path) <> '')`, baseID, model.BackupKindFull, model.BackupRecordStatusSuccess).
 		UpdateColumns(map[string]any{"base_record_id": baseID, "backup_kind": kind})
 	return result.RowsAffected > 0, result.Error
 }
 
-// CountDependentDifferentials 统计成功或执行中的差异/MySQL 日志对全量基线的依赖。
+// 差异和日志的删除仍可能被撤销，全部副本确认删除前继续保护基线。
 func (r *GormBackupRecordRepository) CountDependentDifferentials(ctx context.Context, baseID uint) (int64, error) {
 	var count int64
 	err := r.db.WithContext(ctx).Model(&model.BackupRecord{}).
-		Where("base_record_id = ? AND backup_kind IN ? AND status IN ?", baseID, []string{model.BackupKindDifferential, model.BackupKindBinlog}, []string{model.BackupRecordStatusSuccess, model.BackupRecordStatusRunning}).
+		Where("base_record_id = ? AND backup_kind IN ? AND status IN ?", baseID, []string{model.BackupKindDifferential, model.BackupKindBinlog}, []string{model.BackupRecordStatusSuccess, model.BackupRecordStatusRunning, model.BackupRecordStatusDeleting}).
 		Count(&count).Error
 	return count, err
 }

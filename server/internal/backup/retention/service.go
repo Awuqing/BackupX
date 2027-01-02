@@ -88,14 +88,14 @@ func (s *Service) CleanupProviders(ctx context.Context, task *model.BackupTask, 
 // CleanupRecords applies the same policy, locks and dependency checks to Agent
 // backups. The caller resolves each copy on its original node and removes both
 // its objects and the record. A failed removal leaves the record for retry.
-func (s *Service) CleanupRecords(ctx context.Context, task *model.BackupTask, remove func(*model.BackupRecord, []model.BackupObject) error) (*CleanupResult, error) {
+func (s *Service) CleanupRecords(ctx context.Context, task *model.BackupTask, remove func(*model.BackupRecord, []model.BackupObject) error, pending ...model.BackupRecord) (*CleanupResult, error) {
 	if remove == nil {
 		return nil, fmt.Errorf("record removal callback is required")
 	}
-	return s.cleanup(ctx, task, nil, remove)
+	return s.cleanup(ctx, task, nil, remove, pending...)
 }
 
-func (s *Service) cleanup(ctx context.Context, task *model.BackupTask, resolveProvider func(uint) (storage.StorageProvider, bool), remove func(*model.BackupRecord, []model.BackupObject) error) (*CleanupResult, error) {
+func (s *Service) cleanup(ctx context.Context, task *model.BackupTask, resolveProvider func(uint) (storage.StorageProvider, bool), remove func(*model.BackupRecord, []model.BackupObject) error, pending ...model.BackupRecord) (*CleanupResult, error) {
 	if task == nil {
 		return nil, fmt.Errorf("backup task is required")
 	}
@@ -124,7 +124,8 @@ func (s *Service) cleanup(ctx context.Context, task *model.BackupTask, resolvePr
 			result.Warnings = append(result.Warnings, fmt.Sprintf("check active operations for record %d: %v", record.ID, err))
 			return
 		}
-		if !allowed {
+		// 已落库的删除由 Agent 回调在事务内重新核验，普通删除入口仍拒绝。
+		if !allowed && !(remove != nil && record.Status == model.BackupRecordStatusDeleting && record.RetentionPlan != "") {
 			return
 		}
 		if record.BackupKind == model.BackupKindFull {
@@ -186,6 +187,11 @@ func (s *Service) cleanup(ctx context.Context, task *model.BackupTask, resolvePr
 			return
 		}
 		result.DeletedRecords++
+	}
+	for _, record := range pending {
+		if record.TaskID == task.ID && record.Status == model.BackupRecordStatusDeleting && record.RetentionPlan != "" {
+			cleanupRecord(record)
+		}
 	}
 	for _, record := range candidates {
 		cleanupRecord(record)

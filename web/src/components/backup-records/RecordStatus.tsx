@@ -6,6 +6,7 @@ const states = {
   success: { color: 'green', label: 'records.statusSuccess' },
   failed: { color: 'red', label: 'records.statusFailed' },
   running: { color: 'arcoblue', label: 'records.statusRunning' },
+  deleting: { color: 'orange', label: 'records.statusDeleting' },
 }
 
 type StatusProps = Pick<BackupRecordSummary, 'status' | 'uploadedTargets' | 'failedTargets'>
