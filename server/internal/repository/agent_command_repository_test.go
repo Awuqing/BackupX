@@ -45,7 +45,7 @@ func TestPrivateAgentPayloadSurvivesOnlyUntilClaimOrTimeout(t *testing.T) {
 				t.Fatal(err)
 			}
 			if timeout {
-				ok, err := repo.TimeoutActive(ctx, cmd)
+				ok, err := repo.TimeoutActive(ctx, cmd, time.Now().UTC())
 				if err != nil || !ok {
 					t.Fatalf("timeout: %v", err)
 				}
@@ -85,7 +85,8 @@ func TestPrivateAgentLegacyDispatchedPayloadClearedOnCompletion(t *testing.T) {
 					t.Fatalf("complete: %v", err)
 				}
 			case "single-timeout":
-				if ok, err := repo.TimeoutActive(ctx, report); err != nil || !ok {
+				cmd.CompletedAt = &now
+				if ok, err := repo.TimeoutActive(ctx, cmd, time.Now().UTC()); err != nil || !ok {
 					t.Fatalf("timeout: %v", err)
 				}
 			case "bulk-timeout":
@@ -265,6 +266,23 @@ func TestAgentCommandRepository_CompleteDispatchedOnlyUpdatesDispatchedCommand(t
 	}
 }
 
+func TestAgentCommandTimeoutRequiresOriginalDispatch(t *testing.T) {
+	db := newTestDB(t)
+	repo := NewAgentCommandRepository(db)
+	past := time.Now().UTC().Add(-time.Hour)
+	cmd := &model.AgentCommand{NodeID: 1, Type: model.AgentCommandTypeRunTask, Status: model.AgentCommandStatusDispatched, DispatchedAt: &past}
+	if err := repo.Create(t.Context(), cmd); err != nil {
+		t.Fatal(err)
+	}
+	// Keep the scanner's snapshot independent of GORM's write-back to the model.
+	if err := db.Model(&model.AgentCommand{}).Where("id = ?", cmd.ID).UpdateColumn("dispatched_at", time.Now().UTC()).Error; err != nil {
+		t.Fatal(err)
+	}
+	if updated, err := repo.TimeoutActive(t.Context(), cmd, time.Now().UTC()); err != nil || updated {
+		t.Fatalf("renewed dispatch was timed out: %v, %v", updated, err)
+	}
+}
+
 func TestAgentCommandRepository_TimeoutActiveDoesNotOverwriteTerminalCommand(t *testing.T) {
 	db := newTestDB(t)
 	repo := NewAgentCommandRepository(db)
@@ -277,7 +295,7 @@ func TestAgentCommandRepository_TimeoutActiveDoesNotOverwriteTerminalCommand(t *
 	now := time.Now().UTC()
 	succeeded.ErrorMessage = "timeout"
 	succeeded.CompletedAt = &now
-	updated, err := repo.TimeoutActive(ctx, succeeded)
+	updated, err := repo.TimeoutActive(ctx, succeeded, time.Now().UTC())
 	if err != nil {
 		t.Fatalf("TimeoutActive returned error: %v", err)
 	}

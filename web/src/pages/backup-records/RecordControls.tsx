@@ -98,6 +98,11 @@ export function RecordStatusTabs({
           ? []
           : [
               {
+                value: 'deleting',
+                label: t('records.statusDeleting'),
+                count: counts && (counts.deleting ?? 0),
+              },
+              {
                 value: 'partial',
                 label: t('records.partialFilter'),
                 count: partial ? pageCounts?.success : undefined,

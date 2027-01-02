@@ -5,7 +5,7 @@ import type {
 } from '../../types/backup-records'
 import type { OperationKind, OperationQuery } from '../../services/operation-records'
 
-export const recordStatuses: BackupRecordStatus[] = ['running', 'success', 'failed']
+export const recordStatuses: BackupRecordStatus[] = ['running', 'success', 'failed', 'deleting']
 export const backupKinds: BackupRecordSummary['backupKind'][] = [
   'full',
   'differential',

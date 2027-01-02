@@ -58,6 +58,17 @@ func Open(cfg config.DatabaseConfig, logger *zap.Logger) (*gorm.DB, error) {
 		return nil, fmt.Errorf("normalize unassigned task nodes: %w", err)
 	}
 
+	// 旧计划可能已删除部分副本，却仍标为成功。保留原计划待核对，不能用当前配置补签旧回执。
+	legacy := db.Model(&model.BackupRecord{}).
+		Where("status = ? AND retention_plan <> ''", model.BackupRecordStatusSuccess).
+		UpdateColumn("status", model.BackupRecordStatusDeleting)
+	if legacy.Error != nil {
+		return nil, fmt.Errorf("mark unfinished retention plans: %w", legacy.Error)
+	}
+	if legacy.RowsAffected > 0 {
+		logger.Warn("unfinished legacy retention plans require manual archive verification", zap.Int64("records", legacy.RowsAffected))
+	}
+
 	// 一次性数据迁移：从 backup_tasks.storage_target_id 回填到多对多中间表
 	var count int64
 	if err := db.Model(&model.BackupTaskStorageTarget{}).Count(&count).Error; err != nil {

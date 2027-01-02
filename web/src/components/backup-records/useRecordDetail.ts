@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { BackupRecordStatus } from '../../types/backup-records'
 import { resolveErrorMessage } from '../../utils/error'
 
 interface RecordDetail {
   id: number
-  status: 'running' | 'success' | 'failed'
+  status: BackupRecordStatus
 }
 
 // 只在可见且任务运行时补查。等待上一次请求完成后再计时，慢请求不会相互取消。

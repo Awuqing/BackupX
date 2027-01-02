@@ -42,7 +42,7 @@ const nodeRemovable = "task_count + backup_count + running_count + restore_count
 
 const nodeReferenceCounts = `SELECT
 	(SELECT count(*) FROM backup_tasks WHERE node_id = @node) AS task_count,
-	(SELECT count(*) FROM backup_records WHERE node_id = @node AND status = 'success') AS backup_count,
+	(SELECT count(*) FROM backup_records WHERE node_id = @node AND status IN ('success','deleting')) AS backup_count,
 	(SELECT count(*) FROM backup_records WHERE node_id = @node AND status = 'running') AS running_count,
 	(SELECT count(*) FROM restore_records WHERE node_id = @node AND status = 'running') AS restore_count,
 	(SELECT count(*) FROM agent_commands WHERE node_id = @node AND status IN ('pending','dispatched')) AS command_count`

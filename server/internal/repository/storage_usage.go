@@ -22,7 +22,7 @@ type StorageAmounts struct {
 // 只统计仍有原始记录的副本，重新复制相同备份时可扣除即将覆盖的副本。
 const storageUsageQuery = `WITH locations AS (
 	SELECT id AS record_id, storage_target_id AS target_id, 1 AS kind,
-		CASE WHEN status = 'success' THEN max(file_size,0) ELSE 0 END AS bytes
+		CASE WHEN status IN ('success','deleting') THEN max(file_size,0) ELSE 0 END AS bytes
 	FROM backup_records
 	WHERE @target = 0 OR storage_target_id = @target
 	UNION ALL

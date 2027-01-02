@@ -42,6 +42,43 @@ func TestOpenConfiguresSQLiteForSingleMasterConcurrency(t *testing.T) {
 	}
 }
 
+func TestOpenQuarantinesUnfinishedLegacyRetention(t *testing.T) {
+	log, err := logger.New(config.LogConfig{Level: "error"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.DatabaseConfig{Path: filepath.Join(t.TempDir(), "retention.db")}
+	const plan = `{"TaskID":1,"NodeID":2,"Objects":[{"storageTargetId":3,"storagePath":"archive.tar"}],"Commands":{"3":4}}`
+	for pass := range 3 {
+		db, err := Open(cfg, log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, err := db.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pass == 0 {
+			rows := []model.BackupRecord{
+				{TaskID: 1, NodeID: 2, StorageTargetID: 3, StoragePath: "archive.tar", Status: model.BackupRecordStatusSuccess, RetentionPlan: plan},
+				{TaskID: 1, NodeID: 2, StorageTargetID: 3, StoragePath: "other.tar", Status: model.BackupRecordStatusSuccess},
+			}
+			err = db.Create(&rows).Error
+		} else {
+			var rows []model.BackupRecord
+			err = db.Order("id").Find(&rows).Error
+			if err == nil && (len(rows) != 2 || rows[0].Status != model.BackupRecordStatusDeleting ||
+				rows[0].RetentionPlan != plan || rows[1].Status != model.BackupRecordStatusSuccess) {
+				err = fmt.Errorf("legacy deletion still available or original plan changed on reopen %d", pass)
+			}
+		}
+		closeErr := conn.Close()
+		if err != nil || closeErr != nil {
+			t.Fatalf("database pass %d: operation=%v close=%v", pass, err, closeErr)
+		}
+	}
+}
+
 func TestReconcileInterruptedOperations(t *testing.T) {
 	log, err := logger.New(config.LogConfig{Level: "error"})
 	if err != nil {

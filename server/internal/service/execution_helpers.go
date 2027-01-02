@@ -191,7 +191,7 @@ func remoteDiskOwner(ctx context.Context, nodes repository.NodeRepository, targe
 		return nil, nil, apperror.BadRequest("BACKUP_STORAGE_TARGET_INVALID", "备份存储目标不存在", nil)
 	}
 	if !strings.EqualFold(target.Type, storage.TypeLocalDisk) {
-		return nil, nil, nil
+		return nil, target, nil
 	}
 	if nodes != nil {
 		node, err := nodes.FindByID(ctx, record.NodeID)
@@ -200,7 +200,7 @@ func remoteDiskOwner(ctx context.Context, nodes repository.NodeRepository, targe
 		}
 		if node != nil {
 			if node.IsLocal {
-				return nil, nil, nil
+				return nil, target, nil
 			}
 			return node, target, nil
 		}

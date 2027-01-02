@@ -302,6 +302,9 @@ func (s *BackupExecutionService) openDownload(ctx context.Context, recordID uint
 	if record == nil {
 		return nil, apperror.New(404, "BACKUP_RECORD_NOT_FOUND", "备份记录不存在", fmt.Errorf("backup record %d not found", recordID))
 	}
+	if record.Status == model.BackupRecordStatusDeleting || record.RetentionPlan != "" {
+		return nil, apperror.Conflict("BACKUP_RECORD_REMOVING", "备份正在清理，无法下载", nil)
+	}
 	// 集群场景保护：local_disk 类型的存储文件只在执行节点本地可见，Master 不能跨节点访问
 	if err := s.validateClusterAccessible(ctx, record); err != nil {
 		return nil, err
@@ -368,7 +371,8 @@ func (s *BackupExecutionService) DeleteRecord(ctx context.Context, recordID uint
 	if err != nil {
 		return apperror.Internal("BACKUP_RECORD_DELETE_FAILED", "无法检查备份使用状态", err)
 	}
-	if !allowed {
+	// 续清仅走已有的逐副本计划，事务内再次核对保护条件；不能当作普通文件重新删除。
+	if !allowed && !resumingRemoval(record) {
 		return apperror.New(409, "BACKUP_RECORD_IN_USE", "该备份已锁定或仍在执行备份、恢复、验证或复制，请刷新记录后再试", nil)
 	}
 	// 差异链保护：禁止删除仍被差异备份依赖的全量，否则这些差异将无法恢复（与保留清理的保护一致）。
@@ -562,7 +566,7 @@ func (s *BackupExecutionService) ensureTaskNotRunning(ctx context.Context, task 
 // 成功结果：始终发送（方便用户确认备份状态）。
 // 失败结果：仅当"最近 N 条记录（含本次）均为 failed"时发送，N = AlertOnConsecutiveFails。
 // 该策略降低单次偶发失败的告警噪音，企业运维场景下更友好。
-func (s *BackupExecutionService) shouldNotify(ctx context.Context, task *model.BackupTask, status string) bool {
+func (s *BackupExecutionService) shouldNotify(ctx context.Context, task *model.BackupTask, record *model.BackupRecord) bool {
 	if task == nil {
 		return true
 	}
@@ -570,11 +574,12 @@ func (s *BackupExecutionService) shouldNotify(ctx context.Context, task *model.B
 	if threshold <= 1 {
 		return true
 	}
-	if status != model.BackupRecordStatusFailed {
+	if record.Status != model.BackupRecordStatusFailed {
 		return true
 	}
+	// 异步收尾执行时，下一次任务可能已启动，阈值只统计截至本次的记录。
 	items, err := s.records.List(ctx, repository.BackupRecordListOptions{
-		TaskID: &task.ID, Limit: threshold, SummaryOnly: true,
+		TaskID: &task.ID, ThroughRecordID: record.ID, Limit: threshold, SummaryOnly: true,
 	})
 	if err != nil {
 		// 查询失败时仍发送告警，避免漏报。
@@ -880,41 +885,10 @@ func (s *BackupExecutionService) executeTask(ctx context.Context, task *model.Ba
 			unlock := s.acquireRepositoryLocks(targetIDs)
 			cleanupResult, cleanupErr := s.retention.CleanupProviders(ctx, task, retentionProviders)
 			unlock()
-			if cleanupErr != nil {
-				completion.Warnf("执行保留策略失败，请检查历史备份与存储连接")
-			} else {
-				if cleanupResult.DeletedRecords > 0 || cleanupResult.DeletedObjects > 0 {
-					completion.Infof("保留策略已清理 %d 条记录、%d 个存储对象", cleanupResult.DeletedRecords, cleanupResult.DeletedObjects)
-				}
-				if len(cleanupResult.Warnings) > 0 {
-					completion.Warnf("保留策略有 %d 条警告，请核对历史备份的存储位置与权限", len(cleanupResult.Warnings))
-				}
-			}
+			logRetention(completion, cleanupResult, cleanupErr)
 		}
-		// 清理大仓库可能耗尽写回记录的超时时间，通知使用独立的收尾时限。
-		notifyCtx, stopNotify := finalizationContext(ctx)
-		// 写回失败时无法从历史中可靠计算连续失败次数，直接尝试告警。
-		if persistErr != nil || s.shouldNotify(notifyCtx, task, status) {
-			notice := model.BackupRecord{
-				ID: recordID, TaskID: task.ID, Status: status, FileName: fileName, FileSize: fileSize,
-				StoragePath: storagePath, ErrorMessage: errMessage, StartedAt: startedAt,
-				CompletedAt: result.CompletedAt, DurationSeconds: result.DurationSeconds,
-			}
-			if err := s.notifier.NotifyBackupResult(notifyCtx, BackupExecutionNotification{Task: task, Record: &notice, Error: buildOptionalError(errMessage)}); err != nil {
-				// 渠道返回的错误可能包含带令牌的 URL。
-				completion.Warnf("发送备份通知失败，请检查通知渠道的连接与凭据")
-			}
-		} else {
-			completion.Infof("连续失败次数未达通知阈值（%d），跳过本次告警", task.AlertOnConsecutiveFails)
-		}
-		stopNotify()
-		if lines := completion.String(); persistErr == nil && lines != "" {
-			logCtx, stopLog := finalizationContext(ctx)
-			if err := s.records.AppendCompletionLog(logCtx, recordID, lines); err != nil {
-				s.logger.Warn("追加备份收尾日志失败", zap.Uint("record_id", recordID), zap.Error(err))
-			}
-			stopLog()
-		}
+		result.Status, result.ErrorMessage = status, errMessage
+		s.notifyAndLog(ctx, task, &result, completion, persistErr == nil)
 		s.logHub.Complete(recordID, status)
 	}
 	defer completeRecord()

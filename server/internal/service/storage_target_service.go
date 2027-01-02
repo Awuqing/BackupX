@@ -176,6 +176,18 @@ func (s *StorageTargetService) Update(ctx context.Context, id uint, input Storag
 	item.ID = existing.ID
 	item.CreatedAt = existing.CreatedAt
 	saved, err := s.targets.UpdateIfCurrent(ctx, item, existing)
+	if errors.Is(err, repository.ErrRetentionInProgress) {
+		if config, ok := s.retentionSecretRenewal(existing, item); ok {
+			// 连接测试在写事务外进行。提交时再次核对原始配置和更新时间。
+			if probeErr := s.probeStorage(ctx, item.Type, config); probeErr != nil {
+				return nil, apperror.BadRequest("STORAGE_TARGET_TEST_FAILED", "新凭据连接测试未通过，已保留原配置和清理计划", probeErr)
+			}
+			saved, err = s.targets.RenewRetentionSecret(ctx, item, existing)
+		}
+	}
+	if errors.Is(err, repository.ErrRetentionInProgress) {
+		return nil, apperror.Conflict("STORAGE_TARGET_REMOVING_BACKUPS", "正在清理该目标上的备份，请稍后再修改连接配置", nil)
+	}
 	if err != nil {
 		return nil, apperror.Internal("STORAGE_TARGET_UPDATE_FAILED", "无法更新存储目标", err)
 	}
@@ -187,6 +199,35 @@ func (s *StorageTargetService) Update(ctx context.Context, id uint, input Storag
 
 func storageTargetChanged() error {
 	return apperror.Conflict("STORAGE_TARGET_CHANGED", "存储目标已更新，请重新打开并核对最新配置", nil)
+}
+
+// 只允许有明确账号标识的对象存储更换签名密钥。比较完整配置，不能仅凭
+// 连接测试成功就接受新桶、不同账号或未知的路由选项。
+func (s *StorageTargetService) retentionSecretRenewal(old, next *model.StorageTarget) (map[string]any, bool) {
+	switch old.Type {
+	case storage.TypeS3, storage.TypeAliyunOSS, storage.TypeTencentCOS, storage.TypeQiniuKodo:
+	default:
+		return nil, false
+	}
+	before, err := s.decryptTargetConfig(old)
+	if err != nil {
+		return nil, false
+	}
+	before, err = normalizeStorageKeys(old.Type, before)
+	if err != nil {
+		return nil, false
+	}
+	after, err := s.decryptTargetConfig(next)
+	if err != nil {
+		return nil, false
+	}
+	account, _ := before["accessKeyId"].(string)
+	secret, _ := after["secretAccessKey"].(string)
+	if strings.TrimSpace(account) == "" || strings.TrimSpace(secret) == "" || secret == before["secretAccessKey"] {
+		return nil, false
+	}
+	before["secretAccessKey"] = secret
+	return after, reflect.DeepEqual(before, after)
 }
 
 func (s *StorageTargetService) RemovalPreview(ctx context.Context, id uint) (*repository.StorageReferences, error) {

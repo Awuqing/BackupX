@@ -11,7 +11,7 @@ import { startReplication } from '../../services/replication-records'
 import { listStorageTargets } from '../../services/storage-targets'
 import { BackupRecordLogDrawer } from './BackupRecordLogDrawer'
 
-const source = vi.hoisted(() => ({ local: false, locked: true }))
+const source = vi.hoisted(() => ({ local: false, locked: true, status: 'success' }))
 vi.mock('../../services/backup-download', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/backup-download')>()),
   saveBackupArchive: vi.fn(),
@@ -31,7 +31,7 @@ vi.mock('../../services/backup-records', () => ({
   getBackupRecord: async () => ({
     id: 4,
     taskId: 1,
-    status: 'success',
+    status: source.status,
     taskName: 'CRM',
     hasManifest: true,
     taskType: 'file',
@@ -114,6 +114,7 @@ function Preview() {
 beforeEach(() => {
   source.local = false
   source.locked = true
+  source.status = 'success'
   useAuthStore.setState({ user: { id: 1, role: 'operator', username: 'ops', displayName: 'Ops' } })
 })
 function openDrawer() {
@@ -200,6 +201,22 @@ it('keeps the restore detail URL after confirmation', async () => {
     }),
   )
 })
+it('offers a confirmed cleanup retry but blocks ordinary deletion and archive actions', async () => {
+  source.locked = false
+  source.status = 'deleting'
+  vi.mocked(deleteBackupRecord).mockResolvedValueOnce({ deleted: false, pending: true })
+  openDrawer()
+  const retry = await screen.findByRole('button', { name: '重试清理' })
+  expect(screen.queryByRole('button', { name: '删除' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /^(恢复|下载|验证|复制到存储)$/ })).toBeNull()
+  fireEvent.click(retry)
+  expect(await screen.findByText(/仅重试原计划/)).toBeInTheDocument()
+  expect(deleteBackupRecord).not.toHaveBeenCalled()
+  const confirm = await screen.findByRole('button', { name: '确认继续' })
+  await act(async () => fireEvent.click(confirm))
+  expect(deleteBackupRecord).toHaveBeenCalledExactlyOnceWith(4)
+})
+
 it('displays the full checksum and blocks deletion while locked', async () => {
   openDrawer()
   expect(await screen.findByText('c'.repeat(64))).toBeInTheDocument()
@@ -243,7 +260,8 @@ it('shows the exact object before deletion and does nothing when canceled', asyn
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
   expect(deleteBackupRecord).not.toHaveBeenCalled()
   fireEvent.click(button)
-  fireEvent.click(await screen.findByRole('button', { name: '确认删除' }))
+  const confirm = await screen.findByRole('button', { name: '确认删除' })
+  await act(async () => fireEvent.click(confirm))
   expect(deleteBackupRecord).toHaveBeenCalledExactlyOnceWith(4)
 })
 

@@ -2,12 +2,14 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 
 	"backupx/server/internal/apperror"
 	"backupx/server/internal/backup"
 	"backupx/server/internal/model"
+	"backupx/server/internal/repository"
 	"backupx/server/internal/storage"
 )
 
@@ -15,12 +17,17 @@ type removalObject struct {
 	model.BackupObject
 	provider storage.StorageProvider
 	command  map[string]any
+	version  string
 }
 
 type recordRemoval struct {
-	id, nodeID uint
+	record     *model.BackupRecord
 	repository bool
 	objects    []removalObject
+}
+
+func resumingRemoval(record *model.BackupRecord) bool {
+	return record.Status == model.BackupRecordStatusDeleting && record.RetentionPlan != ""
 }
 
 // 整个删除批次共用一次归属检查。在第一次访问存储或发送远程命令前拒绝冲突。
@@ -46,15 +53,26 @@ func (s *BackupExecutionService) prepareRecordRemoval(ctx context.Context, recor
 	if err != nil {
 		return nil, apperror.Conflict("BACKUP_RECORD_OBJECTS_INVALID", fmt.Sprintf("备份 #%d 的存储信息不完整，已停止删除", record.ID), err)
 	}
-	plan := &recordRemoval{id: record.ID, nodeID: record.NodeID, repository: record.BackupKind == model.BackupKindRepository}
+	return s.prepareObjectRemoval(ctx, record, objects, providers)
+}
+
+func (s *BackupExecutionService) prepareObjectRemoval(ctx context.Context, record *model.BackupRecord, objects []model.BackupObject, providers map[uint]storage.StorageProvider) (*recordRemoval, error) {
+	plan := &recordRemoval{record: record, repository: record.BackupKind == model.BackupKindRepository}
 	for _, object := range objects {
 		location := *record
 		location.StorageTargetID, location.StoragePath = object.StorageTargetID, object.StoragePath
+		location.StorageTransferMode = object.TransferMode
 		node, target, err := remoteDiskOwner(ctx, s.nodeRepo, s.targets, &location)
 		if err != nil {
 			return nil, err
 		}
-		item := removalObject{BackupObject: object}
+		if target == nil {
+			target, err = loadStorageTarget(ctx, s.targets, object.StorageTargetID)
+			if err != nil {
+				return nil, err
+			}
+		}
+		item := removalObject{BackupObject: object, version: repository.RetentionTargetVersion(target)}
 		if node != nil {
 			if s.agentDispatcher == nil || plan.repository {
 				return nil, apperror.BadRequest("BACKUP_RECORD_CROSS_NODE_LOCAL_DISK",
@@ -68,7 +86,7 @@ func (s *BackupExecutionService) prepareRecordRemoval(ctx context.Context, recor
 		} else {
 			provider := providers[object.StorageTargetID]
 			if provider == nil {
-				provider, err = s.resolveProvider(ctx, object.StorageTargetID)
+				provider, err = storageProviderFromTarget(s.transferContext(ctx, 0), s.storageRegistry, s.cipher, target)
 				if err != nil {
 					return nil, err
 				}
@@ -98,6 +116,15 @@ func (s *BackupExecutionService) acquireRepositoryLocks(targetIDs []uint) func()
 }
 
 func (s *BackupExecutionService) removePreparedRecord(ctx context.Context, plan *recordRemoval) error {
+	// 手动删除、任务删除和自动清理共享逐副本确认。入队本身不能移除记录。
+	for _, item := range plan.objects {
+		if item.command != nil {
+			return s.queueAgentRetention(ctx, plan.record, plan)
+		}
+	}
+	if plan.record.RetentionPlan != "" || plan.record.Status == model.BackupRecordStatusDeleting {
+		return errors.New("原节点的清理命令尚未完成，不能改由 Master 清理")
+	}
 	if plan.repository {
 		ids := make([]uint, 0, len(plan.objects))
 		for _, item := range plan.objects {
@@ -107,12 +134,8 @@ func (s *BackupExecutionService) removePreparedRecord(ctx context.Context, plan 
 		defer unlock()
 	}
 	for _, item := range plan.objects {
-		if item.command != nil {
-			if _, err := s.agentDispatcher.EnqueueCommand(ctx, plan.nodeID, model.AgentCommandTypeDeleteStorageObject, item.command); err != nil {
-				return apperror.Internal("AGENT_COMMAND_ENQUEUE_FAILED", "无法下发远程备份文件删除命令", err)
-			}
-		} else if err := item.provider.Delete(ctx, item.StoragePath); err != nil {
-			return apperror.Internal("BACKUP_RECORD_DELETE_FAILED", fmt.Sprintf("无法清理备份 #%d 在存储目标 #%d 上的文件，记录保留以便重试", plan.id, item.StorageTargetID), err)
+		if err := item.provider.Delete(ctx, item.StoragePath); err != nil {
+			return apperror.Internal("BACKUP_RECORD_DELETE_FAILED", fmt.Sprintf("无法清理备份 #%d 在存储目标 #%d 上的文件，记录保留以便重试", plan.record.ID, item.StorageTargetID), err)
 		}
 	}
 	if plan.repository {
@@ -122,7 +145,7 @@ func (s *BackupExecutionService) removePreparedRecord(ctx context.Context, plan 
 			}
 		}
 	}
-	if err := s.records.Delete(ctx, plan.id); err != nil {
+	if err := s.records.Delete(ctx, plan.record.ID); err != nil {
 		return apperror.Internal("BACKUP_RECORD_DELETE_FAILED", "无法删除备份记录", err)
 	}
 	return nil

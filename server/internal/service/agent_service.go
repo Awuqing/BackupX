@@ -26,20 +26,21 @@ import (
 // AgentService 实现 Master 端 Agent 协议，提供给远程 Agent 通过 HTTP 调用。
 // 所有方法使用 Agent Token 进行节点认证，避免暴露 JWT 给 Agent。
 type AgentService struct {
-	backupLogHub       *backup.LogHub
-	nodeRepo           repository.NodeRepository
-	taskRepo           repository.BackupTaskRepository
-	recordRepo         repository.BackupRecordRepository
-	storageRepo        repository.StorageTargetRepository
-	cmdRepo            repository.AgentCommandRepository
-	restoreRepo        repository.RestoreRecordRepository
-	events             *EventBroadcaster
-	afterRestore       func(context.Context, *model.RestoreRecord) error
-	afterBackupSuccess func(context.Context, *model.BackupTask, *model.BackupRecord)
-	registry           *storage.Registry
-	cipher             *codec.ConfigCipher
-	logger             *zap.Logger
-	background         BackgroundRunner
+	backupLogHub          *backup.LogHub
+	nodeRepo              repository.NodeRepository
+	taskRepo              repository.BackupTaskRepository
+	recordRepo            repository.BackupRecordRepository
+	storageRepo           repository.StorageTargetRepository
+	cmdRepo               repository.AgentCommandRepository
+	restoreRepo           repository.RestoreRecordRepository
+	events                *EventBroadcaster
+	afterRestore          func(context.Context, *model.RestoreRecord) error
+	afterBackupSuccess    func(context.Context, *model.BackupTask, *model.BackupRecord)
+	afterBackupCompletion func(context.Context, *model.BackupTask, *model.BackupRecord)
+	registry              *storage.Registry
+	cipher                *codec.ConfigCipher
+	logger                *zap.Logger
+	background            BackgroundRunner
 }
 
 func (s *AgentService) SetBackupLogHub(hub *backup.LogHub) {
@@ -56,6 +57,10 @@ func (s *AgentService) SetRestoreCompletionHandler(handler func(context.Context,
 
 func (s *AgentService) SetBackupSuccessHandler(handler func(context.Context, *model.BackupTask, *model.BackupRecord)) {
 	s.afterBackupSuccess = handler
+}
+
+func (s *AgentService) SetBackupCompletionHandler(handler func(context.Context, *model.BackupTask, *model.BackupRecord)) {
+	s.afterBackupCompletion = handler
 }
 
 func NewAgentService(
@@ -415,6 +420,12 @@ func (s *AgentService) UploadArtifact(ctx context.Context, node *model.Node, rec
 	if node == nil || reader == nil || s.registry == nil {
 		return apperror.BadRequest("AGENT_ARTIFACT_INVALID", "中转上传参数不完整", nil)
 	}
+	// 上传可能跨过完成回报。读状态前占用记录，避免清理先删掉正在写入的副本。
+	release, err := acquireBackupUse(s.recordRepo, recordID)
+	if err != nil {
+		return err
+	}
+	defer release()
 	record, err := s.recordRepo.FindByID(ctx, recordID)
 	if err != nil {
 		return err
@@ -429,7 +440,7 @@ func (s *AgentService) UploadArtifact(ctx context.Context, node *model.Node, rec
 	if task == nil || !recordBelongsToNode(record, node.ID) {
 		return apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "记录不属于当前节点", nil)
 	}
-	if isBackupRecordTerminal(record.Status) {
+	if record.Status != model.BackupRecordStatusRunning {
 		return apperror.BadRequest("BACKUP_RECORD_TERMINAL", "备份记录已结束，不能继续上传产物", nil)
 	}
 	allowedTarget := false
@@ -538,7 +549,7 @@ func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recor
 	if task == nil || !recordBelongsToNode(record, node.ID) {
 		return apperror.Unauthorized("BACKUP_RECORD_FORBIDDEN", "记录不属于当前节点", nil)
 	}
-	if isBackupRecordTerminal(record.Status) {
+	if record.Status != model.BackupRecordStatusRunning {
 		return nil
 	}
 	allowedTargets := make(map[uint]struct{})
@@ -711,15 +722,27 @@ func (s *AgentService) UpdateRecord(ctx context.Context, node *model.Node, recor
 		defer cancel()
 		// 即使摘要更新失败，也要处理这次已经落库的成功回执。后续重报会被终态检查拦下。
 		completionErr := publishBackupCompletion(persistCtx, s.taskRepo, s.events, record)
-		if record.Status == model.BackupRecordStatusSuccess && s.afterBackupSuccess != nil {
+		if s.afterBackupCompletion != nil || (record.Status == model.BackupRecordStatusSuccess && s.afterBackupSuccess != nil) {
 			// 终态回调需要完整、已提交的存储位置，可能由此前的上报写入。
-			record, err := s.recordRepo.FindByID(persistCtx, recordID)
-			if err != nil {
-				return errors.Join(completionErr, fmt.Errorf("read completed backup: %w", err))
-			}
-			if record == nil || record.Status != model.BackupRecordStatusSuccess {
+			saved, err := s.recordRepo.FindByID(persistCtx, recordID)
+			if err != nil || saved == nil || saved.Status != patch.Status {
+				// 无法重读时仍上报本次执行的结果，但不能凭不完整的信息执行清理或复制。
+				if s.afterBackupCompletion != nil {
+					patch.TaskID, patch.NodeID, patch.StartedAt = task.ID, node.ID, record.StartedAt
+					patch.StoragePath, patch.StorageUploadResults = "", ""
+					s.afterBackupCompletion(persistCtx, task, patch)
+				}
+				if err != nil {
+					return errors.Join(completionErr, fmt.Errorf("read completed backup: %w", err))
+				}
 				return completionErr
 			}
+			record = saved
+			if s.afterBackupCompletion != nil {
+				s.afterBackupCompletion(persistCtx, task, record)
+			}
+		}
+		if record.Status == model.BackupRecordStatusSuccess && s.afterBackupSuccess != nil {
 			// 旧版 Agent 直写的对象可能不在记录专属路径下，避免自动镜像其他记录的对象。
 			snapshot := *task
 			if snapshot.ReplicationTargetIDs != "" && record.StoragePath != backup.BuildRecordStorageKey(task.Type, record.StartedAt, record.ID, path.Base(record.StoragePath)) {
@@ -880,22 +903,14 @@ func (s *AgentService) processStaleCommands(ctx context.Context, threshold time.
 	}
 	for i := range commands {
 		cmd := commands[i]
-		stillActive, activeErr := s.commandStillActive(ctx, &cmd, threshold)
-		if activeErr != nil {
-			s.logger.Warn("check stale agent command activity failed",
-				zap.Uint("command_id", cmd.ID),
-				zap.String("command_type", cmd.Type),
-				zap.Error(activeErr))
-			continue
-		}
-		if stillActive {
+		if cmd.Status == model.AgentCommandStatusTimeout {
+			s.finishTimedOutCommand(ctx, &cmd)
 			continue
 		}
 		now := time.Now().UTC()
-		cmd.Status = model.AgentCommandStatusTimeout
 		cmd.ErrorMessage = "agent did not report result before timeout"
 		cmd.CompletedAt = &now
-		timedOut, err := s.cmdRepo.TimeoutActive(ctx, &cmd)
+		timedOut, err := s.cmdRepo.TimeoutActive(ctx, &cmd, threshold)
 		if err != nil {
 			s.logger.Error("mark agent command timed out failed",
 				zap.Uint("command_id", cmd.ID),
@@ -903,83 +918,22 @@ func (s *AgentService) processStaleCommands(ctx context.Context, threshold time.
 				zap.Error(err))
 			continue
 		}
-		if !timedOut {
-			continue
-		}
-		persistCtx, cancel := finalizationContext(ctx)
-		failErr := s.failLinkedRecord(persistCtx, &cmd)
-		cancel()
-		if failErr != nil {
-			s.logger.Error("mark timed-out agent command record failed",
-				zap.Uint("command_id", cmd.ID),
-				zap.String("command_type", cmd.Type),
-				zap.Error(failErr))
+		if timedOut && (cmd.Type == model.AgentCommandTypeRunTask || cmd.Type == model.AgentCommandTypeRestoreRecord) {
+			s.finishTimedOutCommand(ctx, &cmd)
 		}
 	}
 }
 
-// commandStillActive 用关联记录状态、记录更新时间和节点心跳作为长任务续租信号。
-// 仅 run_task / restore_record 允许续租，避免短 RPC 命令被在线节点长期保留。
-func (s *AgentService) commandStillActive(ctx context.Context, cmd *model.AgentCommand, threshold time.Time) (bool, error) {
-	if cmd.Status != model.AgentCommandStatusDispatched {
-		return false, nil
+func (s *AgentService) finishTimedOutCommand(ctx context.Context, cmd *model.AgentCommand) {
+	persistCtx, cancel := finalizationContext(ctx)
+	defer cancel()
+	err := s.failLinkedRecord(persistCtx, cmd)
+	if err == nil {
+		err = s.cmdRepo.FinishTimeout(persistCtx, cmd.ID)
 	}
-	switch cmd.Type {
-	case model.AgentCommandTypeRunTask:
-		var payload struct {
-			RecordID uint `json:"recordId"`
-		}
-		if err := json.Unmarshal([]byte(cmd.Payload), &payload); err != nil || payload.RecordID == 0 {
-			return false, nil
-		}
-		record, err := s.recordRepo.FindByID(ctx, payload.RecordID)
-		if err != nil {
-			return false, fmt.Errorf("find backup record %d: %w", payload.RecordID, err)
-		}
-		if record == nil || record.Status != model.BackupRecordStatusRunning {
-			return false, nil
-		}
-		nodeActive, err := s.nodeRecentlySeen(ctx, cmd.NodeID, threshold)
-		if err != nil {
-			return false, err
-		}
-		return nodeActive || record.UpdatedAt.After(threshold), nil
-	case model.AgentCommandTypeRestoreRecord:
-		if s.restoreRepo == nil {
-			return false, nil
-		}
-		var payload struct {
-			RestoreRecordID uint `json:"restoreRecordId"`
-		}
-		if err := json.Unmarshal([]byte(cmd.Payload), &payload); err != nil || payload.RestoreRecordID == 0 {
-			return false, nil
-		}
-		restore, err := s.restoreRepo.FindByID(ctx, payload.RestoreRecordID)
-		if err != nil {
-			return false, fmt.Errorf("find restore record %d: %w", payload.RestoreRecordID, err)
-		}
-		if restore == nil || restore.Status != model.RestoreRecordStatusRunning {
-			return false, nil
-		}
-		nodeActive, err := s.nodeRecentlySeen(ctx, cmd.NodeID, threshold)
-		if err != nil {
-			return false, err
-		}
-		return nodeActive || restore.UpdatedAt.After(threshold), nil
-	default:
-		return false, nil
-	}
-}
-
-func (s *AgentService) nodeRecentlySeen(ctx context.Context, nodeID uint, threshold time.Time) (bool, error) {
-	node, err := s.nodeRepo.FindByID(ctx, nodeID)
 	if err != nil {
-		return false, fmt.Errorf("find agent node %d: %w", nodeID, err)
+		s.logger.Error("finalize timed-out command failed; will retry", zap.Uint("command_id", cmd.ID), zap.Error(err))
 	}
-	if node == nil {
-		return false, nil
-	}
-	return node.Status == model.NodeStatusOnline && node.LastSeen.After(threshold), nil
 }
 
 // failLinkedRecord 根据命令类型把关联记录标记为 failed。
@@ -1004,7 +958,14 @@ func (s *AgentService) failLinkedRecord(ctx context.Context, cmd *model.AgentCom
 		if err != nil {
 			return fmt.Errorf("find backup record %d: %w", payload.RecordID, err)
 		}
-		if record == nil || record.Status != model.BackupRecordStatusRunning {
+		if record == nil {
+			return nil
+		}
+		if record.Status != model.BackupRecordStatusRunning {
+			// 上轮可能只持久化了记录，补写摘要时不能重复通知或发送完成事件。
+			if cmd.TimeoutPending && record.CompletedAt != nil {
+				return s.taskRepo.UpdateRunStatus(ctx, record)
+			}
 			return nil
 		}
 		completedAt := time.Now().UTC()
@@ -1025,7 +986,11 @@ func (s *AgentService) failLinkedRecord(ctx context.Context, cmd *model.AgentCom
 		if s.backupLogHub != nil {
 			s.backupLogHub.Complete(record.ID, record.Status)
 		}
-		return publishBackupCompletion(ctx, s.taskRepo, s.events, record)
+		err = publishBackupCompletion(ctx, s.taskRepo, s.events, record)
+		if s.afterBackupCompletion != nil {
+			s.afterBackupCompletion(ctx, &record.Task, record)
+		}
+		return err
 	case model.AgentCommandTypeRestoreRecord:
 		if s.restoreRepo == nil {
 			return errors.New("restore record repository is not configured")
