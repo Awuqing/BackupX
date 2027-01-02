@@ -22,6 +22,9 @@ import (
 	"backupx/server/internal/repository"
 )
 
+// 主控直接执行的记录可能没有节点行，使用与本机节点相同的系统标识。
+const localNodeOS = runtime.GOOS
+
 // NodeSummary is the API response for node listings.
 type NodeSummary struct {
 	ID               uint      `json:"id"`
@@ -119,7 +122,7 @@ func (s *NodeService) EnsureLocalNode(ctx context.Context) error {
 		existing.Hostname = hostname
 		existing.IPAddress = detectLocalIP()
 		existing.AgentVer = s.version
-		existing.OS = runtime.GOOS
+		existing.OS = localNodeOS
 		existing.Arch = runtime.GOARCH
 		return s.repo.UpdateHeartbeat(ctx, existing)
 	}
@@ -134,7 +137,7 @@ func (s *NodeService) EnsureLocalNode(ctx context.Context) error {
 		Token:     token,
 		Status:    model.NodeStatusOnline,
 		IsLocal:   true,
-		OS:        runtime.GOOS,
+		OS:        localNodeOS,
 		Arch:      runtime.GOARCH,
 		AgentVer:  s.version,
 		LastSeen:  time.Now().UTC(),
@@ -369,10 +372,9 @@ func (s *NodeService) Heartbeat(ctx context.Context, token string, hostname stri
 	node.Hostname = hostname
 	node.IPAddress = ip
 	node.AgentVer = agentVer
-	if strings.TrimSpace(osName) != "" {
-		node.OS = osName
-	} else {
-		node.OS = runtime.GOOS
+	// 旧 Agent 可能不报告系统。保留已知值，不能拿主控系统推断远端路径。
+	if reported := strings.TrimSpace(osName); reported != "" {
+		node.OS = reported
 	}
 	if strings.TrimSpace(archName) != "" {
 		node.Arch = archName

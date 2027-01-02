@@ -9,8 +9,11 @@ function pathParts(path: string) {
 }
 
 // 恢复路径必须指明卷或共享名。仅以一个反斜杠开头的路径依赖当前驱动器。
-export function absolutePathParts(path: string) {
-  const parsed = pathParts(path.startsWith('//') ? path.replace(/\//g, '\\') : path)
+export function absolutePathParts(path: string, nodeOS?: string) {
+  // 双斜杠在 POSIX 和 Windows 上含义不同。旧版服务没有节点系统信息时沿用路径推断。
+  const windows = nodeOS ? nodeOS.toLowerCase() === 'windows' : path.startsWith('//')
+  if (nodeOS && !windows && !path.startsWith('/')) return null
+  const parsed = pathParts(windows ? path.replace(/\//g, '\\') : path)
   const { root, parts } = parsed
   if (
     !root ||
@@ -21,7 +24,9 @@ export function absolutePathParts(path: string) {
     path.includes('\0')
   )
     return null
-  return parsed
+  // 与执行端 filepath.Clean 一致，先移除单点目录，再求源目录的父路径。
+  // 保留未清理的 value，供 SQLite 检查输入是否已经是规范路径。
+  return { ...parsed, parts: parts.filter((part) => part !== '.') }
 }
 
 export function parentDirectory(path: string) {

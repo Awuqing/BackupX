@@ -76,6 +76,7 @@ export interface BackupRecordDetail extends BackupRecordSummary {
   sourceInvalid?: boolean
   nodeId?: number
   nodeName?: string
+  nodeOS?: string
   nodeLocal?: boolean
   taskType?: string
   storageTargetType?: string

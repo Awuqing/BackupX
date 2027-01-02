@@ -7,7 +7,7 @@ import type { BackupTaskDetail } from '../../types/backup-tasks'
 import { formatUtcTime } from '../../utils/format'
 import { getBackupTaskTypeLabel } from '../backup-tasks/field-config'
 import { BackupSourceFields } from '../backup-records/BackupSourceFields'
-import { absolutePathParts, parentDirectory } from '../common/directory-path'
+import { absolutePathParts } from '../common/directory-path'
 import { reviewRestoreSource } from './source-review'
 import { RestoreSourcePicker } from './RestoreSourcePicker'
 import './restore-confirm.css'
@@ -36,11 +36,14 @@ function parseRestoreTime(value: string) {
   return Math.floor(Date.parse(value) / 1000) * 1000
 }
 
-function restoreDestination(task: BackupTaskDetail): string {
+function restoreDestination(task: BackupTaskDetail, nodeOS?: string): string {
   if (task.type === 'file') {
     // 归档和 CDC 均以第一个源路径的父目录作为解压根目录。
-    const source = absolutePathParts((task.sourcePaths?.[0] || task.sourcePath || '').trim())
-    return source ? (parentDirectory(source.value) ?? source.root) : ''
+    const source = absolutePathParts(
+      (task.sourcePaths?.[0] || task.sourcePath || '').trim(),
+      nodeOS,
+    )
+    return source ? source.root + source.parts.slice(0, -1).join(source.separator) : ''
   }
   if (task.type === 'sqlite') return task.dbPath || ''
   return [task.dbHost && task.dbHost + (task.dbPort ? ':' + task.dbPort : ''), task.dbName]
@@ -48,15 +51,24 @@ function restoreDestination(task: BackupTaskDetail): string {
     .join(' / ')
 }
 
-function alternateDestination(path: string, newDirectory: boolean, originalDb?: string) {
-  const parsed = absolutePathParts(path.trim())
+function alternateDestination(
+  path: string,
+  newDirectory: boolean,
+  nodeOS?: string,
+  originalDb?: string,
+) {
+  const parsed = absolutePathParts(path.trim(), nodeOS)
   if (!parsed) return ''
   const { root, parts, separator, value } = parsed
-  if (newDirectory && parts.every((part) => part === '.')) return ''
-  if (originalDb === undefined) return value
+  if (newDirectory && !parts.length) return ''
+  const clean = root + parts.join(separator)
+  if (originalDb === undefined) {
+    // 保留用户显式输入的末尾分隔符，根目录本身已有分隔符。
+    return parts.length && value.endsWith(separator) ? clean + separator : clean
+  }
   // SQLite 要求新文件名与清理后的路径完全一致，且不能指向原数据库或日志文件。
-  if (!parts.length || parts.includes('.') || value !== root + parts.join(separator)) return ''
-  const original = absolutePathParts(originalDb.trim())?.value ?? originalDb
+  if (!parts.length || value !== clean) return ''
+  const original = absolutePathParts(originalDb.trim(), nodeOS)?.value ?? originalDb
   const compare = (name: string) => (separator === '\\' ? name.toLowerCase() : name)
   const conflict = ['', '-wal', '-shm', '-journal'].some(
     (suffix) => compare(value) === compare(original + suffix),
@@ -106,10 +118,15 @@ export function RestoreConfirmModal({
   const newDirectory = !!useAlt && !sqlite && onlyNew
   const newDatabase = useAlt && sqlite
   const target = useAlt
-    ? alternateDestination(targetPath, newDirectory, newDatabase ? (task.dbPath ?? '') : undefined)
-    : task && restoreDestination(task)
+    ? alternateDestination(
+        targetPath,
+        newDirectory,
+        record?.nodeOS,
+        newDatabase ? (task.dbPath ?? '') : undefined,
+      )
+    : task && restoreDestination(task, record?.nodeOS)
   const invalidPath = useAlt && !target
-  const separator = absolutePathParts(target ?? '')?.separator ?? '/'
+  const separator = absolutePathParts(target ?? '', record?.nodeOS)?.separator ?? '/'
   const checkpoint =
     task?.type === 'mysql' && record?.backupKind === 'binlog' ? record.mysqlCheckpoint : undefined
   const requested = checkpoint && restoreTime.trim() ? parseRestoreTime(restoreTime.trim()) : null

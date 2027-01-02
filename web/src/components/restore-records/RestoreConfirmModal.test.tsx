@@ -79,6 +79,7 @@ function fileRestore(
   nodeLocal: boolean,
   taskNode: number,
   source = '/var/data/docs/',
+  nodeOS?: string,
 ) {
   const onConfirm = vi.fn()
   render(
@@ -93,6 +94,7 @@ function fileRestore(
         nodeId,
         nodeLocal,
         nodeName: 'Edge',
+        nodeOS,
       }}
       task={{ ...task, type: 'file', nodeId: taskNode, sourcePaths: [source] }}
       onCancel={vi.fn()}
@@ -139,6 +141,37 @@ it.each([
   expect(screen.queryByText('指定其他目录')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '开始恢复' }))
   expect(confirm).toHaveBeenCalledWith({})
+})
+
+it.each([
+  ['linux', '/srv/orders/.', '/srv'],
+  ['linux', '//srv/team/orders', '/srv/team'],
+  ['linux', '/srv//./orders/./', '/srv'],
+  ['linux', '/srv/a\\b/docs', '/srv/a\\b'],
+  ['darwin', '//Users/shared/docs', '/Users/shared'],
+  ['windows', '//srv/team/orders', '\\\\srv\\team\\'],
+  ['windows', 'C:\\daily\\docs\\.', 'C:\\daily'],
+  ['windows', 'D:/./docs/.', 'D:\\'],
+])('uses the original %s node to preview %s', (os, source, expected) => {
+  const confirm = fileRestore(7, false, 9, source, os)
+  expect(screen.getByText(expected)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '开始恢复' }))
+  expect(confirm).toHaveBeenCalledWith({})
+})
+
+it('normalizes a Linux alternate directory before previewing and submitting it', () => {
+  const confirm = fileRestore(0, true, 0, '/srv/orders', 'linux')
+  fireEvent.click(screen.getByText('指定其他目录'))
+  const input = screen.getByLabelText('恢复目录')
+  const button = screen.getByRole('button', { name: '开始恢复' })
+  for (const value of ['C:/backup', '/srv/../other']) {
+    fireEvent.change(input, { target: { value } })
+    expect(button).toBeDisabled()
+  }
+  fireEvent.change(input, { target: { value: '//srv/./team//out/' } })
+  expect(screen.getByText('第一项将写入 /srv/team/out/docs/readme')).toBeVisible()
+  fireEvent.click(button)
+  expect(confirm).toHaveBeenCalledWith({ targetPath: '/srv/team/out/' })
 })
 
 it('previews native Windows paths and keeps new-directory restores below the volume root', () => {
